@@ -54,7 +54,7 @@ pub fn run(issue: Option<&str>) -> OpsResult<Vec<ResyncReport>> {
                 .ok_or_else(|| OpsError::TaskNotFound(issue.into()))?;
             db.work_execution_facts(id).map_err(task_error)?.workspaces
         }
-        None => db.live_workspace_facts().map_err(task_error)?,
+        None => db.live_workspace_facts(None).map_err(task_error)?,
     };
     let mut reports = Vec::new();
     for row in rows {

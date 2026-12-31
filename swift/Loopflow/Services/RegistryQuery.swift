@@ -43,9 +43,8 @@ public enum ServedRead: Equatable, Sendable, Encodable {
     case creationGet(requestID: String, task: WorkId?, machine: String? = nil)
     case checkpointGet(runStepId: RunStepId, generation: UInt64, work: WorkId?, machine: String?)
     case workShow(work: WorkId)
-    /// What the Work's checkout changed, without patches.
-    case workChanges(work: WorkId, base: String, head: String?, machine: String?)
-    case workDiff(work: WorkId, path: String?, base: String, head: String?, draft: String?, machine: String?)
+    case workspaceChanges(WorkspaceId, machine: String?, base: String, head: String?)
+    case workspaceDiff(WorkspaceId, machine: String?, path: String?, base: String, head: String?, draft: String?)
     case workspaceFileRead(WorkspaceId, machine: String?, path: String, at: String?, maxBytes: UInt64?)
     case workspaceFilesFind(WorkspaceId, machine: String?, query: String?, limit: UInt?)
     case workspaceFilesLs(WorkspaceId, machine: String?, path: String, cursor: String?, showIgnored: Bool)
@@ -112,11 +111,12 @@ public enum ServedRead: Equatable, Sendable, Encodable {
         case .creationGet(let requestID, let task, let machine): TaggedFields("creation.get", ["creation_id": requestID, "work_id": task, "machine": machine])
         case .checkpointGet(let step, let generation, let work, let machine):
             TaggedFields("checkpoint.get", ["run_step_id": step, "generation": generation, "work_id": work, "machine": machine])
-        case .workChanges(let work, let base, let head, let machine):
-            TaggedFields("work.changes", ["work_id": work, "base": base, "head": head, "machine": machine])
-        case .workDiff(let work, let path, let base, let head, let draft, let machine):
-            TaggedFields("work.diff", ["work_id": work, "path": path, "base": base, "head": head,
-                                       "draft": draft, "machine": machine])
+        case .workspaceChanges(let workspace, let machine, let base, let head):
+            TaggedFields("workspace.changes", ["workspace_id": workspace.rawValue, "machine": machine,
+                                               "base": base, "head": head])
+        case .workspaceDiff(let workspace, let machine, let path, let base, let head, let draft):
+            TaggedFields("workspace.diff", ["workspace_id": workspace.rawValue, "machine": machine,
+                                            "path": path, "base": base, "head": head, "draft": draft])
         case .workspaceFileRead(let workspace, let machine, let path, let at, let maxBytes):
             TaggedFields("workspace.file.read", ["workspace_id": workspace.rawValue, "machine": machine,
                                                  "path": path, "at": at, "max_bytes": maxBytes])
@@ -597,13 +597,6 @@ public struct RegistryQuery: Sendable {
         try await serve(.machineLs).decode([Machine].self)
     }
 
-    /// What the Work's checkout changed, without patches, from wherever the Work runs.
-    public func workChanges(work: WorkId, base: String = "parent", head: String? = nil,
-                            machine: String? = nil) async throws -> TaskChangesSnapshot {
-        try await serve(.workChanges(work: work, base: base, head: head, machine: machine))
-            .decode(TaskChangesSnapshot.self)
-    }
-
     /// One Work's Workspaces on the Machine that runs it.
     public func workspaces(of work: WorkId, machine: String?) async throws -> [Workspace] {
         try await serve(.workspaceLs(work: work, machine: machine)).decode(WorkspaceList.self).workspaces
@@ -621,11 +614,17 @@ public struct RegistryQuery: Sendable {
             .decode(WorkspaceDirectory.self)
     }
 
-    /// One Work's complete patch, or the patch for a selected changed file.
-    public func workDiff(work: WorkId, path: String? = nil, base: String = "parent", head: String? = nil,
-                         draft: String? = nil, machine: String? = nil) async throws -> TaskDiffSnapshot {
-        try await serve(.workDiff(work: work, path: path, base: base, head: head, draft: draft, machine: machine))
-            .decode(TaskDiffSnapshot.self)
+    public func workspaceChanges(_ address: WorkspaceAddress, base: String = "parent",
+                                 head: String? = nil) async throws -> WorkspaceChangesSnapshot {
+        try await serve(.workspaceChanges(address.workspace, machine: address.machine, base: base, head: head))
+            .decode(WorkspaceChangesSnapshot.self)
+    }
+
+    public func workspaceDiff(_ address: WorkspaceAddress, path: String? = nil, base: String = "parent",
+                              head: String? = nil, draft: String? = nil) async throws -> WorkspaceDiffSnapshot {
+        try await serve(.workspaceDiff(address.workspace, machine: address.machine, path: path,
+                                       base: base, head: head, draft: draft))
+            .decode(WorkspaceDiffSnapshot.self)
     }
 
     /// One file of a Workspace, read on the Machine that holds it.

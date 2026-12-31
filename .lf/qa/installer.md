@@ -18,12 +18,12 @@ person's default context):
 colima start --cpu 8 --memory 16 --vm-type vz --mount-type virtiofs --mount /Users/jack/src:w
 ```
 
-Build the branch `lf` for linux/arm64 in `rust:1-bookworm`. The checkout is
-shallow, so `build.rs` orders migrations wrongly in the container ("no such
-column ... apply migration catalog"); write the order on the host and pass it:
+Build the branch `lf` for linux/arm64 in `rust:1-bookworm`. Generate the
+order on the host from full `origin/main` history, appending branch migrations
+by name. In a shallow clone, run `git fetch --unshallow` first.
 
 ```bash
-uv run python -c "import sys; sys.path.insert(0,'scripts'); from pathlib import Path; import test_task_installation as t; print(t._migration_order(Path('.')), end='')" > .lf/scratch/qa-migration-order.txt
+uv run python -c "from pathlib import Path; from scripts.check_migrations import checkout_package_order; print(checkout_package_order(Path('.')), end='')" > .lf/scratch/qa-migration-order.txt
 W=$PWD; docker --context colima run --rm -v $W:$W -v /Users/jack/src/loopflow/.git:/Users/jack/src/loopflow/.git:ro \
   -v lf-qa-target:/target -v lf-qa-cargo:/usr/local/cargo/registry -e CARGO_TARGET_DIR=/target \
   -e LOOPFLOW_MIGRATION_ORDER=$W/.lf/scratch/qa-migration-order.txt -w $W rust:1-bookworm \

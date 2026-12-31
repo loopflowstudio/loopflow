@@ -1,0 +1,1 @@
+{"type":"request","id":"workspace_diff","operation":{"base":"parent","draft":null,"head":null,"kind":"workspace.diff","machine":null,"path":null,"workspace_id":"ws_00000000000000000000000000000001"},"idempotency_key":null}

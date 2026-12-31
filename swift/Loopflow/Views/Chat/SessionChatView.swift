@@ -79,7 +79,7 @@ public struct SessionChatActions {
         pages: ChatPages? = nil,
         openChanges: ((String, String) -> Void)? = nil,
         readTurnDiffs: (() async throws -> [SessionTurnDiff])? = nil,
-        readPatch: ((_ before: String, _ after: String) async throws -> TaskDiffSnapshot)? = nil,
+        readPatch: ((_ before: String, _ after: String) async throws -> WorkspaceDiffSnapshot)? = nil,
         commands: @escaping () -> [SessionChatCommand] = { [] },
         completions: Complete? = nil,
         completionCheckout: WorkspaceIdentity? = nil,

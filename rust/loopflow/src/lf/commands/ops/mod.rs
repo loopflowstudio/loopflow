@@ -465,7 +465,7 @@ fn ws_list(repo: &Path, json: bool, sync: bool) -> Result<()> {
             machine: None,
         });
     }
-    let list = loopflow_execution::ops::workspace::list()?;
+    let list = loopflow_execution::ops::workspace::list(None)?;
     if list.workspaces.is_empty() {
         println!("No managed Workspaces on this Machine.");
     }

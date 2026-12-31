@@ -634,7 +634,7 @@ mod tests {
             "id": "session_1",
             "task_ids": [peer_task],
             "work": { "kind": "task", "id": peer_task },
-            "workspace": { "machine_id": "MACHINE_PEER", "worktree": "/src/app", "task_id": peer_task, "unavailable": null },
+            "workspace": { "id": "ws_00000000000000000000000000000001", "machine_id": "MACHINE_PEER", "worktree": "/src/app", "task_id": peer_task, "unavailable": null },
             "open_argv": ["/opt/lf", "resume", "session_1"],
             "action": {
                 "label": "Open here",

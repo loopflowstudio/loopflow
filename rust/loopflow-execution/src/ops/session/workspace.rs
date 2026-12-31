@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{observe, session::SessionSummaryWorkspace};
 use loopflow_model::durable::MachineId;
-use loopflow_model::id::WorkId;
+use loopflow_model::id::{WorkId, WorkspaceId};
 
 use super::SessionRecord;
 
@@ -12,6 +12,9 @@ const MISSING: &str = "Checkout is missing on disk";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct SessionWorkspace {
+    /// Display roots outside a live Workspace have no address.
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub id: Option<WorkspaceId>,
     pub machine_id: MachineId,
     pub worktree: PathBuf,
     #[serde(deserialize_with = "Option::deserialize")]
@@ -71,6 +74,7 @@ pub(super) fn associate(
         }
     };
     session.workspace = Some(SessionWorkspace {
+        id: workspace.map(|ws| ws.id.clone()),
         machine_id: home.clone(),
         worktree,
         task_id: workspace
@@ -156,6 +160,7 @@ mod tests {
             let expected = display
                 .or(missing.then_some(cwd))
                 .map(|path| super::SessionWorkspace {
+                    id: membership.cloned(),
                     machine_id: home.clone(),
                     worktree: path.to_owned(),
                     task_id: owner.cloned(),

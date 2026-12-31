@@ -1,6 +1,8 @@
 """Image acquisition must not mistake registry throttling for failed installation proofs."""
 
+import io
 import subprocess
+import tarfile
 from unittest.mock import Mock
 
 import pytest
@@ -127,4 +129,15 @@ def test_packaged_migration_order_keeps_first_additions_across_source_moves(tmp_
     git("update-ref", "refs/remotes/origin/main", "HEAD")
     (moved / "b_unmerged.sql").write_text("SELECT 1;\n")
 
-    assert installation._migration_order(tmp_path) == "z_first\na_later\nb_unmerged\n"
+    (moved.parents[1] / "migration-order.txt").write_text("z_first\n")
+    data = io.BytesIO()
+    with tarfile.open(fileobj=data, mode="w|") as archive:
+        installation._archive_source(tmp_path, archive)
+    data.seek(0)
+    with tarfile.open(fileobj=data) as archive:
+        path = "source/rust/loopflow-storage/migration-order.txt"
+        assert [name for name in archive.getnames() if name.endswith("migration-order.txt")] == [
+            path
+        ]
+        assert archive.extractfile(path).read() == b"z_first\na_later\nb_unmerged\n"
+        assert "source/rust/loopflow-storage/src/migrations/b_unmerged.sql" in archive.getnames()

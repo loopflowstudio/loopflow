@@ -120,6 +120,8 @@ struct OffscreenSnapshotHarnessTests {
         case themeBanner = "LoopflowMac.WorkWindowView · Theme problems"
         case fileAccess = "LoopflowMac.SettingsWindow · Machines"
         case files = "LoopflowMac.WorkWindowView · Files"
+        case completeChildren = "LoopflowMac.CompleteChildrenSheet"
+        case completeChildrenBatch = "LoopflowMac.CompleteChildrenSheet · Batch"
         case workNoticeRefusal = "LoopflowMac.WorkWindowView · Refused completion"
         case memorySave = "LoopflowMac.WorkMemoryView · Unconfirmed save"
         case fileSource = "LoopflowMac.WorkSourceView"
@@ -131,6 +133,9 @@ struct OffscreenSnapshotHarnessTests {
         case land = "LoopflowMac.WorkWindowView · Ready to land"
         case overview = "LoopflowMac.WorkWindowView · Repository Overview"
         case unboundSession = "LoopflowMac.WorkWindowView · Unbound Session"
+        case unboundTurn = "LoopflowMac.WorkWindowView · Unbound Session turn"
+        case unboundPatch = "LoopflowMac.WorkWindowView · Unbound Session patch"
+        case unboundChanges = "LoopflowMac.WorkWindowView · Unbound Session changes"
         case unboundSessionFile = "LoopflowMac.WorkWindowView · Unbound Session File"
         case unboundSessionBrief = "LoopflowMac.WorkWindowView · Unbound Session Brief"
         case boundSessionPage = "LoopflowMac.WorkWindowView · Bound Session in Unbound Workspace"
@@ -187,7 +192,7 @@ struct OffscreenSnapshotHarnessTests {
         var stage: WorkflowStage? {
             switch scene {
             case .fresh: .fresh
-            case .work, .workNoticeRefusal, .themeBanner, .indexAll, .repoScope, .workScope, .nestedScope, .collapsedScope, .workArea,
+            case .work, .completeChildren, .completeChildrenBatch, .workNoticeRefusal, .themeBanner, .indexAll, .repoScope, .workScope, .nestedScope, .collapsedScope, .workArea,
                  .live, .files, .palette, .shell, .staleShell, .endedShell, .staleTUI, .disconnectedTUI,
                  .disconnectedEndTUI, .replacedTUI, .endedTUI: .live
             case .kickoff, .clean: .kickoff
@@ -241,6 +246,11 @@ struct OffscreenSnapshotHarnessTests {
             Surface(group: "desktop", name: "work-review-" + state, scene: scene,
                     viewports: [("narrow", 520, 720), ("wide", 1000, 720)])
         }
+        static let turnSnapshots = [
+            desktop(.unboundTurn, "work-unbound-turn"),
+            desktop(.unboundPatch, "work-unbound-patch"),
+            desktop(.unboundChanges, "work-unbound-changes"),
+        ]
         static let companion: [Surface] = [
             desktop(.indexAll, "index-all"),
             desktop(.repoScope, "scope-repository", .narrow),
@@ -285,7 +295,7 @@ struct OffscreenSnapshotHarnessTests {
             desktop(.staleShell, "stale-shell"),
             desktop(.endedShell, "ended-shell"),
             desktop(.staleChanges, "stale-changes")
-        ] + reviewPages
+        ] + reviewPages + turnSnapshots
         static let cards: [Surface] = [
             (Scene.checkpoint, "checkpoint"), (.pageCard, "page-card"),
             (.pinnedDiff, "pinned-diff"), (.provenance, "provenance"),
@@ -305,6 +315,8 @@ struct OffscreenSnapshotHarnessTests {
         ] + portfolio + repositories + refusals + cards + companion
         static let all = detailed + [
             workArea,
+            Surface(group: "desktop", name: "complete-children", scene: .completeChildren, viewports: [("sheet", 480, 200)]),
+            Surface(group: "desktop", name: "complete-children-batch", scene: .completeChildrenBatch, viewports: [("sheet", 480, 320)]),
             Surface(group: "desktop", name: "work-notice-refusal", scene: .workNoticeRefusal, viewports: [("narrow", 840, 560)]),
             Surface(group: "desktop", name: "routing-failure", scene: .routingFailure, viewports: [("pane", 440, 380)]),
             Surface(group: "desktop", name: "pane-failures", scene: .paneFailures, viewports: [("pane", 440, 560)]),
@@ -407,11 +419,14 @@ struct OffscreenSnapshotHarnessTests {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         var snapshots = previous
         let reviewPage = Surface.reviewPages.contains { $0.scene == surface.scene }
-        let includePage = reviewPage || surface.stage != nil
+        let showsTurn = Surface.turnSnapshots.contains { $0.scene == surface.scene }
+        let includePage = reviewPage || showsTurn || surface.stage != nil
             || [.overview, .unboundSession, .unboundSessionFile, .unboundSessionBrief, .boundSessionPage,
                 .crossBoundSessionPage, .reviewUnavailable,
                 .sessionFailure, .sessionTerminalFailure, .shellCloseFailure].contains(surface.scene)
-        try await WorkWindowSnapshotFixture.use(includePage: includePage, stage: surface.stage) { fixture in
+        let turn = showsTurn ? try Fixtures.reconnectTurn() : nil
+        try await WorkWindowSnapshotFixture.use(includePage: includePage, stage: surface.stage,
+                                                turnDiffs: turn.map { [$0.interval] } ?? []) { fixture in
             if let checkout = surface.checkout {
                 try await fixture.seedCheckouts(local: checkout.local, peer: checkout.peer, foundAt: checkout.foundAt)
             }
@@ -428,14 +443,24 @@ struct OffscreenSnapshotHarnessTests {
                 fixture.page?.navigate(to: .init(place: .portfolio))
             case .changes, .queuedTUI, .queuedCheckpointTUI:
                 try await fixture.seedNotes(surface.scene)
-            case .workNoticeRefusal:
+            case .completeChildren, .completeChildrenBatch, .workNoticeRefusal:
                 let window = try #require(fixture.page)
-                let transport = try #require(window.store.transport as? WorkFixtureTransport)
-                let id = try #require(window.store.projection.workID(for: window.canvas))
-                await transport.handleTriageWrites { _, work in
-                    throw RegistryQueryError("\(work.rawValue) has open children; pass --children rehome or --children abandon")
+                let tree = window.store.projection
+                let task = try #require(tree.workID(for: window.canvas))
+                if surface.scene == .completeChildrenBatch {
+                    let connections = try #require(tree.scopeParent(of: task))
+                    let history = try #require(tree.catalog.first { $0.work.shortName == "run-history" }?.id)
+                    await window.triage(.complete, works: [connections, history])
+                } else {
+                    await window.triage(.complete, works: [task])
                 }
-                await window.triage(.complete, works: [id])
+                if surface.scene == .workNoticeRefusal {
+                    let transport = try #require(window.store.transport as? WorkFixtureTransport)
+                    await transport.handleTriageWrites { _, _ in
+                        throw RegistryQueryError("LOO-14 is still running; stop with `lf work interrupt LOO-14` or use --children rehome:\n  LOO-14 is running: retry the handshake")
+                    }
+                    await window.answer(try #require(window.completing), with: .abandon)
+                }
             case .shellCloseFailure:
                 let window = try #require(fixture.page)
                 let transport = try #require(window.store.transport as? WorkFixtureTransport)
@@ -448,7 +473,8 @@ struct OffscreenSnapshotHarnessTests {
                 let window = try #require(fixture.page)
                 let repository = try #require(window.store.projection.catalog.first { $0.work.isRepository })
                 window.navigate(to: .init(place: .work(repository.id), target: .brief))
-            case .unboundSession, .unboundSessionFile, .unboundSessionBrief, .boundSessionPage, .crossBoundSessionPage:
+            case .unboundSession, .unboundSessionFile, .unboundSessionBrief, .boundSessionPage, .crossBoundSessionPage,
+                 .unboundTurn, .unboundPatch, .unboundChanges:
                 let window = try #require(fixture.page)
                 let transport = try #require(window.store.transport as? WorkFixtureTransport)
                 let session = try #require(window.store.projection.unboundSessions.first)
@@ -468,7 +494,7 @@ struct OffscreenSnapshotHarnessTests {
                     try await awaitWorkChange { window.store.projection.workID(for: place) == sessionWork }
                 }
                 let target: ViewAddress.Target = switch surface.scene {
-                case .unboundSessionBrief: .brief
+                case .unboundSessionBrief, .unboundTurn, .unboundPatch, .unboundChanges: .brief
                 case .unboundSessionFile: .file(machineId: session.machine, workspace: checkout.value.id,
                                                 path: CompanionFixture.path, line: 3, revision: nil)
                 default: .files
@@ -539,7 +565,12 @@ struct OffscreenSnapshotHarnessTests {
                 }
                 for theme in themes {
                     let bitmap: NSBitmapImageRep
-                    if surface.scene == .sessionTerminalFailure {
+                    if surface.scene == .completeChildren || surface.scene == .completeChildrenBatch {
+                        let window = try #require(fixture.page)
+                        let sheet = CompleteChildrenSheet(window: window, question: try #require(window.completing))
+                        bitmap = try await renderMounted(sheet, press: nil, visible: sheet.question.moveButtonTitle,
+                                                         size: size, theme: theme, density: density, alsoVisible: "Abandon Children")
+                    } else if surface.scene == .sessionTerminalFailure {
                         let window = try #require(fixture.page)
                         let transport = try #require(window.store.transport as? WorkFixtureTransport)
                         let message = "relay: dial tcp: refused"
@@ -586,6 +617,28 @@ struct OffscreenSnapshotHarnessTests {
                             press: nil, visible: "api, north/api", size: size, theme: theme, density: density,
                             alsoVisible: "api, south/api")
                         workWindow.switcher.cancel()
+                    } else if let turn {
+                        let window = try #require(fixture.page)
+                        await fixture.seedTranscripts(in: window, transcript: turn.transcript)
+                        let summary = ChatTurnDiffCard.summary(turn.interval)
+                        bitmap = try await renderMounted(WorkWindowView(window: window), press: nil,
+                            visible: summary, size: size, theme: theme, density: density, capture: { host in
+                                if surface.scene != .unboundTurn {
+                                    // The same chat can still be expanded from the previous theme.
+                                    if host.axElement("Open in Changes") == nil { try await host.pressAX(summary) }
+                                    try await host.waitForAX(CompanionFixture.path)
+                                }
+                                if surface.scene == .unboundChanges {
+                                    try await host.pressAX("Open in Changes")
+                                    try await host.waitForAX("Workspace changes")
+                                    try await eventually("Companion has loaded the pinned patch") {
+                                        host.window?.layoutIfNeeded()
+                                        return host.axElement("Whole file")?.value(forKey: "accessibilityEnabled") as? Bool == true
+                                    }
+                                    try await host.waitForAX(CompanionFixture.signature)
+                                }
+                                return try OffscreenSnapshot.bitmap(of: host)
+                            })
                     } else if [.unboundSessionBrief, .boundSessionPage, .crossBoundSessionPage].contains(surface.scene) {
                         let window = try #require(fixture.page)
                         await fixture.seedTranscripts(in: window, transcript: CompanionFixture.pageTranscript)
@@ -1145,6 +1198,22 @@ struct OffscreenSnapshotHarnessTests {
                                   checkout: nil, personal: model)
         }
 
+        static func reconnectTurn() throws -> (transcript: ChatTranscript, interval: SessionTurnDiff) {
+            let chat = WorkflowStage.fresh.transcript
+            let turn = try #require(chat.turns.last)
+            let interval = try turnDiff(for: #require(turn.key))
+            return (ChatTranscript(source: .read, session: chat.session, turns: [turn]), interval)
+        }
+
+        private static func turnDiff(for request: ChatItemKey) throws -> SessionTurnDiff {
+            let key = try JSONSerialization.jsonObject(with: JSONEncoder().encode(request))
+            let intervalData = try JSONSerialization.data(withJSONObject: [
+                "before_oid": "before", "after_oid": "after", "recorded_at": 1796507000,
+                "files": 1, "added": 2, "removed": 1, "missed_reason": NSNull(), "turn": key,
+            ])
+            return try JSONDecoder().decode(SessionTurnDiff.self, from: intervalData)
+        }
+
         static func card(for scene: Scene) async throws -> CardFixture? {
             let comments = ReviewComments()
             let model = SessionChatModel(review: comments)
@@ -1155,7 +1224,7 @@ struct OffscreenSnapshotHarnessTests {
             }
             let request = item(0, .request(from: .person, body: ChatText("Review the waiting status on the Task row.")))
             func make(_ items: [ChatItem], checkpoint: Checkpoint? = nil, provenance: TranscriptTurnProvenance? = nil,
-                      page: WorkspaceFileSnapshot? = nil, interval: SessionTurnDiff? = nil, patch: TaskDiffSnapshot? = nil,
+                      page: WorkspaceFileSnapshot? = nil, interval: SessionTurnDiff? = nil, patch: WorkspaceDiffSnapshot? = nil,
                       press: String? = nil, visible: String, alsoVisible: String? = nil) -> CardFixture {
                 let turn = ChatTurn(key: request.key, conversation: conversation, state: .ended,
                                     items: items, provenance: provenance)
@@ -1263,17 +1332,9 @@ struct OffscreenSnapshotHarnessTests {
                     +let color = palette.textSecondary
                      Text(subtitle)
                     """
-                let patchData = try JSONSerialization.data(withJSONObject: [
-                    "base_commit": "before", "head_commit": "after", "identifier": "LOO-1",
-                    "work_id": "00000000-0000-4000-8000-000000000004", "path": path, "patch": rawPatch, "binary": false, "truncated": false,
-                ])
-                let patch = try decoder.decode(TaskDiffSnapshot.self, from: patchData)
-                let key = try JSONSerialization.jsonObject(with: JSONEncoder().encode(request.key))
-                let intervalData = try JSONSerialization.data(withJSONObject: [
-                    "before_oid": "before", "after_oid": "after", "recorded_at": 1796507000,
-                    "files": 1, "added": 2, "removed": 1, "missed_reason": NSNull(), "turn": key,
-                ])
-                let interval = try decoder.decode(SessionTurnDiff.self, from: intervalData)
+                let patch = WorkspaceDiffSnapshot(baseCommit: "before", headCommit: "after", path: path,
+                                                  patch: rawPatch, binary: false, truncated: false)
+                let interval = try turnDiff(for: request.key)
                 let file = try #require(ReviewDiff.parse(rawPatch).files.first)
                 comments.select(path: path, side: .old, revision: "before", line: 24, extend: false)
                 comments.draft = "Show the waiting reason here."
@@ -1419,14 +1480,16 @@ final class WorkWindowSnapshotFixture {
     private(set) var page: WorkWindow?
     private(set) var repositories: RepositoriesStore?
     private let stage: WorkflowStage?
+    private let query: RegistryQuery
 
-    private init(stage: WorkflowStage?) { self.stage = stage }
-
-    private lazy var query = CompanionFixture.query(stage: stage, subscribeRead: { _ in
-        // A mounted snapshot keeps its seeded transcript while the fixture feed stays open.
-        let (lines, continuation) = AsyncThrowingStream<ServerSubscriptionUpdate, any Error>.makeStream()
-        return ServerWatch(updates: lines, checkpoint: { _ in }, cancel: { continuation.finish() })
-    })
+    private init(stage: WorkflowStage?, turnDiffs: [SessionTurnDiff]) {
+        self.stage = stage
+        query = CompanionFixture.query(stage: stage, turnDiffs: turnDiffs, subscribeRead: { _ in
+            // A mounted snapshot keeps its seeded transcript while the fixture feed stays open.
+            let (lines, continuation) = AsyncThrowingStream<ServerSubscriptionUpdate, any Error>.makeStream()
+            return ServerWatch(updates: lines, checkpoint: { _ in }, cancel: { continuation.finish() })
+        })
+    }
 
     fileprivate func refusedAction(_ scene: OffscreenSnapshotHarnessTests.Scene) throws -> (view: AnyView, visible: String)? {
         let paths: [String]
@@ -1678,7 +1741,8 @@ final class WorkWindowSnapshotFixture {
         let work = try #require(projection.workID(for: window.canvas))
         let deck = window.deck
         let comments = deck.transcripts.reviewQueues[work]
-        let snapshot = try await deck.query.workDiff(work: work, path: CompanionFixture.path)
+        let files = try #require(projection.checkouts(for: window.canvas).first)
+        let snapshot = try await deck.query.workspaceDiff(files, path: CompanionFixture.path)
         let patch = CompanionPatch(snapshot)
         let file = try #require(patch.file)
         comments.selection = ReviewSelection(path: file.path, side: .new, revision: patch.after, first: 4, last: 5)
@@ -1754,8 +1818,9 @@ final class WorkWindowSnapshotFixture {
 
     static func use(includePage: Bool = true,
                     lowDisk: Bool = false, workListFailure: String? = nil,
-                    stage: WorkflowStage? = nil, _ body: (WorkWindowSnapshotFixture) async throws -> Void) async throws {
-        let fixture = Self(stage: stage)
+                    stage: WorkflowStage? = nil, turnDiffs: [SessionTurnDiff] = [],
+                    _ body: (WorkWindowSnapshotFixture) async throws -> Void) async throws {
+        let fixture = Self(stage: stage, turnDiffs: turnDiffs)
         do {
             if includePage { try await fixture.seed(lowDisk: lowDisk, workListFailure: workListFailure) }
             try await body(fixture)

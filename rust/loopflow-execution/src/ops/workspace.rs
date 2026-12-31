@@ -59,12 +59,12 @@ fn open_live(id: &WorkspaceId) -> anyhow::Result<(SqliteStore, WorkspaceRecord)>
     .into())
 }
 
-/// All live managed Workspaces on this Machine. No Git or GitHub reads.
-pub fn list() -> anyhow::Result<WorkspaceList> {
+/// Live managed Workspaces on this Machine, optionally scoped to one Work. No Git or GitHub reads.
+pub fn list(work: Option<&WorkId>) -> anyhow::Result<WorkspaceList> {
     let path = crate::store::database_path_from_env()?;
     let workspaces = if path.try_exists()? {
         crate::store::opening::open_read_only_validated(&path)?
-            .live_workspace_facts()?
+            .live_workspace_facts(work)?
             .into_iter()
             .map(project)
             .collect::<anyhow::Result<_>>()?

@@ -69,7 +69,7 @@ public struct ViewAddress: Codable, Hashable, Sendable {
     public enum Target: Codable, Hashable, Sendable {
         case brief
         case workflow(machineId: String? = nil)
-        case changes(machineId: String? = nil, turn: Turn? = nil)
+        case changes(checkout: WorkspaceAddress? = nil, turn: Turn? = nil)
         case review
         case landed(work: WorkId)
         case retainedPage(machineId: String, work: WorkId, path: String)
@@ -85,7 +85,7 @@ public struct ViewAddress: Codable, Hashable, Sendable {
         private enum Key: String, CodingKey {
             case brief, workflow, changes, pages, review, landed, retainedPage, page, files, file
         }
-        private enum Field: String, CodingKey { case work, machineId, workspace, path, fragment, turn, line, revision }
+        private enum Field: String, CodingKey { case work, machineId, workspace, path, fragment, checkout, turn, line, revision }
 
         public init(from decoder: Decoder) throws {
             let fields = try decoder.container(keyedBy: Key.self)
@@ -104,7 +104,7 @@ public struct ViewAddress: Codable, Hashable, Sendable {
             case .landed: self = .landed(work: try payload.decode(WorkId.self, forKey: .work))
             case .workflow: self = .workflow(machineId: try payload.decodeIfPresent(String.self, forKey: .machineId))
             case .changes:
-                self = try .changes(machineId: payload.decodeIfPresent(String.self, forKey: .machineId),
+                self = try .changes(checkout: payload.decodeIfPresent(WorkspaceAddress.self, forKey: .checkout),
                                     turn: payload.decodeIfPresent(Turn.self, forKey: .turn))
             case .page:
                 self = try .page(machineId: payload.decode(String.self, forKey: .machineId),

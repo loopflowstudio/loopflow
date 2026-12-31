@@ -18,8 +18,8 @@ A server [held for verification](#hold-a-machine-for-store-verification) can
 report `ready`. Run `lf machine doctor` to check for a `verification-hold` warning.
 
 Update Loopflow Desktop, Loopflow Mobile, the CLI, and all connected Machine
-servers together. Protocol revision 65 requires an exact match
-(`x-revision: 65`, `x-min-revision: 65`). Older clients receive `incompatible`.
+servers together. Protocol revision 66 requires an exact match
+(`x-revision: 66`, `x-min-revision: 66`). Older clients receive `incompatible`.
 
 Run `lf server describe --json` to see the request and response schemas.
 Each operation lists its permitted callers (`x-callers`), visibility
@@ -242,8 +242,6 @@ $ lf run run_00000000000000000000000000000015@1 --json
 
 $ lf work diff LOO-12 src/retry.rs --json
 {
-  "work_id": "task_00000000000040008000000000000012",
-  "identifier": "LOO-12",
   "base_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
   "head_commit": null,
   "path": "src/retry.rs",
@@ -294,10 +292,10 @@ before touching storage:
 | `work.create` | Takes `creation_id` and `follows` in the body. Send `null` for ordinary Work or `{ work_id, kind }` to link the new Work to landed Work in the same repository (synced across Machines through the hub). The kind is `follow_up` or `revert`. Returns `task`, `graph`, `session_id`, `milestone`, `session`, `parent`, `worktree`, `branch`, and `launch_error`. Every field on the answer and its Tasks must be present, including nulls. Checks the [checkout](#missing-or-removed-checkout) before filing. See [creation recovery](#recover-a-submitted-creation). |
 | `work.{update,complete,abandon,reopen,claim,unassign,move}` | ID-only Work planning mutations. `work.move` takes `{ work_id, machine }`. |
 | `work.link.{ls,add,rm,sync,resolve}` | Lists, attaches, removes, and syncs external tracker links on a `work_id`, or resolves a `loopflow://` address (`work.link.resolve`) through the same Rust resolver as `lf open --link --json` (including `?path=<file>&line=<n>`). Every [link target](../tests/fixtures/dto/work_links.json) field must be present, including nulls. `repo_id` and `task_id` each hold a `WorkId` or `null`. |
-| `work.changes` | `lf work diff <ID> --files --json` lists changed files, commits, and scratch paths for `{ work_id, base, head, machine }`. Each file includes `old_path` or an explicit `null`. |
-| `work.diff` | `lf work diff <ID> [path] --json` returns the patch. Both diff commands report `work_id`, `identifier`, `base_commit`, and `head_commit`. For patches, `head_commit` and `path` can be `null`. |
 | `work.proof` | Takes `{ work_id, machine }` and returns up to 64 recent verification receipts across up to 24 Sessions (at most 500 tool items or 16 transcript pages per Session), with `outcome` (`passed`, `failed`, `running`, or `unknown`), `stale_after_edits`, and `truncated`. |
 | `workspace.*` | `workspace.ls` lists Workspaces for `{ work_id, machine }`. `workspace.{commit,sync}` commit and sync branch changes. `workspace.shell.{start,attach,close}` manage shells by `(workspace_id, shell_id)`. |
+| `workspace.changes` | Lists changed files, commits, and scratch paths for `{ workspace_id, base, head, machine }`. See [Reading Workspace diffs](#reading-workspace-diffs). |
+| `workspace.diff` | Returns a patch for `{ workspace_id, path, base, draft, head, machine }`. See [Reading Workspace diffs](#reading-workspace-diffs). |
 | `workspace.files.{ls,find,grep,symbols,watch}`, `workspace.file.{read,save}` | The hosting Machine resolves `workspace_id` to its live checkout, bound or unbound. Use `max_bytes` to cap reads and the returned `revision` to save edits. See [Saving Workspace files](#saving-workspace-files). |
 | `workspace.files.find` | Returns `WorkspaceFileInventory` (`{ paths, truncated }`). Search includes ignored files under `.lf/scratch/`. Use `work.review` for compiled pages and `workspace.files.watch` for change stamps in `scratch_files`. |
 | `workspace.files.watch` | Subscribes to file and scratch changes for `{ workspace_id, machine }`, returning `WorkspaceFilesRevision`. Keeps the subscription open across filesystem watch refusals and absent checkouts. See [Watching Workspace files](#watching-workspace-files). |
@@ -733,7 +731,10 @@ open it by ID. Wave and Repository Work return `null` for this field.
 
 Every `SessionStatus` includes `workspace_id` (`WorkspaceId | null`) in
 `machine.state`, `machines.state`, `work.show`, `work.attend`, and `work.auto`.
-In `session.show`, read `status.workspace_id`.
+In `session.show`, read `status.workspace_id`. In `session.ls`, each non-null
+`workspace` includes the same ID as `workspace.id`. Pair it with
+`workspace.machine_id` for diff reads. A display path alone can refer to a Git
+checkout outside all live Workspaces, in which case `workspace.id` is `null`.
 
 The closest live Workspace containing the Session’s normalized working
 directory wins, including an exact match. An unregistered nested Git
@@ -1017,6 +1018,45 @@ After an exchange, `recovery.directory` holds `receipt.json`, `draft`, and
 `recovery.changed` means the server could not verify that the displaced file
 matched the expected revision. Both can be true if a concurrent edit landed
 just before the exchange.
+
+### Reading Workspace diffs
+
+`workspace.changes` and `workspace.diff` serve any live Workspace on its
+hosting Machine, whether bound to Work or unbound. Both `base` and `head`
+accept `"parent"` (the Workspace’s `base_commit`), `"head"` (`HEAD`), or a
+40-hex commit SHA. Set `head: null` to include staged, unstaged, and untracked
+changes. To compare one turn’s snapshots, pass `before_oid` as `base` and
+`after_oid` as `head` from the same `session.turn_diffs` entry.
+
+```json
+{"type":"request","id":"wd-1","idempotency_key":null,"operation":{"kind":"workspace.diff","workspace_id":"ws_00000000000000000000000000000001","machine":null,"path":null,"base":"1111111111111111111111111111111111111111","draft":null,"head":"2222222222222222222222222222222222222222"}}
+```
+
+```json
+{
+  "base_commit": "1111111111111111111111111111111111111111",
+  "head_commit": "2222222222222222222222222222222222222222",
+  "path": null,
+  "patch": "diff --git a/src/retry.rs b/src/retry.rs\n@@ -1 +1 @@\n-const CAP_SECS: u64 = 120;\n+const CAP_SECS: u64 = 60;\n",
+  "binary": false,
+  "truncated": false
+}
+```
+
+`WorkspaceChangesSnapshot` and `WorkspaceDiffSnapshot` omit `work_id` and
+`identifier`. Every key is required, including explicit `null` values for
+`files[].old_path` and `files[].lines` in `workspace.changes`, and
+`head_commit` and `path` in `workspace.diff`.
+
+- An unknown or ended Workspace returns `not_found` with `data.workspace_id`.
+- Setting `draft` requires a file `path` and `head: null`. The server compares
+  the unsaved text to the base without touching the worktree or index.
+- The server rejects drafts over 1 MB. It returns the first 1 MB of longer
+  patches with `truncated: true`.
+
+`lf work diff <ID> [path] --json` resolves the Work’s live Workspace on its
+owning Machine with `workspace.ls`, then calls `workspace.diff`. With
+`--files`, it calls `workspace.changes` instead.
 
 ### Repositories and usage
 

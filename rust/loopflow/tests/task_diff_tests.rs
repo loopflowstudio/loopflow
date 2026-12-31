@@ -97,7 +97,7 @@ fn diff_displays_the_task_comparison_through_git_tools_or_a_pipe() {
 }
 
 #[test]
-fn diff_files_preserves_comparison_identity_and_draft_editing() {
+fn diff_files_and_drafts_compare_the_same_checkout_without_work_identity() {
     let home = tempfile::tempdir().unwrap();
     let _env = EnvGuard::with_lf_home(&[], home.path());
     let repo = TestRepo::new();
@@ -167,9 +167,13 @@ fn diff_files_preserves_comparison_identity_and_draft_editing() {
         None,
     );
     for snapshot in [&files, &patch] {
-        assert_eq!(snapshot["work_id"], task.task.id.as_str());
-        assert_eq!(snapshot["identifier"], "INF-123");
-        for key in ["task_id", "issue_identifier", "recovery_directory"] {
+        for key in [
+            "work_id",
+            "identifier",
+            "task_id",
+            "issue_identifier",
+            "recovery_directory",
+        ] {
             assert!(snapshot.get(key).is_none(), "{key}");
         }
     }
@@ -178,8 +182,9 @@ fn diff_files_preserves_comparison_identity_and_draft_editing() {
         .as_str()
         .unwrap()
         .contains("rename from original.txt"));
-    let record = loopflow_execution::ops::task::file_store()
-        .unwrap()
+    let record = task
+        .store
+        .sqlite
         .workspace_at(&repo.path().canonicalize().unwrap())
         .unwrap()
         .unwrap();
@@ -232,6 +237,31 @@ fn workspace_files_keep_the_selected_checkout_through_binding_and_retirement() {
         .reserve_workspace(&repo_id, other.path(), "other", &base, "other", None)
         .unwrap();
     let id = &record.id;
+    let changes = || {
+        Read::WorkspaceChanges {
+            workspace_id: id.clone(),
+            machine: None,
+            base: "parent".into(),
+            head: None,
+        }
+        .read()
+    };
+    let diff = || {
+        Read::WorkspaceDiff {
+            workspace_id: id.clone(),
+            machine: None,
+            base: "parent".into(),
+            head: None,
+            path: Some("selected.rs".into()),
+            draft: None,
+        }
+        .read()
+    };
+    assert_eq!(changes().unwrap()["base_commit"], base);
+    assert!(diff().unwrap()["patch"]
+        .as_str()
+        .unwrap()
+        .contains("+fn selected() { changed() }"));
     let listing = || {
         Read::WorkspaceFiles {
             workspace_id: id.clone(),
@@ -307,6 +337,11 @@ fn workspace_files_keep_the_selected_checkout_through_binding_and_retirement() {
     )
     .unwrap();
     assert_eq!(read(None).unwrap()["content"], "fn saved() {}\n");
+    assert_eq!(changes().unwrap()["base_commit"], base);
+    assert!(diff().unwrap()["patch"]
+        .as_str()
+        .unwrap()
+        .contains("+fn saved() {}"));
     assert_eq!(revision(&mut watch), initial);
     other.create_file("selected.rs", "fn edited() {}\n");
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
@@ -332,9 +367,37 @@ fn workspace_files_keep_the_selected_checkout_through_binding_and_retirement() {
     assert!(ended.checkout.is_none() && ended.revision.is_none() && ended.scratch_files.is_empty());
     for error in [
         WorkspaceFilesWatch::open(id.clone(), || {}).unwrap_err(),
+        changes().unwrap_err(),
+        diff().unwrap_err(),
         listing().unwrap_err(),
         read(None).unwrap_err(),
     ] {
         assert_eq!(error.downcast::<Error>().unwrap().code, ErrorCode::NotFound);
     }
+}
+
+#[test]
+fn work_diff_reports_an_unstarted_work_when_its_workspace_has_ended() {
+    use loopflow_execution::engine::{Error, ErrorCode};
+    let home = tempfile::tempdir().unwrap();
+    let _env = EnvGuard::with_lf_home(&[], home.path());
+    let repo = TestRepo::new();
+    let task =
+        support::register_task_without_pr(home.path(), repo.path(), "main", &repo.head_sha());
+    rusqlite::Connection::open(&task.database)
+        .unwrap()
+        .execute(
+            "UPDATE workspaces SET ended_at=unixepoch() WHERE work_id=?1",
+            [task.task.id.as_str()],
+        )
+        .unwrap();
+    let error = loopflow::lf::commands::task_diff::list("INF-123", "parent", None, true)
+        .unwrap_err()
+        .downcast::<Error>()
+        .unwrap();
+    assert_eq!(error.code, ErrorCode::NotFound);
+    assert_eq!(
+        error.data.unwrap(),
+        serde_json::json!({"reason":"not_started", "task_id":task.task.id})
+    );
 }

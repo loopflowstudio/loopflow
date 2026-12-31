@@ -34,7 +34,7 @@ nc -U ~/.lf/machine.sock
 ## Operation catalog & authority
 
 `catalog.rs` has one row per operation kind. `lf server describe --json`
-publishes revision 65 and each row's `x-effect`, `x-subscribable`, `x-callers`,
+publishes revision 66 and each row's `x-effect`, `x-subscribable`, `x-callers`,
 `x-audience`, `x-replay`, and `x-runs`. Schema tests check the routing fields
 against each wire type.
 
@@ -75,11 +75,10 @@ non-ID strings with `invalid` at decode). `RepositoryId` fields (`repository` on
 `memory.*`, `repositories.set` `relocate`, `repo.checkout`, `plan.tracker`,
 `rental.place`, and peer frames; `id` on `repo.path`) strictly require
 `repo_<uuid>` and likewise reject malformed strings with `invalid` at decode.
-The server resolves the checkout
-directory. Both `work.changes`
-and `work.diff` return `work_id` (`WorkId`) and `identifier`. Clients must
-accept explicit nulls and reject missing keys for `files[].old_path` and
-`files[].lines` in `work.changes`, and `head_commit` and `path` in `work.diff`.
+
+[`workspace.changes` and `workspace.diff`](../../../../docs/server.md#reading-workspace-diffs)
+run on the Machine hosting `workspace_id`. Both accept unbound Workspaces.
+
 `work.create` returns `CreationAnswer<CreationTask>`. If `run: true` filed
 the Task but conversation launch failed, `launch_error` explains why so the
 client can reopen the saved Work without filing twice.

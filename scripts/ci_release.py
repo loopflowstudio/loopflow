@@ -19,6 +19,7 @@ from datetime import datetime
 from pathlib import Path
 
 import boto3
+import check_migrations
 from bundle_version import bundle_version
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 
@@ -180,6 +181,7 @@ def plan_release(
         ["git", "merge-base", "--is-ancestor", commit, "origin/main"], cwd=ROOT, check=False
     ).returncode:
         raise ValueError(f"{commit} is not an ancestor of origin/main")
+    check_migrations.check_package_order_at(commit, root=ROOT)
     if not candidate:
         _check_new_final(final_tag, releases if promote else _releases())
         _read_release_notes(final_tag)

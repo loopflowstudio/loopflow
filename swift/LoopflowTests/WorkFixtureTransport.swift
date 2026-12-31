@@ -38,7 +38,7 @@ actor WorkFixtureTransport: WorkTransport {
     private var feeds: [UUID: AsyncThrowingStream<Reading<FleetState>, any Error>.Continuation] = [:]
     private var attendWrite: (@Sendable (WorkId, Bool, String) async throws -> AttendReceipt)?
     private var triageWrite: (@Sendable (String, WorkId) async throws -> Void)?
-    private(set) var triageWrites: [(action: String, work: WorkId)] = []
+    private(set) var triageWrites: [(action: String, work: WorkId, children: TaskChildPolicy?)] = []
     private(set) var sessionFeedOpens: [WorkTreeProjection.SessionAddress: Int] = [:]
     private var sessionFeeds: [String: [String: [UUID: AsyncThrowingStream<Session, any Error>.Continuation]]] = [:]
     private(set) var closedShells: [String] = []
@@ -359,8 +359,8 @@ actor WorkFixtureTransport: WorkTransport {
 
     func pauseWork(_ work: WorkId, run: RunId) async throws { try await recordTriage("pause", work) }
 
-    func completeWork(_ work: WorkId) async throws -> Revisions? {
-        try await recordTriage("complete", work)
+    func completeWork(_ work: WorkId, children: TaskChildPolicy?) async throws -> Revisions? {
+        try await recordTriage("complete", work, children: children)
         return try setWorkEnded(work, ended: true)
     }
 
@@ -369,22 +369,34 @@ actor WorkFixtureTransport: WorkTransport {
         return try setWorkEnded(work, ended: false)
     }
 
+    func moveWork(_ work: WorkId, to parent: WorkId) throws {
+        guard let node = works[work] else { throw FixtureError.missingWork }
+        var fields = try Self.fields(node)
+        fields["parent_id"] = parent.rawValue
+        works[work] = try Self.decode(fields) as Work
+        publishWorkList()
+    }
+
     @discardableResult
     func setWorkEnded(_ work: WorkId, ended: Bool) throws -> Revisions {
         guard let node = works[work] else { throw FixtureError.missingWork }
         var fields = try Self.fields(node)
         fields["ended"] = ended ? ["at": 1_796_000_000, "reason": "completed"] as [String: Any] : NSNull()
         works[work] = try Self.decode(fields) as Work
+        publishWorkList()
+        return workRevisions
+    }
+
+    private func publishWorkList() {
         workRevisions.domains["planning", default: 0] += 1
         for feed in workFeeds.values {
             feed.stream.yield(.available(workList(includeEnded: feed.includeEnded)))
         }
-        return workRevisions
     }
 
-    private func recordTriage(_ action: String, _ work: WorkId) async throws {
+    private func recordTriage(_ action: String, _ work: WorkId, children: TaskChildPolicy? = nil) async throws {
         try await triageWrite?(action, work)
-        triageWrites.append((action, work))
+        triageWrites.append((action, work, children))
     }
 
     func attendWork(_ work: WorkId, attended: Bool, requestID: String) async throws -> AttendReceipt {

@@ -9356,17 +9356,8 @@ fn protocol_v2_gateway_runs_work_by_id() {
     }));
     assert!(finished["items"].is_array(), "{finished}");
 
-    // Checkout reads follow the Work to the Machine that runs it.
+    // Proof reads follow the Work to the Machine that runs it.
     for machine in [None, Some(mini_id.clone())] {
-        let diff = phone.request(Operation::Read(Read::WorkDiff {
-            work_id: work.clone(),
-            path: None,
-            base: "parent".into(),
-            draft: None,
-            head: None,
-            machine: machine.clone(),
-        }));
-        assert!(diff.get("patch").is_some(), "{diff}");
         let proof = phone.request(Operation::Read(Read::WorkProof {
             work_id: work.clone(),
             machine,
@@ -9388,6 +9379,15 @@ fn protocol_v2_gateway_runs_work_by_id() {
     )
     .unwrap();
     let there = Some(mini_id.clone());
+    let diff = phone.request(Operation::Read(Read::WorkspaceDiff {
+        workspace_id: workspace.clone(),
+        path: None,
+        base: "parent".into(),
+        draft: None,
+        head: None,
+        machine: there.clone(),
+    }));
+    assert!(diff.get("patch").is_some(), "{diff}");
     let saved_to = phone.request(Operation::Read(Read::WorkspaceFiles {
         workspace_id: workspace.clone(),
         machine: there.clone(),
@@ -10090,9 +10090,9 @@ fn server_routed_task_workspace() {
     );
     assert_eq!(peer_client(), (connection_id, requests + 5));
     let changes = client
-        .request(Read::WorkChanges {
-            work_id: task.clone(),
-            machine: None,
+        .request(Read::WorkspaceChanges {
+            workspace_id: remote_workspace.clone(),
+            machine: Some(mini.id.clone()),
             base: "head".into(),
             head: None,
         })
@@ -10104,9 +10104,9 @@ fn server_routed_task_workspace() {
         .iter()
         .any(|entry| entry["path"] == file));
     let diff = client
-        .request(Read::WorkDiff {
-            work_id: task.clone(),
-            machine: None,
+        .request(Read::WorkspaceDiff {
+            workspace_id: remote_workspace.clone(),
+            machine: Some(mini.id.clone()),
             path: Some(file.into()),
             base: "head".into(),
             head: None,
@@ -10116,12 +10116,29 @@ fn server_routed_task_workspace() {
         .result;
     assert!(diff["patch"].as_str().unwrap().contains("+edited on mini"));
 
+    // Work selectors must follow the move even with a local checkout still present.
+    assert_eq!(
+        fixture.json(&["work", "diff", "WORK-42", file, "--base", "head", "--json"]),
+        diff
+    );
+    assert_eq!(
+        fixture.json(&[
+            "work",
+            "diff",
+            task.as_str(),
+            "--files",
+            "--base",
+            "head",
+            "--json"
+        ]),
+        changes
+    );
     // The draft fits the file limit, but its JSON escapes need an upload ticket.
     let draft = "\"".repeat(loopflow_execution::machine::wire::MAX_MESSAGE / 2);
     let preview = client
-        .request(Read::WorkDiff {
-            work_id: task.clone(),
-            machine: None,
+        .request(Read::WorkspaceDiff {
+            workspace_id: remote_workspace.clone(),
+            machine: Some(mini.id.clone()),
             path: Some(file.into()),
             base: "head".into(),
             head: None,

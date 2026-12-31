@@ -9,6 +9,7 @@ struct WorkWindowView: View {
     @Environment(\.interfaceDensity) private var density
 
     var body: some View {
+        @Bindable var window = window
         WindowScaffold(sidebarVisible: !window.state.sidebarCollapsed, header: WorkTopBarView(window: window)) {
             WorkSidebarHeader(window: window)
         } sidebar: {
@@ -31,6 +32,9 @@ struct WorkWindowView: View {
             }
         }
         .overlay(alignment: .bottom) { NoticeView(center: window.notices) }
+        .sheet(item: $window.completing) { question in
+            CompleteChildrenSheet(window: window, question: question)
+        }
         .focusedSceneValue(\.workWindow, window)
         .onChange(of: window.store.projection.retainedSessions, initial: true) { _, sessions in
             deck.pruneStatuses(keeping: sessions)

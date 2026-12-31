@@ -125,6 +125,8 @@ public struct SessionAction: Codable, Sendable, Hashable {
 }
 
 public struct SessionWorkspace: Codable, Sendable, Hashable {
+    public let id: WorkspaceId?
+    public var address: WorkspaceAddress? { id.map { WorkspaceAddress(workspace: $0, machine: machineId) } }
     public var identity: WorkspaceIdentity { WorkspaceIdentity(machineId: machineId, worktree: worktree) }
     public let machineId: String
     public let worktree: String
@@ -132,7 +134,7 @@ public struct SessionWorkspace: Codable, Sendable, Hashable {
     public let unavailable: String?
 
     enum CodingKeys: String, CodingKey {
-        case worktree, unavailable
+        case id, worktree, unavailable
         case machineId = "machine_id"
         case taskId = "task_id"
     }
@@ -141,6 +143,7 @@ public struct SessionWorkspace: Codable, Sendable, Hashable {
 extension SessionWorkspace {
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try values.decode(WorkspaceId?.self, forKey: .id)
         machineId = StructuredIdentity.prefixed(try values.decode(String.self, forKey: .machineId), "home_")
         worktree = try values.decode(String.self, forKey: .worktree)
         taskId = try values.decode(WorkId?.self, forKey: .taskId)
@@ -149,6 +152,7 @@ extension SessionWorkspace {
 
     public func encode(to encoder: Encoder) throws {
         var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(id, forKey: .id)
         try values.encode(machineId, forKey: .machineId)
         try values.encode(worktree, forKey: .worktree)
         try values.encode(taskId, forKey: .taskId)

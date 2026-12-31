@@ -802,7 +802,15 @@ fn research_checkout_restores_and_reads_files_without_a_pull_request() {
         .unwrap();
     assert!(result.success());
     fs::write(worktree.join("draft.md"), "Keep this draft.\n").unwrap();
-    let changes = loopflow_execution::ops::task::task_changes("INF-124", "parent", None).unwrap();
+    let record = parent
+        .store
+        .sqlite
+        .live_task_workspace(&research.id, &research.repository_id)
+        .unwrap()
+        .unwrap();
+    let changes =
+        loopflow_execution::ops::workspace::files::workspace_changes(&record, "parent", None)
+            .unwrap();
     assert!(changes
         .files
         .iter()

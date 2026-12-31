@@ -50,6 +50,7 @@ MIGRATION_DIRECTORIES = (
     Path("rust/loopflow/src/store/migrations"),
     Path("rust/loopflow-storage/src/migrations"),
 )
+PACKAGE_ORDER = Path("rust/loopflow-storage/migration-order.txt")
 RELEASED = re.compile(r"^\d+\.\d+\.(?:\d+\.)?\d{3}_[a-z0-9_]+\.sql$")
 SLUG = re.compile(r"^([a-z][a-z0-9_]*)\.sql$")
 DRAFT_MARKER = re.compile(r"^--[ \t]*draft:[ \t]*([a-z][a-z0-9_]*)[ \t]*$", re.MULTILINE)
@@ -130,15 +131,7 @@ def _fail(message: str) -> None:
     raise SystemExit(1)
 
 
-def _migrations_at(ref: str) -> dict[str, bytes] | None:
-    """Every migration file on `ref`, by file name; None when `ref` is unknown."""
-    exists = subprocess.run(
-        ["git", "rev-parse", "--verify", "--quiet", ref],
-        cwd=REPO_ROOT,
-        capture_output=True,
-    )
-    if exists.returncode != 0:
-        return None
+def _migration_paths(root: Path, ref: str) -> list[str]:
     listed = subprocess.run(
         [
             "git",
@@ -148,15 +141,27 @@ def _migrations_at(ref: str) -> dict[str, bytes] | None:
             "--",
             *(f"{directory}/" for directory in MIGRATION_DIRECTORIES),
         ],
-        cwd=REPO_ROOT,
+        cwd=root,
         capture_output=True,
         text=True,
         check=True,
     )
+    return [line for line in listed.stdout.splitlines() if line.endswith(".sql")]
+
+
+def _has_ref(root: Path, ref: str) -> bool:
+    result = subprocess.run(
+        ["git", "rev-parse", "--verify", "--quiet", ref], cwd=root, capture_output=True
+    )
+    return result.returncode == 0
+
+
+def _migrations_at(ref: str) -> dict[str, bytes] | None:
+    """Every migration file on `ref`, by file name; None when `ref` is unknown."""
+    if not _has_ref(REPO_ROOT, ref):
+        return None
     migrations = {}
-    for relative in listed.stdout.splitlines():
-        if not relative.endswith(".sql"):
-            continue
+    for relative in _migration_paths(REPO_ROOT, ref):
         migrations[Path(relative).name] = subprocess.run(
             ["git", "show", f"{ref}:{relative}"],
             cwd=REPO_ROOT,
@@ -309,53 +314,69 @@ class Schema:
         return members
 
 
+def _first_additions(root: Path, ref: str) -> dict[str, dt.datetime]:
+    if (
+        subprocess.check_output(["git", "rev-parse", "--is-shallow-repository"], cwd=root).strip()
+        == b"true"
+    ):
+        raise ValueError("migration order requires full history — run git fetch --unshallow")
+    listed = subprocess.run(
+        [
+            "git",
+            "log",
+            ref,
+            "--first-parent",
+            "--diff-merges=first-parent",
+            "--no-renames",
+            "--diff-filter=A",
+            "--reverse",
+            "--format=%ct",
+            "--name-only",
+            "--",
+            *(f"{directory}/" for directory in MIGRATION_DIRECTORIES),
+        ],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    added: dict[str, dt.datetime] = {}
+    when = dt.datetime.fromtimestamp(0, dt.timezone.utc)
+    for line in listed.stdout.splitlines():
+        if line.isdigit():
+            when = dt.datetime.fromtimestamp(int(line), dt.timezone.utc)
+        elif Path(line).parent in MIGRATION_DIRECTORIES:  # `drafts/` once held same-named files
+            added.setdefault(Path(line).name, when)
+    return added
+
+
+def _ordered_slugs(
+    names: Iterable[str], added: dict[str, dt.datetime], *, allow_unmerged: bool = False
+) -> list[str]:
+    slugs = {name for name in names if SLUG.match(name)}
+    missing = slugs - added.keys()
+    if missing and not allow_unmerged:
+        raise ValueError(f"missing first-parent migration history for {sorted(missing)}")
+    merged = [name for name in added if name in slugs]
+    return [Path(name).stem for name in merged + sorted(missing)]
+
+
 @dataclass(frozen=True)
 class Catalog:
-    """origin/main's migrations: their bytes, and the time the first-parent commit
-    that added each file landed, which is the order `build.rs` applies slugs in."""
+    """Migration bytes and first-parent additions in merge order."""
 
     files: dict[str, bytes]
     added: dict[str, dt.datetime]
 
     @classmethod
     def of_origin_main(cls, files: dict[str, bytes]) -> Catalog:
-        listed = subprocess.run(
-            [
-                "git",
-                "log",
-                "origin/main",
-                "--first-parent",
-                "--diff-merges=first-parent",
-                "--no-renames",
-                "--diff-filter=A",
-                "--reverse",
-                "--format=%ct",
-                "--name-only",
-                "--",
-                *(f"{directory}/" for directory in MIGRATION_DIRECTORIES),
-            ],
-            cwd=REPO_ROOT,
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-        added: dict[str, dt.datetime] = {}
-        when = dt.datetime.fromtimestamp(0, dt.timezone.utc)
-        for line in listed.stdout.splitlines():
-            if line.isdigit():
-                when = dt.datetime.fromtimestamp(int(line), dt.timezone.utc)
-            elif Path(line).parent in MIGRATION_DIRECTORIES:  # `drafts/` once held same-named files
-                added.setdefault(Path(line).name, when)
-        return cls(files, added)
+        return cls(files, _first_additions(REPO_ROOT, "origin/main"))
 
     def ordered(self) -> list[str]:
         """Every file in the order `build.rs` applies it."""
         released = sorted((name for name in self.files if RELEASED.match(name)), key=_released_key)
-        merged = [name for name in self.added if SLUG.match(name) and name in self.files]
-        stragglers = sorted(
-            name for name in self.files if SLUG.match(name) and name not in self.added
-        )
-        return released + merged + stragglers
+        slugs = _ordered_slugs(self.files, self.added, allow_unmerged=True)
+        return released + [f"{slug}.sql" for slug in slugs]
 
     def file_of(self, migration: str) -> str | None:
         """The file holding `migration`: its slug, or the released batch holding its draft."""
@@ -482,9 +503,8 @@ def _compare(before: Schema, after: Schema) -> tuple[list[str], list[str]]:
     return drops, breaks
 
 
-def _check_staging(local: dict[str, bytes], main: dict[str, bytes], unmerged: list[str]) -> None:
+def _check_staging(local: dict[str, bytes], catalog: Catalog, unmerged: list[str]) -> None:
     """A new slug is additive, or a dated contract that exports what it drops."""
-    catalog = Catalog.of_origin_main(main)
     conn = catalog.replay()
     active = active_leaving_marks(catalog)
     for name in unmerged:
@@ -563,6 +583,35 @@ def _check_contract(
     print(f"{name}: contract of {step} ({age.days} days), exports {exports.group(1)}")
 
 
+REFRESH = "uv run python scripts/check_migrations.py --write-package-order"
+
+
+def _format_order(slugs: list[str]) -> str:
+    return "".join(f"{slug}\n" for slug in slugs)
+
+
+def checkout_package_order(root: Path) -> str:
+    """For installation proofs, count branch migrations as merged by name."""
+    names = (p.name for p in (root / MIGRATION_DIRECTORIES[-1]).glob("*.sql"))
+    added = _first_additions(root, "origin/main") if _has_ref(root, "origin/main") else {}
+    return _format_order(_ordered_slugs(names, added, allow_unmerged=True))
+
+
+def check_package_order_at(commit: str, root: Path) -> None:
+    """Validate the selected release tree independently of the dispatch checkout."""
+    names = [Path(path).name for path in _migration_paths(root, commit)]
+    if not any(SLUG.match(name) for name in names):
+        return
+    expected = _ordered_slugs(names, _first_additions(root, commit))
+    snapshot = subprocess.run(
+        ["git", "show", f"{commit}:{PACKAGE_ORDER}"], cwd=root, capture_output=True, text=True
+    )
+    if snapshot.returncode or snapshot.stdout.splitlines() != expected:
+        raise ValueError(
+            f"{PACKAGE_ORDER} at {commit} must match the complete migration order — run {REFRESH}"
+        )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -579,19 +628,24 @@ def main() -> None:
             _fail(f"{name} reuses the released migration name {slug.group(1)!r}")
     main_migrations = _migrations_at("origin/main")
     unmerged = _check_against_main(local, main_migrations)
-    if main_migrations is not None and unmerged:
-        _check_staging(local, main_migrations, unmerged)
+    if args.write_package_order and (main_migrations is None or unmerged):
+        _fail("package order requires every migration on origin/main")
     _check_runtime_sql()
-    if args.write_package_order:
-        if main_migrations is None or unmerged:
-            _fail("package order requires every migration on origin/main")
-        catalog = Catalog.of_origin_main(local)
-        slugs = [name for name in catalog.ordered() if SLUG.match(name)]
-        if any(name not in catalog.added for name in slugs):
-            _fail("package order requires origin/main's full migration history")
-        (REPO_ROOT / "rust/loopflow-storage/migration-order.txt").write_text(
-            "".join(f"{Path(name).stem}\n" for name in slugs)
-        )
+    if main_migrations is not None:
+        catalog = Catalog.of_origin_main(main_migrations)
+        expected = _ordered_slugs(main_migrations, catalog.added)
+        if unmerged:
+            _check_staging(local, catalog, unmerged)
+        snapshot = REPO_ROOT / PACKAGE_ORDER
+        if args.write_package_order:
+            snapshot.write_text(_format_order(expected))
+        else:
+            lines = snapshot.read_text().splitlines() if snapshot.is_file() else None
+            if lines is None or lines != expected[: len(lines)]:
+                _fail(
+                    f"{PACKAGE_ORDER} must exist and be a prefix of origin/main's migration order"
+                    f" — run {REFRESH}"
+                )
     # A merge-queue group may carry several Tasks' migrations at once.
     print(f"unmerged: {', '.join(unmerged)}" if unmerged else "no unmerged migration")
 

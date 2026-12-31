@@ -9,7 +9,6 @@ use tracing::debug;
 use tracing_subscriber::EnvFilter;
 
 use loopflow::lf::commands::mutation::{selected_task_repository, task_edit_update};
-use loopflow::lf::commands::read::Read;
 use loopflow::lf::{Cli, Commands, ConfigCommand, SkillCommand, TaskCommand};
 use loopflow_execution::context_block::ContextMoment;
 use loopflow_execution::definition::DefinitionKind;
@@ -901,11 +900,6 @@ fn dispatch_repository(
     }
 }
 
-/// A Task read, answered by the Machine that runs the Task.
-fn task_read<T: serde::de::DeserializeOwned>(read: Read) -> anyhow::Result<T> {
-    Ok(serde_json::from_value(read.read()?)?)
-}
-
 fn read_task_draft() -> anyhow::Result<String> {
     loopflow::lf::commands::mutation::read_task_draft(&mut std::io::stdin().lock())
 }
@@ -1189,7 +1183,7 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
             head,
             files: true,
             ..
-        } => task_changes_listing(issue, base, head.as_deref(), json),
+        } => loopflow::lf::commands::task_diff::list(issue, base, head.as_deref(), json),
         TaskCommand::Diff {
             issue,
             path,
@@ -1257,44 +1251,6 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
             }
         }
     }
-}
-
-fn task_changes_listing(
-    issue: &str,
-    base: &str,
-    head: Option<&str>,
-    json: bool,
-) -> anyhow::Result<()> {
-    let snapshot: loopflow_execution::ops::task::TaskChangesSnapshot =
-        task_read(Read::WorkChanges {
-            work_id: loopflow::lf::commands::work_route::addressed_work(issue)?,
-            machine: None,
-            base: base.to_owned(),
-            head: head.map(str::to_owned),
-        })?;
-    if json {
-        println!("{}", serde_json::to_string_pretty(&snapshot)?);
-    } else if snapshot.files.is_empty() {
-        println!("{} has no changes from its recorded base", issue);
-    } else {
-        for file in snapshot.files {
-            let mut states = Vec::new();
-            if file.committed {
-                states.push("committed");
-            }
-            if file.staged {
-                states.push("staged");
-            }
-            if file.unstaged {
-                states.push("unstaged");
-            }
-            if file.untracked {
-                states.push("untracked");
-            }
-            println!("{}\t{}", states.join(","), file.path);
-        }
-    }
-    Ok(())
 }
 
 fn main() -> std::process::ExitCode {

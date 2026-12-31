@@ -1,0 +1,100 @@
+<h1>Ship review: load the website without Pico or CDN assets (LOO-1048)</h1>
+
+<p>Every route on <code>loopflow.studio</code> (all 40 HTML routes plus 404) now loads strictly from its own origin: no unpinned <code>@picocss/pico@latest</code> stylesheet, none of FastHTML's four default jsDelivr scripts (<code>htmx</code>, <code>fasthtml-js</code>, <code>surreal@main</code>, <code>css-scope-inline@main</code>), no <code>data-theme="light"</code> switch on <code>&lt;html&gt;</code>, and no CSS overrides that existed only to undo Pico. The six base styles browsers lack without Pico are written directly in <code>website/static/style.css</code>, and <code>docs/dev/index.html</code> is regenerated to match.</p>
+
+<h2>What changes for the person</h2>
+
+<p>Opening any page sends requests only to <code>loopflow.studio</code>. The rendered <code>&lt;head&gt;</code> of <code>/</code> is now seven local tags (previously five jsDelivr tags plus Pico's inline <code>--pico-font-size</code> style):</p>
+
+<pre>&lt;head&gt;
+  &lt;title&gt;Loopflow — Notion meets Rex for coding agents&lt;/title&gt;
+  &lt;link rel="canonical" href="https://loopflow.studio/"&gt;
+  &lt;meta charset="utf-8"&gt;
+  &lt;meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"&gt;
+  &lt;link rel="icon" href="/static/logo.svg" type="image/svg+xml"&gt;
+  &lt;link rel="stylesheet" href="/static/theme.css?v=1da737a827ee"&gt;
+  &lt;link rel="stylesheet" href="/static/style.css?v=e6a801c03bea"&gt;
+&lt;/head&gt;</pre>
+
+<p>Dropping Pico also removes four live styling clashes that tests missed under the offline network sandbox:</p>
+<ul>
+  <li><strong>Docs sidebar:</strong> item height returns to 34px instead of Pico's 50px padded nav items.</li>
+  <li><strong><code>/download</code>:</strong> the copy button inherits body text color (fixing white "Copied" text on white background), the install command renders in 16px <code>Spline Sans Mono</code> without Pico's extra 16px inner padding, and the card widens to 680px so the full <code>curl</code> line fits without horizontal scrolling on Linux FreeType as well as macOS.</li>
+  <li><strong><code>/architecture</code> filter bar:</strong> buttons keep their individual borders and radii instead of Pico's <code>[role="group"]</code> collapse.</li>
+  <li><strong>Docs prose on phones:</strong> inline <code>&lt;code&gt;</code> tokens wrap inside the column on a 390px viewport instead of widening the page with <code>white-space: nowrap</code>, while fenced <code>&lt;pre&gt;</code> blocks keep horizontal scroll.</li>
+</ul>
+
+<p>Try it locally and inspect the Network tab:</p>
+<pre>cd website &amp;&amp; PORT=5077 uv run python main.py</pre>
+
+<h2>How it works</h2>
+
+<p><code>website/main.py</code> drops <code>picolink</code>, <code>data-theme="light"</code>, and FastHTML's default CDN scripts via <code>htmx=False, surreal=False</code>. Only <code>STYLESHEETS</code> (<code>theme.css</code>, <code>style.css</code>) and <code>/static/docs.js</code> remain:</p>
+
+<lf-diff path="website/main.py" lines="35-55">
+  <lf-note line="39">No stylesheet reads <code>prefers-color-scheme</code> once Pico is gone, so <code>data-theme="light"</code> is unnecessary.</lf-note>
+  <lf-note line="40">Drops <code>htmx.org@2.0.7</code>, <code>fasthtml-js@1.0.12</code>, <code>surreal@main</code>, and <code>css-scope-inline@main</code> while keeping <code>charset</code> and <code>viewport</code> metas.</lf-note>
+</lf-diff>
+
+<p><code>website/static/style.css</code> replaces scattered Pico resets with four base rules (<code>button</code>, <code>code</code>, one <code>:focus-visible</code> ring with a wider header/footer/homepage variant, and <code>.docs-content h4</code>) and removes the per-component overrides for docs disclosures, header menus, homepage cards, and architecture filter buttons. Future CSS edits build on these shared defaults and must regenerate <code>docs/dev/index.html</code> via <code>cd website &amp;&amp; uv run python ../scripts/render_architecture_html.py</code>:</p>
+
+<lf-diff path="website/static/style.css" lines="65-95">
+  <lf-note line="68">One base rule gives every <code>&lt;button&gt;</code> the body font and color instead of repeating resets per class.</lf-note>
+  <lf-note line="73">Overrides UA <code>code { font-family: monospace }</code> globally so <code>.install-code code</code> and inline code use <code>Spline Sans Mono</code>.</lf-note>
+  <lf-note line="81">Single focus ring rule; no longer clears <code>box-shadow</code>, preserving <code>.docs-content pre</code>'s inset accent border and homepage terminal shadow on focus.</lf-note>
+</lf-diff>
+
+<lf-diff path="website/static/style.css" lines="555-605">
+  <lf-note line="563">Scoped to <code>:not(pre) &gt; code</code> so fenced blocks stay plain blocks while long inline commands wrap inside mobile columns.</lf-note>
+  <lf-note line="593">Restores block layout on <code>pre code</code> that Pico previously supplied.</lf-note>
+</lf-diff>
+
+<p>Two tests pin the resulting contracts across the site:</p>
+
+<lf-diff path="website/tests/e2e/test_faces.py" lines="1-35">
+  <lf-note line="30">Replaces the <code>GOOGLE_FONT_HOSTS</code> denylist with a single same-origin invariant across seven routes (including 404). Fails if any CDN tag returns, even under the offline test sandbox.</lf-note>
+</lf-diff>
+
+<lf-diff path="website/tests/test_accessibility.py" lines="58-82">
+  <lf-note line="75">Asserts focus does not add or remove an element's <code>box-shadow</code> (instead of scanning for Pico's blue ring), and stops once Tab leaves the document.</lf-note>
+</lf-diff>
+
+<h2>Trade-offs &amp; security</h2>
+
+<ul>
+  <li><strong>Dropping Pico vs. pinning a version:</strong> Tests (under <code>scripts/test_network.py</code>) and <code>docs/dev/index.html</code> already ran without Pico while production browsers fetched it. Dropping Pico removes that test/prod divergence and deletes ~140 lines of reset CSS instead of preserving them.</li>
+  <li><strong>Dropping FastHTML's four CDN scripts in the same Task:</strong> Two of them (<code>surreal@main</code>, <code>css-scope-inline@main</code>) tracked an unpinned branch with script execution; no route uses <code>hx-*</code> or surreal helpers, and the same-origin test could not exist while they stayed. Reversible by removing <code>htmx=False, surreal=False</code>.</li>
+  <li><strong>Widening <code>.install-option</code> to 680px vs. shrinking <code>.install-code</code> to 13px:</strong> 680px matches <code>.home-page .install-row</code> and keeps the desktop install command at 16px (<code>--t-text</code>) while giving Linux FreeType's integer-hinted glyphs 36px of slack instead of overflowing by 4px.</li>
+  <li><strong>Inline code wrapping on mobile:</strong> Replacing <code>white-space: nowrap</code> with <code>inline-block; max-width: 100%; overflow-wrap: anywhere</code> lets long commands break inside the column on 390px screens rather than overflowing, pinned by <code>test_long_inline_commands_fit_the_mobile_column</code>.</li>
+  <li><strong>Security:</strong> Removes five third-party CDN fetches without SRI (one unpinned stylesheet and four scripts, two tracking <code>@main</code>). The site now executes only <code>/static/docs.js</code> and its own inline copy script. No auth, credential, telemetry, or release-publishing surfaces changed, so <code>lf security-review</code> is not needed.</li>
+</ul>
+
+<h2>Fixed here</h2>
+<ul>
+  <li><strong>CI <code>website-test</code> failure on Linux (<code>1accde9b01</code>):</strong> With <code>code</code> now rendering in 16px <code>Spline Sans Mono</code> instead of browser monospace, Linux FreeType's integer-hinted advance (50 chars × 10px = 500px) overflowed the 496px inner width of the 640px <code>.install-option</code> card by 4px in <code>test_install_command_fits_without_scrolling</code>. Widened <code>.install-option</code> to <code>680px</code> in <code>website/static/style.css</code> and regenerated <code>docs/dev/index.html</code>.</li>
+</ul>
+
+<h2>Outside findings</h2>
+
+<lf-component name="decision" id="f1" title="1. Send a Content-Security-Policy header enforcing same-origin" recommendation="File Task">
+  <p><code>SecurityHeadersMiddleware</code> in <code>website/main.py</code> sets HSTS, <code>nosniff</code>, and <code>Referrer-Policy</code>, but no CSP. Now that every page is same-origin, adding <code>default-src 'self'</code> plus a hash for <code>COPY_SCRIPT</code> would enforce in browsers what <code>test_assets_load_from_the_site</code> asserts in CI.</p>
+  <p><button data-lf='{"kind":"work.create","title":"Add same-origin Content-Security-Policy header to website"}'>File Task</button></p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2. Fix /docs/surfaces mobile overflow from indented fenced diagram" recommendation="File Task">
+  <p>An indented fenced diagram inside a list item at <code>docs/surfaces.md:284</code> renders as prose under Python-Markdown's <code>fenced_code</code> extension, leaving the body 1364px wide at a 390px viewport (1615px before this change). This is a Markdown rendering issue, separate from removing Pico.</p>
+  <p><button data-lf='{"kind":"work.create","title":"Render indented fenced code blocks in docs without mobile overflow"}'>File Task</button></p>
+</lf-component>
+
+<h3>Dropped (notes only)</h3>
+<ul>
+  <li><code>design/prototypes/homepage-next/index.html</code> still carries jsDelivr script tags — archived prototype render, not served.</li>
+  <li><code>test_os_dark_mode_shows_the_light_site</code> now checks an invariant no stylesheet can currently break — kept because it states a product fact in three cheap page loads.</li>
+  <li><code>docs/dev/index.html</code> remains a checked-in build of <code>style.css</code> — enforced by <code>test_portable_architecture_matches_the_internal_surface</code>; moving it to release packaging is out of scope.</li>
+</ul>
+
+<h3>Choices</h3>
+<ol>
+  <li><strong>Same-origin CSP header:</strong> <strong>1a</strong> File Task to add CSP in <code>SecurityHeadersMiddleware</code> <em>(recommended)</em> · <strong>1b</strong> Drop.</li>
+  <li><strong><code>/docs/surfaces</code> indented diagram overflow:</strong> <strong>2a</strong> File Task to fix fenced blocks inside list items in <code>docs/surfaces.md</code> / Markdown rendering <em>(recommended)</em> · <strong>2b</strong> Drop.</li>
+</ol>

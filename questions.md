@@ -139,3 +139,7 @@ Share schema validation by store identity and reuse attachments only while histo
 ## Sync conflict verification
 
 Use a disposable iOS 26.2 simulator to match local Xcode and keep the booted simulator untouched. Run only testClosingWhileTheHolderIsStillAttachingClosesTheByteStream, which exercises both the Work fixture rename and the diagnostic waits.
+
+## Sync onto 8cc1ba896a
+
+Use main’s shared XCTest wait with an optional lazy timeout message. Keep the branch’s five-second deadline and offscreen redraws. Run the scrollback position test once on a disposable iOS 26.2 Simulator.

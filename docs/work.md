@@ -579,10 +579,13 @@ $ lf work complete LOO-12
 LOO-12 will complete when PR #1979 merges
 ```
 
-`lf work show LOO-12` lists the request under `completion:`. Loopflow completes
-the Task when `lf land` or `auto` merges the PR. After a merge outside Loopflow,
-run `lf work complete LOO-12` again. Use `lf work reopen LOO-12` to cancel the
-request or `lf work wait LOO-12` to wait for the Task to end.
+`lf work show LOO-12` lists the same waiting line under `completion:`. Loopflow
+completes the Task the next time it reads the merged PR—during `lf land`,
+`auto`, `lf publish`, `lf submit`, `lf sync` in a Task stacked on it, or
+`lf work complete`. Local reads stay offline, so after a merge on GitHub
+`lf work show` keeps showing the waiting line until one of those commands
+observes the merge. Use `lf work reopen LOO-12` to cancel the request or
+`lf work wait LOO-12` to wait for the Task to end.
 
 If the PR closed without merging or GitHub is unreachable, `lf work complete`
 returns an error and queues nothing.

@@ -41,7 +41,7 @@ Wait for `feed.reading` to advance.
 
 `HeldServer` starts with no snapshots; call `showTurnDiffs(joining: turnKey)` to
 attach a patch (without a key, only the skipped row appears), toggle the returned
-interval ID, and wait for `workspace.diff` revisions in `patchReads` before scrolling.
+interval ID, and wait for the `session.turn_patch` request in `patchReads` before scrolling.
 The harness suppresses software keyboards when a `UITextField` or `UITextView`
 takes focus, hides blinking cursors, and waits for 600 ms of identical pixels
 (failing after 4 s and exporting the last frame).

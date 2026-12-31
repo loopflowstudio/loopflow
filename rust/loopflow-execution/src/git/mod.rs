@@ -459,6 +459,22 @@ pub fn origin_branch(repo: &Path) -> Result<Option<String>, GitError> {
         .map(str::to_string))
 }
 
+pub(crate) fn observed_worktree_root(cwd: &Path) -> Option<PathBuf> {
+    use crate::observe;
+
+    let dir = observe::try_canonicalize(cwd).ok()??;
+    loopflow_storage::address::worktree_root_with(&dir, |marker| {
+        match observe::try_file_type(marker) {
+            Ok(Some(kind)) if kind.is_dir() => observe::is_file(&marker.join("HEAD")),
+            Ok(Some(kind)) if kind.is_file() => {
+                const PREFIX: &[u8] = b"gitdir:";
+                observe::file_bytes(marker, PREFIX.len()).is_ok_and(|(_, bytes)| bytes == PREFIX)
+            }
+            _ => false,
+        }
+    })
+}
+
 /// Resolve the root of the working tree containing `repo`.
 ///
 /// Reads the filesystem instead of launching Git: Session and Task readers
@@ -683,6 +699,16 @@ fn commit_tree(
     }
     Ok(git_stdout(repo, &args)?.trim().to_string())
 }
+
+/// Patch flags pinned against Machine configuration (`color.diff`, external
+/// drivers, `diff.noprefix`, `diff.mnemonicPrefix`), so the counts and the Diff
+/// read the same patch.
+pub(crate) const PINNED_PATCH_FLAGS: [&str; 4] = [
+    "--no-color",
+    "--no-ext-diff",
+    "--src-prefix=a/",
+    "--dst-prefix=b/",
+];
 
 /// Agent notes and Loopflow state; changes here are never a checkout's source work.
 pub(crate) const NON_SOURCE_PATHSPECS: [&str; 1] = [":(exclude).lf"];

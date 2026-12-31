@@ -303,6 +303,11 @@ public final class SessionTranscriptStream {
         try await client.query.sessionTurnDiffs(session: sessionID, task: work, machine: route.machine)
     }
 
+    public func loadTurnPatch(before: String, after: String) async throws -> WorkspaceDiffSnapshot {
+        try await client.query.sessionTurnPatch(session: sessionID, task: work, machine: route.machine,
+                                                before: before, after: after)
+    }
+
     public func forkTurn(afterOID: String) async throws -> TurnFork {
         try await client.query.forkTurn(session: sessionID, task: work, machine: route.machine, afterOID: afterOID)
     }

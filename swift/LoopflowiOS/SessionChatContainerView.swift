@@ -14,7 +14,6 @@ struct SessionChatContainerView: View {
     private var link: PendingChanges.Link { feed.pendingChanges.link }
     let links: MobileLinks
     var pages: ChatPages?
-    let checkout: WorkspaceAddress?
     var visible: Bool
     @State private var receiptHeight: CGFloat?
 
@@ -79,9 +78,8 @@ struct SessionChatContainerView: View {
             Task { await stream.loadMore(key) }
         }, retry: stream.retry, openPullRequest: { links.openPullRequest($0, beside: pullRequest) },
             openLink: links.open, pages: pages,
-            readTurnDiffs: stream.loadTurnDiffs, readPatch: checkout.map { address in
-                { before, after in try await feed.client.query.workspaceDiff(address, base: before, head: after) }
-            }, attachImage: stream.saveImage, modelSwitcher: machine.map { machine in
+            readTurnDiffs: stream.loadTurnDiffs, readPatch: stream.loadTurnPatch,
+            attachImage: stream.saveImage, modelSwitcher: machine.map { machine in
             (machine, { refresh in try await stream.loadHarnessCatalog(machine: machine, refresh: refresh) }, stream.switchAgent)
         }, mobileCheckpoint: liveCheckpoint,
             forkTurn: { try await stream.forkTurn(afterOID: $0) })

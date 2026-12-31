@@ -429,13 +429,6 @@ struct WorkPanelsView: View {
         showPanel(.chat)
     }
 
-    private func turnCheckout(for id: String) -> WorkspaceAddress? {
-        let sheetSession = sheet.shownSession
-        let session = taskSessions.first { $0.id == id } ?? (sheetSession?.id == id ? sheetSession : nil)
-        guard let row else { return session?.checkout }
-        return row.turnCheckout(for: id, listed: session?.checkout)
-    }
-
     private var workspace: WorkspaceIdentity? { row?.location ?? work.workspace }
 
     private func replyTitle(_ address: TerminalAddress) -> MetaText {
@@ -580,7 +573,7 @@ struct WorkPanelsView: View {
                     deck.mode = .review
                     showPanel(.companion)
                 }
-            }), checkout: turnCheckout(for: stream.sessionID), visible: visible)
+            }), visible: visible)
     }
 
     @ViewBuilder private func sheetPage(_ page: MobileSheetStack.Page) -> some View {

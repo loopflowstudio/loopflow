@@ -4,9 +4,9 @@ import Foundation
 /// and requests multiplexed by id. Mirrors `rust/loopflow-execution/src/machine/wire.rs`;
 /// carriers add no Work authority.
 public enum ServerProtocol {
-    /// Revision 67 checks completion choices against the previewed descendants.
-    public static let revision = 67
-    public static let minRevision = 67
+    /// Revision 68 serves turn patches after Workspace removal.
+    public static let revision = 68
+    public static let minRevision = 68
     static func compatibleRevision(_ revision: Int, minimum: Int) throws -> Int {
         let selected = min(Self.revision, revision)
         guard selected >= minRevision, selected >= minimum else {

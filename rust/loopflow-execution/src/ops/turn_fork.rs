@@ -1,5 +1,5 @@
 //! Turn Fork: a new child Work whose checkout holds one turn's captured tree.
-use anyhow::{anyhow, Context};
+use anyhow::Context;
 
 use super::task::{
     task_checkout, task_create, task_error, TaskAdoptionOptions, TaskCheckoutOptions,
@@ -23,62 +23,58 @@ pub struct TurnFork {
 /// uncommitted changes. The source Session, index, and checkout are untouched,
 /// and no snapshot commit enters the child's history.
 pub fn turn_fork(session: &LfSessionId, after_oid: &str) -> OpsResult<TurnFork> {
-    let (source, record_cwd, head, captured_at) = crate::runtime::block_on(async {
+    let (source, turn) = {
         let store = crate::store::read_existing_registry()
             .map_err(task_error)?
-            .map(std::sync::Arc::new)
             .ok_or_else(|| task_error("no Loopflow store exists on this Machine"))?;
+        let _snapshot = store.sqlite.read_snapshot().map_err(task_error)?;
         let record = store
             .sqlite
             .session(session.as_str())
             .map_err(task_error)?
             .ok_or_else(|| task_error(format!("Session {session} was not found")))?;
-        let captured_at = turn_snapshots::session_turn_diffs(&store.sqlite, &record)
+        let turn = turn_snapshots::fork_point(&store.sqlite, &record, after_oid)
             .map_err(task_error)?
-            .iter()
-            .find(|diff| diff.after_oid.as_deref() == Some(after_oid))
-            .map(|diff| diff.recorded_at.0)
             .ok_or_else(|| {
                 task_error(format!(
                     "{after_oid} is not a turn capture of Session {session}"
                 ))
             })?;
         let task = match &record.task_id {
-            Some(id) => store.get_task(id).await.map_err(task_error)?,
+            Some(id) => store.sqlite.task(id).map_err(task_error)?,
             None => None,
         }
         .ok_or_else(|| task_error(format!("Session {session} has no Work to fork from")))?;
-        let head = turn_snapshots::snapshot_head(&record.cwd, after_oid).map_err(task_error)?;
-        Ok::<_, super::OpsError>((task, record.cwd, head, captured_at))
-    })?;
+        (task, turn)
+    };
     let child = task_create(
-        &record_cwd,
+        &turn.repo,
         None,
         Some(format!("Fork of {}", source.title)),
         Some(fork_brief(
             &source.identifier,
             session,
-            captured_at,
-            after_oid,
-            &head,
+            turn.recorded_at.0,
+            &turn.after,
+            &turn.head,
         )),
         TaskAdoptionOptions::default(),
         Some(source.id.to_string()),
         None,
     )?;
     let child = task_checkout(
-        &record_cwd,
+        &turn.repo,
         &child.identifier,
         TaskCheckoutOptions {
-            start_at: Some(head.clone()),
+            start_at: Some(turn.head.clone()),
             ..Default::default()
         },
     )?;
     let worktree = child.worktree().map_err(task_error)?;
-    turn_snapshots::restore(worktree, after_oid)
+    turn.restore(worktree)
         .with_context(|| format!("restoring {after_oid} into {}", worktree.display()))
-        .map_err(|error| task_error(anyhow!("{error:#}")))?;
-    let repository = crate::git::worktrees::main_repo_root(&record_cwd)
+        .map_err(|error| task_error(format!("{error:#}")))?;
+    let repository = crate::git::worktrees::main_repo_root(&turn.repo)
         .map_err(task_error)?
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
@@ -86,7 +82,7 @@ pub fn turn_fork(session: &LfSessionId, after_oid: &str) -> OpsResult<TurnFork> 
     Ok(TurnFork {
         work: child.id,
         identifier: child.identifier.clone(),
-        url: WorkUrl::new(repository, WorkTarget::Task(child.identifier.clone())).to_string(),
+        url: WorkUrl::new(repository, WorkTarget::Task(child.identifier)).to_string(),
     })
 }
 

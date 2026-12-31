@@ -289,7 +289,7 @@ struct WorkCompanionTests {
         }
     }
 
-    @Test func turnActionsRequireOneLiveCheckoutOnTheSessionMachine() async throws {
+    @Test func onlyOpenInChangesRequiresOneLiveCheckoutOnTheSessionMachine() async throws {
         try await withLiveFixture(query: Fixture.query()) { window, transport in
             let machine = await transport.localMachine()
             let state = try #require(window.store.machines[machine]?.state)
@@ -298,7 +298,10 @@ struct WorkCompanionTests {
             let sibling = try #require(state.unboundWorkspaces.first)
             let address = WorkTreeProjection.SessionAddress(machine: machine, id: session.id)
             let unbound = try await sessionChat(window, for: address).actions
-            #expect(unbound.readPatch == nil && unbound.openChanges == nil)
+            #expect(unbound.openChanges == nil)
+            let read = try #require(unbound.readPatch)
+            let patch = try await read("base", "head")
+            #expect(patch.patch.contains(Fixture.path))
 
             try await transport.bindSession(session.id, on: machine, to: work.workId)
             try await awaitWorkChange { window.store.projection.work(for: address) == work.workId }
@@ -308,7 +311,7 @@ struct WorkCompanionTests {
             try await transport.reportWorkspace(sibling, on: machine, for: work.workId)
             try await awaitWorkChange { window.store.projection.checkouts(for: address.place).count == 2 }
             let ambiguous = try await sessionChat(window, for: address).actions
-            #expect(ambiguous.readPatch == nil && ambiguous.openChanges == nil)
+            #expect(ambiguous.readPatch != nil && ambiguous.openChanges == nil)
         }
     }
 
@@ -317,7 +320,7 @@ struct WorkCompanionTests {
         let log = CheckoutReadLog()
         let query = Fixture.query { read in
             switch read {
-            case .workspaceDiff, .workspaceChanges: await log.append(read)
+            case .sessionTurnPatch, .workspaceDiff, .workspaceChanges: await log.append(read)
             default: break
             }
         }
@@ -352,8 +355,10 @@ struct WorkCompanionTests {
             let (pane, companion) = Fixture.mount(detail)
             defer { pane.contentView = nil }
             try await companion.waitForAX(Fixture.signature)
+            let key = window.deck.transcriptKey(for: address, in: window.store.projection)
             #expect(await log.reads == [
-                .workspaceDiff(workspace.id, machine: machine, path: nil, base: "base", head: "head", draft: nil),
+                .sessionTurnPatch(session: session.id, task: sessionBound ? work.workId : nil,
+                                  machine: key.machineId, before: "base", after: "head"),
                 .workspaceChanges(workspace.id, machine: machine, base: "base", head: "head"),
                 .workspaceDiff(workspace.id, machine: machine, path: Fixture.path, base: "base", head: "head", draft: nil)
             ])
@@ -1008,7 +1013,26 @@ enum CompanionFixture {
     static func query(stage: WorkflowStage? = nil, turnDiffs: [SessionTurnDiff] = [], binary: Bool = false, truncated: Bool = false,
                       willRead: @escaping @Sendable (ServedRead) async throws -> Void = { _ in },
                       subscribeRead: (@Sendable (ServedRead) -> ServerWatch<ServerSubscriptionUpdate>)? = nil) -> RegistryQuery {
-        RegistryQuery(serve: { read in
+        @Sendable func diff(path: String?, base: String, head: String?) throws -> ReadOutput {
+            let patch = """
+                diff --git a/Sources/Transport.swift b/Sources/Transport.swift
+                --- a/Sources/Transport.swift
+                +++ b/Sources/Transport.swift
+                @@ -1,5 +1,6 @@
+                 import Foundation
+                \u{20}
+                 \(signature)
+                -    try await machine.connect()
+                +    let connection = try await machine.connect()
+                +    return try await connection.handshake()
+                 }
+                """
+            let diff = WorkspaceDiffSnapshot(baseCommit: base, headCommit: head, path: path,
+                                             patch: binary ? "" : patch, binary: binary, truncated: truncated)
+            return ReadOutput(try JSONEncoder().encode(diff))
+        }
+
+        return RegistryQuery(serve: { read in
             try await willRead(read)
             switch read {
             case .runLs: return earlierRuns
@@ -1076,22 +1100,9 @@ enum CompanionFixture {
                     "unstaged":true,"untracked":false,"changes":1,"lines":{"added":1,"removed":0}}]}
                     """)
             case .workspaceDiff(_, _, let path, let base, let head, _):
-                let patch = """
-                    diff --git a/Sources/Transport.swift b/Sources/Transport.swift
-                    --- a/Sources/Transport.swift
-                    +++ b/Sources/Transport.swift
-                    @@ -1,5 +1,6 @@
-                     import Foundation
-                    \u{20}
-                     \(signature)
-                    -    try await machine.connect()
-                    +    let connection = try await machine.connect()
-                    +    return try await connection.handshake()
-                     }
-                    """
-                let diff = WorkspaceDiffSnapshot(baseCommit: base, headCommit: head, path: path,
-                                                 patch: binary ? "" : patch, binary: binary, truncated: truncated)
-                return ReadOutput(try JSONEncoder().encode(diff))
+                return try diff(path: path, base: base, head: head)
+            case .sessionTurnPatch(_, _, _, let before, let after):
+                return try diff(path: nil, base: before, head: after)
             default:
                 throw RegistryQueryError("Unexpected read \(read)")
             }

@@ -751,10 +751,9 @@ private struct WorkSessionPane: View {
             readTurnDiffs: {
                 try await query.sessionTurnDiffs(session: key.sessionId, task: key.task, machine: key.machineId)
             },
-            readPatch: files.map { files in
-                { before, after in
-                    try await query.workspaceDiff(files, base: before, head: after)
-                }
+            readPatch: { before, after in
+                try await query.sessionTurnPatch(session: key.sessionId, task: key.task, machine: key.machineId,
+                                                 before: before, after: after)
             },
             completions: { trigger in
                 switch trigger.kind {

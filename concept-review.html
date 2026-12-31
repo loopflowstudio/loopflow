@@ -1156,208 +1156,249 @@ button.lf-mark-number {
 <p>
   Area: completing Work from Loopflow Desktop and <code>lf work complete</code> on one
   Machine, where a parent Task has open children and its own pull request. This is a
-  plan review. No code exists on the branch yet, so every excerpt below is the code as
-  it stands on <code>main</code>.
+  built review of <code>d934063bca</code>, five commits ahead of <code>main</code>.
 </p>
 
-<p><strong>Verdict: the plan's model is right and can be built as written.</strong>
-  One gap was fixed in <code>.lf/scratch/plan.md</code>: the preview's meaning changes,
-  and the sentence that states the old meaning is pinned in a schema fixture the plan
-  said it would not touch. Nothing needs a decision before building. One choice goes to
-  ship-review: the plan departs from the brief's mechanism, and this review agrees with
-  the departure.
+<p><strong>Verdict: advance.</strong> The code now asks "can this Task complete at all?"
+  before "what happens to its children?", in the preview and in the write. The four
+  behaviors in the plan's outcome each have a test that fails when the behavior breaks.
+  Nothing found here blocks the outcome or contradicts the model. Four items wait for
+  ship-review; the first is the only one that challenges recorded direction.
 </p>
 
 <h2>Domain concepts against the code</h2>
 
 <table>
   <thead>
-    <tr><th>Domain concept</th><th>Where it lives</th><th>Match</th></tr>
+    <tr><th>Domain concept</th><th>Where it lives at HEAD</th><th>Match</th></tr>
   </thead>
   <tbody>
     <tr>
       <td>Which parents need a question about their children</td>
       <td><code>SqliteStore::completion_preview</code>, served as <code>work.completion</code>. One SQLite snapshot, no GitHub.</td>
-      <td>Matches after the plan. Today it lists every selected parent with open children, including ones the Machine will refuse.</td>
+      <td>Matches. A parent whose recorded PR blocks completion is left out, and its subtree is not counted in <code>descendants</code>, <code>all_merged</code> or <code>open_grandchildren</code>.</td>
     </tr>
     <tr>
       <td>Whether a Task may complete</td>
-      <td><code>ops::task::task_complete</code>, served as <code>work.complete</code>. Reads GitHub fresh for a published unmerged PR.</td>
-      <td>Matches. It is the only place that can know a PR merged in the browser.</td>
+      <td><code>ops::task::task_complete</code>, served as <code>work.complete</code>. Reads GitHub fresh for a published unmerged PR, then checks the child choice.</td>
+      <td>Matches. Still the only place that can learn of a merge made in the browser.</td>
+    </tr>
+    <tr>
+      <td>"This PR blocks completion"</td>
+      <td><code>TaskPr::blocks_completion</code>. Used by the preview, the write, the check under the write lock, and retirement.</td>
+      <td>Matches. One predicate where the plan review expected two owners.</td>
     </tr>
     <tr>
       <td>Why a Task may not complete</td>
-      <td><code>completion_refusal</code>, one sentence shared by the CLI, <code>lf status</code> and retirement.</td>
-      <td>Matches. The plan keeps one sentence and one owner.</td>
+      <td><code>completion_refusal</code>, one sentence shared by the CLI, <code>lf status</code> and Desktop's Notice.</td>
+      <td>Matches. Unchanged.</td>
     </tr>
     <tr>
-      <td>The order of the two refusals</td>
-      <td><code>task_complete</code> asks about children first, then the PR.</td>
-      <td><strong>Mismatch.</strong> The question about children is moot while the PR is unmerged. The plan reverses the order.</td>
+      <td>Who may wait for a merge</td>
+      <td><code>request_completion_in</code> creates or reuses a pending request only for an unfinished leaf.</td>
+      <td>Matches. A parent never queues; a leaf that gains a child keeps its old request and the retry is refused as a parent.</td>
     </tr>
     <tr>
       <td>What <code>parents</code> means on the wire</td>
-      <td>Doc comment in <code>rust/loopflow-model/src/contract/work.rs</code>, copied into <code>tests/fixtures/dto/server_schema.json</code>.</td>
-      <td><strong>Mismatch in the plan, now fixed.</strong> See finding 1.</td>
+      <td>Doc comment in <code>contract/work.rs</code>, regenerated into <code>tests/fixtures/dto/server_schema.json</code>.</td>
+      <td>Matches. Wire shape and protocol revision 67 are unchanged.</td>
     </tr>
   </tbody>
 </table>
 
-<h2>Biggest mismatch and recommendation</h2>
+<h2>Biggest mismatch, now closed</h2>
 
 <p>
-  The Machine answers "what happens to the children?" before "can this Task complete at
-  all?". Desktop inherits that order: it opens the sheet, the person picks Move or
-  Abandon, and only then learns the PR has not merged.
+  On <code>main</code> the Machine settled the child question first. Desktop inherited
+  that order: sheet, Move or Abandon, then "its pull request has not merged".
 </p>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-    <p>Today: children first, PR second.</p>
-    <div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/task.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/task.rs</span><span class="lf-codeblock-range">:2436-2463</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="2436"><td class="lf-ln lf-ln-single">2436</td><td>        let open = store</td></tr>
-<tr class="lf-code-row" data-line="2437"><td class="lf-ln lf-ln-single">2437</td><td>            .sqlite</td></tr>
-<tr class="lf-code-row" data-line="2438"><td class="lf-ln lf-ln-single">2438</td><td>            .check_completion_children(&amp;task.id, children)</td></tr>
-<tr class="lf-code-row" data-line="2439"><td class="lf-ln lf-ln-single">2439</td><td>            .map_err(completion_error)?;</td></tr>
-<tr class="lf-code-row" data-line="2440"><td class="lf-ln lf-ln-single">2440</td><td>        if open &amp;&amp; children.is_none() {</td></tr>
-<tr class="lf-code-row" data-line="2441"><td class="lf-ln lf-ln-single">2441</td><td>            return Err(open_children_error(open_children_refusal(&amp;store, &amp;task)?));</td></tr>
-<tr class="lf-code-row" data-line="2442"><td class="lf-ln lf-ln-single">2442</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="2443"><td class="lf-ln lf-ln-single">2443</td><td>        // A manual merge may have landed since the last status read.</td></tr>
-<tr class="lf-code-row" data-line="2444"><td class="lf-ln lf-ln-single">2444</td><td>        let mut pr = store.active_task_pr(&amp;task.id).await.map_err(task_error)?;</td></tr>
-<tr class="lf-code-row" data-line="2445"><td class="lf-ln lf-ln-single">2445</td><td>        let mut refusal = None;</td></tr>
-<tr class="lf-code-row" data-line="2446"><td class="lf-ln lf-ln-single">2446</td><td>        if pr</td></tr>
-<tr class="lf-code-row" data-line="2447"><td class="lf-ln lf-ln-single">2447</td><td>            .as_ref()</td></tr>
-<tr class="lf-code-row" data-line="2448"><td class="lf-ln lf-ln-single">2448</td><td>            .is_some_and(|pr| pr.publication.is_some() &amp;&amp; pr.phase() != PrPhase::Merged)</td></tr>
-<tr class="lf-code-row" data-line="2449"><td class="lf-ln lf-ln-single">2449</td><td>        {</td></tr>
-<tr class="lf-code-row" data-line="2450"><td class="lf-ln lf-ln-single">2450</td><td>            pr = reconcile_task_pr_observation(</td></tr>
-<tr class="lf-code-row" data-line="2451"><td class="lf-ln lf-ln-single">2451</td><td>                &amp;store,</td></tr>
-<tr class="lf-code-row" data-line="2452"><td class="lf-ln lf-ln-single">2452</td><td>                &amp;mut task,</td></tr>
-<tr class="lf-code-row" data-line="2453"><td class="lf-ln lf-ln-single">2453</td><td>                crate::ops::pr::PrReadFreshness::Fresh,</td></tr>
-<tr class="lf-code-row" data-line="2454"><td class="lf-ln lf-ln-single">2454</td><td>            )</td></tr>
-<tr class="lf-code-row" data-line="2455"><td class="lf-ln lf-ln-single">2455</td><td>            .await?;</td></tr>
-<tr class="lf-code-row" data-line="2456"><td class="lf-ln lf-ln-single">2456</td><td>            if let Observation::Degraded { reason, .. } = &amp;task.observation {</td></tr>
-<tr class="lf-code-row" data-line="2457"><td class="lf-ln lf-ln-single">2457</td><td>                refusal = Some(reason.clone());</td></tr>
-<tr class="lf-code-row" data-line="2458"><td class="lf-ln lf-ln-single">2458</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="2459"><td class="lf-ln lf-ln-single">2459</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="2460"><td class="lf-ln lf-ln-single">2460</td><td>        if let Some(refusal) = refusal.or_else(|| completion_refusal(pr.as_ref(), &amp;label)) {</td></tr>
-<tr class="lf-code-row" data-line="2461"><td class="lf-ln lf-ln-single">2461</td><td>            if open {</td></tr>
-<tr class="lf-code-row" data-line="2462"><td class="lf-ln lf-ln-single">2462</td><td>                return Err(refused(refusal));</td></tr>
-<tr class="lf-code-row" data-line="2463"><td class="lf-ln lf-ln-single">2463</td><td>            }</td></tr>
+    <p><code>main</code>: children first, PR second.</p>
+    <div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/task.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/task.rs</span><span class="lf-codeblock-range">:2436-2463 at base</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="2436"><td class="lf-ln lf-ln-single">2436</td><td>        let open = store</td></tr>
+<tr class="lf-code-row" data-old-line="2437"><td class="lf-ln lf-ln-single">2437</td><td>            .sqlite</td></tr>
+<tr class="lf-code-row" data-old-line="2438"><td class="lf-ln lf-ln-single">2438</td><td>            .check_completion_children(&amp;task.id, children)</td></tr>
+<tr class="lf-code-row" data-old-line="2439"><td class="lf-ln lf-ln-single">2439</td><td>            .map_err(completion_error)?;</td></tr>
+<tr class="lf-code-row" data-old-line="2440"><td class="lf-ln lf-ln-single">2440</td><td>        if open &amp;&amp; children.is_none() {</td></tr>
+<tr class="lf-code-row" data-old-line="2441"><td class="lf-ln lf-ln-single">2441</td><td>            return Err(open_children_error(open_children_refusal(&amp;store, &amp;task)?));</td></tr>
+<tr class="lf-code-row" data-old-line="2442"><td class="lf-ln lf-ln-single">2442</td><td>        }</td></tr>
+<tr class="lf-code-row" data-old-line="2443"><td class="lf-ln lf-ln-single">2443</td><td>        // A manual merge may have landed since the last status read.</td></tr>
+<tr class="lf-code-row" data-old-line="2444"><td class="lf-ln lf-ln-single">2444</td><td>        let mut pr = store.active_task_pr(&amp;task.id).await.map_err(task_error)?;</td></tr>
+<tr class="lf-code-row" data-old-line="2445"><td class="lf-ln lf-ln-single">2445</td><td>        let mut refusal = None;</td></tr>
+<tr class="lf-code-row" data-old-line="2446"><td class="lf-ln lf-ln-single">2446</td><td>        if pr</td></tr>
+<tr class="lf-code-row" data-old-line="2447"><td class="lf-ln lf-ln-single">2447</td><td>            .as_ref()</td></tr>
+<tr class="lf-code-row" data-old-line="2448"><td class="lf-ln lf-ln-single">2448</td><td>            .is_some_and(|pr| pr.publication.is_some() &amp;&amp; pr.phase() != PrPhase::Merged)</td></tr>
+<tr class="lf-code-row" data-old-line="2449"><td class="lf-ln lf-ln-single">2449</td><td>        {</td></tr>
+<tr class="lf-code-row" data-old-line="2450"><td class="lf-ln lf-ln-single">2450</td><td>            pr = reconcile_task_pr_observation(</td></tr>
+<tr class="lf-code-row" data-old-line="2451"><td class="lf-ln lf-ln-single">2451</td><td>                &amp;store,</td></tr>
+<tr class="lf-code-row" data-old-line="2452"><td class="lf-ln lf-ln-single">2452</td><td>                &amp;mut task,</td></tr>
+<tr class="lf-code-row" data-old-line="2453"><td class="lf-ln lf-ln-single">2453</td><td>                crate::ops::pr::PrReadFreshness::Fresh,</td></tr>
+<tr class="lf-code-row" data-old-line="2454"><td class="lf-ln lf-ln-single">2454</td><td>            )</td></tr>
+<tr class="lf-code-row" data-old-line="2455"><td class="lf-ln lf-ln-single">2455</td><td>            .await?;</td></tr>
+<tr class="lf-code-row" data-old-line="2456"><td class="lf-ln lf-ln-single">2456</td><td>            if let Observation::Degraded { reason, .. } = &amp;task.observation {</td></tr>
+<tr class="lf-code-row" data-old-line="2457"><td class="lf-ln lf-ln-single">2457</td><td>                refusal = Some(reason.clone());</td></tr>
+<tr class="lf-code-row" data-old-line="2458"><td class="lf-ln lf-ln-single">2458</td><td>            }</td></tr>
+<tr class="lf-code-row" data-old-line="2459"><td class="lf-ln lf-ln-single">2459</td><td>        }</td></tr>
+<tr class="lf-code-row" data-old-line="2460"><td class="lf-ln lf-ln-single">2460</td><td>        if let Some(refusal) = refusal.or_else(|| completion_refusal(pr.as_ref(), &amp;label)) {</td></tr>
+<tr class="lf-code-row" data-old-line="2461"><td class="lf-ln lf-ln-single">2461</td><td>            if open {</td></tr>
+<tr class="lf-code-row" data-old-line="2462"><td class="lf-ln lf-ln-single">2462</td><td>                return Err(refused(refusal));</td></tr>
+<tr class="lf-code-row" data-old-line="2463"><td class="lf-ln lf-ln-single">2463</td><td>            }</td></tr>
 </tbody></table></div></div>
   
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-    <p>Planned order in <code>task_complete</code>:</p>
-    <pre>load active PR; read GitHub fresh if published and unmerged
-if refused (GitHub unreachable, or PR unmerged):
-    parent with open children -> plain conflict, nothing queued
-    leaf                      -> queue completion, wait for merge
-check the children choice (open_children conflict if stale)
-bare completion with open children -> open_children conflict
-abandon -> refuse while a descendant has live work
-complete under the write lock (PR and children checked again)</pre>
-    <p>
-      The preview then leaves out a parent whose recorded PR is unmerged, so Desktop
-      sends the bare write and posts whatever the Machine says.
-    </p>
+    <p>HEAD: PR first. Only a leaf queues.</p>
+    <div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/task.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/task.rs</span><span class="lf-codeblock-range">:2435-2478</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="2435"><td class="lf-ln lf-ln-single">2435</td><td>        // A manual merge may have landed since the last status read.</td></tr>
+<tr class="lf-code-row" data-line="2436"><td class="lf-ln lf-ln-single">2436</td><td>        let mut pr = store.active_task_pr(&amp;task.id).await.map_err(task_error)?;</td></tr>
+<tr class="lf-code-row" data-line="2437"><td class="lf-ln lf-ln-single">2437</td><td>        let mut refusal = None;</td></tr>
+<tr class="lf-code-row" data-line="2438"><td class="lf-ln lf-ln-single">2438</td><td>        if pr</td></tr>
+<tr class="lf-code-row" data-line="2439"><td class="lf-ln lf-ln-single">2439</td><td>            .as_ref()</td></tr>
+<tr class="lf-code-row" data-line="2440"><td class="lf-ln lf-ln-single">2440</td><td>            .is_some_and(|pr| pr.publication.is_some() &amp;&amp; pr.blocks_completion())</td></tr>
+<tr class="lf-code-row" data-line="2441"><td class="lf-ln lf-ln-single">2441</td><td>        {</td></tr>
+<tr class="lf-code-row" data-line="2442"><td class="lf-ln lf-ln-single">2442</td><td>            pr = reconcile_task_pr_observation(</td></tr>
+<tr class="lf-code-row" data-line="2443"><td class="lf-ln lf-ln-single">2443</td><td>                &amp;store,</td></tr>
+<tr class="lf-code-row" data-line="2444"><td class="lf-ln lf-ln-single">2444</td><td>                &amp;mut task,</td></tr>
+<tr class="lf-code-row" data-line="2445"><td class="lf-ln lf-ln-single">2445</td><td>                crate::ops::pr::PrReadFreshness::Fresh,</td></tr>
+<tr class="lf-code-row" data-line="2446"><td class="lf-ln lf-ln-single">2446</td><td>            )</td></tr>
+<tr class="lf-code-row" data-line="2447"><td class="lf-ln lf-ln-single">2447</td><td>            .await?;</td></tr>
+<tr class="lf-code-row" data-line="2448"><td class="lf-ln lf-ln-single">2448</td><td>            if let Observation::Degraded { reason, .. } = &amp;task.observation {</td></tr>
+<tr class="lf-code-row" data-line="2449"><td class="lf-ln lf-ln-single">2449</td><td>                refusal = Some(reason.clone());</td></tr>
+<tr class="lf-code-row" data-line="2450"><td class="lf-ln lf-ln-single">2450</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="2451"><td class="lf-ln lf-ln-single">2451</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="2452"><td class="lf-ln lf-ln-single">2452</td><td>        if let Some(refusal) = refusal.or_else(|| completion_refusal(pr.as_ref(), &amp;label)) {</td></tr>
+<tr class="lf-code-row" data-line="2453"><td class="lf-ln lf-ln-single">2453</td><td>            // Only a leaf can wait for its merge.</td></tr>
+<tr class="lf-code-row" data-line="2454"><td class="lf-ln lf-ln-single">2454</td><td>            let Some(request) = store</td></tr>
+<tr class="lf-code-row" data-line="2455"><td class="lf-ln lf-ln-single">2455</td><td>                .sqlite</td></tr>
+<tr class="lf-code-row" data-line="2456"><td class="lf-ln lf-ln-single">2456</td><td>                .request_task_completion(&amp;task.id, note)</td></tr>
+<tr class="lf-code-row" data-line="2457"><td class="lf-ln lf-ln-single">2457</td><td>                .map_err(task_error)?</td></tr>
+<tr class="lf-code-row" data-line="2458"><td class="lf-ln lf-ln-single">2458</td><td>            else {</td></tr>
+<tr class="lf-code-row" data-line="2459"><td class="lf-ln lf-ln-single">2459</td><td>                return Err(refused(refusal));</td></tr>
+<tr class="lf-code-row" data-line="2460"><td class="lf-ln lf-ln-single">2460</td><td>            };</td></tr>
+<tr class="lf-code-row" data-line="2461"><td class="lf-ln lf-ln-single">2461</td><td>            store</td></tr>
+<tr class="lf-code-row" data-line="2462"><td class="lf-ln lf-ln-single">2462</td><td>                .sqlite</td></tr>
+<tr class="lf-code-row" data-line="2463"><td class="lf-ln lf-ln-single">2463</td><td>                .fail_task_completion(&amp;task.id, request, &amp;refusal)</td></tr>
+<tr class="lf-code-row" data-line="2464"><td class="lf-ln lf-ln-single">2464</td><td>                .map_err(task_error)?;</td></tr>
+<tr class="lf-code-row" data-line="2465"><td class="lf-ln lf-ln-single">2465</td><td>            return Err(task_error(refusal));</td></tr>
+<tr class="lf-code-row" data-line="2466"><td class="lf-ln lf-ln-single">2466</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="2467"><td class="lf-ln lf-ln-single">2467</td><td>        let open = store</td></tr>
+<tr class="lf-code-row" data-line="2468"><td class="lf-ln lf-ln-single">2468</td><td>            .sqlite</td></tr>
+<tr class="lf-code-row" data-line="2469"><td class="lf-ln lf-ln-single">2469</td><td>            .check_completion_children(&amp;task.id, children)</td></tr>
+<tr class="lf-code-row" data-line="2470"><td class="lf-ln lf-ln-single">2470</td><td>            .map_err(completion_error)?;</td></tr>
+<tr class="lf-code-row" data-line="2471"><td class="lf-ln lf-ln-single">2471</td><td>        if open &amp;&amp; children.is_none() {</td></tr>
+<tr class="lf-code-row" data-line="2472"><td class="lf-ln lf-ln-single">2472</td><td>            return Err(open_children_error(open_children_refusal(&amp;store, &amp;task)?));</td></tr>
+<tr class="lf-code-row" data-line="2473"><td class="lf-ln lf-ln-single">2473</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="2474"><td class="lf-ln lf-ln-single">2474</td><td>        if open &amp;&amp; children.is_some_and(|choice| choice.policy == ChildPolicy::Abandon) {</td></tr>
+<tr class="lf-code-row" data-line="2475"><td class="lf-ln lf-ln-single">2475</td><td>            if let Some(refusal) = live_abandon_refusal(&amp;store, &amp;task)? {</td></tr>
+<tr class="lf-code-row" data-line="2476"><td class="lf-ln lf-ln-single">2476</td><td>                return Err(refused(refusal));</td></tr>
+<tr class="lf-code-row" data-line="2477"><td class="lf-ln lf-ln-single">2477</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="2478"><td class="lf-ln lf-ln-single">2478</td><td>        }</td></tr>
+</tbody></table></div></div>
   
   </div>
 </div>
 
 
-<p>What someone sees after the change:</p>
-<ul>
-  <li><strong>PR really unmerged.</strong> Click Complete. No sheet. A Notice says the pull request has not merged. Selection stays.</li>
-  <li><strong>PR merged in the browser a moment ago.</strong> Click Complete. The Machine reads GitHub, records the merge, and reports open children. Desktop previews again and opens the sheet. No false refusal.</li>
-  <li><strong>Mixed batch.</strong> The sheet lists only the parent that can be asked. After the answer, that parent completes and the blocked one gets the Notice.</li>
-</ul>
-
-<p>The preview code the plan changes:</p>
-<div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/children.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/children.rs</span><span class="lf-codeblock-range">:594-613</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="594"><td class="lf-ln lf-ln-single">594</td><td>        for id in ordered {</td></tr>
-<tr class="lf-code-row" data-line="595"><td class="lf-ln lf-ln-single">595</td><td>            if !eligible.exists(params![id, WorkId::PERSONAL_ROOT_ID])? {</td></tr>
-<tr class="lf-code-row" data-line="596"><td class="lf-ln lf-ln-single">596</td><td>                continue;</td></tr>
-<tr class="lf-code-row" data-line="597"><td class="lf-ln lf-ln-single">597</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="598"><td class="lf-ln lf-ln-single">598</td><td>            let children = preview_children(&amp;mut child_ids, id, &amp;selected, &amp;mut descendants)?;</td></tr>
-<tr class="lf-code-row" data-line="599"><td class="lf-ln lf-ln-single">599</td><td>            if children.is_empty() {</td></tr>
-<tr class="lf-code-row" data-line="600"><td class="lf-ln lf-ln-single">600</td><td>                continue;</td></tr>
-<tr class="lf-code-row" data-line="601"><td class="lf-ln lf-ln-single">601</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="602"><td class="lf-ln lf-ln-single">602</td><td>            let destination = rehome_destination_in(&amp;tx, id, &amp;selected)?.map(|task| task.id);</td></tr>
-<tr class="lf-code-row" data-line="603"><td class="lf-ln lf-ln-single">603</td><td>            projected.insert(id.clone());</td></tr>
-<tr class="lf-code-row" data-line="604"><td class="lf-ln lf-ln-single">604</td><td>            projected.extend(children.iter().chain(&amp;destination).cloned());</td></tr>
-<tr class="lf-code-row" data-line="605"><td class="lf-ln lf-ln-single">605</td><td>            groups.push((id, children, destination));</td></tr>
-<tr class="lf-code-row" data-line="606"><td class="lf-ln lf-ln-single">606</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="607"><td class="lf-ln lf-ln-single">607</td><td>        let mut all_merged = !descendants.is_empty();</td></tr>
-<tr class="lf-code-row" data-line="608"><td class="lf-ln lf-ln-single">608</td><td>        for id in &amp;descendants {</td></tr>
-<tr class="lf-code-row" data-line="609"><td class="lf-ln lf-ln-single">609</td><td>            if !merged(active_task_pr_on(&amp;tx, id)?.as_ref()) {</td></tr>
-<tr class="lf-code-row" data-line="610"><td class="lf-ln lf-ln-single">610</td><td>                all_merged = false;</td></tr>
-<tr class="lf-code-row" data-line="611"><td class="lf-ln lf-ln-single">611</td><td>                break;</td></tr>
-<tr class="lf-code-row" data-line="612"><td class="lf-ln lf-ln-single">612</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="613"><td class="lf-ln lf-ln-single">613</td><td>        }</td></tr>
+<p>The preview stops asking about the same parents:</p>
+<div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/children.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/children.rs</span><span class="lf-codeblock-range">:594-612</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -595,10 +596,14 @@ impl SqliteStore {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="595" data-line="596"><td class="lf-ln lf-ln-old">595</td><td class="lf-ln lf-ln-new">596</td><td class="lf-sign"> </td><td>            if !eligible.exists(params![id, WorkId::PERSONAL_ROOT_ID])? {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="596" data-line="597"><td class="lf-ln lf-ln-old">596</td><td class="lf-ln lf-ln-new">597</td><td class="lf-sign"> </td><td>                continue;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="597" data-line="598"><td class="lf-ln lf-ln-old">597</td><td class="lf-ln lf-ln-new">598</td><td class="lf-sign"> </td><td>            }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="598"><td class="lf-ln lf-ln-old">598</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            let children = preview_children(&amp;mut child_ids, id, &amp;selected, &amp;mut descendants)?;</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="599"><td class="lf-ln lf-ln-old">599</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            if children.is_empty() {</td></tr>
+<tr class="lf-add lf-code-row" data-line="599"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">599</td><td class="lf-sign">+</td><td>            let children = preview_children(&amp;mut child_ids, id, &amp;selected)?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="600"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">600</td><td class="lf-sign">+</td><td>            // The write checks for a recent merge before asking about these children.</td></tr>
+<tr class="lf-add lf-code-row" data-line="601"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">601</td><td class="lf-sign">+</td><td>            if children.is_empty()</td></tr>
+<tr class="lf-add lf-code-row" data-line="602"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">602</td><td class="lf-sign">+</td><td>                || active_task_pr_on(&amp;tx, id)?.is_some_and(|pr| pr.blocks_completion())</td></tr>
+<tr class="lf-add lf-code-row" data-line="603"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">603</td><td class="lf-sign">+</td><td>            {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="600" data-line="604"><td class="lf-ln lf-ln-old">600</td><td class="lf-ln lf-ln-new">604</td><td class="lf-sign"> </td><td>                continue;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="601" data-line="605"><td class="lf-ln lf-ln-old">601</td><td class="lf-ln lf-ln-new">605</td><td class="lf-sign"> </td><td>            }</td></tr>
+<tr class="lf-add lf-code-row" data-line="606"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">606</td><td class="lf-sign">+</td><td>            preview_descendants(&amp;mut child_ids, &amp;children, &amp;selected, &amp;mut descendants)?;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="602" data-line="607"><td class="lf-ln lf-ln-old">602</td><td class="lf-ln lf-ln-new">607</td><td class="lf-sign"> </td><td>            let destination = rehome_destination_in(&amp;tx, id, &amp;selected)?.map(|task| task.id);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="603" data-line="608"><td class="lf-ln lf-ln-old">603</td><td class="lf-ln lf-ln-new">608</td><td class="lf-sign"> </td><td>            projected.insert(id.clone());</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="604" data-line="609"><td class="lf-ln lf-ln-old">604</td><td class="lf-ln lf-ln-new">609</td><td class="lf-sign"> </td><td>            projected.extend(children.iter().chain(&amp;destination).cloned());</td></tr>
 </tbody></table></div></div>
 
-<h2>Evidence from the live store</h2>
+<p>What someone sees:</p>
+<ul>
+  <li><strong>PR really unmerged.</strong> Click Complete. No sheet. A Notice says the pull request has not merged. Selection stays.</li>
+  <li><strong>PR merged in the browser a moment ago.</strong> Click Complete. The Machine reads GitHub, records the merge, and reports open children. Desktop previews again and opens the sheet.</li>
+  <li><strong>Mixed batch.</strong> The sheet lists only the parent that can be asked. After the answer that parent completes and the blocked one gets the Notice.</li>
+  <li><strong>CLI.</strong> Bare <code>lf work complete</code> on the parent prints the PR sentence, not the <code>--children</code> prompt.</li>
+</ul>
 
-<p>
-  Read-only count on this Machine's store, 2026-12-31, of open parents that have open
-  children, by the recorded phase of their active PR:
-</p>
+<h2>Outcome against evidence</h2>
+
+<p><code>.lf/scratch/plan.md</code> carries no open review targets. The outcome's four behaviors, each with the test that pins it:</p>
+
 <table>
-  <thead><tr><th>Recorded PR</th><th>Open parents with open children</th></tr></thead>
+  <thead><tr><th>Behavior</th><th>Evidence</th><th>State</th></tr></thead>
   <tbody>
-    <tr><td>No PR row</td><td>123</td></tr>
-    <tr><td>Merged</td><td>2</td></tr>
-    <tr><td>Unmerged (working, publishing or open)</td><td>0</td></tr>
+    <tr>
+      <td>Preview omits a blocked parent and its subtree until the merge is recorded</td>
+      <td><code>completion_tests::preview_excludes_a_blocked_subtree_until_the_parent_pr_merges</code></td>
+      <td>Met. Rerun at HEAD in this pass, 5 of 5.</td>
+    </tr>
+    <tr>
+      <td>The write refuses on the PR for no choice, a stale choice and an open choice; queues nothing; children stay</td>
+      <td><code>an_unmerged_parent_refuses_before_checking_any_child_choice</code>, <code>a_child_choice_on_an_unmerged_leaf_still_requests_completion</code></td>
+      <td>Met. Rerun at HEAD in this pass, 4 of 4.</td>
+    </tr>
+    <tr>
+      <td>CLI prints the PR sentence first; GitHub unreachable leaves everything open</td>
+      <td><code>pr_tests::task_complete_reports_the_open_pr_before_asking_about_children</code> and <code>…_when_github_is_unavailable</code>, against a built <code>lf</code></td>
+      <td>Met per <code>.lf/scratch/pr-test.log</code>. Not rerun here.</td>
+    </tr>
+    <tr>
+      <td>Desktop: Notice without a sheet, sheet after a fresh merge, mixed batch</td>
+      <td>Three <code>WorkDesktopNavigationTests</code>; <code>desktop-work-notice-parent-pr-narrow-*</code> in three themes</td>
+      <td>Met per <code>.lf/scratch/compress-swift-final.log</code>. Not rerun here.</td>
+    </tr>
   </tbody>
 </table>
+
 <p>
-  A parent is in the unmerged state only between publishing and merging. So when
-  someone clicks Complete on one, the likeliest story is that they just merged it on
-  GitHub and the record has not caught up. Nothing updates that record in the
-  background: every call that reconciles a PR sits behind a command. That is the case
-  the brief's mechanism would get wrong.
+  Desktop production code did not change. <code>WorkWindow.applyTriage</code> already
+  sent the bare write on an empty preview, posted a Notice on refusal, and previewed
+  again on <code>open_children</code>. Desktop triage has no abandon action, so the
+  preview's new omission cannot strand an abandon.
 </p>
 
 <h2>Findings</h2>
 
 <div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">The preview&#39;s stated meaning changes, and that sentence is pinned</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">The build departs from the brief&#39;s mechanism</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-  <p><em>This work. Applied to the plan.</em></p>
+  <p><em>This work. Challenges recorded direction. Reversible. Goes to ship-review.</em></p>
   <p>
-    <code>CompletionPreview.parents</code> is documented as "Selected parents with
-    unselected open children". After the change it means "parents whose children need
-    a choice". The plan listed doc updates but excluded wire fixtures, and this comment
-    is copied into <code>tests/fixtures/dto/server_schema.json</code> as a
-    <code>description</code>.
+    The brief: return a per-parent refusal sentence from the recorded PR phase in
+    <code>work.completion</code>, so Desktop posts the Notice without a write. Built:
+    the preview only stops asking, and <code>work.complete</code> says the sentence
+    after a fresh GitHub read.
   </p>
+  <ul>
+    <li><strong>Under the brief.</strong> Someone merges in the browser, clicks Complete, and reads "its pull request has not merged". Desktop never sends the write that would correct the record. Also a new wire field, a Swift mirror, fixtures and protocol 68.</li>
+    <li><strong>As built.</strong> The Notice arrives one write round trip later, including one GitHub read. No wire change.</li>
+  </ul>
   <p>
-    The plan now rewords the comment and regenerates that one fixture.
-    <code>scripts/check_repo_rules.py</code> treats <code>description</code> as an
-    annotation, so the wire shape and protocol revision 67 stand.
-    <code>docs/server.md</code> also gets the matching sentence about what is omitted
-    and what <code>descendants</code>, <code>all_merged</code> and
-    <code>open_grandchildren</code> count.
+    The live store had 125 open parents with open children on 2026-12-31: 123 with no
+    PR, 2 recorded merged, 0 recorded unmerged. The state exists only between publish
+    and merge, which is when the record is most likely stale. "Drop" means drop the
+    brief's mechanism, not the outcome. Adding <code>refused</code> later costs one
+    protocol bump.
   </p>
-  <div class="lf-codeblock" data-path="rust/loopflow-model/src/contract/work.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-model/src/contract/work.rs</span><span class="lf-codeblock-range">:54-61</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="54"><td class="lf-ln lf-ln-single">54</td><td>pub struct CompletionPreview {</td></tr>
-<tr class="lf-code-row" data-line="55"><td class="lf-ln lf-ln-single">55</td><td>    /// Selected parents with unselected open children, in request order.</td></tr>
-<tr class="lf-code-row" data-line="56"><td class="lf-ln lf-ln-single">56</td><td>    pub parents: Vec&lt;CompletionParent&gt;,</td></tr>
-<tr class="lf-code-row" data-line="57"><td class="lf-ln lf-ln-single">57</td><td>    /// Unselected open descendants to echo in the completion choice.</td></tr>
-<tr class="lf-code-row" data-line="58"><td class="lf-ln lf-ln-single">58</td><td>    pub descendants: Vec&lt;WorkId&gt;,</td></tr>
-<tr class="lf-code-row" data-line="59"><td class="lf-ln lf-ln-single">59</td><td>    pub all_merged: bool,</td></tr>
-<tr class="lf-code-row" data-line="60"><td class="lf-ln lf-ln-single">60</td><td>    pub open_grandchildren: bool,</td></tr>
-<tr class="lf-code-row" data-line="61"><td class="lf-ln lf-ln-single">61</td><td>}</td></tr>
-</tbody></table></div></div>
 </div>
-  <div data-choice="f1" data-label="The preview&#39;s stated meaning changes, and that sentence is pinned">
+  <div data-choice="f1" data-label="The build departs from the brief&#39;s mechanism">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1367,28 +1408,20 @@ complete under the write lock (PR and children checked again)</pre>
 
 <div class="lf-decision" data-decision-id="f2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">The plan departs from the brief&#39;s mechanism</span>
+    <span class="lf-decision-title">Move button can name the wrong destination in a nested selection</span>
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-  <p><em>This work. Challenges recorded direction. Reversible. Goes to ship-review.</em></p>
+  <p><em>Note. No real case.</em></p>
   <p>
-    The brief: return a per-parent refusal sentence from the recorded PR phase in
-    <code>work.completion</code>, so Desktop posts the Notice without a write.
-    The plan: the preview only stops asking, and <code>work.complete</code> gives the
-    sentence after a fresh GitHub read.
-  </p>
-  <ul>
-    <li><strong>Under the brief.</strong> Someone merges in the browser, clicks Complete, and reads "its pull request has not merged". Desktop never sends the write that would correct the record. Also a new wire field, a Swift mirror, fixtures and protocol 68.</li>
-    <li><strong>Under the plan.</strong> The Notice arrives one write round trip later, including one GitHub read. No wire change.</li>
-  </ul>
-  <p>
-    Recommendation: keep the plan. "Drop" here means drop the brief's mechanism, not
-    the outcome. Adding the field later costs one protocol bump and nothing already
-    shipped would need undoing.
+    Select a blocked parent and one of its children that is itself a parent. The sheet
+    says the grandchildren move to the nearest open ancestor outside the selection. The
+    blocked parent stays open, so they land under it. No such chain exists in the live
+    store. If one appears: leave blocked parents out of the set
+    <code>rehome_destination_in</code> skips, about ten lines and one test.
   </p>
 </div>
-  <div data-choice="f2" data-label="The plan departs from the brief&#39;s mechanism">
+  <div data-choice="f2" data-label="Move button can name the wrong destination in a nested selection">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1398,20 +1431,27 @@ complete under the write lock (PR and children checked again)</pre>
 
 <div class="lf-decision" data-decision-id="f3">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Move button can name the wrong destination in a nested selection</span>
-    <span class="lf-decision-rec">Recommended: Drop</span>
+    <span class="lf-decision-title">The refusal sentence is wrong for a PR that was never published</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-  <p><em>Note. No real case.</em></p>
+  <p><em>Separate outcome, small. Note until a real case shows up.</em></p>
   <p>
-    Select a blocked parent and one of its children that is itself a parent. The sheet
-    says the grandchildren move to the nearest open ancestor outside the selection. The
-    blocked parent stays open, so they land under it. The live store has no parent with
-    an unmerged PR, so no such chain exists today. If one appears: leave blocked parents
-    out of the set the destination lookup skips, about ten lines and one test.
+    A parent with a Workspace and no published PR is left out of the preview and then
+    told "its pull request has not merged; merge it or abandon the Task". There is
+    nothing to merge. The behavior is consistent between preview and write; only the
+    words are off, and this change makes them the first thing Desktop shows. Cost: one
+    sentence variant in <code>completion_refusal</code>.
   </p>
+  <div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/task.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/task.rs</span><span class="lf-codeblock-range">:2878-2882</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="2878"><td class="lf-ln lf-ln-single">2878</td><td>pub fn completion_refusal(pr: Option&lt;&amp;TaskPr&gt;, identifier: &amp;str) -&gt; Option&lt;String&gt; {</td></tr>
+<tr class="lf-code-row" data-line="2879"><td class="lf-ln lf-ln-single">2879</td><td>    pr.filter(|pr| pr.blocks_completion()).map(|_| {</td></tr>
+<tr class="lf-code-row" data-line="2880"><td class="lf-ln lf-ln-single">2880</td><td>        format!(&quot;Task {identifier} cannot complete: its pull request has not merged; merge it or abandon the Task&quot;)</td></tr>
+<tr class="lf-code-row" data-line="2881"><td class="lf-ln lf-ln-single">2881</td><td>    })</td></tr>
+<tr class="lf-code-row" data-line="2882"><td class="lf-ln lf-ln-single">2882</td><td>}</td></tr>
+</tbody></table></div></div>
 </div>
-  <div data-choice="f3" data-label="Move button can name the wrong destination in a nested selection">
+  <div data-choice="f3" data-label="The refusal sentence is wrong for a PR that was never published">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1421,72 +1461,18 @@ complete under the write lock (PR and children checked again)</pre>
 
 <div class="lf-decision" data-decision-id="f4">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">The refusal sentence is wrong for a PR that was never published</span>
-    <span class="lf-decision-rec">Recommended: File Task</span>
-  </div>
-  <div class="lf-decision-body">
-  <p><em>Separate outcome, small. Note until a real case shows up.</em></p>
-  <p>
-    A Task with a Workspace and no published PR has an unpublished PR record.
-    <code>completion_refusal</code> tells it "its pull request has not merged; merge it
-    or abandon the Task". There is nothing to merge. This change makes that sentence
-    the first thing Desktop shows for such a parent. No open parent is in that state
-    today. Cost: one sentence variant, shared by the CLI, <code>lf status</code> and
-    retirement.
-  </p>
-  <div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/task.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/task.rs</span><span class="lf-codeblock-range">:2881-2885</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="2881"><td class="lf-ln lf-ln-single">2881</td><td>pub fn completion_refusal(pr: Option&lt;&amp;TaskPr&gt;, identifier: &amp;str) -&gt; Option&lt;String&gt; {</td></tr>
-<tr class="lf-code-row" data-line="2882"><td class="lf-ln lf-ln-single">2882</td><td>    pr.filter(|pr| pr.phase() != PrPhase::Merged).map(|_| {</td></tr>
-<tr class="lf-code-row" data-line="2883"><td class="lf-ln lf-ln-single">2883</td><td>        format!(&quot;Task {identifier} cannot complete: its pull request has not merged; merge it or abandon the Task&quot;)</td></tr>
-<tr class="lf-code-row" data-line="2884"><td class="lf-ln lf-ln-single">2884</td><td>    })</td></tr>
-<tr class="lf-code-row" data-line="2885"><td class="lf-ln lf-ln-single">2885</td><td>}</td></tr>
-</tbody></table></div></div>
-</div>
-  <div data-choice="f4" data-label="The refusal sentence is wrong for a PR that was never published">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f5">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">Notice wording doubles up</span>
-    <span class="lf-decision-rec">Recommended: Drop</span>
-  </div>
-  <div class="lf-decision-body">
-  <p><em>This work, judged on the screenshot.</em></p>
-  <p>
-    "<em>Title</em> couldn't be completed: Task <em>label</em> cannot complete: its pull
-    request has not merged; merge it or abandon the Task". It reads this way today, but
-    only as a rare follow-up to the sheet. It becomes the main Desktop surface for this
-    refusal. The plan renders <code>work-notice-parent-pr</code> in three themes to
-    check the three-line wrap. Changing the sentence touches the CLI too, so leave it
-    unless the render reads badly.
-  </p>
-</div>
-  <div data-choice="f5" data-label="Notice wording doubles up">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f6">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">Two smaller notes</span>
+    <span class="lf-decision-title">Smaller notes</span>
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
   <p><em>Notes for ship-review.</em></p>
   <ul>
-    <li>The "PR is unmerged" test will have two owners: a helper in <code>loopflow-storage</code> and <code>completion_refusal</code> in <code>loopflow-execution</code>. A method on <code>TaskPr</code> would give one. Small, separate cleanup.</li>
-    <li>Bare <code>lf work complete</code> on a parent with a published unmerged PR now reads GitHub before it lists children. If GitHub is unreachable it reports that and does not show the tree. The plan documents this in <code>docs/work.md</code>.</li>
+    <li>The Notice reads "<em>Title</em> couldn't be completed: Task <em>label</em> cannot complete: …". It fits two lines at 840×560 in all three themes. Changing it touches the CLI sentence.</li>
+    <li>Bare <code>lf work complete</code> on a blocked parent no longer prints the open-children tree. It shows after the merge. <code>docs/work.md</code> says so.</li>
+    <li>Loopflow Mobile still asks from its local child count and learns of the PR after the choice. Tracked in <code>2349e4</code>.</li>
   </ul>
 </div>
-  <div data-choice="f6" data-label="Two smaller notes">
+  <div data-choice="f4" data-label="Smaller notes">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1494,15 +1480,12 @@ complete under the write lock (PR and children checked again)</pre>
 </div>
 
 
-<h2>What was checked</h2>
+<h2>Left to CI</h2>
 <ul>
-  <li>Desktop needs no production change. <code>WorkWindow.applyTriage</code> already sends the bare write when the preview is empty, posts a Notice on refusal, and previews again on <code>open_children</code>.</li>
-  <li>In a mixed batch the blocked parent's write carries the other parent's <code>seen</code> list. With the PR check first it still gets the PR sentence. If its PR had merged, the stale list returns <code>open_children</code> and Desktop asks again. Nothing is settled unseen.</li>
-  <li>Every test hook the plan names exists: <code>handleTriageWrites</code>, the <code>openChildren</code> error, the <code>work-notice-refusal</code> scene, <code>completion_tests</code> and <code>gh_merged_pr_script</code>.</li>
-  <li>Loopflow Mobile asks from its own child count and is tracked in <code>2349e4</code>. <code>work.abandon</code> is untouched.</li>
+  <li>Full Rust and Swift suites, workspace clippy, and the schema fixture check.</li>
 </ul>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"a2db7a"},"steer":{"kind":"work","work_id":"a2db7a86-f6b4-8491-be74-2af36c667700"},"operations":[],"images":[],"base":"2eb1129464e514e4011d4ba21a0d6c050ad68c25","head":"2eb1129464","path":".lf/scratch/concept-review.html","build_id":"ee597eb68ae8f799","controls":[{"kind":"choice","id":"f1","label":"The preview's stated meaning changes, and that sentence is pinned","reference":"`.lf/scratch/concept-review.html` § The preview's stated meaning changes, and that sentence is pinned: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"The plan departs from the brief's mechanism","reference":"`.lf/scratch/concept-review.html` § The plan departs from the brief's mechanism: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"Move button can name the wrong destination in a nested selection","reference":"`.lf/scratch/concept-review.html` § Move button can name the wrong destination in a nested selection: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"The refusal sentence is wrong for a PR that was never published","reference":"`.lf/scratch/concept-review.html` § The refusal sentence is wrong for a PR that was never published: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f5","label":"Notice wording doubles up","reference":"`.lf/scratch/concept-review.html` § Notice wording doubles up: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f6","label":"Two smaller notes","reference":"`.lf/scratch/concept-review.html` § Two smaller notes: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":66,"min_revision":66}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"a2db7a"},"steer":{"kind":"work","work_id":"a2db7a86-f6b4-8491-be74-2af36c667700"},"operations":[],"images":[],"base":"2eb1129464e514e4011d4ba21a0d6c050ad68c25","head":"d934063bca","path":".lf/scratch/concept-review.html","build_id":"10bab81610e36dec","controls":[{"kind":"choice","id":"f1","label":"The build departs from the brief's mechanism","reference":"`.lf/scratch/concept-review.html` § The build departs from the brief's mechanism: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"Move button can name the wrong destination in a nested selection","reference":"`.lf/scratch/concept-review.html` § Move button can name the wrong destination in a nested selection: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"The refusal sentence is wrong for a PR that was never published","reference":"`.lf/scratch/concept-review.html` § The refusal sentence is wrong for a PR that was never published: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"Smaller notes","reference":"`.lf/scratch/concept-review.html` § Smaller notes: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":67,"min_revision":67}}</script>
 <script>
 (function () {
   "use strict";

@@ -1,0 +1,15 @@
+at: 745e6a5bb5fb356b38e9530713c2e6c54a10fd21
+first:
+  - path: docs/work.md
+    why: Intended completion behavior
+  - path: rust/loopflow-execution/src/ops/task.rs
+    why: PR refusal ahead of child choice
+  - path: rust/loopflow-storage/src/sqlite/children.rs
+    why: Open-children check in request transaction
+  - path: rust/loopflow/tests/work/pr_tests.rs
+    why: End-to-end refusal coverage
+  - path: swift/LoopflowTests/WorkDesktopNavigationTests.swift
+    why: Desktop Notice without sheet
+hide:
+  - path: tests/fixtures/dto/server_schema.json
+    why: Revision string only

@@ -2,7 +2,7 @@
 //!
 //! This prune ends the runs and Session agents whose OS process is gone
 //! without recording its exit, the liveness pass SQL readers rely on: a Task
-//! reads moving while its carrier's pid is set. It moves the
+//! reads moving while an attempt or launched step remains open. It moves the
 //! history an earlier lf kept in `loopflow.db` into `history.db`, its turns
 //! into `history.turns`, and forgets history past the configured cutoff. Each step
 //! is one short transaction on its own connection, so live writers wait well
@@ -264,14 +264,13 @@ fn forget_old_history(
 // Liveness: runs and agents whose OS process is gone
 
 /// A record that runs as an OS process and has not ended: a Graph run or
-/// step, a Task's carrier, or a
-/// Session's agent.
+/// step, or a Session's agent.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RunningOwner {
     pub owner: Owner,
     /// The run's id, or the Session's current agent.
     pub id: String,
-    /// The carrier or Graph process responsible for recording this exit.
+    /// The Graph process responsible for recording this exit.
     pub parent: Option<String>,
     pub pid: Option<u32>,
     pub os_started_at: Option<i64>,
@@ -289,15 +288,12 @@ pub enum Owner {
     },
 }
 
-/// Every unended owner, each with the OS process it recorded. A Task's
-/// carrier counts only while it records one: its end clears the pid alone.
+/// Every unended owner, each with the OS process it recorded.
 const RUNNING_OWNERS: &str = "
-    SELECT 'graph_run',lf_process_id,pid,os_started_at,started_at,task_carrier_id FROM run_attempts
+    SELECT 'graph_run',lf_process_id,pid,os_started_at,started_at,NULL FROM run_attempts
         WHERE ended_at IS NULL
     UNION ALL SELECT 'graph_step',lf_process_id,pid,os_started_at,started_at,graph_lf_process_id
         FROM run_steps WHERE ended_at IS NULL AND lf_process_id IS NOT NULL
-    UNION ALL SELECT 'task_carrier',lf_process_id,run_pid,run_os_started_at,NULL,NULL
-        FROM primary_runs WHERE lf_process_id IS NOT NULL AND run_pid IS NOT NULL
     UNION ALL SELECT 'session_agent',agent_process_id,agent_pid,agent_os_started_at,
         agent_started_at,id FROM agent_sessions
         WHERE agent_process_id IS NOT NULL AND agent_pid IS NOT NULL AND agent_ended_at IS NULL";
@@ -326,7 +322,6 @@ fn running_owners_in(conn: &Connection) -> StoreResult<Vec<RunningOwner>> {
         let owner = match row.get::<_, String>(0)?.as_str() {
             "graph_run" => Owner::Run(RunOwner::GraphRun),
             "graph_step" => Owner::Run(RunOwner::GraphStep),
-            "task_carrier" => Owner::Run(RunOwner::TaskCarrier),
             _ => Owner::SessionAgent {
                 session: row.get(5)?,
             },
@@ -356,15 +351,6 @@ fn end_dead_owners(conn: &Connection, dead: &[(RunningOwner, i64)]) -> StoreResu
         let unchanged = running_owners_in(&tx)?.contains(observed);
         if unchanged {
             match &observed.owner {
-                // A carrier's own end clears its OS process and says nothing
-                // more; a death is told apart by when it was found.
-                Owner::Run(RunOwner::TaskCarrier) => {
-                    tx.execute(
-                        "UPDATE runs SET run_pid=NULL,run_os_started_at=NULL,run_died_at=?2
-                         WHERE lf_process_id=?1 AND run_pid IS NOT NULL",
-                        params![observed.id, at],
-                    )?;
-                }
                 Owner::Run(owner) => super::graph_inventory::finish_run_in(
                     &tx,
                     *owner,
@@ -435,22 +421,6 @@ fn is_busy(error: &rusqlite::Error) -> bool {
 #[cfg(test)]
 mod observation_tests {
     use super::{prune, running_owners};
-
-    #[test]
-    fn a_finished_task_with_a_leftover_pid_owns_no_process() {
-        let (_dir, store, task) = crate::test_fixture::store_with_task();
-        {
-            let conn = store.conn.lock().unwrap();
-            conn.execute(
-                "INSERT INTO runs(task_id,graph,step,updated_at,run_pid,run_os_started_at)
-                 VALUES(?1,'{}','end',1,123,456)",
-                [task.as_str()],
-            )
-            .unwrap();
-            assert!(super::running_owners_in(&conn).unwrap().is_empty());
-        }
-        assert!(store.recorded_lfs().unwrap().is_empty());
-    }
 
     /// A Session agent that died unseen ends at the next pass, unless it
     /// changed between observation and pruning.

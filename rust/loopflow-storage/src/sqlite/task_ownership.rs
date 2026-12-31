@@ -1301,7 +1301,7 @@ fn stop_landings_in(tx: &Connection, task: &WorkId) -> StoreResult<()> {
 
 fn release_execution_in(tx: &Connection, task: &WorkId) -> StoreResult<()> {
     let id = [task.as_str()];
-    // A terminated carrier may have exited before recording its final step.
+    // An attempt may have exited before recording its final step.
     let open = super::task_work::task_open_graph_pairs("?1");
     tx.execute(&format!(
         "UPDATE run_steps SET ended_at=unixepoch(),pid=NULL,os_started_at=NULL,error='Task unassigned'

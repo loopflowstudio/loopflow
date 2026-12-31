@@ -8,10 +8,9 @@ use std::num::NonZeroU32;
 use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::execution::{GraphProcessFilter, GraphProcessInventoryEntry, GraphProcessPage};
-use crate::graph::{CompiledGraph, GraphPosition};
+use crate::graph::GraphPosition;
 use crate::graph_process::{
-    Execution, ExecutionResult, ExecutionStart, GraphContinuation, GraphExecution, GraphStep,
-    RunOwner,
+    Execution, ExecutionResult, ExecutionStart, GraphExecution, GraphLaunch, GraphStep, RunOwner,
 };
 use crate::session::{GraphProcessSummary, GraphProcessSummaryState};
 use crate::{StoreError, StoreResult};
@@ -19,6 +18,45 @@ use crate::{StoreError, StoreResult};
 use loopflow_model::id::{LfProcessId, RunId, WaveId, WorkId};
 
 use super::SqliteStore;
+
+impl RunOwner {
+    fn table(self) -> &'static str {
+        match self {
+            Self::GraphRun => "run_attempts",
+            Self::GraphStep => "run_steps",
+        }
+    }
+}
+
+impl GraphLaunch {
+    pub(super) fn insert_in(
+        &self,
+        conn: &Connection,
+        task: Option<&WorkId>,
+        run: &str,
+    ) -> StoreResult<()> {
+        conn.execute(
+            "INSERT INTO run_attempts(lf_process_id,run_id,graph,compiled,task_id,started_at,pid,os_started_at,
+                                      repo,cwd,held_terminal_id,caller_session_id)
+             VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",
+            params![
+                self.id,
+                run,
+                self.compiled.name,
+                serde_json::to_string(&self.compiled)?,
+                task.map(WorkId::as_str),
+                self.started.started_at,
+                self.started.pid,
+                self.started.os_started_at,
+                self.repo,
+                self.cwd,
+                self.held_terminal,
+                self.started.caller_session
+            ],
+        )?;
+        Ok(())
+    }
+}
 
 pub(super) const WAITING_AT_BREAKPOINT: &str = "g.parked IS NOT NULL AND g.continued_by IS NULL
     AND (json_type(g.parked,'$.graph') IS NOT NULL OR EXISTS(
@@ -191,7 +229,7 @@ pub struct OpenGraph {
 pub struct GraphExecutionFacts {
     pub open_graphs: HashMap<WorkId, Vec<OpenGraph>>,
     pub unrun: HashMap<WorkId, UnrunGraph>,
-    pub tasks_with_carrier_records: HashSet<WorkId>,
+    pub primary_without_exit: HashSet<WorkId>,
     pub inputs: HashMap<LfProcessId, (String, String, i64)>,
     pub unanswered_questions: HashMap<LfProcessId, String>,
     pub limit_recoveries: HashMap<LfProcessId, AgentLimitRecovery>,
@@ -468,6 +506,22 @@ impl SqliteStore {
         Ok(GraphProcessPage { entries, next })
     }
 
+    /// A single process exit or live PID without loading the Flow and step history.
+    pub fn execution(&self, owner: RunOwner, id: &LfProcessId) -> StoreResult<Option<Execution>> {
+        let table = owner.table();
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        Ok(conn
+            .query_row(
+                &format!(
+                    "SELECT {} FROM {table} p WHERE p.lf_process_id=?1",
+                    run_columns("p")
+                ),
+                [id],
+                read_run,
+            )
+            .optional()?)
+    }
+
     /// One Graph by its Graph process id or a unique prefix of it.
     pub fn graph_process(
         &self,
@@ -519,7 +573,8 @@ impl SqliteStore {
         let conn = self.conn.lock().expect("store mutex poisoned");
         conn.execute(
             "UPDATE run_attempts SET saved_position=?2
-             WHERE lf_process_id=?1 AND task_carrier_id IS NULL AND parked IS NULL AND continued_by IS NULL",
+             WHERE lf_process_id=?1 AND parked IS NULL AND continued_by IS NULL
+               AND EXISTS(SELECT 1 FROM runs WHERE run_id=run_attempts.run_id AND is_primary=0)",
             params![id, checkpoint],
         )?;
         Ok(())
@@ -534,97 +589,39 @@ impl SqliteStore {
         )?)
     }
 
-    /// A Graph run's record of itself as it starts: the graph it launched
-    /// with, the Task it belongs to ([`super::task_work::starting_task_in`]),
-    /// the OS process it runs as and the held terminal it runs in.
-    /// Starting from a parked run claims that run in the same transaction.
-    #[allow(clippy::too_many_arguments)]
+    /// Start a standalone Graph, claiming its previous attempt on continuation.
     pub fn record_graph(
         &self,
-        graph_process: &LfProcessId,
-        compiled: &CompiledGraph,
+        launch: &GraphLaunch,
         task: Option<&WorkId>,
-        start: &ExecutionStart,
-        repo: Option<&str>,
-        cwd: Option<&str>,
-        held_terminal: Option<&loopflow_model::id::TerminalId>,
-        continuation: Option<GraphContinuation<'_>>,
+        previous: Option<&LfProcessId>,
     ) -> StoreResult<()> {
-        let carrier = match continuation {
-            Some(GraphContinuation::TaskCarrier(carrier)) => Some(carrier),
-            _ => None,
-        };
-        let compiled_json = serde_json::to_string(compiled)?;
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let task = super::task_work::starting_task_in(
             &conn,
             task,
-            cwd.map(std::path::Path::new),
-            start.caller_session.as_ref(),
+            launch.cwd.as_deref().map(std::path::Path::new),
+            launch.started.caller_session.as_ref(),
         )?;
         let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-        let previous = match continuation {
-            Some(GraphContinuation::Standalone(previous)) => Some(previous.clone()),
-            Some(GraphContinuation::TaskCarrier(carrier)) => tx
-                .query_row(
-                    "SELECT continuing_from FROM primary_runs
-                     WHERE task_id=?1 AND is_primary=1 AND replaced_at IS NULL AND lf_process_id=?2",
-                    params![task.as_ref().map(WorkId::as_str), carrier],
-                    |row| row.get::<_, Option<LfProcessId>>(0),
-                )
-                .optional()?
-                .flatten(),
-            None => None,
-        };
-        if let Some(previous) = &previous {
-            let claimed = tx.execute(
+        let run_id = if let Some(previous) = previous {
+            tx.query_row(
                 "UPDATE run_attempts SET continued_by=?2
-                 WHERE lf_process_id=?1 AND (parked IS NOT NULL OR saved_position IS NOT NULL) AND continued_by IS NULL",
-                params![previous, graph_process],
-            )?;
-            if claimed == 0 && matches!(continuation, Some(GraphContinuation::Standalone(_))) {
-                return Err(StoreError::Stale(format!(
-                    "Graph run {previous} has already been continued"
-                )));
-            }
-            if let Some(GraphContinuation::TaskCarrier(carrier)) = continuation {
-                tx.execute(
-                    "UPDATE runs SET continuing_from=NULL WHERE task_id=?1 AND is_primary=1 AND replaced_at IS NULL AND lf_process_id=?2",
-                    params![task.as_ref().map(WorkId::as_str), carrier],
-                )?;
-            }
-        }
-        let written = tx.execute(
-            "INSERT INTO run_attempts(lf_process_id,graph,compiled,task_id,started_at,pid,os_started_at,repo,cwd,held_terminal_id,caller_session_id,task_carrier_id,run_id)
-             SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,
-                 coalesce(
-                   (SELECT run_id FROM primary_runs WHERE task_id=?4 AND lf_process_id=?12),
-                   (SELECT run_id FROM run_attempts WHERE lf_process_id=?13),
-                   'run_' || lower(hex(randomblob(16))))
-             WHERE ?12 IS NULL OR EXISTS(
-                 SELECT 1 FROM primary_runs WHERE task_id=?4 AND lf_process_id=?12
-             )",
-            params![
-                graph_process,
-                compiled.name,
-                compiled_json,
-                task.as_ref().map(WorkId::as_str),
-                start.started_at,
-                start.pid,
-                start.os_started_at,
-                repo,
-                cwd,
-                held_terminal,
-                start.caller_session.as_ref(),
-                carrier,
-                previous.as_ref().filter(|_| carrier.is_none()),
-            ],
-        )?;
-        if written == 0 {
-            return Err(StoreError::Stale(
-                "The Work's Run now has another carrier".into(),
-            ));
-        }
+                 WHERE lf_process_id=?1 AND (parked IS NOT NULL OR saved_position IS NOT NULL)
+                   AND continued_by IS NULL
+                   AND EXISTS(SELECT 1 FROM runs WHERE run_id=run_attempts.run_id AND is_primary=0)
+                 RETURNING run_id",
+                params![previous, launch.id],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()?
+            .ok_or_else(|| {
+                StoreError::Stale(format!("Graph run {previous} has already been continued"))
+            })?
+        } else {
+            RunId::new().to_string()
+        };
+        launch.insert_in(&tx, task.as_ref(), &run_id)?;
         tx.commit()?;
         Ok(())
     }
@@ -696,78 +693,9 @@ impl SqliteStore {
         Ok(usize::try_from(count).unwrap_or(0))
     }
 
-    /// Whether the Graph run `id` has recorded itself.
-    pub fn graph_run_recorded(&self, id: &LfProcessId) -> StoreResult<bool> {
-        let conn = self.conn.lock().expect("store mutex poisoned");
-        Ok(conn.query_row(
-            "SELECT EXISTS(SELECT 1 FROM run_attempts WHERE lf_process_id=?1)",
-            [id],
-            |row| row.get(0),
-        )?)
-    }
-
-    /// When the Graph run `id` failed, the time it ended and why: the error
-    /// of its last failed step, else its own.
-    pub fn graph_failure_cause(&self, id: &LfProcessId) -> StoreResult<Option<(i64, String)>> {
-        let conn = self.conn.lock().expect("store mutex poisoned");
-        let Some(run) = graphs_in(&conn, "g.lf_process_id=?1", &[id])?.pop() else {
-            return Ok(None);
-        };
-        if run.run.result() != ExecutionResult::Failed {
-            return Ok(None);
-        }
-        let at = run.run.ended_at.expect("a failed run has ended");
-        let step = run
-            .steps
-            .iter()
-            .rev()
-            .find(|step| step.run.result() == ExecutionResult::Failed)
-            .and_then(|step| step.run.error.clone());
-        Ok(Some((
-            at,
-            step.or(run.run.error).unwrap_or_else(|| "it failed".into()),
-        )))
-    }
-
-    /// What the agent of the Graph run `id`'s last failed step asked with
-    /// nobody there to answer, if it failed on that.
-    pub fn graph_unanswered_question(&self, id: &LfProcessId) -> StoreResult<Option<String>> {
-        let mut connection = self.history_conn();
-        let conn = connection.savepoint()?;
-        let Some(run) = graphs_in(&conn, "g.lf_process_id=?1", &[id])?.pop() else {
-            return Ok(None);
-        };
-        let Some(step) = run
-            .steps
-            .iter()
-            .rev()
-            .find(|step| step.run.result() == ExecutionResult::Failed)
-        else {
-            return Ok(None);
-        };
-        Ok(super::turns::unanswered_questions_in(&conn, &[&step.run.id])?.remove(&step.run.id))
-    }
-
-    /// Whether the Graph run `id` failed at a skill step that opened no
-    /// conversation: lf refused the launch before any agent started, and
-    /// would refuse the same launch again.
-    pub fn graph_failed_before_its_agent(&self, id: &LfProcessId) -> StoreResult<bool> {
-        let conn = self.conn.lock().expect("store mutex poisoned");
-        let Some(run) = graphs_in(&conn, "g.lf_process_id=?1", &[id])?.pop() else {
-            return Ok(false);
-        };
-        let Some(step) = run
-            .steps
-            .last()
-            .filter(|step| step.run.result() == ExecutionResult::Failed)
-        else {
-            return Ok(false);
-        };
-        let skill = run
-            .compiled
-            .node_at(step.position.key)
-            .is_some_and(|node| node.kind == crate::graph::GraphNodeKind::Skill);
-        Ok(skill && process_inputs(&conn, &[&step.run.id])?.is_empty())
+    pub fn step_unanswered_question(&self, step: &LfProcessId) -> StoreResult<Option<String>> {
+        let conn = self.history_conn();
+        Ok(super::turns::unanswered_questions_in(&conn, &[step])?.remove(step))
     }
 
     /// The conversation, captured input and its event a process opened last.
@@ -849,17 +777,18 @@ impl SqliteStore {
         let unanswered_questions = super::turns::unanswered_questions_in(&conn, &steps)?;
         let limit_recoveries = limit_recoveries(&conn, &steps)?;
         let unrun = unrun_graphs_in(&conn, &ids)?;
-        let mut carriers = conn.prepare_cached(
-            "SELECT task_id FROM primary_runs WHERE task_id IN (SELECT value FROM json_each(?1))
-             AND (run_pid IS NOT NULL OR run_died_at IS NOT NULL)",
-        )?;
-        let tasks_with_carrier_records = carriers
-            .query_map([&ids], |row| row.get::<_, WorkId>(0))?
+        // The most recent Graph can be a standalone launch after a primary crash.
+        let primary_without_exit = conn
+            .prepare_cached(&format!(
+                "{} AND p.task_id IN (SELECT value FROM json_each(?1))",
+                super::task_work::PRIMARY_WITHOUT_EXIT
+            ))?
+            .query_map([&ids], |row| row.get(0))?
             .collect::<rusqlite::Result<_>>()?;
         Ok(GraphExecutionFacts {
+            primary_without_exit,
             open_graphs,
             unrun,
-            tasks_with_carrier_records,
             inputs,
             unanswered_questions,
             limit_recoveries,
@@ -938,12 +867,14 @@ impl SqliteStore {
         };
         process(&graph_process, None, graph_outcome);
         self.record_graph(
-            &graph_process,
-            &compiled,
-            None,
-            &start,
-            Some(cwd),
-            Some(cwd),
+            &GraphLaunch {
+                id: graph_process.clone(),
+                compiled,
+                started: start.clone(),
+                repo: Some(cwd.into()),
+                cwd: Some(cwd.into()),
+                held_terminal: None,
+            },
             None,
             None,
         )
@@ -977,27 +908,14 @@ pub(super) fn finish_run_in(
     exit_code: Option<i32>,
     error: Option<&str>,
 ) -> StoreResult<()> {
-    let sql = match owner {
-        // A carrier's result is its Graph run's: its end clears the OS
-        // process and keeps its id, where the next run sets out from.
-        RunOwner::TaskCarrier => {
-            conn.execute(
-                "UPDATE runs SET run_pid=NULL,run_os_started_at=NULL
-                 WHERE lf_process_id=?1 AND run_pid IS NOT NULL",
-                [id],
-            )?;
-            return Ok(());
-        }
-        RunOwner::GraphRun => {
-            "UPDATE run_attempts SET ended_at=?2,exit_code=?3,error=?4,pid=NULL,os_started_at=NULL
-             WHERE lf_process_id=?1 AND ended_at IS NULL"
-        }
-        RunOwner::GraphStep => {
-            "UPDATE run_steps SET ended_at=?2,exit_code=?3,error=?4,pid=NULL,os_started_at=NULL
-             WHERE lf_process_id=?1 AND ended_at IS NULL"
-        }
-    };
-    conn.execute(sql, params![id, ended_at, exit_code, error])?;
+    conn.execute(
+        &format!(
+            "UPDATE {} SET ended_at=?2,exit_code=?3,error=?4,pid=NULL,os_started_at=NULL
+             WHERE lf_process_id=?1 AND ended_at IS NULL",
+            owner.table()
+        ),
+        params![id, ended_at, exit_code, error],
+    )?;
     Ok(())
 }
 
@@ -1125,7 +1043,6 @@ mod tests {
             .unwrap()
             .0
             .steps;
-        assert_eq!(store.graph_failure_cause(&graph).unwrap(), None);
         store
             .finish_run(
                 RunOwner::GraphStep,
@@ -1148,10 +1065,6 @@ mod tests {
                 Some("the run of code failed"),
             )
             .unwrap();
-        assert_eq!(
-            store.graph_failure_cause(&graph).unwrap(),
-            Some((7, "gate: tests failed".into()))
-        );
         let (graph, entry) = store
             .graph_process(&graph.as_str()[..8], Execution::result)
             .unwrap()

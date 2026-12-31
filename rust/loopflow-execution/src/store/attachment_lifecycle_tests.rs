@@ -192,34 +192,17 @@ fn losing_input_claim_rolls_back_capture_and_provider_reservation() {
 #[test]
 fn a_graph_run_names_the_session_whose_agent_started_it_else_the_person() {
     use crate::process::Starter;
-    use loopflow_storage::graph_process::ExecutionStart;
     let dir = tempfile::tempdir().unwrap();
     let store = crate::store::opening::open_ephemeral(&dir.path().join("store.db")).unwrap();
     store.test_session(
         "session-a",
         &loopflow_storage::session_record::new_artifact_key(),
     );
-    let compiled = loopflow_storage::graph::CompiledGraph {
-        name: "proof".into(),
-        steps: vec![],
-    };
     for (cwd, session) in [("/by-agent", Some("session-a")), ("/by-person", None)] {
-        let start = ExecutionStart {
-            caller_session: session.map(Into::into),
-            ..ExecutionStart::reserved(1)
-        };
-        store
-            .record_graph(
-                &LfProcessId::new(),
-                &compiled,
-                None,
-                &start,
-                None,
-                Some(cwd),
-                None,
-                None,
-            )
-            .unwrap();
+        let mut launch = loopflow_storage::test_fixture::graph_launch(&LfProcessId::new(), "proof");
+        launch.started.caller_session = session.map(Into::into);
+        launch.cwd = Some(cwd.into());
+        store.record_graph(&launch, None, None).unwrap();
     }
     let starter = |cwd: &str| {
         let graph = store

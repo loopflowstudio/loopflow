@@ -1,11 +1,7 @@
 //! Start an `lf` execution detached from its caller and wait for its result.
 //!
-//! A served request has no Process to carry a Task run, and must not
-//! hold one open. The operation starts the same command a terminal would,
-//! as a detached lf process of its own, with `LF_LAUNCH_REPORT=<path>`. The
-//! command writes its typed result there once it knows it, as its CLI prints
-//! it with `--json`: when its Graph registers, when it refused, or when there
-//! was nothing to run. The command then goes on without its launcher.
+//! The detached command writes its typed result to `LF_LAUNCH_REPORT` once
+//! it starts, refuses, or finds nothing to run. It can then release its caller.
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -65,7 +61,7 @@ pub fn carry(operation: &str, run: impl Into<String>) -> anyhow::Result<Option<L
     }
     let process = crate::journal::current_lf_process_id()
         .context("a detached operation requires a registered Process")?;
-    let log = crate::process::launch_log::PendingLog::open(&format!(
+    let log = crate::process::launch_log::LaunchLog::open(&format!(
         "{}-{process}",
         operation.replace('.', "-")
     ))?;
@@ -76,7 +72,7 @@ pub fn carry(operation: &str, run: impl Into<String>) -> anyhow::Result<Option<L
         log: log.path.clone(),
     };
     report(Ok(&launched));
-    crate::process::launch_log::release_launcher(&log.file)?;
+    log.release_launcher()?;
     Ok(Some(launched))
 }
 

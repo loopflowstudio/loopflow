@@ -151,7 +151,7 @@ pub fn resolve_run(
             RunPosition::Primary(primary) => (
                 header.work.context("Primary Run has no Work")?.to_string(),
                 state,
-                primary.saved.breakpoint.is_some(),
+                primary.breakpoint.is_some(),
             ),
         }
     } else {

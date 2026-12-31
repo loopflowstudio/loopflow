@@ -24,16 +24,15 @@ pub fn live_codex_step(
         store.test_session(id, &loopflow_storage::session_record::new_artifact_key());
         loopflow_storage::test_fixture::attach_steer_session(store, id, id, started);
     }
-    let carrier = LfProcessId::new();
     let attempt = LfProcessId::new();
     conn.execute_batch(&format!(
         "UPDATE agent_sessions SET task_id='{task}',provider='pi' WHERE id IN ('conversation','step');
          UPDATE agent_sessions SET provider='codex',model='gpt-6.2-sol' WHERE id='step';
          INSERT INTO task_primary_sessions(task_id,session_id) VALUES('{task}','conversation');
-         INSERT INTO runs(task_id,graph,step,updated_at,run_start,lf_process_id,run_pid,run_os_started_at)
-         VALUES('{task}','{}','implement',1,'{}','{carrier}',{pid},{started});
-         INSERT INTO run_attempts(lf_process_id,run_id,graph,compiled,started_at)
-         SELECT '{attempt}',run_id,'fixture','{{}}',1 FROM runs WHERE task_id='{task}';
+         INSERT INTO runs(task_id,graph,step,updated_at,run_start,lf_process_id)
+         VALUES('{task}','{}','implement',1,'{}','{attempt}');
+         INSERT INTO run_attempts(lf_process_id,run_id,task_id,graph,compiled,started_at,pid,os_started_at)
+         SELECT '{attempt}',run_id,task_id,'fixture','{{}}',1,{pid},{started} FROM runs WHERE task_id='{task}';
          INSERT INTO run_steps(run_id,graph_lf_process_id,lf_process_id,node,iterations,session_id,started_at)
          SELECT run_id,'{attempt}','{}',0,'[]','step',1 FROM runs WHERE task_id='{task}';",
         serde_json::to_string(&graph).unwrap().replace('\'', "''"),

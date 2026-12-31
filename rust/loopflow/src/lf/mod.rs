@@ -168,7 +168,6 @@ impl Cli {
             Some(Commands::Skill { cmd }) => matches!(cmd, SkillCommand::Run(_)),
             Some(Commands::Flow { cmd }) => matches!(cmd, FlowCommand::Run(_)),
             Some(Commands::Steer { .. }) => self.batch,
-            Some(Commands::CarryRun) => true,
             Some(Commands::Task { cmd }) => matches!(
                 cmd,
                 TaskCommand::Run(_) | TaskCommand::Create(TaskCreateArgs { run: true, .. })
@@ -781,9 +780,6 @@ Writing rules:
         #[command(subcommand)]
         cmd: FlowCommand,
     },
-    /// Carry a Task's Flow from where `lf run` set out; that run starts it
-    #[command(name = "__run", hide = true)]
-    CarryRun,
     /// List, show, customize, or run Skills
     Skill {
         #[command(subcommand)]
@@ -1115,7 +1111,6 @@ impl Commands {
             Self::Usage(_) => false,
             Self::Memory { cmd } => cmd.changes_work(),
             Self::Session { cmd } => cmd.changes_work(),
-            Self::CarryRun => true,
             Self::Flow { cmd } => matches!(cmd, FlowCommand::Run(_)),
             Self::Skill { cmd } => cmd.changes_work(),
             Self::Ws { .. } => true,
@@ -3733,7 +3728,7 @@ mod tests {
             .filter(|command| command.is_hide_set())
             .map(|command| command.get_name().to_string())
             .collect::<Vec<_>>();
-        assert_eq!(hidden, ["__step", "__run", "holder", "__context-block"]);
+        assert_eq!(hidden, ["__step", "holder", "__context-block"]);
         fn internal(command: &clap::Command) -> Vec<String> {
             command
                 .get_subcommands()
@@ -3746,7 +3741,7 @@ mod tests {
                 })
                 .collect()
         }
-        assert_eq!(internal(&root), ["__step", "__run", "__context-block"]);
+        assert_eq!(internal(&root), ["__step", "__context-block"]);
         assert!(!root.get_arguments().any(|arg| arg.is_hide_set()));
     }
 
@@ -4125,11 +4120,7 @@ mod tests {
                 }
             }
         }
-        // The Graph run `lf run -a` starts carries the run's agent to the
-        // steps it starts.
         let checked = |argv: &[&str]| Cli::try_parse_from(argv).unwrap().checked().unwrap();
-        let carried = ["lf", "--agent", "claude:opus", "--work", "LOO-1", "__run"];
-        assert!(checked(&carried).may_launch_agent());
         assert!(!checked(&["lf", "work", "update", "LOO-1", "--auto", "on"]).may_launch_agent());
         assert!(Cli::try_parse_from(["lf", "work", "update", "LOO-1", "--reason", "go"]).is_err());
         // `lf ship` is no command of its own: it would name a skill.

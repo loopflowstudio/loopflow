@@ -5735,7 +5735,7 @@ fn task_move_to_a_mini_without_the_repository_takes_it_in_from_planning() {
 /// Once the Task moved back, mini's recovery must not start it again.
 #[test]
 fn mini_starts_nothing_for_a_task_that_moved_back() {
-    use loopflow_execution::process::os_process::carrier_evidence;
+    use loopflow_execution::process::os_process::run_evidence;
     use loopflow_execution::store::ProcessIdentityEvidence;
 
     let fixture = preview_machines();
@@ -5821,17 +5821,12 @@ fn mini_starts_nothing_for_a_task_that_moved_back() {
         !mini.task_claimed_here(&task).unwrap(),
         "mini still holds the claim required for recovery"
     );
-    // A stopped carrier can leave its PID recorded until the exit is settled.
-    let carrier = mini
-        .task_graph_row(&task)
-        .unwrap()
-        .and_then(|row| row.run.map(|(_, carrier)| carrier));
-    assert!(
-        carrier
-            .as_ref()
-            .is_none_or(|carrier| carrier_evidence(carrier) == ProcessIdentityEvidence::Dead),
-        "a Graph may still be running on mini: {carrier:?}"
-    );
+    if let Some(row) = mini.task_graph_row(&task).unwrap() {
+        assert_eq!(
+            run_evidence(&row.open_processes),
+            ProcessIdentityEvidence::Dead
+        );
+    }
     let ships: i64 = rusqlite::Connection::open(&remote_db)
         .unwrap()
         .query_row(
@@ -6214,7 +6209,7 @@ fn scratch_notes_move_with_a_task_in_both_directions() {
 /// while mini owns the Task, and mini's Graph continues on the laptop.
 #[test]
 fn a_moved_task_comes_back_with_the_same_command() {
-    use loopflow_execution::process::os_process::carrier_evidence;
+    use loopflow_execution::process::os_process::run_evidence;
     use loopflow_execution::store::ProcessIdentityEvidence;
 
     let fixture = preview_machines();
@@ -6257,14 +6252,12 @@ fn a_moved_task_comes_back_with_the_same_command() {
     ] {
         assert!(stderr.contains(&stage), "{stage:?} missing from:\n{stderr}");
     }
-    // Mini can still have the carrier's PID recorded while it settles the exit.
     let evidence = plan
         .remote
         .task_graph_row(&task)
         .unwrap()
-        .and_then(|row| row.run)
-        .map_or(ProcessIdentityEvidence::Dead, |(_, carrier)| {
-            carrier_evidence(&carrier)
+        .map_or(ProcessIdentityEvidence::Dead, |row| {
+            run_evidence(&row.open_processes)
         });
     assert_eq!(
         evidence,
@@ -6475,7 +6468,7 @@ fn wait_for_parked_breakpoint(
 #[test]
 fn moved_run_resumes_once_after_interrupted_placement_and_lost_reply() {
     use loopflow_execution::ops::work_move::packet::Move;
-    use loopflow_execution::process::os_process::carrier_evidence;
+    use loopflow_execution::process::os_process::run_evidence;
     use loopflow_execution::store::{machines, ownership};
     use loopflow_model::durable::{Author, WorkRef};
     use loopflow_model::id::WorkId;
@@ -6593,10 +6586,11 @@ fn moved_run_resumes_once_after_interrupted_placement_and_lost_reply() {
         "laptop Run outlived its stop during move"
     );
     assert!(!failed_placement.status.success());
-    // The source carrier record can retain its PID until recovery clears it.
-    if let Some((_, carrier)) = plan.local.task_graph_row(&task).unwrap().unwrap().run {
-        assert_eq!(carrier_evidence(&carrier), ProcessIdentityEvidence::Dead);
-    }
+    let row = plan.local.task_graph_row(&task).unwrap().unwrap();
+    assert_eq!(
+        run_evidence(&row.open_processes),
+        ProcessIdentityEvidence::Dead
+    );
 
     let sent = plan.local.task_move_in_flight(&task).unwrap().unwrap();
     let MoveStage::Sent { packet } = &sent.stage else {
@@ -7031,13 +7025,14 @@ fn exits_within_ten_seconds(run: &mut std::process::Child) -> bool {
     exited
 }
 
-/// The carrier id of `task`'s running Graph in `db`.
+/// The attempt id of `task`'s running Graph in `db`.
 fn live_graph(db: &Path, task: &loopflow_model::id::WorkId) -> Option<String> {
     use rusqlite::OptionalExtension;
     rusqlite::Connection::open(db)
         .unwrap()
         .query_row(
-            "SELECT lf_process_id FROM primary_runs WHERE task_id=?1 AND run_pid IS NOT NULL",
+            "SELECT a.lf_process_id FROM run_attempts a JOIN primary_runs p ON p.run_id=a.run_id
+             WHERE p.task_id=?1 AND a.ended_at IS NULL",
             [task.as_str()],
             |row| row.get(0),
         )

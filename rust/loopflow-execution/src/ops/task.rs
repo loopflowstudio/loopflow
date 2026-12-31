@@ -851,11 +851,7 @@ pub(super) fn select_task_run_at<'a>(
     let requested = options.graph.as_deref();
     let from = options.from.as_deref();
     if let Some(row) = current.as_ref() {
-        if row
-            .run
-            .as_ref()
-            .is_some_and(|(_, carrier)| crate::store::task_work::carrier_may_run(carrier))
-        {
+        if row.evidence != crate::store::ProcessIdentityEvidence::Dead {
             return Err(task_error(format!(
                 "Task {issue} is running graph {} from {}; read `lf work show {issue}`, or `lf run pause {issue} --stop` to stop it",
                 row.graph.name, row.step
@@ -989,16 +985,9 @@ fn continue_from_breakpoint(
         .map(|place| RunStart { place, cursor }))
 }
 
-/// The run this process carried ended; settle a completion its arrival at
-/// `end` requested. A failed request is retried alone with `lf task complete`.
-pub fn task_run_finished(task: &Task) -> OpsResult<()> {
-    block_on_task(async {
-        let store = task_store().await?;
-        settle_pending_completion(&store, &mut task.clone()).await
-    })
-}
-
-async fn settle_pending_completion(store: &SharedStore, task: &mut Task) -> OpsResult<()> {
+/// Settle a completion requested at `end`. A failed request can be retried
+/// independently with `lf work complete`.
+pub async fn settle_pending_completion(store: &SharedStore, task: &mut Task) -> OpsResult<()> {
     if let Some((request, _)) = store
         .sqlite
         .task_completion_pending(&task.id)

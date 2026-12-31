@@ -73,23 +73,13 @@ pub(crate) fn settle_dead_runs(database: &Path, now: i64) -> StoreResult<u64> {
 }
 
 fn dead_owners(mut owners: Vec<RunningOwner>, now: i64) -> Vec<(RunningOwner, i64)> {
-    // A spawner can still record the real exit after its child disappears.
-    // Visit parents first so that protection extends to the whole subtree.
-    owners.sort_unstable_by_key(|o| match o.owner {
-        Owner::Run(RunOwner::GraphRun) => 1,
-        Owner::Run(RunOwner::GraphStep) => 2,
-        _ => 0,
-    });
+    // A live Graph can still record its steps' real exits.
+    owners.sort_unstable_by_key(|o| o.owner == Owner::Run(RunOwner::GraphStep));
     let booted_at = machine_booted_at();
-    let mut carriers = HashSet::new();
     let mut graphs = HashSet::new();
     let mut dead = Vec::new();
     for owner in owners {
-        let protected = owner.parent.as_ref().is_some_and(|id| match owner.owner {
-            Owner::Run(RunOwner::GraphRun) => carriers.contains(id),
-            Owner::Run(RunOwner::GraphStep) => graphs.contains(id),
-            _ => false,
-        });
+        let protected = owner.parent.as_ref().is_some_and(|id| graphs.contains(id));
         // Only the Graph can fill an unspawned step reservation.
         let reserved = owner.owner == Owner::Run(RunOwner::GraphStep) && owner.pid.is_none();
         let process = RecordedProcess {
@@ -99,14 +89,8 @@ fn dead_owners(mut owners: Vec<RunningOwner>, now: i64) -> Vec<(RunningOwner, i6
             started_at: owner.started_at,
         };
         if protected || (!reserved && process.evidence() != ProcessIdentityEvidence::Dead) {
-            match owner.owner {
-                Owner::Run(RunOwner::TaskCarrier) => {
-                    carriers.insert(owner.id);
-                }
-                Owner::Run(RunOwner::GraphRun) => {
-                    graphs.insert(owner.id);
-                }
-                _ => {}
+            if owner.owner == Owner::Run(RunOwner::GraphRun) {
+                graphs.insert(owner.id);
             }
             continue;
         }
@@ -115,7 +99,7 @@ fn dead_owners(mut owners: Vec<RunningOwner>, now: i64) -> Vec<(RunningOwner, i6
             .unwrap_or(now);
         dead.push((owner, at));
     }
-    // Write dead children before publishing the carrier death.
+    // Write dead steps before publishing the attempt death.
     dead.reverse();
     dead
 }

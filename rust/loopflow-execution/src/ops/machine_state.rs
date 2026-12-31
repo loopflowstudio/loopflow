@@ -321,7 +321,7 @@ fn project_execution(
     let (primary_run, run_sentence, step_name) = if let Some(primary) = facts.primary {
         let (state, sentence, name) = super::run::primary_state(&primary)?;
         let run = RunStatus {
-            id: primary.saved.run_id,
+            id: primary.run_id,
             state,
             current_step_id: facts
                 .current_step
@@ -990,7 +990,7 @@ mod tests {
         let started = crate::process::os_process::process_started_at(pid)
             .unwrap()
             .unwrap();
-        let carrier = LfProcessId::new();
+        let process = LfProcessId::new();
         let agent = AgentProcessId::new();
         let session = format!(
             "INSERT INTO agent_sessions(id,title,title_source,created_at,cwd,task_id,interactive,input_published)
@@ -1019,8 +1019,9 @@ mod tests {
         .unwrap();
 
         let running = format!(
-            "{run} UPDATE runs SET run_start='{}',lf_process_id='{carrier}',
-             run_pid={pid},run_os_started_at={started};",
+            "{run} UPDATE runs SET run_start='{}',lf_process_id='{process}';
+             INSERT INTO run_attempts(run_id,task_id,lf_process_id,graph,compiled,started_at,pid,os_started_at)
+             SELECT run_id,task_id,'{process}','feature','{{}}',{started},{pid},{started} FROM runs;",
             serde_json::to_string(&cursor).unwrap()
         );
         let waiting = format!(
@@ -1030,9 +1031,9 @@ mod tests {
         let reserved = format!(
             "{session}
              INSERT INTO processes(id,trace_id,started_at,pid,os_started_at)
-             VALUES('{carrier}','{carrier}',{started},{pid},{started});
+             VALUES('{process}','{process}',{started},{pid},{started});
              INSERT INTO processes(id,trace_id,kind,started_at,agent_session_id,attached_lf_process_id)
-             VALUES('{agent}','{carrier}','agent',{started},'s','{carrier}');
+             VALUES('{agent}','{process}','agent',{started},'s','{process}');
              UPDATE agent_sessions SET agent_process_id='{agent}';"
         );
         let held = format!(
@@ -1201,9 +1202,9 @@ mod tests {
 
         // An unended step and a live agent can outlast the Run.
         set_step_start(Some(started));
-        conn.execute(
-            "UPDATE runs SET run_start=NULL,lf_process_id=NULL,run_pid=NULL,run_os_started_at=NULL",
-            [],
+        conn.execute_batch(
+            "UPDATE run_attempts SET ended_at=2,pid=NULL,os_started_at=NULL,exit_code=130;
+             UPDATE runs SET run_start=NULL,lf_process_id=NULL;",
         )
         .unwrap();
         let stopped = read();

@@ -81,15 +81,6 @@ fn stopping_sessions_in(
         .transpose()?)
 }
 
-fn settle_carrier(conn: &Connection, task: &WorkId) -> StoreResult<()> {
-    conn.execute(
-        "UPDATE runs SET run_pid=NULL,run_os_started_at=NULL,run_died_at=NULL
-                  WHERE task_id=?1 AND is_primary=1 AND replaced_at IS NULL AND (run_pid IS NOT NULL OR run_died_at IS NOT NULL)",
-        [task.as_str()],
-    )?;
-    Ok(())
-}
-
 pub(super) fn place_moved_pause_in(
     tx: &rusqlite::Transaction<'_>,
     task: &WorkId,
@@ -187,7 +178,12 @@ impl SqliteStore {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         if !draining {
-            settle_carrier(&tx, task)?;
+            tx.execute(
+                "UPDATE run_attempts SET ended_at=coalesce(ended_at,?2),exit_code=130,pid=NULL,os_started_at=NULL
+                 WHERE (run_id,lf_process_id)=(SELECT run_id,lf_process_id FROM primary_runs WHERE task_id=?1)
+                   AND exit_code IS NULL AND error IS NULL",
+                params![task.as_str(), now_unix()],
+            )?;
         }
         tx.execute("UPDATE agent_limit_recoveries SET retry_at=NULL,updated_at=?2
                     WHERE retry_at IS NOT NULL AND lf_process_id IN (
@@ -258,12 +254,65 @@ mod tests {
     }
 
     #[test]
+    fn pause_settles_a_crash_as_interrupted_without_overwriting_a_known_exit() {
+        use crate::graph_process::{ExecutionResult, RunOwner};
+        use crate::sqlite::task_work::TaskGraphClaim;
+        use loopflow_model::id::LfProcessId;
+        let (_home, store, task) = crate::test_fixture::store_with_task();
+        let graph = r#"{"name":"code","steps":[]}"#;
+        for exit in [None, Some(1)] {
+            store.take_up_task_graph(&task, graph).unwrap();
+            let id = LfProcessId::new();
+            let mut launch = crate::test_fixture::graph_launch(&id, "code");
+            launch.started.pid = Some(std::process::id());
+            launch.started.os_started_at = Some(1);
+            assert!(store
+                .start_task_graph_run(
+                    &task,
+                    TaskGraphClaim {
+                        graph,
+                        step: "start",
+                        stopped: None,
+                        arrival: None,
+                    },
+                    "{}",
+                    &launch
+                )
+                .unwrap());
+            let attempt = || {
+                store
+                    .task_graph_row(&task)
+                    .unwrap()
+                    .unwrap()
+                    .latest_attempt
+                    .unwrap()
+            };
+            assert_eq!(attempt().pid, launch.started.pid);
+            store
+                .begin_task_pause(
+                    &task,
+                    &crate::process::Starter::Person { name: None },
+                    vec![],
+                )
+                .unwrap();
+            store.settle_task_pause(&task, true).unwrap();
+            assert_eq!(attempt().result(), ExecutionResult::Running);
+            store
+                .finish_run(RunOwner::GraphRun, &id, 42, exit, None)
+                .unwrap();
+            store.settle_task_pause(&task, false).unwrap();
+            assert_eq!(attempt().ended_at, Some(42));
+            assert_eq!(attempt().exit_code, exit.or(Some(130)));
+            assert!(!store.count_task_run_restart(&task, &id, 0).unwrap());
+        }
+    }
+
+    #[test]
     fn arriving_at_end_while_paused_keeps_the_hold_without_requesting_completion() {
         use crate::execution::TaskState;
-        use crate::graph_process::ExecutionStart;
         use crate::process::Starter;
         use crate::sqlite::task_work::{TaskGraphClaim, END};
-        use loopflow_model::id::{LfProcessId, TraceId};
+        use loopflow_model::id::LfProcessId;
 
         let (_home, store, fixture, _) = crate::test_fixture::task();
         let id = fixture.id;
@@ -280,15 +329,7 @@ mod tests {
             .unwrap();
         let graph = r#"{"name":"landing","steps":[]}"#;
         store.take_up_task_graph(&id, graph).unwrap();
-        let carrier = LfProcessId::new();
-        {
-            let conn = store.conn.lock().unwrap();
-            conn.execute(
-                "INSERT INTO processes(id,trace_id,started_at) VALUES(?1,?2,1)",
-                rusqlite::params![carrier, TraceId::new()],
-            )
-            .unwrap();
-        }
+        let attempt = LfProcessId::new();
         assert!(store
             .start_task_graph_run(
                 &id,
@@ -299,14 +340,14 @@ mod tests {
                     arrival: None,
                 },
                 r#"{"index":0}"#,
-                (&carrier, &ExecutionStart::reserved(1)),
+                &crate::test_fixture::graph_launch(&attempt, "landing"),
             )
             .unwrap());
         store
             .begin_task_pause(&id, &Starter::Person { name: None }, vec![])
             .unwrap();
 
-        assert!(store.arrive_task_graph(&id, &carrier, END, None).unwrap());
+        assert!(store.arrive_task_graph(&id, &attempt, END, None).unwrap());
         assert_eq!(store.task_state(&id).unwrap(), TaskState::Idle);
         assert!(store.task_pause(&id).unwrap().is_some());
         assert!(store.task_completion_pending(&id).unwrap().is_none());

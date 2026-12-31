@@ -15,7 +15,7 @@ fn defer_holds_the_lifecycle_and_a_run_is_moving_whatever_its_auto_setting() {
     let wave = WaveId::new();
     let project = ProjectId::for_wave(&wave);
     let by = LfProcessId::new();
-    let carrier = loopflow_storage::graph_process::ExecutionStart {
+    let started = loopflow_storage::graph_process::ExecutionStart {
         started_at: 1,
         pid: Some(std::process::id()),
         os_started_at: None,
@@ -97,7 +97,7 @@ fn defer_holds_the_lifecycle_and_a_run_is_moving_whatever_its_auto_setting() {
         &task,
         &row,
         &start,
-        (&by, &carrier),
+        (&by, &started),
     )
     .unwrap());
     // A second run reading the same position cannot also set out.
@@ -106,7 +106,7 @@ fn defer_holds_the_lifecycle_and_a_run_is_moving_whatever_its_auto_setting() {
         &task,
         &row,
         &start,
-        (&LfProcessId::new(), &carrier),
+        (&LfProcessId::new(), &started),
     )
     .unwrap());
     let state = || store.task_state(&task).unwrap();
@@ -125,12 +125,12 @@ fn defer_holds_the_lifecycle_and_a_run_is_moving_whatever_its_auto_setting() {
         store.set_task_auto(&task, &mark(setting), false).unwrap();
         assert_eq!(state(), crate::durable::TaskState::Moving);
     }
-    // The carrier exits and nothing runs.
+    // The attempt exits and nothing runs.
     store
-        .finish_run(RunOwner::TaskCarrier, &by, 2, Some(0), None)
+        .finish_run(RunOwner::GraphRun, &by, 2, Some(0), None)
         .unwrap();
     assert_eq!(state(), crate::durable::TaskState::Idle);
-    // Recovery can hold an observation from before the carrier cleared its pid.
+    // Recovery can hold an observation from before the attempt cleared its pid.
     assert!(!store.count_task_run_restart(&task, &by, 0).unwrap());
 }
 

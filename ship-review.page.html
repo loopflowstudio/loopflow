@@ -1,0 +1,168 @@
+<h1>Ship review: minimum release age for dependency bumps (LOO-1124)</h1>
+
+<p>PR #2482 at <code>ad6441169</code> gives dependency bumps across Loopflow's four locked ecosystems a <strong>14-day minimum release age</strong>: resolver-time cooldowns for <code>uv</code> (root and <code>website</code>) and Cargo 1.100+, one diff-scoped CI gate in <code>architecture-check</code>, a checked-in waiver path for urgent fixes, and operator docs in <code>.github/CI.md</code>. Reading order: <code>.lf/scratch/tour.yaml</code>.</p>
+
+<h2>What changes for the person</h2>
+
+<p>Routine bumps skip releases younger than 14 days automatically under <code>uv</code> and Cargo 1.100+. Hand edits, older local Cargo (&lt; 1.100), SwiftPM updates, and workflow Action pins are checked on the branch diff in CI's <code>architecture-check</code> job — zero network calls when no dependencies changed.</p>
+
+<p>Try it against the current checkout (commit lockfile edits first, because the checker reads git blobs at <code>HEAD</code>):</p>
+
+<pre>uv run python scripts/check_dependency_age.py --base origin/main</pre>
+
+<p>When a branch introduces a release younger than 14 days, the checker fails with the exact waiver line to copy if the fix is urgent:</p>
+
+<pre>uv.lock:ruff@0.17.8 published 2026-12-28T14:00:00Z (2.3 days old, minimum 14 days)
+  waive in pyproject.toml [tool.uv]: exclude-newer-package = { ruff = "2026-12-28T14:00:01Z" }
+
+cargo:openssl-src@300.5.0 published 2026-12-28T14:00:00Z (2.3 days old, minimum 14 days)
+  waive in scripts/check_dependency_age.py WAIVED: "cargo:openssl-src@300.5.0": "&lt;reason&gt;"</pre>
+
+<table>
+  <thead>
+    <tr><th>Ecosystem</th><th>Resolver floor</th><th>CI age source (diff-only)</th><th>Urgent waiver</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><code>uv.lock</code>, <code>website/uv.lock</code></td>
+      <td><code>exclude-newer = "14 days"</code> (also honored by <code>website/Dockerfile</code>)</td>
+      <td>Newest artifact <code>upload-time</code> in lockfile (0 HTTP calls)</td>
+      <td>Fixed RFC 3339 timestamp in <code>[tool.uv] exclude-newer-package</code></td>
+    </tr>
+    <tr>
+      <td><code>Cargo.lock</code></td>
+      <td><code>global-min-publish-age = "14 days"</code> (Cargo 1.100+)</td>
+      <td>crates.io sparse index <code>pubtime</code> (1 GET/crate)</td>
+      <td><code>WAIVED["cargo:&lt;name&gt;@&lt;ver&gt;"]</code> + one-shot env override</td>
+    </tr>
+    <tr>
+      <td><code>swift/Package.resolved</code></td>
+      <td>None (CI diff check only)</td>
+      <td>GitHub commit <code>committer.date</code> (1 GET/SHA)</td>
+      <td><code>WAIVED["swift:&lt;id&gt;@&lt;sha&gt;"]</code></td>
+    </tr>
+    <tr>
+      <td><code>.github/workflows/*.yml</code></td>
+      <td>None (CI diff check only)</td>
+      <td>GitHub commit <code>committer.date</code> (1 GET/SHA, deduplicated)</td>
+      <td><code>WAIVED["action:&lt;owner/repo&gt;@&lt;sha&gt;"]</code></td>
+    </tr>
+  </tbody>
+</table>
+
+<h2>How it works</h2>
+
+<div class="lf-split">
+  <div class="lf-sticky">
+    <lf-map group="node">
+      <lf-node key="configs" title="Resolver floors" kicker="Prevent" diff="added">uv and Cargo refuse &lt; 14d releases during resolution</lf-node>
+      <lf-node key="checker" title="Age checker" kicker="Verify" diff="added">One script owns config parity, diff scan, and lookups</lf-node>
+      <lf-node key="waivers" title="Urgent waivers" kicker="Escape" diff="added">Checked-in exemptions with stale-entry checks</lf-node>
+      <lf-node key="ci-docs" title="CI &amp; docs" kicker="Operate" diff="changed">Wired into architecture-check and .github/CI.md</lf-node>
+      <lf-tier label="Prevent">configs</lf-tier>
+      <lf-tier label="Verify">checker</lf-tier>
+      <lf-tier label="Escape &amp; Operate">waivers ci-docs</lf-tier>
+      <lf-edge from="configs" to="checker" diff="added"/>
+      <lf-edge from="checker" to="waivers" diff="added"/>
+      <lf-edge from="checker" to="ci-docs" diff="changed"/>
+    </lf-map>
+  </div>
+
+  <div>
+    <section data-panel="node:configs">
+      <h3>Resolver floors</h3>
+      <p>Each resolver keeps its native 14-day setting; <code>scripts/check_dependency_age.py</code> asserts exact equality against <code>MIN_RELEASE_AGE_DAYS = 14</code> offline on every run so none can drift silently.</p>
+      <lf-diff path="pyproject.toml" lines="40-46">
+        <lf-note line="43">Relocking recorded <code>exclude-newer-span = "P14D"</code> in <code>uv.lock</code> with zero package version changes. Verified live: upgrading <code>ruff</code> held back <code>0.17.8</code> (13.5d) and picked <code>0.17.7</code> (20.5d).</lf-note>
+      </lf-diff>
+      <lf-diff path="website/pyproject.toml" lines="33-38">
+        <lf-note line="38"><code>website/Dockerfile</code> runs <code>uv pip install --system --no-cache .</code>, which honors this key during image builds.</lf-note>
+      </lf-diff>
+      <lf-file path=".cargo/config.toml" lines="1-2">
+        <lf-note line="2">Stabilized in Cargo 1.100 (RFC 3923). Local <code>cargo 1.96.1</code> ignores it silently; CI's <code>rust-lint</code> on <code>rustc 1.101.0</code> loaded <code>.cargo/config.toml</code> with zero warnings.</lf-note>
+      </lf-file>
+    </section>
+
+    <section data-panel="node:checker">
+      <h3>One diff-scoped checker</h3>
+      <p><code>scripts/check_dependency_age.py</code> models every ecosystem with one frozen <code>Pin(kind, name, version, source, uploads)</code> type and computes <code>_snapshot(HEAD) - _snapshot(merge-base)</code>. Removed pins, moved workflow lines, and untouched lockfiles cost zero lookups. Any pin whose publish time cannot be verified fails closed.</p>
+      <lf-file path="scripts/check_dependency_age.py" lines="60-99">
+        <lf-note line="60">Single domain type across all four ecosystems; <code>uploads</code> is excluded from equality so artifact metadata formatting never triggers a false diff.</lf-note>
+        <lf-note line="77">Local editable/virtual uv packages are skipped; registry, direct URL, and Git uv packages must all carry <code>upload-time</code> or fail closed.</lf-note>
+      </lf-file>
+      <lf-file path="scripts/check_dependency_age.py" lines="143-170">
+        <lf-note line="144"><code>uv</code> uses the newest artifact upload time across <code>sdist</code> and <code>wheels</code> — no PyPI HTTP call needed.</lf-note>
+        <lf-note line="152">crates.io sparse index exposes <code>pubtime</code> on every version; non-crates.io Cargo sources and non-GitHub Swift URLs fail closed.</lf-note>
+      </lf-file>
+    </section>
+
+    <section data-panel="node:waivers">
+      <h3>Checked-in urgent waivers</h3>
+      <p>Waivers live in the branch diff so code review sees them and both <code>pull_request</code> and <code>merge_group</code> evaluate the same state. <code>uv</code> reuses <code>[tool.uv] exclude-newer-package</code> with a fixed RFC 3339 timestamp (never <code>false</code>); Cargo, SwiftPM, and Actions use <code>WAIVED</code> in <code>scripts/check_dependency_age.py</code>.</p>
+      <lf-file path="scripts/check_dependency_age.py" lines="19-57">
+        <lf-note line="20">Ships empty. Any key not pinned at <code>HEAD</code> fails offline with <code>stale waiver &lt;id&gt;: delete it</code>, so exemptions leave on the next bump without clock-based rot on <code>main</code>.</lf-note>
+        <lf-note line="42">Rejects <code>false</code> and naive timestamps; accepts RFC 3339 timestamps with timezone.</lf-note>
+      </lf-file>
+      <lf-file path="scripts/check_dependency_age.py" lines="188-218">
+        <lf-note line="193">Stale-waiver check excludes <code>uv</code> pins, so only <code>[tool.uv]</code> can waive Python packages and only <code>WAIVED</code> can waive the other three.</lf-note>
+        <lf-note line="204"><code>cache(fetch)</code> shares one HTTP GET when a Swift pin and a workflow action share a commit or duplicate action lines appear.</lf-note>
+      </lf-file>
+    </section>
+
+    <section data-panel="node:ci-docs">
+      <h3>CI integration &amp; operator docs</h3>
+      <p>No new CI job was added: <code>architecture-check</code> already fetches full history, resolves <code>RULES_BASE</code> (<code>merge_group.base_sha</code> in the queue, <code>origin/main</code> elsewhere), and installs <code>uv</code>. It passed on PR #2482 alongside <code>python-test</code>, <code>website-test</code>, and <code>rust-lint</code>.</p>
+      <lf-diff path=".github/workflows/ci.yml" lines="69-94">
+        <lf-note line="73">Lifted <code>RULES_BASE</code> to job scope so <code>check_repo_rules.py</code> and <code>check_dependency_age.py</code> compare against the exact same base.</lf-note>
+        <lf-note line="92">Uses the job's default <code>github.token</code> only — no extra secret scope.</lf-note>
+      </lf-diff>
+      <lf-diff path=".github/CI.md" lines="17-57">
+        <lf-note line="29">Documents the author-asserted GitHub commit-date limit and GhosttyKit's separate verification.</lf-note>
+      </lf-diff>
+    </section>
+  </div>
+</div>
+
+<h2>Trade-offs &amp; security</h2>
+
+<ul>
+  <li><strong>Checked-in waivers instead of commit trailers.</strong> This repository squash-merges using the PR body (<code>squash_merge_commit_message: PR_BODY</code>) and does not rerun CI on PR-description edits, so branch commit trailers never reach <code>merge_group</code> or <code>main</code>. Keeping waivers in the diff means review and every CI trigger read one truth.</li>
+  <li><strong>One script owns the rule.</strong> Config parity and the diff check live together in <code>scripts/check_dependency_age.py</code> with exact string equality (<code>"14 days"</code>) instead of adding a duration parser in <code>check_repo_rules.py</code> or lowering flags like <code>--min-age-days</code>. Raising the floor edits four known places.</li>
+  <li><strong>Uniform 14-day floor.</strong> Matches the two-week Actions rule from LOO-1120 and Cargo RFC 3923's default example; no evidence justified separate durations per ecosystem.</li>
+  <li><strong>Trust boundary of release dates.</strong> PyPI <code>upload-time</code> and crates.io <code>pubtime</code> are registry-set. GitHub <code>committer.date</code> is author-asserted, so SwiftPM and Action checks stop haste rather than a deliberately backdated commit (noted in <code>.github/CI.md</code>).</li>
+  <li><strong>Security &amp; review scope.</strong> All outbound requests are read-only GETs to public endpoints (<code>index.crates.io</code>, <code>api.github.com</code>) using only the default <code>github.token</code>; <code>python/tests/test_workflow_secrets.py</code> passes. Neither <code>lf security-review</code> nor <code>lf tech-review</code> is needed (no credential forwarding, stored schema, wire DTO, or public API changes). Known-vulnerability auditing stays in LOO-1123.</li>
+</ul>
+
+<h2>Outside findings</h2>
+
+<lf-component name="decision" id="d1" title="1. Lock website Docker deps and pin remaining unguarded build/CI tools" recommendation="File Task">
+  <p>Three related gaps sit outside the four locked ecosystems:</p>
+  <ul>
+    <li><code>website/Dockerfile</code> copies only <code>pyproject.toml</code> and runs <code>uv pip install --system --no-cache .</code>, ignoring <code>website/uv.lock</code> — deploys resolve fresh with no lockfile diff, protected only by the 14-day floor — and floats on <code>ghcr.io/astral-sh/uv:latest</code> and <code>python:3.12-slim-trixie</code>.</li>
+    <li><code>.github/workflows/ci.yml</code> runs plain <code>uv sync</code> (lines 221, 368), which silently relocks instead of failing on a stale lock, and installs <code>uv==0.14.0</code> via <code>pip</code> (line 345) outside any lockfile.</li>
+    <li><code>Brewfile</code>, <code>brew install xcodegen</code>, and release <code>rust:trixie</code> have no pin or age floor.</li>
+  </ul>
+  <p>Bundle into one follow-up Task under <code>LOO-1182</code> (<code>foundations</code>) covering locked website installs + verified deploy, <code>uv sync --locked</code> in CI, and pinning container/tool versions.</p>
+  <p><button data-lf='{"kind":"work.create","title":"Lock website Docker deps and pin unguarded CI and build tools"}'>File Task</button></p>
+</lf-component>
+
+<lf-component name="decision" id="d2" title="2. Reject future exclude-newer-package timestamps in pyproject.toml" recommendation="Drop">
+  <p>Raised in built concept review (<code>f27bd7493</code>): <code>_configs</code> rejects <code>exclude-newer-package = { pkg = false }</code>, but accepts any RFC 3339 timestamp — so <code>"2099-01-01T00:00:00Z"</code> acts as an open-ended waiver. Rejecting <code>cutoff &gt; now</code> is one comparison and one test.</p>
+  <p><strong>Why Drop:</strong> every <code>pyproject.toml</code> edit is already a reviewed diff line, the checker prints the tight <code>published + 1s</code> cutoff to paste, and strict <code>cutoff &gt; now</code> would reject rounding up to tomorrow's UTC midnight (like the example in <code>.github/CI.md</code>) until midnight passes.</p>
+</lf-component>
+
+<h3>Dropped</h3>
+<ul>
+  <li><strong>Author-asserted GitHub commit dates for Actions and SwiftPM</strong> — documented in <code>.github/CI.md</code>; verifying release <code>published_at</code> from tag comments adds fragility for marginal gain.</li>
+  <li><strong><code>uv</code> waivers never go stale</strong> — unlike <code>WAIVED</code>, forgetting an <code>exclude-newer-package</code> entry freezes that package rather than leaving a gap, and clock-based expiry would break <code>main</code> on a calendar day.</li>
+  <li><strong><code>uv.lock</code> header moved from <code>revision = 5</code> to <code>3</code></strong> — diff noise from local <code>uv 0.11.26</code> with zero package changes; both <code>0.11.26</code> and CI's <code>0.14.0</code> accept it cleanly.</li>
+  <li><strong>Fail-closed lookups in the merge queue during crates.io / GitHub outages</strong> — intentional; non-dependency PRs and <code>uv</code> bumps make zero HTTP calls, and a blocked bump can be re-queued.</li>
+  <li><strong>Local <code>cargo 1.96.1</code> ignores <code>.cargo/config.toml</code></strong> — local toolchain note only (<code>rustup update</code> aligns local <code>cargo update</code> with CI); CI's <code>rust-lint</code> on <code>rustc 1.101.0</code> already confirmed <code>.cargo/config.toml</code> loads cleanly with zero warnings.</li>
+</ul>
+
+<h2>Open questions</h2>
+
+<ol>
+  <li><strong>Unguarded build &amp; CI dependencies (Card 1):</strong> (a) File one bundled Task to lock <code>website/Dockerfile</code> to <code>website/uv.lock</code>, switch CI to <code>uv sync --locked</code>, and pin unguarded image/tool tags <em>(recommended)</em>, or (b) drop for now?</li>
+  <li><strong>Future <code>exclude-newer-package</code> cutoffs (Card 2):</strong> (a) Keep as-is and rely on diff review <em>(recommended)</em>, or (b) file a small follow-up to reject cutoffs in the future (or more than 24h ahead)?</li>
+</ol>

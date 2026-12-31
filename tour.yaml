@@ -1,6 +1,12 @@
-at: 0f9cc6b8fbd0d6cc8976ea267e1a0f1d75776af6
+at: b5e98bda8911bc2c350922c9ab4ef908c592d171
 first:
   - path: .lf/qa/iphone-simulator.md
-    why: Documented mount, lookup, keyboard rules
+    why: Documented mount, lookup, keyboard, and feed rules
   - path: swift/LoopflowiOSTests/SimulatorCapture.swift
-    why: Pause removed; until, mounted, keyboard stub
+    why: Pause removed; until, mounted, focus keyboard stub
+  - path: swift/LoopflowiOSTests/SessionChatTests.swift
+    why: Active deck fix, UINavigationBar.shows, mounted waits
+  - path: swift/LoopflowiOSTests/MachineThemeTests.swift
+    why: Input lookups and selectAll wait via mounted
+  - path: swift/LoopflowiOSTests/SessionTerminalTests.swift
+    why: HeldTerminal.attach wait; private until deleted

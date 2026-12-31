@@ -1,5 +1,5 @@
 use super::{resolve_file_base, validate_workspace_relative_path, MAX_FILE_BYTES};
-use crate::git::PINNED_PATCH_FLAGS;
+use crate::git::{NON_SOURCE_PATHSPECS, PINNED_PATCH_FLAGS};
 use crate::ops::util::{git_output, git_output_bytes, git_paths};
 use crate::ops::{OpsError, OpsResult};
 use loopflow_storage::sqlite::workspaces::WorkspaceRecord;
@@ -67,6 +67,25 @@ impl<'a> CheckoutComparison<'a> {
         })
     }
 
+    fn append_diff_targets<'b>(
+        &'b self,
+        args: &mut Vec<&'b str>,
+        old_path: Option<&'b str>,
+        path: Option<&'b str>,
+    ) {
+        args.push(&self.base_commit);
+        args.extend(self.head_commit.as_deref());
+        args.push("--");
+        args.extend(old_path);
+        if self.head_commit.is_some() {
+            // Match the turn card even when a commit changed tracked Loopflow files.
+            args.push(path.unwrap_or("."));
+            args.extend(NON_SOURCE_PATHSPECS);
+        } else {
+            args.extend(path);
+        }
+    }
+
     fn net_changed_paths(&self) -> OpsResult<BTreeMap<String, Option<String>>> {
         let mut args = vec![
             "diff",
@@ -74,10 +93,8 @@ impl<'a> CheckoutComparison<'a> {
             "--no-ext-diff",
             "--find-renames",
             "-z",
-            &self.base_commit,
         ];
-        args.extend(self.head_commit.as_deref());
-        args.push("--");
+        self.append_diff_targets(&mut args, None, None);
         let mut entries = git_paths(self.worktree, &args)?.into_iter();
         let mut paths = BTreeMap::new();
         while let Some(status) = entries.next() {
@@ -100,16 +117,12 @@ impl<'a> CheckoutComparison<'a> {
     fn tracked_patch(&self, relative: Option<&str>) -> OpsResult<Vec<u8>> {
         let mut args = vec!["diff", "--find-renames"];
         args.extend(PINNED_PATCH_FLAGS);
-        args.push(&self.base_commit);
-        args.extend(self.head_commit.as_deref());
-        args.push("--");
         // Both sides of a rename are needed for Git to preserve its identity.
         let old_path = match relative {
             Some(path) => self.net_changed_paths()?.remove(path).flatten(),
             None => None,
         };
-        args.extend(old_path.as_deref());
-        args.extend(relative);
+        self.append_diff_targets(&mut args, old_path.as_deref(), relative);
         git_output_bytes(self.worktree, &args)
     }
 
@@ -746,6 +759,57 @@ mod tests {
                 removed: 2
             })
         );
+    }
+
+    #[test]
+    fn commit_comparisons_exclude_only_the_root_lf_directory() {
+        let repo = repository();
+        let root = repo.path();
+        let git = |args: &[&str]| git_output(root, args).unwrap().trim().to_string();
+        std::fs::create_dir(root.join(".lf")).unwrap();
+        std::fs::write(root.join(".lf/note"), "before\n").unwrap();
+        std::fs::write(root.join(".lf/move"), "move me\n").unwrap();
+        git(&["add", "."]);
+        git(&["commit", "-qm", "base"]);
+        let base = git(&["rev-parse", "HEAD"]);
+
+        std::fs::write(root.join(".lf/note"), "after\n").unwrap();
+        git(&["mv", ".lf/move", "moved.txt"]);
+        std::fs::write(root.join(".lfrc"), "config\n").unwrap();
+        std::fs::create_dir_all(root.join("sub/.lf")).unwrap();
+        std::fs::write(root.join("sub/.lf/note"), "nested\n").unwrap();
+        git(&["add", "."]);
+        git(&["commit", "-qm", "move a file out of .lf"]);
+
+        let committed = CheckoutComparison {
+            worktree: root,
+            base_commit: base.clone(),
+            head_commit: Some(resolve_file_base(root, &base, "head").unwrap()),
+        };
+        let files = committed.changes().unwrap().files;
+        assert_eq!(
+            files
+                .iter()
+                .map(|file| file.path.as_str())
+                .collect::<Vec<_>>(),
+            [".lfrc", "moved.txt", "sub/.lf/note"]
+        );
+        assert_eq!(files[1].old_path, None);
+        assert_eq!(files[1].lines.unwrap().added, 1);
+        let patch = committed.diff(None).unwrap().patch;
+        assert!(!patch.contains("a/.lf/"));
+        assert!(patch.contains("+++ b/sub/.lf/note"));
+        let moved = committed.diff(Some("moved.txt")).unwrap();
+        assert!(moved.patch.contains("--- /dev/null\n+++ b/moved.txt"));
+
+        let working = CheckoutComparison::working_tree(root, &base);
+        assert!(working
+            .changes()
+            .unwrap()
+            .files
+            .iter()
+            .any(|file| file.path == ".lf/note"));
+        assert!(working.diff(None).unwrap().patch.contains("+++ b/.lf/note"));
     }
 
     #[test]

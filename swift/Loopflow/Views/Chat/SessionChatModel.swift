@@ -192,6 +192,7 @@ public final class SessionChatModel {
     var citation: ChatCitationSelection?
     public var hasReadingOverlay: Bool { commandListOpen || find != nil }
     public var acceptsFindShortcuts: Bool { !commandListOpen }
+    public let hosts = ChatHosts()
     @ObservationIgnored let transcriptScroll = TranscriptScroll()
     public private(set) var isFollowingLatest = true
     private(set) var latestJump = UUID()
@@ -436,6 +437,11 @@ public final class SessionChatModel {
         catchUpDigest = digest
         followDigest = digest != nil
         projectTimeline()
+    }
+
+    func joinTarget(for host: ChatHosts.ID?) -> ChatTimelineProjection.Row.ID? {
+        guard let host, hosts.hasChat(outside: host.window), let place = detachedReadingPlace else { return nil }
+        return timeline.rowContaining(place)?.id
     }
 
     var continuityScrollTarget: ChatTimelineProjection.Row.ID? {

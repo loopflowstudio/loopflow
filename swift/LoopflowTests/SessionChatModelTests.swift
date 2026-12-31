@@ -147,6 +147,25 @@ struct SessionChatModelTests {
         #expect(model.terminalReadingMatch() == nil)
     }
 
+    @Test func joiningWindowTracksTheOtherReadersCurrentPassage() {
+        let model = SessionChatModel()
+        let reader = ChatHosts.ID(pane: UUID(), window: UUID())
+        let joining = ChatHosts.ID(pane: UUID(), window: UUID())
+        model.hosts.set(.init(showing: .chat, covered: false), for: reader)
+        let rows = (1...3).map { item($0, .message(body: ChatText("Reading passage \($0)"))) }
+        model.apply(.available(transcript(rows.map { turn([$0]) })))
+        #expect(model.joinTarget(for: joining) == nil)
+        for row in rows.prefix(2) {
+            model.setFollowingLatest(false)
+            model.lastVisibleKey = row.key
+            #expect(model.joinTarget(for: joining) == .item(row.key))
+            #expect(model.joinTarget(for: reader) == nil)
+            #expect(model.continuityScrollTarget == nil)
+        }
+        model.hosts.remove(reader)
+        #expect(model.joinTarget(for: joining) == nil)
+    }
+
     @Test func movingInTerminalRestoresAMatchingChatPassageOrLatest() {
         let model = SessionChatModel()
         let original = item(1, .request(from: .person, body: ChatText("Review the detached reading position.")))

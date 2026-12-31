@@ -462,6 +462,51 @@ struct SessionChatViewTests {
         #expect(model.lastSeenKey == place)
     }
 
+    @Test(arguments: [1, 3])
+    func secondWindowJoinsTheSharedReadingPlace(pages: Int) async throws {
+        let model = SessionChatModel()
+        var reported: [ChatItemKey?] = []
+        model.restoreReadingPlace(nil, savedAt: .distantPast) { reported.append($0) }
+        let first = ChatHosts.ID(pane: UUID(), window: UUID())
+        let second = ChatHosts.ID(pane: UUID(), window: UUID())
+        let rows = (1...75).map { item($0, .message(body: ChatText("Reading passage \($0)"))) }
+        model.apply(.available(ChatTranscript(source: .read, turns: rows.map { turn([$0]) })))
+        model.hosts.set(.init(showing: .chat, covered: false), for: first)
+        let staying = host(SessionChatView(model: model, actions: actions()).environment(\.chatHost, first))
+        defer { staying.contentView = nil }
+        let reader = try #require(model.transcriptScroll.scrollView(in: staying))
+        try await settle(staying, "latest reply") { model.lastVisibleKey == rows.last?.key }
+        for _ in 0..<pages {
+            let previous = model.lastVisibleKey
+            try #require(model.scrollTranscript(for: .pageUp, in: staying))
+            try await settle(staying, "earlier reply") {
+                model.lastVisibleKey != nil && model.lastVisibleKey != previous
+            }
+        }
+        let origin = reader.contentView.bounds.origin
+        let place = try #require(model.lastVisibleKey)
+        let passage = "Reading passage \(place.recordLocator)"
+        try #require(messageIsVisible(passage, in: reader))
+
+        reported.removeAll()
+        model.hosts.set(.init(showing: .chat, covered: false), for: second)
+        let joining = host(SessionChatView(model: model, actions: actions()).environment(\.chatHost, second))
+        defer { joining.contentView = nil }
+        let other = try #require(model.transcriptScroll.scrollView(in: joining))
+        try await settle(joining, "second window showing \(passage)", showing: {
+            "Scroll \(other.contentView.bounds), cursor \(String(describing: model.lastVisibleKey)), reports \(reported)"
+        }) {
+            messageIsVisible(passage, in: other) && !messageIsVisible("Reading passage 75", in: other)
+        }
+        _ = joining.measureFrame {}
+        _ = staying.measureFrame {}
+        #expect(reported.allSatisfy { $0 == place })
+        #expect(reader.contentView.bounds.origin == origin)
+        #expect(!model.isFollowingLatest)
+        #expect(model.pendingRestore == nil)
+        #expect(model.lastVisibleKey == place)
+    }
+
     @Test func leavingChatKeepsTheOtherWindowInPlace() async throws {
         let model = SessionChatModel()
         let rows = (1...75).map { item($0, .message(body: ChatText("Reading passage \($0)"))) }

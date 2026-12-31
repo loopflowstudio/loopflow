@@ -2348,7 +2348,7 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         path: Option<String>,
         #[arg(long, default_value = "parent")]
         base: String,
-        /// Compare to this resolved commit instead of the working tree
+        /// Compare to a commit (SHA, head, or parent). Patches and --files exclude .lf/
         #[arg(long)]
         head: Option<String>,
         /// Compare a UTF-8 draft read from stdin without writing the worktree

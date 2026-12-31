@@ -30,9 +30,9 @@ from pathlib import Path
 import tomllib
 
 if __package__:
-    from .check_migrations import replay_leaving_marks
+    from .check_migrations import execute_migration_sql, migration_connection, replay_leaving_marks
 else:
-    from check_migrations import replay_leaving_marks
+    from check_migrations import execute_migration_sql, migration_connection, replay_leaving_marks
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 ARCHITECTURE = Path("docs/dev/reference.md")
@@ -494,12 +494,12 @@ def _sqlite_tables(connection: sqlite3.Connection) -> set[str]:
 
 
 def _discover_tables(root: Path, migrations: list[tuple[str, str]]) -> set[str]:
-    with closing(sqlite3.connect(":memory:")) as connection:
-        connection.execute(
-            "CREATE TABLE schema_migrations (version TEXT PRIMARY KEY, applied_at INTEGER NOT NULL)"
-        )
+    with closing(migration_connection()) as connection:
         for index, (name, sql) in enumerate(migrations):
-            connection.executescript(sql)
+            try:
+                execute_migration_sql(connection, sql)
+            except sqlite3.Error as error:
+                raise ValueError(f"{name} (SQLite {sqlite3.sqlite_version}): {error}") from error
             connection.execute(
                 "INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (?, ?)",
                 (Path(name).stem, index),

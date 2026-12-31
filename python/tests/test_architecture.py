@@ -1,5 +1,6 @@
 """The architecture map rejects unexplained durable and public boundaries."""
 
+import sqlite3
 import sys
 from pathlib import Path
 
@@ -111,6 +112,48 @@ def test_clean_fixture_has_no_unexplained_architecture(repo: Path) -> None:
     report = architecture.check_repository(repo)
 
     assert report.ok, "\n".join(report.errors)
+
+
+def test_migration_can_clear_a_required_value(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    (repo / architecture.MIGRATIONS / "nullable_title.sql").write_text(
+        "ALTER TABLE waves ADD COLUMN title TEXT NOT NULL;\n"
+        "INSERT INTO waves VALUES ('one', 'title');\n"
+        "ALTER TABLE waves ALTER COLUMN title DROP NOT NULL;\n"
+        "UPDATE waves SET title = NULL;\n"
+    )
+    assert not _errors(repo)
+    monkeypatch.setattr(sqlite3, "sqlite_version_info", (3, 51, 0))
+    assert not _errors(repo)
+
+
+def test_migration_error_names_file_and_sqlite_version(repo: Path) -> None:
+    (repo / architecture.MIGRATIONS / "broken.sql").write_text("ALTER TABLE waves INVALID;")
+    errors = _errors(repo)
+    assert "broken.sql" in errors
+    assert f"SQLite {sqlite3.sqlite_version}" in errors
+    assert "syntax error" in errors
+
+
+def test_renames_update_references_even_with_legacy_sqlite_defaults(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    connect = sqlite3.connect
+
+    def legacy_connect(database):
+        conn = connect(database)
+        conn.execute("PRAGMA legacy_alter_table = ON")
+        return conn
+
+    monkeypatch.setattr(sqlite3, "connect", legacy_connect)
+    (repo / architecture.MIGRATIONS / "rename.sql").write_text(
+        "CREATE TABLE old_items (id TEXT);"
+        "CREATE VIEW items AS SELECT id FROM old_items;"
+        "ALTER TABLE old_items RENAME TO new_items;"
+        "SELECT * FROM items;"
+        "DROP VIEW items;"
+        "DROP TABLE new_items;"
+    )
+    assert not _errors(repo)
 
 
 def test_new_durable_table_must_join_the_map(repo: Path) -> None:

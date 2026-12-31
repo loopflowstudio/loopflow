@@ -394,18 +394,102 @@ class Catalog:
         ordered = self.ordered()
         if before is not None:
             ordered = ordered[: ordered.index(before)]
-        conn = sqlite3.connect(":memory:")
-        conn.execute(
-            "CREATE TABLE schema_migrations (version TEXT PRIMARY KEY, applied_at INTEGER NOT NULL)"
-        )
+        conn = migration_connection()
         for name in ordered:
             _apply(conn, name, self.files[name].decode())
         return conn
 
 
+def migration_connection() -> sqlite3.Connection:
+    conn = sqlite3.connect(":memory:")
+    # Apple's SQLite defaults to legacy renames, leaving references to renamed tables stale.
+    conn.execute("PRAGMA legacy_alter_table = OFF")
+    conn.execute(
+        "CREATE TABLE schema_migrations (version TEXT PRIMARY KEY, applied_at INTEGER NOT NULL)"
+    )
+    return conn
+
+
+_DROP_NOT_NULL = re.compile(r"^ALTER TABLE (\w+) ALTER COLUMN (\w+) DROP NOT NULL;$", re.MULTILINE)
+
+
+def execute_migration_sql(conn: sqlite3.Connection, sql: str) -> None:
+    """Replay the one ALTER COLUMN form in migration history on pre-3.53 SQLite."""
+    if sqlite3.sqlite_version_info >= (3, 53, 0):
+        conn.executescript(sql)
+        return
+
+    start = 0
+    for match in _DROP_NOT_NULL.finditer(sql):
+        conn.executescript(sql[start : match.start()])
+        _drop_not_null(conn, match[1], match[2])
+        start = match.end()
+    conn.executescript(sql[start:])
+
+
+def _nullable(create: str, column: str) -> str:
+    # Only a column-level constraint can be removed. Leave CHECK (c IS NOT NULL) alone.
+    name = re.compile(rf"\s*{re.escape(column)}\b", re.IGNORECASE)
+    depth = 0
+    target = False
+    for token in re.finditer(r"'(?:''|[^'])*'|[(),]|(\s+NOT\s+NULL\b)", create, re.IGNORECASE):
+        if depth == 1 and target:
+            if token[1]:
+                return create[: token.start()] + create[token.end() :]
+            if token[0] in (",", ")"):
+                return create  # Already nullable.
+        if token[0] == "(":
+            depth += 1
+        elif token[0] == ")":
+            depth -= 1
+        if depth == 1 and token[0] in ("(", ","):
+            target = name.match(create, token.end()) is not None
+    raise sqlite3.OperationalError(f"no such column: {column}")
+
+
+def _drop_not_null(conn: sqlite3.Connection, table: str, column: str) -> None:
+    row = conn.execute(
+        "SELECT sql FROM sqlite_schema WHERE type = 'table' AND name = ?", (table,)
+    ).fetchone()
+    if row is None:
+        raise sqlite3.OperationalError(f"no such table: {table}")
+    create = _nullable(row[0], column)
+    if create == row[0]:
+        return
+    attached = conn.execute(
+        "SELECT sql FROM sqlite_schema WHERE tbl_name = ?"
+        " AND type IN ('index', 'trigger') AND sql IS NOT NULL",
+        (table,),
+    ).fetchall()
+    columns = ", ".join(
+        _quote(name)
+        for (name,) in conn.execute(
+            "SELECT name FROM pragma_table_xinfo(?) WHERE hidden = 0", (table,)
+        )
+    )
+    # Keep other tables' foreign keys, views and triggers pointing at the original name.
+    foreign_keys = conn.execute("PRAGMA foreign_keys").fetchone()[0]
+    conn.execute("PRAGMA foreign_keys = OFF")
+    conn.execute("PRAGMA legacy_alter_table = ON")
+    try:
+        with conn:
+            conn.execute("BEGIN")
+            conn.execute(f"ALTER TABLE {_quote(table)} RENAME TO __replay_old")
+            conn.execute(create)
+            conn.execute(
+                f"INSERT INTO {_quote(table)} ({columns}) SELECT {columns} FROM __replay_old"
+            )
+            conn.execute("DROP TABLE __replay_old")
+            for (sql,) in attached:
+                conn.execute(sql)
+    finally:
+        conn.execute("PRAGMA legacy_alter_table = OFF")
+        conn.execute(f"PRAGMA foreign_keys = {foreign_keys}")
+
+
 def _apply(conn: sqlite3.Connection, name: str, sql: str) -> None:
     try:
-        conn.executescript(sql)
+        execute_migration_sql(conn, sql)
     except sqlite3.Error as error:
         _fail(
             f"{name} does not apply over the schema before it"

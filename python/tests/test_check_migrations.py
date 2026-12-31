@@ -3,11 +3,15 @@ additive or a dated contract."""
 
 import datetime as dt
 import os
+import sqlite3
 import subprocess
 import sys
+from contextlib import closing
 from pathlib import Path
 
 import pytest
+
+from scripts import check_architecture, check_migrations
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts/check_migrations.py"
@@ -65,6 +69,100 @@ def merge(repo: Path, name: str, sql: str, days_ago: int) -> None:
 
 
 CONTRACT = "-- expand: add_title\n-- exports: ~/.lf/exports/waves-name.json\n"
+
+
+def test_drop_not_null_preserves_data_and_dependents(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(sqlite3, "sqlite_version_info", (3, 51, 0))
+    with closing(sqlite3.connect(":memory:")) as conn:
+        check_migrations.execute_migration_sql(
+            conn,
+            """
+PRAGMA foreign_keys = ON;
+CREATE TABLE items (
+    id INTEGER PRIMARY KEY,
+    label TEXT NOT NULL,
+    owner TEXT NOT NULL,
+    size INTEGER AS (length(label)) STORED,
+    CHECK (owner IS NOT NULL)
+);
+CREATE UNIQUE INDEX item_label ON items(label);
+CREATE TABLE log (item INTEGER REFERENCES items(id));
+CREATE TRIGGER record_item AFTER INSERT ON items BEGIN INSERT INTO log VALUES (new.id); END;
+INSERT INTO items VALUES (1, 'abc', 'me');
+ALTER TABLE items ALTER COLUMN label DROP NOT NULL;
+INSERT INTO items VALUES (2, NULL, 'you');
+""",
+        )
+        assert conn.execute("SELECT * FROM items ORDER BY id").fetchall() == [
+            (1, "abc", "me", 3),
+            (2, None, "you", None),
+        ]
+        assert conn.execute("SELECT * FROM log ORDER BY item").fetchall() == [(1,), (2,)]
+        with pytest.raises(sqlite3.IntegrityError, match="UNIQUE"):
+            conn.execute("INSERT INTO items VALUES (3, 'abc', 'you')")
+        with pytest.raises(sqlite3.IntegrityError, match="NOT NULL"):
+            conn.execute("INSERT INTO items VALUES (3, NULL, NULL)")
+        with pytest.raises(sqlite3.IntegrityError, match="FOREIGN KEY"):
+            conn.execute("INSERT INTO log VALUES (99)")
+
+
+def test_drop_not_null_keeps_an_independent_check(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(sqlite3, "sqlite_version_info", (3, 51, 0))
+    with closing(sqlite3.connect(":memory:")) as conn:
+        conn.execute("CREATE TABLE items (label TEXT CHECK (label IS NOT NULL) NOT NULL)")
+        check_migrations.execute_migration_sql(
+            conn, "ALTER TABLE items ALTER COLUMN label DROP NOT NULL;"
+        )
+        with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+            conn.execute("INSERT INTO items VALUES (NULL)")
+
+
+@pytest.mark.parametrize(
+    "target, error", [("missing.label", "no such table"), ("items.missing", "no such column")]
+)
+def test_drop_not_null_rejects_unknown_target(target, error, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(sqlite3, "sqlite_version_info", (3, 51, 0))
+    table, column = target.split(".")
+    with closing(sqlite3.connect(":memory:")) as conn:
+        conn.execute("CREATE TABLE items (label TEXT)")
+        with pytest.raises(sqlite3.OperationalError, match=error):
+            check_migrations.execute_migration_sql(
+                conn, f"ALTER TABLE {table} ALTER COLUMN {column} DROP NOT NULL;"
+            )
+
+
+@pytest.mark.skipif(sqlite3.sqlite_version_info >= (3, 53, 0), reason="native SET NOT NULL")
+def test_old_sqlite_still_rejects_other_alter_statements():
+    with closing(sqlite3.connect(":memory:")) as conn:
+        conn.execute("CREATE TABLE items (label TEXT)")
+        with pytest.raises(sqlite3.OperationalError, match="syntax error"):
+            check_migrations.execute_migration_sql(
+                conn, "ALTER TABLE items ALTER COLUMN label SET NOT NULL;"
+            )
+
+
+@pytest.mark.skipif(sqlite3.sqlite_version_info < (3, 53, 0), reason="needs native DROP NOT NULL")
+def test_rebuilt_schema_matches_native_migration_history(monkeypatch: pytest.MonkeyPatch):
+    paths = check_architecture._ordered_migrations(ROOT)
+    catalog = check_migrations.Catalog(
+        {path.name: path.read_bytes() for path in paths},
+        dict.fromkeys((path.name for path in paths), dt.datetime.min),
+    )
+
+    def snapshot():
+        with closing(catalog.replay()) as conn:
+            assert conn.execute("PRAGMA quick_check").fetchall() == [("ok",)]
+            assert not conn.execute("PRAGMA foreign_key_check").fetchall()
+            objects = conn.execute(
+                "SELECT type, name, tbl_name, sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%'"
+            )
+            return {
+                (kind, name, table): " ".join(sql.split()) for kind, name, table, sql in objects
+            }, check_migrations._schema(conn)
+
+    native = snapshot()
+    monkeypatch.setattr(sqlite3, "sqlite_version_info", (3, 51, 0))
+    assert snapshot() == native
 
 
 def test_merged_history_left_alone_passes(repo: Path):

@@ -129,8 +129,7 @@ def _install() -> None:
     LOG.parent.mkdir(parents=True, exist_ok=True)
     plist = {
         "Label": LABEL,
-        # The replay needs uv's managed Python: macOS's system SQLite rejects
-        # released migrations.
+        # Use the project's Python for replay. Released migrations need SQLite >= 3.48.
         "ProgramArguments": [uv, "run", "python", str(script), "--start"],
         "WorkingDirectory": str(script.parent.parent),
         # launchd starts with a bare PATH; keep the one that finds `lf` and `git` now.

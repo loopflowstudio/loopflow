@@ -1,0 +1,111 @@
+<h1>Concept review: a Chat turn's changes, read from its Session</h1>
+
+<p><strong>Area:</strong> Chat turn cards, <strong>Open in Changes</strong>, and the Companion Changes pane — from the turn-boundary captures on the Session's Machine, through <code>session.*</code> / <code>workspace.*</code> reads, to the pinned Desktop address. <strong>Setup:</strong> one laptop running Desktop and one always-on Machine where the Session ran; the checkout may be removed after the turn, or the Work may have two live checkouts.</p>
+
+<p>This is a plan review: no code exists on the branch yet. The plan's wire direction holds. Three simplifications were applied to <code>.lf/scratch/plan.md</code>; nothing here needs a person's answer before <code>implement</code>.</p>
+
+<h2>Domain vs code concepts</h2>
+
+<table>
+  <thead><tr><th>Domain concept</th><th>Code today</th><th>Plan (as revised)</th><th>Aligned?</th></tr></thead>
+  <tbody>
+    <tr>
+      <td>A turn's changes belong to the Session that made them, on that Session's Machine</td>
+      <td>Card reads <code>session.turn_diffs</code> / <code>session.turn_patch</code>. Changes reads <code>workspace.changes</code> / <code>workspace.diff</code> with <code>head</code> set, so it needs a live checkout</td>
+      <td>Changes reads <code>session.turn_changes</code> + <code>session.turn_patch(path)</code> from the same retained captures</td>
+      <td>Yes, after this work</td>
+    </tr>
+    <tr>
+      <td>A commit comparison is literal</td>
+      <td><code>head.is_some()</code> is read as "this is a turn" and hides <code>.lf/</code></td>
+      <td>Inference deleted; <code>lf work diff --head</code> shows tracked <code>.lf/</code> again</td>
+      <td>Yes, after this work</td>
+    </tr>
+    <tr>
+      <td>A pinned turn names its Session</td>
+      <td><code>ViewAddress.Turn { before, after }</code> hangs off <code>.changes(checkout:turn:)</code>; the Session is implied by the checkout</td>
+      <td><em>Original plan:</em> add <code>session</code>, <code>work?</code>, <code>machine?</code> and keep <code>checkout</code>. <em>Revised:</em> <code>machine</code> + <code>session</code> only; route and live checkout are derived</td>
+      <td>Original plan: no — see biggest mismatch</td>
+    </tr>
+    <tr>
+      <td>One list of a turn's files</td>
+      <td><code>stats()</code> counts numstat lines; no file list exists</td>
+      <td><code>files()</code> is the one reader; <code>stats()</code> folds it; the wire answer is the list itself</td>
+      <td>Yes (wrapper dropped)</td>
+    </tr>
+    <tr>
+      <td>A path the turn did not touch has no patch</td>
+      <td>n/a</td>
+      <td>Any path absent from <code>files()</code> returns an empty patch — including <code>../x</code> and <code>/abs</code></td>
+      <td>Yes (separate invalid-path error dropped)</td>
+    </tr>
+  </tbody>
+</table>
+
+<h2>Review targets</h2>
+<p><code>plan.md</code> has no <code>## Review targets</code> yet; none are added on a plan review. The headless acceptance check and the interactive Desktop check in the plan are what the built review will judge.</p>
+
+<h2>Biggest mismatch: the pinned turn stored three derived facts</h2>
+
+<p>The original plan grew <code>ViewAddress.Turn</code> to <code>{ session, work?, machine?, before, after }</code> and kept <code>checkout</code> beside it. Those three extra values are the output of two functions Desktop already owns, frozen at click time:</p>
+
+<lf-component name="before-after">
+  <div slot="before">
+    <p><strong>Original plan</strong>: persist the route (<code>work</code>, nullable <code>machine</code>) and the checkout guess. The route's <code>machine</code> is <code>nil</code> exactly when the Work's owner is the Session's Machine <em>at click time</em>:</p>
+    <lf-file path="swift/LoopflowMac/Work/WorkSessionDeckView.swift" lines="30-35"></lf-file>
+    <p>and the checkout is "the one live checkout on that Machine, if unambiguous" at click time:</p>
+    <lf-file path="swift/LoopflowMac/Work/WorkSessionDeckView.swift" lines="705-706"></lf-file>
+    <p>Consequences the plan then had to patch around: a three-step fallback to find the Machine (<code>turn.machine ?? turn.work.flatMap { owner } ?? live?.machine</code>), re-verifying <code>live</code> against the projection on every render, a pinned turn that routes to the wrong Machine once Work ownership moves, no <strong>Whole file</strong> on a two-checkout Work even though the Session's own checkout is alive, and a <code>try?</code> decode to survive old pins.</p>
+  </div>
+  <div slot="after">
+    <p><strong>Revised plan</strong> (proposed, not built): the address names the Session and the capture pair. Nothing else is stored.</p>
+    <pre><code>// ViewAddress.swift — proposed
+public struct Turn: Codable, Hashable, Sendable {
+    public let machine: String   // the Session's Machine, where the refs live
+    public let session: String
+    public let before: String
+    public let after: String
+}
+
+public enum Target {
+    case changes(checkout: WorkspaceAddress? = nil)
+    case turn(Turn)              // mode: .changes
+    …
+}</code></pre>
+    <p>At render, <code>WorkChangesView</code> asks the same owners the card asks: <code>deck.transcriptKey(for: .init(machine:, id:), in: projection)</code> for the route and <code>projection.checkouts(for: .session(machineId:, id:)).filter { $0.machine == turn.machine }</code> for the live checkout. The card and Changes cannot route differently, because they share one function. Machine availability is <code>machineUnavailability(turn.machine)</code>. A pre-rev-69 pin (<code>changes { checkout, turn }</code>) decodes as plain Workspace changes with no <code>try?</code>, because the <code>changes</code> case no longer reads a <code>turn</code> key.</p>
+  </div>
+</lf-component>
+
+<p>What a person sees differently: on a Work with two live checkouts, <strong>Whole file</strong> appears when the Session reports its own checkout; after Work ownership moves Machines, a pinned turn still reads from the Machine that holds its captures.</p>
+
+<h2>Findings</h2>
+
+<lf-component name="decision" id="f1" title="Pin a turn by its Session, derive route and checkout" recommendation="Fix here">
+  <p><em>This work.</em> Applied to <code>plan.md</code> (Noun inventory, Swift wiring, Consumers). Reversible: the address lives only in the local <code>desktop-preferences.json</code>. Removes the <code>try?</code> migration piece, the <code>live</code> payload on <code>ChangesSource</code>, and the Machine fallback chain. <code>checkouts(for:including:)</code> still survives for <strong>Workspace changes</strong> from an unbound checkout on a Work page.</p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="session.turn_changes answers with the file list, not a wrapper" recommendation="Fix here">
+  <p><em>This work.</em> <code>SessionTurnChanges { before_oid, after_oid, files }</code> only echoed the two request fields around the list. <code>session.turn_diffs</code> already answers with a bare <code>Vec&lt;SessionTurnDiff&gt;</code>; <code>session.turn_changes</code> now answers <code>Vec&lt;SessionTurnFile&gt;</code>. One DTO, one Swift mirror and one fixture shape fewer. Reversible under exact-match protocol revisions.</p>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="Drop the invalid-path error on session.turn_patch" recommendation="Fix here">
+  <p><em>This work.</em> The plan validated <code>path</code> (<code>ErrorCode::Invalid</code> for <code>../x</code>, <code>/abs</code>, <code>""</code>) and then looked it up in <code>files()</code>. The lookup alone is the boundary: a path reaches Git only when it equals a path Git itself reported for this pair, so a traversal or flag-shaped string can never be passed. Every path not in the turn returns the same empty patch. This also removes the need to reach the private <code>validate_workspace_relative_path</code> in <code>ops::workspace::files</code> from <code>git::turn_snapshots</code> or <code>read.rs</code>.</p>
+  <lf-file path="rust/loopflow-execution/src/ops/workspace/files.rs" lines="55-58"></lf-file>
+</lf-component>
+
+<lf-component name="decision" id="f4" title="Are the new reads needed at all? Yes — for turns past 1 MB" recommendation="Drop">
+  <p><em>Note, no change.</em> Tested deleting both additions: Desktop already receives the whole-turn patch and parses it into files for the card, so Changes could do the same with zero wire change. It fails on the case the pane exists for: <code>CheckoutDiff::from_bytes</code> cuts the whole patch at 1 MB, so a turn that touches a lockfile would list fewer files than the card's count. Per-file reads give each file its own 1 MB. The recorded direction (ship-review 2b on #2502) also names these reads. They survive.</p>
+  <lf-file path="rust/loopflow-execution/src/ops/workspace/files/diff.rs" lines="17-30"></lf-file>
+</lf-component>
+
+<lf-component name="decision" id="f5" title="before_oid / after_oid are capture commits, named as trees in code" recommendation="File Task">
+  <p><em>Separate outcome, small (rename only).</em> <code>Capture::tree()</code> returns the capture commit's OID, and <code>session.turn_patch</code> answers in a <code>WorkspaceDiffSnapshot</code> whose <code>base_commit</code> / <code>head_commit</code> carry those OIDs. It works — <strong>Whole file</strong> resolves them with <code>^{commit}</code> on a live checkout — but the accessor name misleads the next reader. Deferred; listed under <code>## Deferred findings</code>.</p>
+  <lf-file path="rust/loopflow-execution/src/git/turn_snapshots.rs" lines="60-67"></lf-file>
+</lf-component>
+
+<lf-component name="decision" id="f6" title="Line notes need a live checkout on a pinned turn" recommendation="Drop">
+  <p><em>Note.</em> Notes resolve their Work through the live checkout, so a turn whose checkout is gone shows the diff without note pinning. The Session's Work is known from the projection and could own the note instead. No real request for it yet; deferred with <strong>Whole file</strong> after removal (<code>session.turn_file</code>).</p>
+</lf-component>
+
+<h2>Open questions</h2>
+<p>None that block. No choice in this plan is irreversible once shipped: the protocol is exact-match, there is no SQLite migration, and the pinned address is local Desktop state. The one behavior reversal — <code>lf work diff --head</code> listing tracked <code>.lf/</code> again, hours after #2502 hid it — is recorded as an assumption in <code>questions.md</code> and follows from the Task's own brief.</p>

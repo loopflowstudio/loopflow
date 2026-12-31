@@ -1,55 +1,73 @@
-# Open questions
+# Open questions & resolved probes
 
 ## Assumed: `lf work diff --head` shows `.lf/` again
 
-The brief says to remove the `head.is_some()` inference. Taken literally, any
-commit comparison through `workspace.*` lists tracked `.lf/` changes again,
-which reverses the CLI half of #2502. That fixes the oddity recorded in 9cae70
-(on a clean tree, `head: null` listed a Flow edit and `head: "head"` did not).
-Anyone who came to rely on `--head` hiding `.lf/` in the last day loses it.
+Removing `if self.head_commit.is_some()` from `CheckoutComparison::diff_args`
+restores literal commit comparisons in `workspace.changes` and `workspace.diff`,
+reversing the CLI half of #2502 and fixing the inconsistency where a clean tree
+with `head: null` listed a tracked `.lf/` edit while `head: "head"` hid it.
 
 ## Assumed: `head` stays on `workspace.changes` / `workspace.diff`
 
-After this change no Desktop or Mobile caller sets `head`; only
-`lf work diff --head` does (in the CLI since #1814). Kept because it is a
-documented command. Alternative not taken: delete `head` and `--head`
-together, which would also remove the `fixed` branches in `inventory`,
-`untracked` and `scratch`, and the "commit comparison cannot include a draft"
-error. Free on the wire since the revision bumps anyway. Worth deciding
-before implementation if nobody uses `--head`.
+No Desktop or Mobile caller sets `head` after this change, but
+`lf work diff --head` is a documented CLI command (since #1814). Kept on the
+wire and in `ServedRead`; dropped only from Swift's `RegistryQuery` convenience
+methods (`workspaceChanges` / `workspaceDiff`), which always encode `head: nil`.
 
-## Assumed: Whole file is not drawn without a live checkout
+## Assumed: Whole file requires a live checkout (follow-up `session.turn_file`)
 
-`WorkSourceView` reads `workspace.file.read` at a revision, which needs a
-Workspace. Rather than add a third Session read here, the pinned pane omits
-**Whole file** and **Workspace changes** when the checkout is gone. Follow-up
-`session.turn_file` would close it.
+`WorkSourceView` reads `workspace.file.read` at a revision, which requires a
+live `WorkspaceId`. Rather than adding a third Session read in this PR, pinned
+turns without a live checkout omit **Whole file** (and **Workspace changes**
+when no live checkouts exist for the place).
 
-## Assumed: a new result type, not `WorkspaceChangesSnapshot`
+## Assumed: `session.turn_changes` answers `Vec<SessionTurnFile>`, not `WorkspaceChangesSnapshot`
 
-Reusing it would mean sending `commits: []`, `scratch: []` and
-`committed: true` for a snapshot pair that has no such layers. Costs one
-small Swift type and a row mapping in `WorkChangesView`.
+A snapshot pair has no `commits`, `scratch`, or working-tree layers. Reusing
+`WorkspaceChangesSnapshot` would invent empty/true placeholder fields.
+`ChangedLines` is shared by moving it to `loopflow_model::contract` (and
+hoisting it out of `WorkspaceChangedFile` in Swift). `SessionTurnFile` omits
+diff stop counts (`changes`) because Desktop Changes does not read them.
 
-## Assumed: no stop counts on turn files
+## Assumed: a pinned turn stores only its Session and capture pair
 
-`WorkspaceChangedFile.changes` (diff stops) is not read by the Desktop Changes
-pane, so `SessionTurnFile` leaves it out. Add it if Mobile ever opens a turn
-in its Changes panel.
+`ViewAddress.Turn { machine, session, before, after }` under a new
+`Target.turn`. The route (`deck.transcriptKey`) and the live checkout
+(`projection.checkouts(for: .session(...))`) are derived at render, as the
+card derives them. Old `changes { checkout, turn }` pins decode as plain
+Workspace changes because `.changes` no longer reads `turn`; no `try?` is
+needed and `DesktopPreferencesStore` is not reset. Supersedes the earlier
+plan to persist `work` and a nullable route `machine`.
 
-## Assumed: old saved turn pins degrade to Workspace changes
+## Assumed: `session.turn_patch` has no invalid-path error
 
-A pin persisted before this build has no Session in it. Decoding it as a
-plain Changes target loses the pin but restores the window. Not verified:
-whether `WorkVisitLog` already drops a visit that fails to decode, which would
-make the `try?` unnecessary.
+A path is only passed to Git when it equals one Git reported for the pair, so
+`../x`, `/abs` and `""` return the same empty patch as an untouched file.
 
-## To check while implementing
+## Resolved by probe: `checkouts(for:including:)` must survive
 
-- `key.machineId` optionality in `WorkSessionDeckView`, and whether an
-  existing Codable Session address type can replace the three loose fields on
-  `ViewAddress.Turn`.
-- Whether `checkouts(for:including:)` has any caller left that needs the
-  `including` branch.
-- `git diff --numstat -z` rename records (`added\tremoved\t\0old\0new\0`)
-  against a path with a tab or newline.
+`WorkCompanionTests.turnInAnUnboundWorkspaceOpensItsOwnChanges(sessionBound: true)`
+opens a turn from a bound Session's unbound checkout on a Work page and then
+clicks **Workspace changes** (`.changes(checkout: files)`).
+`checkoutMode(including: checkout)` still needs `checkouts(for:including:)` to
+keep that unbound checkout open on the Work page.
+
+## Resolved by probe: **Workspace changes** button on multi-checkout Work
+
+When a Work has 2+ live checkouts, `WorkSessionDeckView` passes `checkout: nil`
+on **Open in Changes**. Showing **Workspace changes** whenever
+`!projection.checkouts(for: window.canvas, including: live).isEmpty` lets the
+person return to the Workspace picker instead of being trapped on the pinned
+turn, while still hiding the button when no live checkouts exist.
+
+## Resolved by probe: `git diff --numstat -z` and `--literal-pathspecs`
+
+- `git diff --numstat -z --find-renames` emits `<added>\t<removed>\t<path>\0`
+  for normal/binary entries (`-` for binary) and
+  `<added>\t<removed>\t\0<old_path>\0<new_path>\0` for renames/copies (verified
+  with tabs, newlines, pure renames, and binary renames).
+- `turn_snapshots::diff_args` includes `"."` for whole-turn reads; appending a
+  path after `"."` matches every file in the repo. For per-path `turn_patch`,
+  look up `path` in `files()` first (which already excluded `:(exclude).lf` and
+  stripped `.lf/` rename sources), return empty bytes if absent, and otherwise
+  run `git --literal-pathspecs diff --no-textconv <PINNED_PATCH_FLAGS> --find-renames <before> <after> -- [old_path] <path>`.

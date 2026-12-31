@@ -85,6 +85,13 @@ Earlier Notice PRs (`#2476` `noticeName`, `#2479` 3-line iPhone wrap, `#2483` un
 
 ## Review targets
 
-- Compare `.lf/scratch/screenshots/ios/notice-sheet-*.png` and `notice-ready-sheet-*.png` in Dark, Light and Terracotta. Kept the panel Notice flush below the divider because the shadow separates it from the header in each theme. Waiting stays bottom-aligned. Both show three full lines each of message and diagnostic.
-- The Waiting capture presents the production detailSheet(_:) in a real sheet with a fixed selection. It does not exercise the row tap or Close button. Desktop captures are under `.lf/scratch/screenshots/desktop/`.
-- Sheets without an existing Notice host stay out of scope. No current posting path was identified in those sheets.
+None open. Concept review pass 1 at `3ba18d5116` found all four met: sheet Notices inset 12 pt and hugging with nothing truncated, Waiting detail sheet bottom-aligned through `detailSheet(_:)`, 0 of 39 prior iOS captures and the Desktop `work-notice-refusal` captures unchanged, no new Notice host. Page: `.lf/scratch/concept-review.html`.
+
+## Deferred findings
+
+For `ship-review`.
+
+- **Top-anchored Notices are flush under their header.** In `notice-sheet-Loopflow-Light.png` the pill's top border sits on the sheet header divider and its shadow darkens the bottom of the header; Dark reads clean. Placement predates this Task. Kept flush so deck and review captures hold at 0 drift. Alternative: symmetric vertical padding and an edge-aware entrance in `NoticeView.body` (about ten lines, re-baselines `mobile-review-*` and panel captures, changes the `+ Spacing.xl` line in `testNoticeViewInsetsAndHugsContentOnPhone`). Never host padding.
+- **Desktop hosts repeat `.overlay(alignment: .bottom)`** around a `NoticeView` that already fills and bottom-aligns. Harmless echo; no pixels at stake.
+- **Hostless sheets** (New Work, Machine connection, model switcher) hide a Notice posted while up. No posting path exists today; a pass-through `UIWindow` host is a separate outcome.
+- The Waiting capture does not exercise the row tap or Close button; both are unchanged code.

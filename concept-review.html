@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Concept review — iPhone Notice placement (549eba, plan pass)</title>
+<title>Concept review — iPhone Notice inset and sizing (549eba, built pass 1)</title>
 <style>
 /* Written by scripts/theme_catalogue.py from Loopflow Light and Loopflow Dark. Do not edit.
  * Override individual properties in .lf/theme.css. */
@@ -1151,147 +1151,140 @@ button.lf-mark-number {
 </head>
 <body>
 <main class="lf-page">
-<h1>Concept review — iPhone Notice placement (549eba, plan pass)</h1>
+<h1>Concept review — iPhone Notice inset and sizing (549eba, built pass 1)</h1>
 
-<p>Area: where a Notice sits on Loopflow Mobile, for one iPhone at 390×844 pt talking to one Machine, with Desktop sharing <code>NoticeView</code>. No code exists yet (<code>HEAD</code> is the base), so this reviews <code>.lf/scratch/plan.md</code> against the code as it stands.</p>
+<p>Area: where a Notice sits on Loopflow Mobile, for one iPhone at 390×844 pt talking to one Machine, with Desktop sharing <code>NoticeView</code>. Reviewed at <code>3ba18d5116</code> against <code>origin/main</code>: 8 files, +88 −39.</p>
 
-<p><strong>Verdict: the plan's direction holds.</strong> One real residue was found and written into the plan: the title claims one owner for placement, and the change delivers one owner for <em>side inset and sizing</em>. The gap from the edge stays bottom-only. Nothing blocks <code>implement</code>.</p>
+<p><strong>Verdict: advance.</strong> The code now says what the domain says about side inset and sizing, in one place per platform. The one concept still bottom-shaped — the air between pill and edge — was kept on purpose and is visible in the new captures; it goes to <code>ship-review</code> as a deferred finding, not back to <code>implement</code>.</p>
 
 <section data-region="concepts">
 <h2>Domain vs code concepts</h2>
 <table>
-<thead><tr><th>Domain</th><th>Code today</th><th>After the plan</th></tr></thead>
+<thead><tr><th>Domain</th><th>Code at HEAD</th><th>Aligned?</th></tr></thead>
 <tbody>
-<tr><td>One Notice per app on iPhone</td><td><code>NoticeCenter</code> on <code>feed.notices</code> — matches.</td><td>Unchanged.</td></tr>
-<tr><td>A Notice is a floating pill that hugs its content</td><td><code>NoticePill</code> hugs; <code>NoticeView.body</code> then stretches it to the whole host with a bottom-aligned fill frame that only Desktop's child-panel anchor needs. Every top-anchored iPhone host undoes it with <code>fixedSize</code>.</td><td>Matches. The fill frame lives in macOS <code>NoticePresentation</code>, beside the anchor that reads <code>bounds</code>.</td></tr>
-<tr><td>Clear of both screen edges</td><td>Desktop: <code>NoticePresentation</code> (<code>Spacing.xl</code>). iPhone: each host, by hand. <code>WorkPanelsView</code> sheets and the Waiting detail sheet forgot.</td><td>Matches. iOS <code>NoticePresentation</code> owns <code>Spacing.md</code>, symmetric with macOS.</td></tr>
-<tr><td>Which edge it floats at</td><td>Claimed twice. <code>NoticeView</code> says bottom (fill frame); Desktop hosts also say <code>.overlay(alignment: .bottom)</code>, a no-op; iPhone hosts say <code>.top</code> and fight the frame.</td><td>Matches on iPhone: the host's overlay alignment is the only say. Desktop keeps both, pixels unchanged.</td></tr>
-<tr><td>Air between the pill and its edge</td><td><code>.padding(.bottom, Spacing.xl)</code> and <code>.move(edge: .bottom)</code> inside <code>NoticeView.inline</code>.</td><td><strong>Still mismatched</strong> — see below. Three of four iPhone placements are top-anchored and get 0 pt of air plus 20 pt of dead padding underneath.</td></tr>
+<tr><td>One Notice per app on iPhone</td><td><code>NoticeCenter</code> on <code>feed.notices</code>, three mounted <code>NoticeView</code> hosts.</td><td>Yes. Unchanged.</td></tr>
+<tr><td>A Notice is a floating pill that hugs its content</td><td><code>NoticeView.body</code> no longer stretches. The window-filling frame sits in macOS <code>NoticePresentation</code>, beside the <code>NoticeWindowHost</code> anchor that needs <code>bounds</code>.</td><td>Yes. No iPhone host carries <code>fixedSize</code>.</td></tr>
+<tr><td>Clear of both screen edges</td><td>macOS <code>NoticePresentation</code>: <code>Spacing.xl</code>. iOS <code>NoticePresentation</code>: <code>Spacing.md</code>.</td><td>Yes. Symmetric owners; a bare <code>NoticeView(center:)</code> cannot forget.</td></tr>
+<tr><td>Which edge it floats at</td><td>iPhone: the host's <code>.overlay(alignment:)</code> alone. Desktop: the fill frame says bottom, and hosts repeat it.</td><td>Yes on iPhone. Desktop keeps a harmless echo.</td></tr>
+<tr><td>Air between the pill and its edge, and where it enters from</td><td><code>.padding(.bottom, Spacing.xl)</code> and <code>.move(edge: .bottom)</code> in <code>NoticeView.body</code>.</td><td><strong>No</strong> for top-anchored hosts: 0 pt under the header, 20 pt of dead padding below, slides up from underneath. Kept deliberately.</td></tr>
+</tbody>
+</table>
+</section>
+
+<section data-region="targets">
+<h2>Review targets</h2>
+<table>
+<thead><tr><th>Target</th><th>Status</th><th>Evidence</th></tr></thead>
+<tbody>
+<tr><td>Sheet captures show an inset, hugging pill with three full lines of message and diagnostic</td><td>Met</td><td>Read <code>notice-sheet-Loopflow-Dark</code>, <code>notice-sheet-Loopflow-Light</code> and <code>notice-ready-sheet-Loopflow-Light</code>: pill starts 13 pt from each edge (12 pt inset plus border), nothing truncated. Terracotta sheet captures exist and were inspected by the implement pass, not re-read here.</td></tr>
+<tr><td>Waiting detail sheet stays bottom-aligned through the production <code>detailSheet(_:)</code></td><td>Met</td><td><code>notice-ready-sheet-Loopflow-Light</code>: pill at the bottom with 20 pt of air. The row tap and Close button are not exercised; both are unchanged code.</td></tr>
+<tr><td>Deck and Desktop pixels do not move</td><td>Met</td><td><code>ios-diff.log</code>: 0 of 39 prior iOS PNGs differ from <code>8cc1ba896a</code>. After the compress commit, the 12 re-rendered Notice captures match the pre-compress ones (<code>notice-sheet-Loopflow-Dark</code> compared byte for byte here).</td></tr>
+<tr><td>Hostless sheets stay out of scope</td><td>Met</td><td>Production <code>NoticeView(</code> call sites are the same seven as before; no new host.</td></tr>
 </tbody>
 </table>
 </section>
 
 <section data-region="mismatch">
-<h2>Biggest mismatch: the edge moved to the host, the gap did not</h2>
-
-<p>The plan's diagnosis is right: Desktop geometry sits in the shared body. It applies that to one modifier. The same body carries two more bottom-only facts.</p>
-
-<div class="lf-codeblock" data-path="swift/Loopflow/Services/Notice.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Services/Notice.swift</span><span class="lf-codeblock-range">:147-172</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="147"><td class="lf-ln lf-ln-single">147</td><td>    public var body: some View {</td></tr>
-<tr class="lf-code-row" data-line="148"><td class="lf-ln lf-ln-single">148</td><td>        inline</td></tr>
-<tr class="lf-code-row" data-line="149"><td class="lf-ln lf-ln-single">149</td><td>            .modifier(NoticePresentation(pill: pill))</td></tr>
-<tr class="lf-code-row" data-line="150"><td class="lf-ln lf-ln-single">150</td><td>            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)</td></tr>
-<tr class="lf-code-row" data-line="151"><td class="lf-ln lf-ln-single">151</td><td>            .task(id: center.posted) {</td></tr>
-<tr class="lf-code-row" data-line="152"><td class="lf-ln lf-ln-single">152</td><td>                let posted = center.posted</td></tr>
-<tr class="lf-code-row" data-line="153"><td class="lf-ln lf-ln-single">153</td><td>                try? await Task.sleep(for: NoticeCenter.eventLifetime)</td></tr>
-<tr class="lf-code-row" data-line="154"><td class="lf-ln lf-ln-single">154</td><td>                if !Task.isCancelled { center.expire(posted) }</td></tr>
-<tr class="lf-code-row" data-line="155"><td class="lf-ln lf-ln-single">155</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="156"><td class="lf-ln lf-ln-single">156</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="157"><td class="lf-ln lf-ln-single">157</td><td></td></tr>
-<tr class="lf-code-row" data-line="158"><td class="lf-ln lf-ln-single">158</td><td>    private var pill: NoticePill? {</td></tr>
-<tr class="lf-code-row" data-line="159"><td class="lf-ln lf-ln-single">159</td><td>        center.current.map { NoticePill(notice: $0, center: center, palette: palette) }</td></tr>
-<tr class="lf-code-row" data-line="160"><td class="lf-ln lf-ln-single">160</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="161"><td class="lf-ln lf-ln-single">161</td><td></td></tr>
-<tr class="lf-code-row" data-line="162"><td class="lf-ln lf-ln-single">162</td><td>    private var inline: some View {</td></tr>
-<tr class="lf-code-row" data-line="163"><td class="lf-ln lf-ln-single">163</td><td>        ZStack {</td></tr>
-<tr class="lf-code-row" data-line="164"><td class="lf-ln lf-ln-single">164</td><td>            if let pill {</td></tr>
-<tr class="lf-code-row" data-line="165"><td class="lf-ln lf-ln-single">165</td><td>                pill</td></tr>
-<tr class="lf-code-row" data-line="166"><td class="lf-ln lf-ln-single">166</td><td>                    .shadow(color: palette.shadow, radius: 8, y: 2)</td></tr>
-<tr class="lf-code-row" data-line="167"><td class="lf-ln lf-ln-single">167</td><td>                    .padding(.bottom, Spacing.xl)</td></tr>
-<tr class="lf-code-row" data-line="168"><td class="lf-ln lf-ln-single">168</td><td>                    .transition(.move(edge: .bottom).combined(with: .opacity))</td></tr>
-<tr class="lf-code-row" data-line="169"><td class="lf-ln lf-ln-single">169</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="170"><td class="lf-ln lf-ln-single">170</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="171"><td class="lf-ln lf-ln-single">171</td><td>        .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: center.current?.id)</td></tr>
-<tr class="lf-code-row" data-line="172"><td class="lf-ln lf-ln-single">172</td><td>    }</td></tr>
-</tbody></table></div></div>
-
-<p>Line 150 goes to macOS. Lines 167–168 stay, and they are bottom-only too. What someone sees on iPhone after this change, per host:</p>
-
-<table>
-<thead><tr><th>Host</th><th>Edge</th><th>Air to that edge</th><th>Enters from</th></tr></thead>
-<tbody>
-<tr><td>Work list (<code>MobileDeckView</code>, <code>.list</code>)</td><td>bottom</td><td>20 pt</td><td>below — correct</td></tr>
-<tr><td>Waiting detail sheet (<code>MobileReadyView</code>)</td><td>bottom</td><td>20 pt</td><td>below — correct</td></tr>
-<tr><td>Work panels (<code>MobileDeckView</code>, chat/companion)</td><td>top + <code>HitTarget.touch</code></td><td>0 pt under the 44 pt header</td><td>below, sliding up over content</td></tr>
-<tr><td>Panel sheets (<code>WorkPanelsView</code>)</td><td>top</td><td>0 pt under the header <code>Divider()</code></td><td>below, sliding up over content</td></tr>
-</tbody>
-</table>
+<h2>Biggest mismatch, now closed: Desktop geometry in the shared body</h2>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-<p><strong>Today</strong> — each host repairs the shared view.</p>
-<div class="lf-codeblock" data-path="swift/LoopflowiOS/MobileDeckView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowiOS/MobileDeckView.swift</span><span class="lf-codeblock-range">:81-87</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="81"><td class="lf-ln lf-ln-single">81</td><td>            // Float below the Work header, clear of the composer and bottom tabs.</td></tr>
-<tr class="lf-code-row" data-line="82"><td class="lf-ln lf-ln-single">82</td><td>            .overlay(alignment: deck.resting == .list ? .bottom : .top) {</td></tr>
-<tr class="lf-code-row" data-line="83"><td class="lf-ln lf-ln-single">83</td><td>                NoticeView(center: feed.notices)</td></tr>
-<tr class="lf-code-row" data-line="84"><td class="lf-ln lf-ln-single">84</td><td>                    .padding(.horizontal, Spacing.md)</td></tr>
-<tr class="lf-code-row" data-line="85"><td class="lf-ln lf-ln-single">85</td><td>                    .fixedSize(horizontal: false, vertical: true)</td></tr>
-<tr class="lf-code-row" data-line="86"><td class="lf-ln lf-ln-single">86</td><td>                    .padding(.top, deck.resting == .list ? 0 : HitTarget.touch)</td></tr>
-<tr class="lf-code-row" data-line="87"><td class="lf-ln lf-ln-single">87</td><td>            }</td></tr>
+<p><strong>Before</strong> — the shared view filled its host; each iPhone host repaired it, and two forgot the inset.</p>
+<div class="lf-codeblock" data-path="swift/LoopflowiOS/MobileDeckView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowiOS/MobileDeckView.swift</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -81,8 +81,6 @@ struct MobileDeckView: View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="81" data-line="81"><td class="lf-ln lf-ln-old">81</td><td class="lf-ln lf-ln-new">81</td><td class="lf-sign"> </td><td>            // Float below the Work header, clear of the composer and bottom tabs.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="82" data-line="82"><td class="lf-ln lf-ln-old">82</td><td class="lf-ln lf-ln-new">82</td><td class="lf-sign"> </td><td>            .overlay(alignment: deck.resting == .list ? .bottom : .top) {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="83" data-line="83"><td class="lf-ln lf-ln-old">83</td><td class="lf-ln lf-ln-new">83</td><td class="lf-sign"> </td><td>                NoticeView(center: feed.notices)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="84"><td class="lf-ln lf-ln-old">84</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    .padding(.horizontal, Spacing.md)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="85"><td class="lf-ln lf-ln-old">85</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    .fixedSize(horizontal: false, vertical: true)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="86" data-line="84"><td class="lf-ln lf-ln-old">86</td><td class="lf-ln lf-ln-new">84</td><td class="lf-sign"> </td><td>                    .padding(.top, deck.resting == .list ? 0 : HitTarget.touch)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="87" data-line="85"><td class="lf-ln lf-ln-old">87</td><td class="lf-ln lf-ln-new">85</td><td class="lf-sign"> </td><td>            }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="88" data-line="86"><td class="lf-ln lf-ln-old">88</td><td class="lf-ln lf-ln-new">86</td><td class="lf-sign"> </td><td>            if let work = deck.work {</td></tr>
 </tbody></table></div></div>
-<div class="lf-codeblock" data-path="swift/LoopflowiOS/WorkPanelsView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowiOS/WorkPanelsView.swift</span><span class="lf-codeblock-range">:146-149</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="146"><td class="lf-ln lf-ln-single">146</td><td>                sheetPage(page)</td></tr>
-<tr class="lf-code-row" data-line="147"><td class="lf-ln lf-ln-single">147</td><td>                    .overlay(alignment: .top) {</td></tr>
-<tr class="lf-code-row" data-line="148"><td class="lf-ln lf-ln-single">148</td><td>                        NoticeView(center: feed.notices).fixedSize(horizontal: false, vertical: true)</td></tr>
-<tr class="lf-code-row" data-line="149"><td class="lf-ln lf-ln-single">149</td><td>                    }</td></tr>
-</tbody></table></div></div>
-<div class="lf-codeblock" data-path="swift/LoopflowiOS/MobileReadyView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowiOS/MobileReadyView.swift</span><span class="lf-codeblock-range">:93-101</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="93"><td class="lf-ln lf-ln-single">93</td><td>            NavigationStack {</td></tr>
-<tr class="lf-code-row" data-line="94"><td class="lf-ln lf-ln-single">94</td><td>                detail(entry)</td></tr>
-<tr class="lf-code-row" data-line="95"><td class="lf-ln lf-ln-single">95</td><td>                    .toolbar {</td></tr>
-<tr class="lf-code-row" data-line="96"><td class="lf-ln lf-ln-single">96</td><td>                        ToolbarItem(placement: .confirmationAction) {</td></tr>
-<tr class="lf-code-row" data-line="97"><td class="lf-ln lf-ln-single">97</td><td>                            Button(&quot;Close&quot;) { selected = nil }</td></tr>
-<tr class="lf-code-row" data-line="98"><td class="lf-ln lf-ln-single">98</td><td>                        }</td></tr>
-<tr class="lf-code-row" data-line="99"><td class="lf-ln lf-ln-single">99</td><td>                    }</td></tr>
-<tr class="lf-code-row" data-line="100"><td class="lf-ln lf-ln-single">100</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="101"><td class="lf-ln lf-ln-single">101</td><td>            .overlay { NoticeView(center: feed.notices) }</td></tr>
+<div class="lf-codeblock" data-path="swift/LoopflowiOS/WorkPanelsView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowiOS/WorkPanelsView.swift</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -144,9 +144,7 @@ struct WorkPanelsView: View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="144" data-line="144"><td class="lf-ln lf-ln-old">144</td><td class="lf-ln lf-ln-new">144</td><td class="lf-sign"> </td><td>        .sheet(isPresented: Binding(get: { inSheet }, set: { if !$0 { sheet.dismissAll() } })) {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="145" data-line="145"><td class="lf-ln lf-ln-old">145</td><td class="lf-ln lf-ln-new">145</td><td class="lf-sign"> </td><td>            MobileSheetContainerView(stack: sheet, sessionModel: sheetStream?.model) { page in</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="146" data-line="146"><td class="lf-ln lf-ln-old">146</td><td class="lf-ln lf-ln-new">146</td><td class="lf-sign"> </td><td>                sheetPage(page)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="147"><td class="lf-ln lf-ln-old">147</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    .overlay(alignment: .top) {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="148"><td class="lf-ln lf-ln-old">148</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                        NoticeView(center: feed.notices).fixedSize(horizontal: false, vertical: true)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="149"><td class="lf-ln lf-ln-old">149</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="147"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">147</td><td class="lf-sign">+</td><td>                    .overlay(alignment: .top) { NoticeView(center: feed.notices) }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="150" data-line="148"><td class="lf-ln lf-ln-old">150</td><td class="lf-ln lf-ln-new">148</td><td class="lf-sign"> </td><td>            }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="151" data-line="149"><td class="lf-ln lf-ln-old">151</td><td class="lf-ln lf-ln-new">149</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="152" data-line="150"><td class="lf-ln lf-ln-old">152</td><td class="lf-ln lf-ln-new">150</td><td class="lf-sign"> </td><td>        .confirmationDialog(&quot;Use terminal here?&quot;, isPresented: confirmingTerminal, titleVisibility: .visible,</td></tr>
 </tbody></table></div></div>
 
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-<p><strong>Proposed by the plan</strong> (not yet written) — a host names an edge and what it must clear, nothing else.</p>
-<pre><code>// MobileDeckView
-.overlay(alignment: deck.resting == .list ? .bottom : .top) {
-    NoticeView(center: feed.notices)
-        .padding(.top, deck.resting == .list ? 0 : HitTarget.touch)
-}
-
-// WorkPanelsView sheet page
-.overlay(alignment: .top) { NoticeView(center: feed.notices) }
-
-// MobileReadyView detail sheet
-.overlay(alignment: .bottom) { NoticeView(center: feed.notices) }
-
-// NoticePresentation, iOS
-func body(content: Content) -> some View {
-    content.padding(.horizontal, Spacing.md)
-}</code></pre>
+<p><strong>After</strong> — each platform's presentation owns its own geometry.</p>
+<div class="lf-codeblock" data-path="swift/Loopflow/Services/NoticePresentation.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Services/NoticePresentation.swift</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -22,6 +22,7 @@ struct NoticePresentation: ViewModifier {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="22" data-line="22"><td class="lf-ln lf-ln-old">22</td><td class="lf-ln lf-ln-new">22</td><td class="lf-sign"> </td><td>            NoticeWindowHost(pill: pill, hasWindow: $hasWindow)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="23" data-line="23"><td class="lf-ln lf-ln-old">23</td><td class="lf-ln lf-ln-new">23</td><td class="lf-sign"> </td><td>                .allowsHitTesting(false)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="24" data-line="24"><td class="lf-ln lf-ln-old">24</td><td class="lf-ln lf-ln-new">24</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="25"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">25</td><td class="lf-sign">+</td><td>        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="25" data-line="26"><td class="lf-ln lf-ln-old">25</td><td class="lf-ln lf-ln-new">26</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="26" data-line="27"><td class="lf-ln lf-ln-old">26</td><td class="lf-ln lf-ln-new">27</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="27" data-line="28"><td class="lf-ln lf-ln-old">27</td><td class="lf-ln lf-ln-new">28</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -157,6 +158,7 @@ private struct NoticeWindowHost: NSViewRepresentable {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="157" data-line="158"><td class="lf-ln lf-ln-old">157</td><td class="lf-ln lf-ln-new">158</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="158" data-line="159"><td class="lf-ln lf-ln-old">158</td><td class="lf-ln lf-ln-new">159</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="159" data-line="160"><td class="lf-ln lf-ln-old">159</td><td class="lf-ln lf-ln-new">160</td><td class="lf-sign"> </td><td>#else</td></tr>
+<tr class="lf-add lf-code-row" data-line="161"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">161</td><td class="lf-sign">+</td><td>import LoopflowDesign</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="160" data-line="162"><td class="lf-ln lf-ln-old">160</td><td class="lf-ln lf-ln-new">162</td><td class="lf-sign"> </td><td>import SwiftUI</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="161" data-line="163"><td class="lf-ln lf-ln-old">161</td><td class="lf-ln lf-ln-new">163</td><td class="lf-sign"> </td><td>import UIKit</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="162" data-line="164"><td class="lf-ln lf-ln-old">162</td><td class="lf-ln lf-ln-new">164</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -204,6 +206,8 @@ final class NoticeTouchHoldRecognizer: UILongPressGestureRecognizer, UIGestureRe</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="204" data-line="206"><td class="lf-ln lf-ln-old">204</td><td class="lf-ln lf-ln-new">206</td><td class="lf-sign"> </td><td>struct NoticePresentation: ViewModifier {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="205" data-line="207"><td class="lf-ln lf-ln-old">205</td><td class="lf-ln lf-ln-new">207</td><td class="lf-sign"> </td><td>    let pill: NoticePill?</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="206" data-line="208"><td class="lf-ln lf-ln-old">206</td><td class="lf-ln lf-ln-new">208</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-del lf-code-row" data-old-line="207"><td class="lf-ln lf-ln-old">207</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    func body(content: Content) -&gt; some View { content }</td></tr>
+<tr class="lf-add lf-code-row" data-line="209"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">209</td><td class="lf-sign">+</td><td>    func body(content: Content) -&gt; some View {</td></tr>
+<tr class="lf-add lf-code-row" data-line="210"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">210</td><td class="lf-sign">+</td><td>        content.padding(.horizontal, Spacing.md)</td></tr>
+<tr class="lf-add lf-code-row" data-line="211"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">211</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="208" data-line="212"><td class="lf-ln lf-ln-old">208</td><td class="lf-ln lf-ln-new">212</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="209" data-line="213"><td class="lf-ln lf-ln-old">209</td><td class="lf-ln lf-ln-new">213</td><td class="lf-sign"> </td><td>#endif</td></tr>
+</tbody></table></div></div>
+<div class="lf-codeblock" data-path="swift/Loopflow/Services/Notice.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Services/Notice.swift</span><span class="lf-codeblock-range">:139-165</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="139"><td class="lf-ln lf-ln-single">139</td><td>/// A floating Notice. On iPhone the host chooses the overlay edge.</td></tr>
+<tr class="lf-code-row" data-line="140"><td class="lf-ln lf-ln-single">140</td><td>public struct NoticeView: View {</td></tr>
+<tr class="lf-code-row" data-line="141"><td class="lf-ln lf-ln-single">141</td><td>    let center: NoticeCenter</td></tr>
+<tr class="lf-code-row" data-line="142"><td class="lf-ln lf-ln-single">142</td><td>    @Environment(\.palette) private var palette</td></tr>
+<tr class="lf-code-row" data-line="143"><td class="lf-ln lf-ln-single">143</td><td>    @Environment(\.accessibilityReduceMotion) private var reduceMotion</td></tr>
+<tr class="lf-code-row" data-line="144"><td class="lf-ln lf-ln-single">144</td><td></td></tr>
+<tr class="lf-code-row" data-line="145"><td class="lf-ln lf-ln-single">145</td><td>    public init(center: NoticeCenter) { self.center = center }</td></tr>
+<tr class="lf-code-row" data-line="146"><td class="lf-ln lf-ln-single">146</td><td></td></tr>
+<tr class="lf-code-row" data-line="147"><td class="lf-ln lf-ln-single">147</td><td>    public var body: some View {</td></tr>
+<tr class="lf-code-row" data-line="148"><td class="lf-ln lf-ln-single">148</td><td>        let pill = center.current.map { NoticePill(notice: $0, center: center, palette: palette) }</td></tr>
+<tr class="lf-code-row" data-line="149"><td class="lf-ln lf-ln-single">149</td><td>        ZStack {</td></tr>
+<tr class="lf-code-row" data-line="150"><td class="lf-ln lf-ln-single">150</td><td>            if let pill {</td></tr>
+<tr class="lf-code-row" data-line="151"><td class="lf-ln lf-ln-single">151</td><td>                pill</td></tr>
+<tr class="lf-code-row" data-line="152"><td class="lf-ln lf-ln-single">152</td><td>                    .shadow(color: palette.shadow, radius: 8, y: 2)</td></tr>
+<tr class="lf-code-row" data-line="153"><td class="lf-ln lf-ln-single">153</td><td>                    .padding(.bottom, Spacing.xl)</td></tr>
+<tr class="lf-code-row" data-line="154"><td class="lf-ln lf-ln-single">154</td><td>                    .transition(.move(edge: .bottom).combined(with: .opacity))</td></tr>
+<tr class="lf-code-row" data-line="155"><td class="lf-ln lf-ln-single">155</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="156"><td class="lf-ln lf-ln-single">156</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="157"><td class="lf-ln lf-ln-single">157</td><td>        .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: pill?.notice.id)</td></tr>
+<tr class="lf-code-row" data-line="158"><td class="lf-ln lf-ln-single">158</td><td>        .modifier(NoticePresentation(pill: pill))</td></tr>
+<tr class="lf-code-row" data-line="159"><td class="lf-ln lf-ln-single">159</td><td>        .task(id: center.posted) {</td></tr>
+<tr class="lf-code-row" data-line="160"><td class="lf-ln lf-ln-single">160</td><td>            let posted = center.posted</td></tr>
+<tr class="lf-code-row" data-line="161"><td class="lf-ln lf-ln-single">161</td><td>            try? await Task.sleep(for: NoticeCenter.eventLifetime)</td></tr>
+<tr class="lf-code-row" data-line="162"><td class="lf-ln lf-ln-single">162</td><td>            if !Task.isCancelled { center.expire(posted) }</td></tr>
+<tr class="lf-code-row" data-line="163"><td class="lf-ln lf-ln-single">163</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="164"><td class="lf-ln lf-ln-single">164</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="165"><td class="lf-ln lf-ln-single">165</td><td>}</td></tr>
+</tbody></table></div></div>
 
   </div>
 </div>
 
 
-<p><strong>Recommendation.</strong> Build the plan as written; do not add an <code>edge:</code> parameter now. Two shapes were weighed:</p>
-<ul>
-<li><strong>Host owns the edge (plan).</strong> Deletions only, no new API, bare <code>NoticeView(center:)</code> cannot regress. Cost: the gap and the entrance stay bottom-shaped.</li>
-<li><strong><code>NoticeView(center:, edge:)</code> owns edge, gap and entrance.</strong> Closes the residue, but restates the edge the overlay already names, or brings the fill frame back to iPhone.</li>
-</ul>
-<p>The first is smaller and its residue is visible in the captures this Task already produces. The rule written into the plan: if <code>notice-sheet-*</code> shows the pill touching the divider and it reads wrong, the air goes into <code>NoticeView.inline</code> (symmetric vertical padding), never back into a host — a host padding is the boilerplate this Task deletes.</p>
-</section>
-
-<section data-region="plan-checks">
-<h2>Plan claims checked against the code</h2>
-<ul>
-<li><strong>Dropping <code>fixedSize</code> is safe.</strong> <code>NoticeLayout.sizeThatFits</code> already proposes <code>height: nil</code>, so the pill hugs without help once the fill frame is gone. <code>fixedSize</code> only ever undid line 150.</li>
-<li><strong>Deck pixels hold.</strong> A hugging pill centred by the overlay lands at the same x as a pill centred inside a full-width frame: <code>12 + (W − 24 − w) / 2</code> both ways. The 0-diff target in Pass 2 is sound for <code>notice-*</code> deck captures and <code>mobile-review-*</code>.</li>
-<li><strong>Desktop tree is unchanged.</strong> <code>NoticeWindowHost.Anchor.position()</code> sizes the panel from <code>bounds</code>, so the anchor must fill the window. Putting the fill frame on the macOS <code>ZStack</code> keeps <code>ZStack → frame</code> exactly as now.</li>
-<li><strong>Waiting detail sheet needs the explicit <code>.bottom</code>.</strong> It is the one host that relied on the fill frame for placement; without the edit it would jump to the centre of the sheet. The <code>notice-ready-sheet-*</code> capture is the check that earns its keep.</li>
-<li><strong><code>detailSheet(_:)</code></strong> follows <code>detail(_:)</code>, which tests already call 20-odd times. A function extraction, not a test-only parameter.</li>
-</ul>
+<p>Following one real Notice through: <code>WorkFeed</code> posts a refused completion to <code>feed.notices</code>; with a Headless Sessions sheet up, the sheet's <code>NoticeView</code> renders it under the sheet header, inset 12 pt, hugging three lines of message and three of diagnostic; the deck's <code>NoticeView</code> underneath renders the same Notice out of sight. Both run an expiry task, and <code>expire(_:)</code> is guarded by <code>posted</code>, so the second is a no-op.</p>
 </section>
 
 <section data-region="findings">
@@ -1299,13 +1292,13 @@ func body(content: Content) -> some View {
 
 <div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Top-anchored Notices get no air and enter from the wrong side</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">Top-anchored Notices sit flush under the header, and in Light the shadow lands on it</span>
+    <span class="lf-decision-rec">Recommended: Defer</span>
   </div>
   <div class="lf-decision-body">
-<p><em>This work, only if the captures say so.</em> Panels and panel sheets sit flush under their header with 20 pt of invisible padding below, and slide up from underneath. Pre-existing, but this Task ships the first sheet captures that show it. Fix in the owner: <code>.padding(.vertical, Spacing.xl)</code> (or a smaller token) in <code>NoticeView.inline</code>. That moves <code>mobile-review-*</code> and panel captures, so the 0-diff target then applies to list captures only. Reversible. Recorded in the plan under <code>## Deferred findings</code> and as a rule in Pass 2.</p>
+<p><em>Separate decision for ship-review; reversible; about ten lines plus re-baselined captures.</em> In <code>notice-sheet-Loopflow-Light</code> the pill's top border sits on the header divider and its 8 pt shadow darkens the bottom of the "Headless Sessions" header. Dark reads clean. This placement predates the Task (the sheet host was already top-aligned); the Task only added the side inset, which makes the pill read as a floating object and the missing top air easier to notice. The fix belongs in the owner — symmetric vertical padding and an edge-aware entrance in <code>NoticeView.body</code> — and it moves <code>mobile-review-*</code> and panel captures, which is why it was not folded into a change whose check is 0 pixel drift.</p>
 </div>
-  <div data-choice="f1" data-label="Top-anchored Notices get no air and enter from the wrong side">
+  <div data-choice="f1" data-label="Top-anchored Notices sit flush under the header, and in Light the shadow lands on it">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1315,13 +1308,13 @@ func body(content: Content) -> some View {
 
 <div class="lf-decision" data-decision-id="f2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Plan title overclaims</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">Desktop hosts repeat the bottom edge the presentation already owns</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p><em>This work — applied.</em> "One owner for iPhone Notice placement" now reads as one owner for side inset and sizing, with the edge on the host and the gap named as bottom-only. Noun inventory gains a row for the edge gap and entrance.</p>
+<p><em>Note.</em> Four Desktop hosts write <code>.overlay(alignment: .bottom)</code> around a view that fills the window and bottom-aligns itself. Harmless; removing it changes no pixels and no behaviour.</p>
 </div>
-  <div data-choice="f2" data-label="Plan title overclaims">
+  <div data-choice="f2" data-label="Desktop hosts repeat the bottom edge the presentation already owns">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1331,13 +1324,13 @@ func body(content: Content) -> some View {
 
 <div class="lf-decision" data-decision-id="f3">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">One Notice per app, one host per presentation layer</span>
+    <span class="lf-decision-title">A sheet without a Notice host hides a Notice posted while it is up</span>
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p><em>Separate outcome, not filed.</em> Desktop puts the pill in a child window above everything; iPhone mounts a <code>NoticeView</code> per layer and a sheet without one hides the Notice. A pass-through <code>UIWindow</code> host would delete all three iPhone hosts, at the cost of teaching one window which edge is free under every sheet, keyboard and header (days, plus new capture plumbing). No real case was found: New Work, Machine connection and the model switcher post nothing to <code>feed.notices</code> while up — New Work reports its failures in the sheet. Revisit when a hostless sheet first swallows a Notice.</p>
+<p><em>Separate outcome, not filed (days: a pass-through <code>UIWindow</code> host plus capture plumbing).</em> No real case: New Work, Machine connection and the model switcher post nothing to <code>feed.notices</code> while up. Revisit when one does.</p>
 </div>
-  <div data-choice="f3" data-label="One Notice per app, one host per presentation layer">
+  <div data-choice="f3" data-label="A sheet without a Notice host hides a Notice posted while it is up">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1347,23 +1340,23 @@ func body(content: Content) -> some View {
 
 <h3>Notes</h3>
 <ul>
-<li>With a panel sheet up, the deck's <code>NoticeView</code> and the sheet's are both mounted on one <code>NoticeCenter</code>, so two expiry tasks run. <code>expire(_:)</code> is guarded by <code>posted</code>, so the second is a no-op. Nothing to do.</li>
-<li>Desktop hosts keep a redundant <code>.overlay(alignment: .bottom)</code> around a view that fills the window. Harmless and out of this Task's pixels.</li>
+<li>The fitted-size test pins <code>height == pill + Spacing.xl</code>. That is the bottom-only gap written down as a test; f1 would change that line with the padding.</li>
+<li><code>notice-long-diagnostic-*</code> on the Work list still ends its message in "befor…". That is the three-line cap from #2479, byte-identical to base, and outside this Task.</li>
 </ul>
 </section>
 
 <section data-region="open">
 <h2>Open questions</h2>
-<p>None that cannot be undone. The one judgment left is visual and waits for Pass 2 captures:</p>
+<p>None that cannot be undone. One visual judgment travels to <code>ship-review</code>:</p>
 <div data-choice="q1" data-label="Top-anchored Notice air">
-<p>1. Under a sheet header or panel header, should the pill (a) stay flush as today, or (b) get the same air it has above the bottom edge?</p>
-<button data-value="a">a — flush, as today</button>
-<button data-value="b">b — add air in NoticeView</button>
+<p>1. Under a sheet or panel header, should the pill (a) stay flush, as shipped here, or (b) get air above it in <code>NoticeView.body</code> in a follow-up?</p>
+<button data-value="a">a — flush, as shipped</button>
+<button data-value="b">b — follow-up adds air in NoticeView</button>
 </div>
-<p>Headless default: (a), keeping deck pixels at 0 drift, unless the <code>notice-sheet-*</code> captures show the pill's border merging with the divider.</p>
+<p>Headless default taken: (a).</p>
 </section>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"549eba"},"steer":{"kind":"work","work_id":"549eba42-f733-81ab-9fe0-d16b6c667700"},"operations":[],"images":[],"base":"8cc1ba896a295e0f2d217682621c68998fce10db","head":"8cc1ba896a","path":".lf/scratch/concept-review.html","build_id":"6e2c66c2835b167c","controls":[{"kind":"choice","id":"f1","label":"Top-anchored Notices get no air and enter from the wrong side","reference":"`.lf/scratch/concept-review.html` § Top-anchored Notices get no air and enter from the wrong side: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"Plan title overclaims","reference":"`.lf/scratch/concept-review.html` § Plan title overclaims: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"One Notice per app, one host per presentation layer","reference":"`.lf/scratch/concept-review.html` § One Notice per app, one host per presentation layer: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"q1","label":"Top-anchored Notice air","reference":"`.lf/scratch/concept-review.html` § Top-anchored Notice air: ","options":[{"value":"a","label":"a — flush, as today","reply":"a"},{"value":"b","label":"b — add air in NoticeView","reply":"b"}]}],"protocol":{"revision":65,"min_revision":65}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"549eba"},"steer":{"kind":"work","work_id":"549eba42-f733-81ab-9fe0-d16b6c667700"},"operations":[],"images":[],"base":"8cc1ba896a295e0f2d217682621c68998fce10db","head":"3ba18d5116","path":".lf/scratch/concept-review.html","build_id":"9a504b7c34dc90be","controls":[{"kind":"choice","id":"f1","label":"Top-anchored Notices sit flush under the header, and in Light the shadow lands on it","reference":"`.lf/scratch/concept-review.html` § Top-anchored Notices sit flush under the header, and in Light the shadow lands on it: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"Desktop hosts repeat the bottom edge the presentation already owns","reference":"`.lf/scratch/concept-review.html` § Desktop hosts repeat the bottom edge the presentation already owns: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"A sheet without a Notice host hides a Notice posted while it is up","reference":"`.lf/scratch/concept-review.html` § A sheet without a Notice host hides a Notice posted while it is up: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"q1","label":"Top-anchored Notice air","reference":"`.lf/scratch/concept-review.html` § Top-anchored Notice air: ","options":[{"value":"a","label":"a — flush, as shipped","reply":"a"},{"value":"b","label":"b — follow-up adds air in NoticeView","reply":"b"}]}],"protocol":{"revision":65,"min_revision":65}}</script>
 <script>
 (function () {
   "use strict";

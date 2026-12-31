@@ -1,0 +1,10 @@
+<h1>QA: iPhone Notice inset (549eba)</h1>
+<p>Ran WorkActionsTests and testMobileReviewScreens headlessly on the iOS Simulator. All passed. 45 PNGs across Dark, Light and Terracotta.</p>
+<h2>Scenarios</h2>
+<ul><li>Panel sheet (Headless Sessions), Dark: pill hugs its content, 12 pt side inset, three-line message and diagnostic, flush under the header.</li>
+<li>Waiting detail sheet, Light: pill stays at the bottom with the same inset.</li>
+<li>Work list long diagnostic, Terracotta: same inset, content height, message truncated at three lines.</li></ul>
+<img src="qa-shots/notice-sheet-Loopflow-Dark.png" width="260"> <img src="qa-shots/notice-ready-sheet-Loopflow-Light.png" width="260"> <img src="qa-shots/notice-long-diagnostic-Terracotta.png" width="260">
+<h2>Fixes made</h2><p>None needed.</p>
+<h2>Not reached</h2><p>Row tap and Close button on the Waiting sheet (the capture presents the sheet with a fixed selection). Sheets without a Notice host (New Work, Machine connection, model switcher) still hide Notices. See questions.md item 5.</p>
+<h2>Still broken</h2><p>Nothing found.</p>

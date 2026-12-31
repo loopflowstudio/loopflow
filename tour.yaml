@@ -1,0 +1,13 @@
+at: afac6892a377c2df345ad56083fa37535804304a
+first:
+  - path: swift/Loopflow/Services/Notice.swift
+    why: One failure Notice shape
+  - path: swift/Loopflow/Services/FailureText.swift
+    why: Local unconfirmed errors, shared wording
+  - path: swift/Loopflow/Services/NoticePresentation.swift
+    why: iPhone touch hold, Desktop hover
+  - path: swift/LoopflowiOSTests/WorkActionsTests.swift
+    why: Hold recognizer behavior
+hide:
+  - path: swift/LoopflowiOSTests/SimulatorCapture.swift
+    why: Shared capture helper refactor

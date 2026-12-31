@@ -74,6 +74,57 @@ struct LiveWorkTransportTests {
         await server.stop()
     }
 
+    @Test(.timeLimit(.minutes(1)), arguments: [TaskChildPolicy.rehome, .abandon])
+    func completeParentWithOpenChild(policy: TaskChildPolicy) async throws {
+        let fixture = try WorkCLIFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        try await fixture.prepare()
+        @MainActor func create(_ title: String, under parent: WorkId? = nil) async throws -> WorkId {
+            let args = ["work", "create", "--title", title, "--json"] + (parent.map { ["--parent", $0.rawValue] } ?? [])
+            let result = try await fixture.json(args)
+            return WorkId(try #require((result["task"] as? [String: Any])?["id"] as? String))
+        }
+        let ancestor = try await create("Platform")
+        let parent = try await create("Retry budget", under: ancestor)
+        let child = try await create("Track attempts", under: parent)
+        let server = LocalServerFixture(fixture.lf)
+        let store = WorkStore(transport: LiveWorkTransport(location: server.location()), directory: fixture.root)
+        do {
+            try await withThrowingTaskGroup(of: Void.self) { group in
+                group.addTask { await store.observe() }
+                defer { group.cancelAll() }
+                try await awaitWorkChange {
+                    store.projection.work(child) != nil && store.localMachineId.map(store.isLive) == true
+                }
+                let window = store.window()
+                await window.triage(.complete, works: [parent])
+                let question = try #require(window.completing)
+                #expect(question.moveButtonTitle == "Move Children to Platform")
+                #expect(question.shown == [child])
+                await window.answerCompleting(policy)
+                let reopen = try #require(window.notices.current?.action, "\(window.notices.current?.text ?? "No notice")")
+                #expect(reopen.title == "Reopen")
+                #expect(!window.canUndoTriage)
+                #expect(try await store.detail(for: parent).work.ended?.reason == .completed)
+                let result = try await store.detail(for: child).work
+                if policy == .rehome {
+                    #expect(result.ended == nil)
+                    #expect(result.parentId == ancestor)
+                } else {
+                    #expect(result.ended?.reason == .abandoned)
+                }
+                reopen.perform()
+                try await awaitWorkChange { store.ended(parent) == false }
+                #expect(try await store.detail(for: parent).work.ended == nil)
+                #expect(try await store.detail(for: child).work == result)
+            }
+        } catch {
+            await server.stop()
+            throw error
+        }
+        await server.stop()
+    }
+
     @Test(.timeLimit(.minutes(1)))
     func cachedPaintUpgradesToTheLiveTreeAndFollowsWorkOpen() async throws {
         let fixture = try WorkCLIFixture()

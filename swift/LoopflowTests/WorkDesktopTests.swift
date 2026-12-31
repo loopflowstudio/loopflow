@@ -1261,10 +1261,11 @@ func failedWorkflowAndShell(_ window: WorkWindow, _ transport: WorkFixtureTransp
 
 @MainActor
 func withLiveFixture(
+    _ fixture: WorkFixtureTransport? = nil,
     query: RegistryQuery = RegistryQueryLocal.shared,
     _ test: @MainActor (WorkWindow, WorkFixtureTransport) async throws -> Void
 ) async throws {
-    try await withFixture(query: query) { workWindow, fixture in
+    try await withFixture(fixture, query: query) { workWindow, fixture in
         try await withThrowingTaskGroup(of: Void.self) { group in
             group.addTask { await workWindow.store.observe() }
             defer { group.cancelAll() }

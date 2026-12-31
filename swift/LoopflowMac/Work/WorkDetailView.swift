@@ -511,6 +511,6 @@ struct WorkBindSheet: View {
             }
         }
         .padding(Spacing.lg)
-        .frame(width: 480, height: 420)
+        .frame(width: SheetSurface.formWidth, height: 420)
     }
 }

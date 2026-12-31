@@ -600,6 +600,15 @@ struct WorkTreeProjection: Sendable {
     }
 
     func hasOpenChildren(_ id: WorkId) -> Bool { scopes.openChildCount(id) > 0 }
+
+    func openChildren(of id: WorkId) -> [WorkId] {
+        (scopes.children[id] ?? []).filter { works[$0]?.isOpen == true }
+    }
+
+    func rehomeDestination(of id: WorkId, excluding: Set<WorkId> = []) -> WorkId? {
+        ancestors(of: id).prefix { !$0.isRepository }.first { $0.isOpen && !excluding.contains($0.id) }?.id
+    }
+
     func canScope(_ id: WorkId) -> Bool { scopes.canScope(id) }
     func scopeParent(of id: WorkId) -> WorkId? { scopes.scopeParent(of: id) }
 

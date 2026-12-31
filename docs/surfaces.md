@@ -1259,7 +1259,8 @@ If automatic retries stop or the process exits, see
 Actions in Desktop (Complete, Abandon, Reopen, Claim, Unassign, Pause, Move, Rename)
 update the UI on the click, including for remote Machines and the phone. If the
 Machine refuses, the row returns and a Notice explains why for six seconds.
-After **Complete**, choose **Undo** to reopen the Task.
+After completing a Task without a child choice, press **⌘Z** on Desktop
+or choose **Undo** on iOS to reopen it.
 
 Completing a parent with open children asks before writing. On Desktop,
 clicking **Complete** in the sidebar batch bar or Review’s **Open merged**
@@ -1278,13 +1279,17 @@ grandchildren. Nothing is written until you choose:
 - **Cancel** closes the sheet without writing anything, keeping the whole
   selection intact (including any childless Work in the same batch).
 
-Selecting several parents opens one sheet grouped by parent and applies the
-chosen action to the batch; open children selected alongside their parent are
-completed first and don’t trigger a prompt unless one fails or has unselected
-open children of its own. After completing with a child choice, the Notice
-(`Completed Retry budget` or `Completed 2 parents`) offers **Reopen** for the
-parent only—children stay moved or abandoned—and keeps those parents off **⌘Z**
-(childless Work completed in the same batch stays undoable with **⌘Z**).
+Selecting several parents opens one sheet grouped by parent. One choice
+applies to the batch. Desktop completes selected children first. If a child
+fails to complete or a new child appears, Desktop asks about the remaining
+open children before completing their parent.
+
+After a successful batch, the Notice (`Completed Retry budget` or
+`Completed 2 parents`) offers **Reopen** for the parents that needed a
+child choice. Their children stay moved or abandoned. **⌘Z** still reopens
+Work completed without a child choice in the same batch. If a write fails,
+the Notice shows the failure instead. Use `lf work reopen` to reopen a
+parent that completed.
 
 On iOS, swiping a parent left and tapping **Complete** keeps the row in place
 and asks between **Move Children Up** and **Abandon Children**. The Notice then

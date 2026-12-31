@@ -31,6 +31,14 @@ struct WorkWindowView: View {
             }
         }
         .overlay(alignment: .bottom) { NoticeView(center: window.notices) }
+        .sheet(item: Binding(get: { window.completing }, set: { if $0 == nil { window.cancelCompleting() } })) { question in
+            CompleteChildrenSheet(question: question, cancel: window.cancelCompleting) { policy in
+                Task {
+                    guard window.completing?.id == question.id else { return }
+                    await window.answerCompleting(policy)
+                }
+            }
+        }
         .focusedSceneValue(\.workWindow, window)
         .onChange(of: window.store.projection.retainedSessions, initial: true) { _, sessions in
             deck.pruneStatuses(keeping: sessions)

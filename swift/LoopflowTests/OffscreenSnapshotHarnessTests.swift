@@ -120,6 +120,8 @@ struct OffscreenSnapshotHarnessTests {
         case themeBanner = "LoopflowMac.WorkWindowView · Theme problems"
         case fileAccess = "LoopflowMac.SettingsWindow · Machines"
         case files = "LoopflowMac.WorkWindowView · Files"
+        case completeChildren = "LoopflowMac.CompleteChildrenSheet"
+        case completeChildrenBatch = "LoopflowMac.CompleteChildrenSheet · Batch"
         case workNoticeRefusal = "LoopflowMac.WorkWindowView · Refused completion"
         case memorySave = "LoopflowMac.WorkMemoryView · Unconfirmed save"
         case fileSource = "LoopflowMac.WorkSourceView"
@@ -305,6 +307,8 @@ struct OffscreenSnapshotHarnessTests {
         ] + portfolio + repositories + refusals + cards + companion
         static let all = detailed + [
             workArea,
+            Surface(group: "desktop", name: "complete-children", scene: .completeChildren, viewports: [("sheet", 480, 200)]),
+            Surface(group: "desktop", name: "complete-children-batch", scene: .completeChildrenBatch, viewports: [("sheet", 480, 320)]),
             Surface(group: "desktop", name: "work-notice-refusal", scene: .workNoticeRefusal, viewports: [("narrow", 840, 560)]),
             Surface(group: "desktop", name: "routing-failure", scene: .routingFailure, viewports: [("pane", 440, 380)]),
             Surface(group: "desktop", name: "pane-failures", scene: .paneFailures, viewports: [("pane", 440, 560)]),
@@ -432,10 +436,11 @@ struct OffscreenSnapshotHarnessTests {
                 let window = try #require(fixture.page)
                 let transport = try #require(window.store.transport as? WorkFixtureTransport)
                 let id = try #require(window.store.projection.workID(for: window.canvas))
-                await transport.handleTriageWrites { _, work in
-                    throw RegistryQueryError("\(work.rawValue) has open children; pass --children rehome or --children abandon")
+                await transport.handleTriageWrites { _, _ in
+                    throw RegistryQueryError("LOO-14 is still running; stop with `lf work interrupt LOO-14` or use --children rehome:\n  LOO-14 is running: retry the handshake")
                 }
                 await window.triage(.complete, works: [id])
+                await window.answerCompleting(.abandon)
             case .shellCloseFailure:
                 let window = try #require(fixture.page)
                 let transport = try #require(window.store.transport as? WorkFixtureTransport)
@@ -539,7 +544,11 @@ struct OffscreenSnapshotHarnessTests {
                 }
                 for theme in themes {
                     let bitmap: NSBitmapImageRep
-                    if surface.scene == .sessionTerminalFailure {
+                    if surface.scene == .completeChildren || surface.scene == .completeChildrenBatch {
+                        let sheet = completionSheet(batch: surface.scene == .completeChildrenBatch)
+                        bitmap = try await renderMounted(sheet, press: nil, visible: sheet.question.moveButtonTitle,
+                                                         size: size, theme: theme, density: density, alsoVisible: "Abandon Children")
+                    } else if surface.scene == .sessionTerminalFailure {
                         let window = try #require(fixture.page)
                         let transport = try #require(window.store.transport as? WorkFixtureTransport)
                         let message = "relay: dial tcp: refused"
@@ -694,6 +703,25 @@ struct OffscreenSnapshotHarnessTests {
             }
         }
         try OffscreenSnapshot.writeManifest(snapshots, in: directory)
+    }
+
+    private func completionSheet(batch: Bool) -> CompleteChildrenSheet {
+        var parents: [WorkWindow.ChildQuestion.Parent] = [
+            .init(id: WorkId("budget"), title: "Retry budget", children: [
+                .init(id: WorkId("attempts"), title: "Count attempts across reconnects"),
+                .init(id: WorkId("backoff"), title: "Cap the retry delay"),
+                .init(id: WorkId("reset"), title: "Reset the budget after a successful sync"),
+            ]),
+        ]
+        if batch {
+            parents.append(.init(id: WorkId("history"), title: "Sync history", children: [
+                .init(id: WorkId("time"), title: "Show the last successful sync"),
+                .init(id: WorkId("errors"), title: "Keep failed attempts in history"),
+            ]))
+        }
+        let question = WorkWindow.ChildQuestion(works: parents.map(\.id), parents: parents,
+            moveButtonTitle: batch ? "Move Children Up" : "Move Children to Platform", endsGrandchildren: batch)
+        return CompleteChildrenSheet(question: question, cancel: {}, answer: { _ in })
     }
 
     fileprivate struct CardFixture {

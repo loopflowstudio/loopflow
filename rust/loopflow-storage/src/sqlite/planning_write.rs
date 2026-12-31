@@ -247,7 +247,7 @@ fn write_record(
             continue;
         }
         if let WorkValue::TaskParent(Some(parent)) | WorkValue::WaveParent(Some(parent)) = edit {
-            if let Some(refusal) = parent_refusal(conn, id, parent)? {
+            if let Some(refusal) = parent_refusal(conn, id, parent.as_str())? {
                 // Nobody is there to hear a tracker's or another Machine's
                 // parent refused: the Task keeps the parent it has.
                 if origin != WriteOrigin::Tracker {
@@ -766,7 +766,7 @@ fn ensure_record(
                 .map_err(|e| StoreError::InvalidData(e.to_string()))?;
             let repository = registered_repository_in(conn, repo)?;
             let name = last!(WaveName).ok_or_else(missing)?;
-            let parent = last!(WaveParent).and_then(Option::as_deref);
+            let parent = last!(WaveParent).and_then(Option::as_ref);
             let retired = last!(WaveRetired).copied().flatten();
             conn.execute(
                 "INSERT INTO tasks(id,repository_id,parent_task_id,short_name,
@@ -776,7 +776,7 @@ fn ensure_record(
                 params![id, repository.as_str(), name, parent, retired],
             )?;
             if let Some(parent) = parent {
-                if let Some(refusal) = parent_refusal(conn, id, parent)? {
+                if let Some(refusal) = parent_refusal(conn, id, parent.as_str())? {
                     return Err(refusal);
                 }
             }
@@ -924,7 +924,7 @@ mod tests {
                 &crate::work::edit::WorkEdit::for_target(
                     project.as_str(),
                     &[
-                        Edit::ProjectWave(wave.id().to_string()),
+                        Edit::ProjectWave(wave.id().into()),
                         Edit::ProjectSlug(Some("plan".into())),
                         Edit::ProjectName(Some("Plan".into())),
                     ],

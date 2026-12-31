@@ -669,7 +669,7 @@ fn accept_project(
         };
         let work: WorkId = row.get(0)?;
         let mut edits = vec![
-            Edit::ProjectWave(work.to_string()),
+            Edit::ProjectWave(work.clone()),
             Edit::ProjectLinearId(Some(external.clone())),
             Edit::ProjectSlug(Some(row.get(3)?)),
             Edit::ProjectName(Some(row.get(4)?)),
@@ -771,7 +771,7 @@ fn apply_items(
                 row.get::<_, i64>(1)?,
                 row.get::<_, String>(3)?,
                 row.get::<_, Option<String>>(4)?,
-                row.get::<_, Option<String>>(2)?,
+                row.get::<_, Option<WorkId>>(2)?,
                 vec![
                     Edit::TaskLinearId(Some(row.get(3)?)),
                     Edit::TaskIdentifier(row.get(5)?),
@@ -820,7 +820,7 @@ fn apply_items(
         let Some(Edit::TaskProject(project)) = edits.last_mut() else {
             unreachable!("membership reconciliation preserves the field");
         };
-        *project = project_handle.query_row([project.as_deref()], |row| row.get(0))?;
+        *project = project_handle.query_row([project.as_ref()], |row| row.get(0))?;
         if updating {
             edits.retain(|edit| !matches!(edit, Edit::TaskRank(_)));
         }
@@ -883,10 +883,10 @@ fn observe_placement(
     ))?;
     struct Placement {
         work: WorkId,
-        held_parent: Option<String>,
-        observed_parent: Option<Option<String>>,
+        held_parent: Option<WorkId>,
+        observed_parent: Option<Option<WorkId>>,
         revision: Option<String>,
-        project_parent: Option<String>,
+        project_parent: Option<WorkId>,
         keep_parent: bool,
     }
     let placements = query
@@ -904,7 +904,7 @@ fn observe_placement(
     drop(query);
     for placement in placements {
         let id = placement.work;
-        if placement.project_parent.as_deref() == Some(id.as_str()) {
+        if placement.project_parent.as_ref() == Some(&id) {
             tracker_actions::enqueue_edit(
                 tx,
                 &tracker_actions::ActionOwner::Task(id),
@@ -1597,6 +1597,12 @@ mod tests {
                 .unwrap();
             let inner = file(&outer);
             let child = file(&inner);
+            let unlinked = if tracker == Asana {
+                "1204429107704617"
+            } else {
+                "abcdef12-3456-4789-abcd-123456789abc"
+            };
+            observe(&child, Some(unlinked), 2);
             let link = |work, external: &str| {
                 let mut remote = inventory().project;
                 remote.id = external.into();
@@ -1632,16 +1638,17 @@ mod tests {
                         let WorkValue::TaskProject(Some(work)) = value else {
                             panic!("missing destination")
                         };
-                        store
-                            .work_project(&WorkId::parse(&work).unwrap(), tracker)
-                            .unwrap()
-                            .unwrap()
+                        store.work_project(&work, tracker).unwrap().unwrap()
                     })
                     .collect::<Vec<_>>()
             };
             assert!(moves(&outer).is_empty());
             assert_eq!(moves(&inner), ["outside"]);
             assert_eq!(moves(&child), ["inside"]);
+            assert_eq!(
+                queued(&child)[0].base.as_ref().unwrap()["value"],
+                serde_json::json!({"field":"task_project","value":unlinked})
+            );
             assert!(store.attempt_tracker_action(&queued(&inner)[0]).unwrap());
             observe(&inner, Some("outside"), 3);
             assert!(moves(&inner).is_empty());
@@ -2345,9 +2352,7 @@ mod tests {
             &tx,
             &crate::work::edit::WorkEdit::for_target(
                 a.as_str(),
-                &[loopflow_model::plan::WorkValue::TaskParent(Some(
-                    c.to_string(),
-                ))],
+                &[loopflow_model::plan::WorkValue::TaskParent(Some(c.clone()))],
             ),
         );
         assert!(

@@ -111,7 +111,7 @@ impl LinearClient {
                 WorkValue::TaskAssignee(assignee) => input["assigneeId"] = json!(assignee),
                 WorkValue::TaskDueDate(due) => input["dueDate"] = json!(due),
                 WorkValue::TaskParent(parent) => {
-                    if let Some(parent) = remote_parent(store, parent.as_deref()).await? {
+                    if let Some(parent) = remote_parent(store, parent.as_ref()).await? {
                         input["parentId"] = json!(parent);
                     }
                 }
@@ -168,10 +168,10 @@ impl LinearClient {
             WorkValue::TaskDescription(description) => json!({"description": description}),
             WorkValue::TaskAssignee(assignee) => json!({"assigneeId": assignee}),
             WorkValue::TaskProject(project) => {
-                json!({"projectId": project_id(store, project.as_deref()).await?})
+                json!({"projectId": project_id(store, project.as_ref()).await?})
             }
             WorkValue::TaskParent(parent) => {
-                json!({"parentId": remote_parent(store, parent.as_deref()).await?})
+                json!({"parentId": remote_parent(store, parent.as_ref()).await?})
             }
             other => {
                 return Err(message(format!(
@@ -674,7 +674,7 @@ fn pr_comment_id(task: &WorkId, url: &str) -> OpsResult<String> {
 }
 
 /// A Task's Project as Linear knows it.
-async fn project_id(store: &Store, project: Option<&str>) -> OpsResult<Option<String>> {
+async fn project_id(store: &Store, project: Option<&WorkId>) -> OpsResult<Option<String>> {
     let Some(project) = project else {
         return Ok(None);
     };
@@ -690,7 +690,7 @@ async fn action_project(
 ) -> OpsResult<String> {
     match action.project_destination() {
         Some(external) => Ok(external.to_owned()),
-        None => remote_project(store, project.as_str(), action.tracker).await,
+        None => remote_project(store, project, action.tracker).await,
     }
 }
 

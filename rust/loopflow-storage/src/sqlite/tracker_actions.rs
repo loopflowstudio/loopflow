@@ -6,7 +6,7 @@ use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde_json::Value;
 
 use super::{work_records::PROJECT_DESTINATION, SqliteStore};
-use crate::planning::rules::{decide, Decision, Observed};
+use crate::planning::rules::{decide, Decision, Observed, ObservedProject};
 use crate::planning::{revision_nanos, StateHistory};
 use crate::planning_sync::{ActionOwnerKind, TrackerActionStatus, TrackerKind};
 use crate::rows::now_unix;
@@ -653,7 +653,7 @@ fn observed_revision(
 #[derive(serde::Serialize)]
 struct PlanningBaseline {
     revision: Option<String>,
-    value: WorkValue,
+    value: Value,
 }
 
 fn state_baseline(
@@ -674,11 +674,13 @@ fn state_baseline(
             |row| {
                 Ok(PlanningBaseline {
                     revision: row.get(0)?,
-                    value: WorkValue::Disposition(loopflow_model::plan::Disposition {
-                        planning_state: row.get(1)?,
-                        planning_completed: i64::from(row.get::<_, bool>(2)?),
-                        planning_completed_at: row.get(3)?,
-                    }),
+                    value: serde_json::json!(WorkValue::Disposition(
+                        loopflow_model::plan::Disposition {
+                            planning_state: row.get(1)?,
+                            planning_completed: i64::from(row.get::<_, bool>(2)?),
+                            planning_completed_at: row.get(3)?,
+                        }
+                    )),
                 })
             },
         )
@@ -732,9 +734,7 @@ fn field_baseline(
                 let value = Value::from(row.get::<_, Option<String>>(1)?);
                 Ok(PlanningBaseline {
                     revision: row.get(0)?,
-                    value: serde_json::from_value(
-                        serde_json::json!({"field": edit.field(), "value": value}),
-                    )?,
+                    value: serde_json::json!({"field": edit.field(), "value": value}),
                 })
             },
         )?
@@ -757,7 +757,7 @@ fn action_baseline(
             Ok(
                 observed_revision(conn, owner, tracker)?.map(|revision| PlanningBaseline {
                     revision,
-                    value: WorkValue::TaskDeletedAt(None),
+                    value: serde_json::json!(WorkValue::TaskDeletedAt(None)),
                 }),
             )
         }
@@ -815,7 +815,7 @@ fn insert(
 // A move identifies the Work owning the link, even when no projects row exists.
 fn project_move(conn: &Connection, task: &str, tracker: TrackerKind) -> StoreResult<WorkValue> {
     let project = super::work_records::inherited_project_in(conn, task, Some(tracker.as_str()))?;
-    Ok(WorkValue::TaskProject(project.map(|id| id.to_string())))
+    Ok(WorkValue::TaskProject(project))
 }
 
 pub(super) fn queue_reparent(
@@ -901,7 +901,7 @@ fn creation_baseline(conn: &Connection, id: &WorkId) -> StoreResult<Vec<WorkValu
         WorkValue::TaskDescription(Some(task.description)),
         WorkValue::TaskAssignee(task.assignee),
         WorkValue::TaskDueDate(task.due_date),
-        WorkValue::TaskParent(task.parent_task_id.as_ref().map(ToString::to_string)),
+        WorkValue::TaskParent(task.parent_task_id),
     ])
 }
 
@@ -982,9 +982,17 @@ pub(crate) fn reconcile_in(
 ) -> StoreResult<Vec<TrackerAction>> {
     let mut observed = Observed {
         revision: revision.map(str::to_owned),
-        values: edits.to_vec(),
         ..Default::default()
     };
+    for edit in edits.iter() {
+        match edit {
+            WorkValue::TaskProject(Some(id)) => {
+                observed.project = Some(ObservedProject::Work(id.clone()))
+            }
+            WorkValue::TaskProject(None) => observed.project = Some(ObservedProject::Absent),
+            _ => observed.values.push(edit.clone()),
+        }
+    }
     let seen = revision_nanos(revision)?;
     let project = edits.iter().find_map(|edit| match edit {
         WorkValue::ProjectLinearId(Some(external)) => Some(external.as_str()),
@@ -1037,7 +1045,7 @@ pub(crate) fn reconcile_in(
                     action.id,
                     serde_json::to_string(&PlanningBaseline {
                         revision: revision.map(str::to_owned),
-                        value: edit.clone(),
+                        value: serde_json::to_value(&*edit)?,
                     })?
                 ],
             )?;

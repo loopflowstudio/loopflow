@@ -77,13 +77,15 @@ pub(super) fn adopt_wave_in(
     repo: &str,
     id: &WaveId,
     name: &str,
-    parent: Option<&str>,
+    parent: Option<&WaveId>,
     origin: planning_write::WriteOrigin,
 ) -> StoreResult<bool> {
     let repository =
         super::repositories::repository_id_in(conn, repo)?.ok_or(StoreError::NotFound)?;
-    let parent = parent.unwrap_or(repository.as_str());
-    let Some(held) = release_work_name(conn, parent, name, id.as_str())? else {
+    let parent = parent
+        .map(WorkId::from)
+        .unwrap_or_else(|| WorkId::from(repository));
+    let Some(held) = release_work_name(conn, parent.as_str(), name, id.as_str())? else {
         return Ok(false);
     };
     planning_write::create(
@@ -93,7 +95,7 @@ pub(super) fn adopt_wave_in(
             id.as_str(),
             &[
                 Edit::WaveName(name.to_owned()),
-                Edit::WaveParent(Some(parent.to_owned())),
+                Edit::WaveParent(Some(parent)),
                 Edit::WaveRetired(None),
             ],
         ),
@@ -337,7 +339,7 @@ impl SqliteStore {
                 repo,
                 &wave.id,
                 &wave.name,
-                wave.parent.as_ref().map(WaveId::as_str),
+                wave.parent.as_ref(),
                 planning_write::WriteOrigin::Local,
             )? {
                 continue;
@@ -349,7 +351,7 @@ impl SqliteStore {
                     wave.id.as_str(),
                     &[
                         Edit::WaveName(wave.name.clone()),
-                        Edit::WaveParent(wave.parent.as_ref().map(ToString::to_string)),
+                        Edit::WaveParent(wave.parent.as_ref().map(WorkId::from)),
                     ],
                 ),
                 crate::sqlite::planning_write::WriteOrigin::Local,

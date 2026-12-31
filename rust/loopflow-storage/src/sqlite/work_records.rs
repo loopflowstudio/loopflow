@@ -1468,7 +1468,7 @@ pub(super) fn apply_comment(
         .map(|field| WorkEdit {
             target: id.into(),
             change: match field {
-                PlanField::CommentTask(task) => WorkValue::CommentTask(task.to_string()),
+                PlanField::CommentTask(task) => WorkValue::CommentTask(task.clone()),
                 PlanField::CommentContent(content) => WorkValue::CommentContent(content.clone()),
                 _ => unreachable!("validated comment field"),
             },

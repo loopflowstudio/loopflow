@@ -188,10 +188,9 @@ serves hand-written HTML unchanged. Unstamped sibling files return `404`.
 
 Passing a raw `*.page.html` source to `lf page show` exits with the
 `lf page build` command instead of serving uncompiled tags. When a Task's PR
-merges, Loopflow [retains the HTML](work.md#review-pages-and-landed-work)
-for **Companion → Review** and `lf work review`. Embed images as `data:` URIs
-to keep them visible after merge. Compiled pages report missing stamped
-captures inline.
+merges, Loopflow [retains pages and verified captures](work.md#review-pages-and-landed-work)
+for **Companion → Review** and `lf work review`. In hand-written pages, embed
+images as `data:` URIs to keep them visible after merge.
 
 To author or customize review pages and components, see
 [Build and customize review pages](orchestration.md#build-and-customize-review-pages)

@@ -575,7 +575,10 @@ and expands:
   (up to 16 MiB, relative to the page). The compiler sets the dimensions and
   records the source, path, SHA-256, dimensions, and MIME type in `#lf-page`.
   The stylesheet scales the image to fit. If you replace a capture, rebuild
-  the page. Loopback and the apps refuse changed or missing images.
+  the page. Loopback and the apps refuse changed or missing images. At merge,
+  Loopflow [embeds verified captures](work.md#review-pages-and-landed-work)
+  in the retained HTML. Missing, changed or over-budget captures appear as
+  unavailable.
 - `data-region="<name>"` labels an element and its descendants. Marking one
   includes the nearest region name alongside the CSS selector in the reply.
 - `data-choice`, `data-multiselect`, `data-question`: interactive controls

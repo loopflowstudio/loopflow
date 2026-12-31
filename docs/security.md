@@ -173,8 +173,13 @@ loopback browser pages receive a per-page scoped capability instead.
   (`about:blank` or `about:srcdoc`) can load in place. Desktop and Mobile
   silently cancel script redirects, `<meta>` refreshes, reloads, form submissions,
   and attempts to load files or remote pages in frames. The bridge verifies
-  stamped scratch paths and SHA-256 before returning capture bytes. Marked
-  PNGs stay in memory until Chat saves them as Session attachments on send.
+  stamped scratch paths and SHA-256 before returning capture bytes. When
+  retaining pages at merge or checkout removal, Loopflow reads only regular
+  files listed in `#lf-page` under `.lf/scratch/` with `O_NOFOLLOW`, verifies
+  PNG/JPEG headers and SHA-256 before inlining them as `data:` URIs within the
+  8 MiB per-page (64 MiB per-Work) limit, and opens landed pages with no
+  bridge. Marked PNGs stay in memory until Chat saves them as Session
+  attachments on send.
 - **Local-socket and peer-only operations:** minting a page URL (`page.url`),
   reading runtime counters (`server.diagnostics`), managing phone access
   (`server.mobile.*`), and triggering local sync or Session hooks (`plan.sync`,

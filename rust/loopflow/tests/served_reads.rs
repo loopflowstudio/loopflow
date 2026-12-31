@@ -4987,9 +4987,43 @@ echo "{\"number\":$n,\"html_url\":\"https://github.com/loopflowstudio/loopflow/p
     db.execute("UPDATE pull_requests SET publication_requested_at=1767225500,github_number=42,
         github_url='https://github.com/loopflowstudio/loopflow/pull/42',pr_title='Local detail',pr_body='Local summary',pr_copy_head_sha='def' WHERE task_id=?1",[&root]).unwrap();
     let path = ".lf/scratch/qa.html";
-    let html = r#"<title>QA &amp; checks</title><img src="data:image/png;base64,aGVsbG8=">"#;
-    loopflow_execution::git::scratch::ensure(&checkout).unwrap();
-    fs::write(checkout.join(path), html).unwrap();
+    use base64::prelude::*;
+    let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+    let scratch = loopflow_execution::git::scratch::ensure(&checkout).unwrap();
+    fs::write(
+        scratch.join("shot.png"),
+        BASE64_STANDARD.decode(png).unwrap(),
+    )
+    .unwrap();
+    fs::write(
+        scratch.join("qa.page.html"),
+        r#"<h1>QA &amp; checks</h1><img src="shot.png"><img src="shot.png">"#,
+    )
+    .unwrap();
+    let build = isolated_lf(
+        &checkout,
+        home.path(),
+        &[
+            "page",
+            "build",
+            ".lf/scratch/qa.page.html",
+            "--base",
+            "HEAD",
+        ],
+    )
+    .wait_with_output()
+    .unwrap();
+    assert!(
+        build.status.success(),
+        "{}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+    let live_html = fs::read_to_string(checkout.join(path)).unwrap();
+    assert_eq!(live_html.matches(r#"data-lf-src="shot.png""#).count(), 2);
+    let html = live_html.replace(
+        r#"data-lf-src="shot.png""#,
+        &format!(r#"src="data:image/png;base64,{png}""#),
+    );
     let origin = |url: &str| {
         assert!(std::process::Command::new("git")
             .current_dir(repo.path())

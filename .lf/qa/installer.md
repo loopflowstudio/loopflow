@@ -18,14 +18,12 @@ person's default context):
 colima start --cpu 8 --memory 16 --vm-type vz --mount-type virtiofs --mount /Users/jack/src:w
 ```
 
-Build the branch `lf` for linux/arm64 in `rust:1-bookworm`. In a shallow
-checkout whose `rust/loopflow-storage/migration-order.txt` trails
-`origin/main` (or on a branch with an unmerged migration), `build.rs` reads
-only the packaged file and orders unlisted slugs by name; write the full order
-on the host and pass it:
+Build the branch `lf` for linux/arm64 in `rust:1-bookworm`. Generate the
+order on the host from full `origin/main` history, appending branch migrations
+by name. In a shallow clone, run `git fetch --unshallow` first.
 
 ```bash
-uv run python -c "import sys; sys.path.insert(0,'scripts'); from pathlib import Path; import check_migrations as m; print('\n'.join(m.Catalog.of_checkout(Path('.')).slugs()))" > .lf/scratch/qa-migration-order.txt
+uv run python -c "from pathlib import Path; from scripts.check_migrations import Catalog; print(Catalog.of_checkout(Path('.')).package_order(), end='')" > .lf/scratch/qa-migration-order.txt
 W=$PWD; docker --context colima run --rm -v $W:$W -v /Users/jack/src/loopflow/.git:/Users/jack/src/loopflow/.git:ro \
   -v lf-qa-target:/target -v lf-qa-cargo:/usr/local/cargo/registry -e CARGO_TARGET_DIR=/target \
   -e LOOPFLOW_MIGRATION_ORDER=$W/.lf/scratch/qa-migration-order.txt -w $W rust:1-bookworm \

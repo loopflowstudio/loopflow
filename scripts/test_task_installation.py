@@ -7,6 +7,11 @@ import tarfile
 import time
 from pathlib import Path
 
+if __package__:
+    from . import check_migrations
+else:
+    import check_migrations
+
 CANONICAL_IDS = "store::migrations::canonical_ids_tests"
 
 PROOFS = {
@@ -105,37 +110,20 @@ def _wait_for_docker() -> None:
         time.sleep(5)
 
 
-def _migration_order(repo: Path) -> str:
-    """Every slug migration in this tree: origin/main's merge order, then the rest by name."""
-    directory = "rust/loopflow-storage/src/migrations"
-    directories = ("rust/loopflow/src/store/migrations", directory)
-    log = subprocess.run(
-        [
-            "git",
-            "log",
-            "origin/main",
-            "--first-parent",
-            "--diff-merges=first-parent",
-            "--no-renames",
-            "--diff-filter=A",
-            "--reverse",
-            "--name-only",
-            "--format=",
-            "--",
-            *directories,
-        ],
+def _archive_source(repo: Path, archive: tarfile.TarFile) -> None:
+    paths = subprocess.check_output(
+        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
         cwd=repo,
-        capture_output=True,
-        text=True,
     )
-    present = {path.stem for path in (repo / directory).glob("[a-z]*.sql")}
-    merged = [
-        Path(line).stem
-        for line in log.stdout.splitlines()
-        if Path(line).parent.as_posix() in directories and Path(line).stem in present
-    ]
-    order = list(dict.fromkeys(merged)) + sorted(present - set(merged))
-    return "".join(f"{slug}\n" for slug in order)
+    for raw in sorted(set(paths.split(b"\0")) - {b""}):
+        path = Path(raw.decode())
+        if path != check_migrations.PACKAGE_ORDER and (repo / path).is_file():
+            archive.add(repo / path, arcname=str(Path("source") / path))
+    # Build the snapshot as if its branch migrations had just merged.
+    order = check_migrations.Catalog.of_checkout(repo).package_order().encode()
+    member = tarfile.TarInfo(f"source/{check_migrations.PACKAGE_ORDER}")
+    member.size = len(order)
+    archive.addfile(member, io.BytesIO(order))
 
 
 def _start_container(image: str, cache_dir: Path | None) -> str:
@@ -208,25 +196,12 @@ def main() -> None:
     repo = Path(__file__).resolve().parents[1]
     container = args.container or _start_container(args.image, args.cache_dir)
     try:
-        paths = subprocess.check_output(
-            ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
-            cwd=repo,
-        )
         # Copy source, never mount a host Machine, installation or Cargo credentials.
         with subprocess.Popen(
             ["docker", "cp", "-", f"{container}:/"], stdin=subprocess.PIPE
         ) as copy:
             with tarfile.open(fileobj=copy.stdin, mode="w|") as archive:
-                for raw in sorted(set(paths.split(b"\0")) - {b""}):
-                    path = Path(raw.decode())
-                    if (repo / path).is_file():
-                        archive.add(repo / path, arcname=str(Path("source") / path))
-                # The snapshot has no Git history; it builds as the main commit it
-                # would merge into, so its migrations count as merged.
-                order = _migration_order(repo).encode()
-                member = tarfile.TarInfo("source/migration-order.txt")
-                member.size = len(order)
-                archive.addfile(member, io.BytesIO(order))
+                _archive_source(repo, archive)
             assert copy.stdin is not None
             copy.stdin.close()
             if copy.wait() != 0:
@@ -249,7 +224,6 @@ chown -R lf-task-proof:lf-task-proof /source
 chown -R lf-task-proof:lf-task-proof /usr/local/cargo/registry
 runuser -u lf-task-proof -- env HOME=/home/lf-task-proof \
     LOOPFLOW_BUILD_PROVENANCE=development CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=2 \
-    LOOPFLOW_MIGRATION_ORDER=/source/migration-order.txt \
     CARGO_PROFILE_TEST_DEBUG=0 CARGO_PROFILE_DEV_DEBUG=0 \
     flock /source/target/.installation-proof.lock sh -ec 'cd /source
         rustc --version
@@ -291,7 +265,6 @@ runuser -u lf-task-proof -- env HOME=/home/lf-task-proof \
 runuser -u lf-task-proof -- env HOME=/home/lf-task-proof GIT_ALLOW_PROTOCOL=file \
     LOOPFLOW_TEST_LF=/source/target/debug/lf \
     LOOPFLOW_BUILD_PROVENANCE=development CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=2 \
-    LOOPFLOW_MIGRATION_ORDER=/source/migration-order.txt \
     CARGO_PROFILE_TEST_DEBUG=0 CARGO_PROFILE_DEV_DEBUG=0 \
     flock /source/target/.installation-proof.lock sh -ec 'cd /source
         PYTHONPATH=scripts python3 -c "from test_network import _probe; _probe()"

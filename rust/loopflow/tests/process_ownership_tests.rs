@@ -216,7 +216,6 @@ fn reserve_session(store: &SqliteStore, session_id: &str, repo: &Path) {
             task_id: None,
             wave_id: None,
             graph_lf_process_id: None,
-            work_source: None,
             bound_at: None,
             id: session_id.into(),
             artifact_key: Some(run_id),

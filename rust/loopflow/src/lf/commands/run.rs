@@ -134,7 +134,7 @@ pub fn run(
     }
     let mut built = build_prompt(kind.mode(), repo_root, skill, message, cli)?;
     built.subjects = cli.work_subject_selector().into_iter().collect();
-    use loopflow_execution::session::{SessionWork, WorkSource};
+    use loopflow_execution::session::SessionWork;
     built.work = if let Some(work) = cli
         .work
         .as_ref()
@@ -143,7 +143,6 @@ pub fn run(
         Some(SessionWork {
             task_id: Some(loopflow_model::id::WorkId::parse(work)?),
             wave_id: None,
-            source: WorkSource::Declared,
         })
     } else {
         cli.wave.as_ref().and_then(|_| {
@@ -151,7 +150,6 @@ pub fn run(
             Some(SessionWork {
                 task_id: None,
                 wave_id: Some(loopflow_model::id::WaveId::parse(&id).ok()?),
-                source: WorkSource::Declared,
             })
         })
     };
@@ -308,7 +306,6 @@ fn build_bound_prompt(
             _ => None,
         },
         wave_id: binding.wave_id.clone(),
-        source: binding.source,
     });
 
     Ok(built)

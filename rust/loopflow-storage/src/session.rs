@@ -147,7 +147,6 @@ pub struct LfSession {
     pub wave_id: Option<WaveId>,
     /// The Graph whose step captured the current input; derived, never stored.
     pub graph_lf_process_id: Option<String>,
-    pub work_source: Option<WorkSource>,
     /// Time of a prospective bind; absent for admission or unknown historical timing.
     pub bound_at: Option<i64>,
     pub interactive: bool,
@@ -279,19 +278,6 @@ impl PrimaryScope {
 pub struct SessionWork {
     pub task_id: Option<WorkId>,
     pub wave_id: Option<WaveId>,
-    pub source: WorkSource,
-}
-
-/// How this attempt received its work attribution; absent for unrecorded history.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum WorkSource {
-    // History before 2026-10-08 says "inherited" for a Task declared through
-    // the Session that started this one.
-    #[serde(alias = "inherited")]
-    Declared,
-    Checkout,
-    Bound,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
@@ -517,7 +503,6 @@ pub struct HistoryCapture {
     pub task_id: Option<WorkId>,
     pub wave_id: Option<WaveId>,
     pub observed_at: i64,
-    pub work_source: Option<WorkSource>,
     pub cwd: std::path::PathBuf,
     pub repo: Option<String>,
     pub skill: Option<String>,
@@ -552,16 +537,4 @@ pub fn task_session_title(title: &str, id: &WorkId, label: &str, previous: Optio
         .chars()
         .take(80)
         .collect()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::WorkSource;
-
-    #[test]
-    fn history_that_says_inherited_reads_as_declared() {
-        let source: WorkSource = serde_json::from_str("\"inherited\"").unwrap();
-        assert_eq!(source, WorkSource::Declared);
-        assert_eq!(serde_json::to_string(&source).unwrap(), "\"declared\"");
-    }
 }

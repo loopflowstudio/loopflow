@@ -188,7 +188,6 @@ pub struct SessionHistory {
     pub task_id: Option<loopflow_model::id::WorkId>,
     pub wave_id: Option<loopflow_model::id::WaveId>,
     pub task_identifier: Option<String>,
-    pub work_source: Option<crate::session::WorkSource>,
     pub wave_name: Option<String>,
     pub skill: Option<String>,
     /// SHA-256 of the resolved skill text the run launched with; `null` when unrecorded.

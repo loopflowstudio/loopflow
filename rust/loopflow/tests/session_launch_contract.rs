@@ -563,10 +563,7 @@ fn opencode_startup_failure_reports_its_exit_and_keeps_diagnostics() {
         .unwrap();
     assert!(!output.status.success());
     let stderr = String::from_utf8(output.stderr).unwrap();
-    assert!(
-        stderr.contains("opencode exited with exit status: 23"),
-        "{stderr}"
-    );
+    assert!(stderr.contains("opencode exited with 23."), "{stderr}");
     assert_eq!(fixture.threads(&fixture.session()).0, None);
     let logs = files_named(fixture.home.path(), "opencode.stderr.log");
     assert_eq!(logs.len(), 1, "{logs:?}");

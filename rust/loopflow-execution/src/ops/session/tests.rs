@@ -1128,7 +1128,6 @@ async fn session_work_labels_follow_stable_ancestry_without_a_roadmap() {
         task_id,
         wave_id: Some(wave.id().clone()),
         graph_lf_process_id: None,
-        work_source: None,
         bound_at: None,
         interactive: true,
         repo: None,

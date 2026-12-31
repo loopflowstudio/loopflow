@@ -516,7 +516,12 @@ mod tests {
             })
             .unwrap();
         for at in [10, 20, 30] {
-            let input = loopflow_execution::session_record::new_artifact_key();
+            // Selection can skip older evidence without decoding its key.
+            let input = if at == 10 {
+                "invalid-key".to_owned()
+            } else {
+                loopflow_execution::session_record::new_artifact_key()
+            };
             let template = store.test_session(
                 &format!("seed-{at}"),
                 &loopflow_execution::session_record::new_artifact_key(),
@@ -535,10 +540,6 @@ mod tests {
             )
             .unwrap();
         }
-        // Selection carries this value without decoding it; only an evidence read fails.
-        store.conn.lock().unwrap().execute_batch(
-            "PRAGMA ignore_check_constraints=ON; UPDATE agent_sessions SET work_source='invalid-source' WHERE id='input-10'; PRAGMA ignore_check_constraints=OFF"
-        ).unwrap();
         store
             .conn
             .lock()

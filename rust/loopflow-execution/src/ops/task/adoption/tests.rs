@@ -12,7 +12,7 @@ use std::process::Command;
 
 use crate::engine::creation::{self, TaskCreation};
 use crate::ops::session::tests::SessionHome;
-use crate::session::{LfSession, SessionWork, WorkSource};
+use crate::session::{LfSession, SessionWork};
 use crate::session_record::{SessionCaptureSpec, SessionGraphMembership, SessionRecorder};
 use crate::store::SharedStore;
 use loopflow_model::id::{LfSessionId, WorkId};
@@ -73,7 +73,6 @@ impl Table {
                 work: task.map(|task| SessionWork {
                     task_id: Some(task.id.clone()),
                     wave_id: None,
-                    source: WorkSource::Declared,
                 }),
             },
         )

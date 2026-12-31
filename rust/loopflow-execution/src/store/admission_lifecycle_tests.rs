@@ -1,8 +1,6 @@
 //! Application admission, binding and checkout exclusion.
 use crate::process::attachment;
 
-use crate::session::WorkSource;
-
 use loopflow_model::id::{WaveId, WorkId};
 use loopflow_storage::sqlite::SqliteStore;
 use loopflow_storage::test_fixture::{unpublished_conversation, unregistered_task, wave};
@@ -58,7 +56,6 @@ fn descendant_admission_excludes_registration_of_a_missing_root() {
     let admission = crate::store::admission::lock_checkout(&store, &cwd).unwrap();
     let mut earlier = unpublished_conversation(None, None, 1);
     earlier.cwd = cwd;
-    earlier.work_source = None;
     store.seed_unplaced_task(&task);
     let register = || {
         crate::store::ownership::place_task(
@@ -118,7 +115,6 @@ fn missing_root_exclusion_preserves_taskless_session_admission() {
     let (task, pr) = unregistered_task(&store, &existing, dir.path().join("missing-root"));
     let mut conversation = unpublished_conversation(None, None, 1);
     conversation.cwd = task.worktree.as_ref().unwrap().join("src/nested");
-    conversation.work_source = None;
     let exclusion =
         crate::store::admission::lock_checkout(&store, task.worktree.as_ref().unwrap()).unwrap();
     assert!(crate::store::sessions::create_session(&store, conversation.clone(), None).is_err());
@@ -174,7 +170,6 @@ fn checkout_exclusion_preserves_registration_and_retry() {
 
     let mut conversation = unpublished_conversation(None, None, 1);
     conversation.cwd = task.worktree.as_ref().unwrap().join("src");
-    conversation.work_source = None;
     let session = crate::store::sessions::create_session(&store, conversation, None).unwrap();
     let exclusion =
         crate::store::admission::lock_checkout(&store, task.worktree.as_ref().unwrap()).unwrap();
@@ -210,14 +205,13 @@ fn checkout_session_membership_follows_work_reparenting_without_binding() {
     let task = store.task(&task_id).unwrap().unwrap();
     let mut conversation = unpublished_conversation(None, None, 1);
     conversation.cwd = task.worktree.clone().unwrap();
-    conversation.work_source = None;
     let session = crate::store::sessions::create_session(&store, conversation, None).unwrap();
     let before = crate::store::task_work::task_work(&store, &task_id, |_| false).unwrap();
     assert_eq!(before.sessions.len(), 1);
     assert_eq!(before.sessions[0].id, session.id.as_str());
     // A conversation started inside a checkout records its Task.
     assert_eq!(session.task_id, Some(task_id.clone()));
-    assert_eq!(session.work_source, Some(WorkSource::Checkout));
+    assert_eq!(session.bound_at, None);
 
     // Move the Work without changing its tracker Project.
     let other = WaveId::new();
@@ -456,7 +450,6 @@ fn bind_preserves_prior_work_and_usage_while_assigning_future_work() {
             task_id: None,
             wave_id: wave,
             graph_lf_process_id: None,
-            work_source: None,
             bound_at: None,
             id: id.to_string().into(),
             artifact_key: Some(crate::session_record::new_artifact_key()),
@@ -577,7 +570,7 @@ fn bind_preserves_prior_work_and_usage_while_assigning_future_work() {
     )
     .unwrap();
     assert_eq!(future.task_id, Some(task_id.clone()));
-    assert_eq!(future.work_source, Some(WorkSource::Bound));
+    assert!(future.bound_at.is_some());
     assert!(store
         .session_inputs("orphan")
         .unwrap()

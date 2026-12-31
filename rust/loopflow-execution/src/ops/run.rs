@@ -27,7 +27,6 @@ use super::{OpsError, OpsResult};
 
 #[derive(Debug, Clone)]
 pub struct WorkBinding {
-    pub source: crate::session::WorkSource,
     pub work: WorkRef,
     pub wave_id: Option<WaveId>,
     pub wave_name: Option<String>,
@@ -100,6 +99,10 @@ pub struct WorkSelection<'a> {
 }
 
 impl<'a> WorkSelection<'a> {
+    pub(super) fn is_empty(self) -> bool {
+        self.task.is_none() && self.wave.is_none()
+    }
+
     pub fn parse(selector: &'a str) -> OpsResult<Self> {
         let (kind, value) = selector.split_once(':').ok_or_else(|| {
             run_error(format!(
@@ -126,7 +129,7 @@ impl<'a> WorkSelection<'a> {
 /// Launch binding adds those requirements only after selecting the same records.
 #[derive(Debug)]
 pub(crate) struct SelectedWork {
-    pub source: crate::session::WorkSource,
+    pub from_checkout: bool,
     pub wave: Option<Wave>,
     pub task: Option<Task>,
 }
@@ -145,7 +148,7 @@ pub(crate) async fn select_work(
         Some(value) => Some(resolve_wave(store, cwd, value.trim()).await?),
         None => None,
     };
-    let (task, source) = if let Some(value) = selection.task {
+    let task = if let Some(value) = selection.task {
         let id = crate::store::children::resolve_task_id(&store.sqlite, value.trim(), None)
             .map_err(run_error)?
             .ok_or_else(|| run_error(format!("Task {value:?} is not registered")))?;
@@ -154,12 +157,11 @@ pub(crate) async fn select_work(
             .await
             .map_err(run_error)?
             .ok_or_else(|| run_error(format!("Task {id} is not registered")))?;
-        (Some(task), crate::session::WorkSource::Declared)
+        Some(task)
     } else if selected_wave.is_some() {
-        (None, crate::session::WorkSource::Declared)
+        None
     } else {
-        let task = super::task::checkout_owner(store, cwd).await?;
-        (task, crate::session::WorkSource::Checkout)
+        super::task::checkout_owner(store, cwd).await?
     };
     let wave =
         match &task {
@@ -188,7 +190,11 @@ pub(crate) async fn select_work(
             None if selected_wave.is_none() => return Ok(None),
             None => selected_wave,
         };
-    Ok(Some(SelectedWork { source, wave, task }))
+    Ok(Some(SelectedWork {
+        from_checkout: selection.is_empty(),
+        wave,
+        task,
+    }))
 }
 
 pub async fn resolve_work_binding(
@@ -238,7 +244,6 @@ async fn bind_selected_work(
         );
         let cwd = crate::ops::task::task_directory(store, &task).await?;
         return Ok(WorkBinding {
-            source: selected.source,
             subjects: wave
                 .as_ref()
                 .map(|w| format!("wave:{}", w.slug()))
@@ -264,7 +269,6 @@ async fn bind_selected_work(
     };
     let context = render_wave_context(&cwd, wave.slug());
     Ok(WorkBinding {
-        source: selected.source,
         subjects: vec![format!("wave:{}", wave.slug())],
         work: WorkRef::Wave(wave.id().clone()),
         wave_id: Some(wave.id().clone()),
@@ -283,7 +287,7 @@ pub async fn resolve_execution_binding(
     let Some(selected) = select_execution_work(store, cwd).await? else {
         return Ok(None);
     };
-    let checkout = selected.source == crate::session::WorkSource::Checkout;
+    let checkout = selected.from_checkout;
     let mut binding = bind_selected_work(store, cwd, selected).await?;
     binding.cwd = if checkout {
         crate::git::worktree_root(cwd).unwrap_or_else(|_| cwd.to_path_buf())
@@ -556,12 +560,17 @@ mod tests {
             .status()
             .unwrap()
             .success());
-        let inferred_launch = super::resolve_execution_binding(&store, repo.path())
+        let subdir = repo.path().join("src");
+        std::fs::create_dir_all(&subdir).unwrap();
+        let inferred_launch = super::resolve_execution_binding(&store, &subdir)
             .await
             .unwrap()
             .unwrap();
         assert_eq!(inferred_launch.work, launch.work);
-        assert_eq!(inferred_launch.source, crate::session::WorkSource::Checkout);
+        assert_eq!(
+            inferred_launch.cwd.canonicalize().unwrap(),
+            launch.cwd.canonicalize().unwrap()
+        );
         assert_eq!(inferred_launch.context, launch.context);
         assert_eq!(
             crate::ops::task::checkout_owner(&store, repo.path())
@@ -1008,7 +1017,6 @@ mod tests {
                     work: Some(crate::session::SessionWork {
                         task_id: Some(task.id.clone()),
                         wave_id: Some(wave.id().clone()),
-                        source: crate::session::WorkSource::Declared,
                     }),
                 },
             )
@@ -1105,9 +1113,6 @@ mod tests {
             model: None,
             node: None,
             iterations: None,
-            work_source: task_id
-                .as_ref()
-                .map(|_| crate::session::WorkSource::Declared),
             task_id,
             wave_id: None,
             graph_lf_process_id: None,
@@ -1134,10 +1139,6 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(helper.wave_id, Some(wave.id().clone()));
-        assert_eq!(
-            helper.work_source,
-            Some(crate::session::WorkSource::Declared)
-        );
         store.create_session(session(None, None)).await.unwrap();
         for selector in [
             task.identifier.as_str(),

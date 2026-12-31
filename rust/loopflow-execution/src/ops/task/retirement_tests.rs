@@ -358,7 +358,7 @@ fn a_closed_tasks_conversations_reopen_in_the_main_checkout() {
         fixture
             .sql()
             .execute_batch(&format!(
-                "UPDATE agent_sessions SET work_source='bound' WHERE id='bound';
+                "UPDATE agent_sessions SET bound_at=1 WHERE id='bound';
                  INSERT INTO task_primary_sessions(task_id,session_id) VALUES('{}','primary');",
                 fixture.task.id
             ))

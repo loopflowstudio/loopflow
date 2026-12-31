@@ -7793,7 +7793,7 @@
             ],
             "settings": [
               {
-                "key": "agents.implement",
+                "key": "skill.implement.agent",
                 "value": {
                   "kind": "cleared"
                 },

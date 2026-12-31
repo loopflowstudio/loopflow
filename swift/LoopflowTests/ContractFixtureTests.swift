@@ -294,6 +294,31 @@ struct ContractFixtureTests {
         #expect(agent.label == "Codex · gpt-6.2-sol")
     }
 
+    @Test func skillRoutesPreserveOrdersPinsAndMissingSources() throws {
+        let order = try check(AgentOrder.self, "agent_order")
+        #expect(order.order == ["claude:fable", "claude:opus", "claude:sonnet", "claude:haiku"])
+        #expect(!order.pinned)
+        let routes = try check([String: SkillRoute].self, "config_routes", openObjects: [""])
+        let repo = WorkId("repo_00000000000000000000000000000002")
+        #expect(routes["implement"] == .resolved(
+            agentOrder: AgentOrder(order: ["codex:sol", "pi"], pinned: false), source: .workSetting(workId: repo)))
+        #expect(routes["design"] == .resolved(
+            agentOrder: AgentOrder(order: ["claude:opus"], pinned: true), source: .repoFile(workId: repo)))
+        #expect(routes["polish"] == .resolved(agentOrder: AgentOrder(order: ["pi"], pinned: false), source: nil))
+        #expect(routes["review"] == .unselected)
+        #expect(routes["broken-skill"] == .invalid(error: "invalid agent: unknown"))
+    }
+
+    @Test func skillRoutesRejectEmptyOrdersAndFieldsFromOtherCases() throws {
+        for json in [
+            #"{"kind":"resolved","agent_order":{"order":[],"pinned":true},"source":null}"#,
+            #"{"kind":"unselected","source":null}"#,
+            #"{"kind":"invalid","error":"broken","source":null}"#,
+        ] {
+            #expect(throws: DecodingError.self) { try JSONDecoder().decode(SkillRoute.self, from: Data(json.utf8)) }
+        }
+    }
+
     @Test func configKeepsThePrecedenceChainAndClearingLayer() throws {
         let config = try check(ConfigExplain.self, "config_explain")
         #expect(config.key == "agent")
@@ -399,14 +424,16 @@ struct ContractFixtureTests {
         // Change one field at a time so missing nested fields are tested in the
         // context of their containing record and tagged arm.
         func omitKeys(_ value: JSONValue, at path: String, check: (JSONValue, String) throws -> Void) throws {
-            guard !openObjects.contains(path) else { return }
             switch value {
             case .object(let fields):
                 for (key, child) in fields {
                     let field = "\(path)/\(key)"
-                    var missing = fields
-                    missing.removeValue(forKey: key)
-                    try check(.object(missing), field)
+                    // A map can omit an entry, but its values still have required fields.
+                    if !openObjects.contains(path) {
+                        var missing = fields
+                        missing.removeValue(forKey: key)
+                        try check(.object(missing), field)
+                    }
                     try omitKeys(child, at: field) { changed, location in
                         var copy = fields
                         copy[key] = changed

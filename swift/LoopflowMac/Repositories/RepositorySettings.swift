@@ -73,6 +73,10 @@ final class RepositorySettings {
 }
 
 extension ConfigExplain {
+    var winningLayer: ConfigLayer? {
+        layers.first { if case .set = $0.value { true } else { false } }
+    }
+
     var stringValue: String? {
         if case .string(let text) = value { return text }
         return nil

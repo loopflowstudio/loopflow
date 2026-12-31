@@ -1,13 +1,13 @@
 {
   "implement": {
     "kind": "resolved",
-    "agent_order": { "order": ["codex", "pi"], "pinned": false },
-    "source": { "kind": "work_setting", "work_id": "task_00000000000040008000000000000015" }
+    "agent_order": { "order": ["codex:sol", "pi"], "pinned": false },
+    "source": { "kind": "work_setting", "work_id": "repo_00000000000000000000000000000002" }
   },
   "design": {
     "kind": "resolved",
     "agent_order": { "order": ["claude:opus"], "pinned": true },
-    "source": { "kind": "repo_file", "work_id": "repo_00000000000040008000000000000001" }
+    "source": { "kind": "repo_file", "work_id": "repo_00000000000000000000000000000002" }
   },
   "polish": {
     "kind": "resolved",

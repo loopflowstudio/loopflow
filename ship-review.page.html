@@ -1,0 +1,235 @@
+<title>Ship review — Report retained checkout and PR on work.abandon (723ceb)</title>
+
+<h1>Ship review: report retained checkout and PR on <code>work.abandon</code></h1>
+
+<p><strong>Task:</strong> <code>723ceb</code> · <strong>PR:</strong> #2520 (<code>2be9882279</code>) ·
+<strong>Protocol:</strong> revision 72 → 73 (exact match).</p>
+
+<p>Abandoning Work still commits cancellation even when checkout, branch, or PR cleanup cannot finish.
+<code>work.abandon</code> now returns <code>AbandonOutcome { label, cleaned }</code> instead of a bare label
+string, and Desktop and Mobile post one neutral transient Notice when <code>cleaned</code> is <code>false</code>.
+Clean abandons stay silent.</p>
+
+<h2>What changes for the person</h2>
+
+<ul>
+  <li><strong>Desktop &amp; Mobile (one retained Work):</strong>
+    <code>&lt;name&gt; is canceled, but cleanup didn’t finish. Its checkout, branch or PR may remain.</code></li>
+  <li><strong>Desktop (batch, <code>n &gt; 1</code> retained):</strong>
+    <code>Canceled, but cleanup didn’t finish for &lt;n&gt; Work. Checkouts, branches or PRs may remain.</code></li>
+  <li><strong>Clean abandon (<code>cleaned: true</code>):</strong> no Notice, matching previous behavior.</li>
+  <li><strong>CLI (already-merged PR with retained checkout):</strong>
+    <code>lf abandon</code> / <code>lf work abandon</code> now print
+    <code>&lt;label&gt;: canceled; checkout and branches retained</code> instead of <code>PRs and branches removed</code>.
+    <code>lf work abandon --json</code> continues to print the Work object.</li>
+</ul>
+
+<p>Try the live dirty-checkout Desktop path or inspect the protocol schema in one line:</p>
+
+<pre><code>swift test --disable-sandbox --package-path swift --filter LiveWorkTransportTests/abandonLeafRequiresConfirmation
+lf server describe --json | jq '.["$defs"].AbandonOutcome'</code></pre>
+
+<h3>Rendered UI verification (Desktop &amp; Mobile)</h3>
+
+<p>All six current QA captures were inspected across <strong>Loopflow Dark</strong>, <strong>Loopflow Light</strong>,
+and <strong>Terracotta</strong> (non-default bundled theme):</p>
+
+<ul>
+  <li><strong>Desktop (<code>work-notice-abandon-retained</code>, batch of 2 retained Work):</strong>
+    neutral floating Notice centered at the bottom edge using the standard <code>LoopflowDesign</code> Notice
+    surface (clean surface fill + 1px border, Atkinson sans, no accent bars or badge chrome). Sidebar and main
+    pane alignment stay intact, text has clean contrast across all three themes, and no internal
+    <code>task_*</code> IDs or filesystem paths leak.</li>
+  <li><strong>Mobile (<code>notice-abandon-retained</code>, single retained Work):</strong>
+    bottom Notice bar on the Work list shows the single-Work sentence with the optional trailing
+    <code>Show</code> action (present when a list caller passes <code>show:</code>, omitted from
+    <code>WorkPanelsView</code>’s <code>···</code> menu). Hierarchy, spacing, legibility, and
+    <code>LoopflowDesign</code> styling hold across Dark, Light, and Terracotta with no leaked IDs or raw paths.</li>
+</ul>
+
+<div data-region="desktop-screenshots">
+  <h4>Desktop — Loopflow Dark, Loopflow Light, Terracotta</h4>
+  <img src="screenshots/desktop-work-notice-abandon-retained-narrow-loopflow-dark.png" alt="Desktop retained-abandon batch Notice in Loopflow Dark">
+  <img src="screenshots/desktop-work-notice-abandon-retained-narrow-loopflow-light.png" alt="Desktop retained-abandon batch Notice in Loopflow Light">
+  <img src="screenshots/desktop-work-notice-abandon-retained-narrow-terracotta.png" alt="Desktop retained-abandon batch Notice in Terracotta">
+</div>
+
+<div data-region="mobile-screenshots">
+  <h4>Mobile — Loopflow Dark, Loopflow Light, Terracotta</h4>
+  <img src="screenshots/notice-abandon-retained-Loopflow-Dark.png" alt="Mobile retained-abandon Notice in Loopflow Dark">
+  <img src="screenshots/notice-abandon-retained-Loopflow-Light.png" alt="Mobile retained-abandon Notice in Loopflow Light">
+  <img src="screenshots/notice-abandon-retained-Terracotta.png" alt="Mobile retained-abandon Notice in Terracotta">
+</div>
+
+<h2>How it works</h2>
+
+<div class="lf-split">
+  <div class="lf-sticky">
+    <lf-map group="layer">
+      <lf-node key="cleanup" title="Cleanup lock" kicker="Rust · execution" delta="1 rule" diff="changed">
+        <code>cleanup_abandoned</code> decides retained once under lock for both abandon and sweep.
+      </lf-node>
+      <lf-node key="wire" title="Protocol 73" kicker="Rust · wire" delta="AbandonOutcome" diff="changed">
+        <code>work.abandon</code> returns <code>{ label, cleaned }</code> with strict unknown-field checks.
+      </lf-node>
+      <lf-node key="model" title="Swift mirror" kicker="Swift · Loopflow" delta="shared sentence" diff="added">
+        <code>AbandonOutcome</code> DTO and <code>WorkEnding.retained(_:)</code> shared by Desktop and Mobile.
+      </lf-node>
+      <lf-node key="desktop" title="Desktop Notice" kicker="LoopflowMac" delta="batch summary" diff="changed">
+        Collects retained names across a triage batch and posts one Notice after the loop.
+      </lf-node>
+      <lf-node key="mobile" title="Mobile Notice" kicker="LoopflowiOS" delta="single row" diff="changed">
+        Decodes <code>AbandonOutcome</code> in <code>received:</code> and surfaces decode errors.
+      </lf-node>
+      <lf-tier label="Machine">cleanup</lf-tier>
+      <lf-tier label="Wire">wire</lf-tier>
+      <lf-tier label="Shared">model</lf-tier>
+      <lf-tier label="Apps">desktop mobile</lf-tier>
+      <lf-edge from="cleanup" to="wire" diff="changed"/>
+      <lf-edge from="wire" to="model" diff="added"/>
+      <lf-edge from="model" to="desktop" diff="changed"/>
+      <lf-edge from="model" to="mobile" diff="changed"/>
+    </lf-map>
+  </div>
+
+  <div>
+    <section data-panel="layer:cleanup">
+      <h3>One cleanup predicate under the retirement lock</h3>
+      <p>Previously <code>cleanup_abandoned</code> returned <code>OpsResult&lt;bool&gt;</code>: the hourly sweep
+      treated <code>false</code> as failure, while <code>finish_abandon</code> discarded the boolean. Moving the
+      retained-checkout error inside <code>cleanup_abandoned</code> means the abandon path and the retirement sweep
+      now share one definition under the same lock, including when a PR already merged.</p>
+      <lf-diff path="rust/loopflow-execution/src/ops/task/lifecycle.rs">
+        <lf-note line="70"><code>AbandonOutcome</code> is now serialized directly on the wire with <code>deny_unknown_fields</code>.</lf-note>
+        <lf-note line="154">Returns an error whenever a non-retired checkout still exists on disk, so <code>cleaned</code> is <code>false</code> even for an already-merged PR.</lf-note>
+      </lf-diff>
+      <lf-diff path="rust/loopflow-execution/src/ops/task/retirement.rs"></lf-diff>
+    </section>
+
+    <section data-panel="layer:wire">
+      <h3>Protocol revision 73 and wire fixture</h3>
+      <p><code>work.abandon</code> changes <code>x-result</code> from <code>string</code> to
+      <code>#/$defs/AbandonOutcome</code>, pinned by <code>tests/fixtures/dto/abandon_outcome.json</code> and
+      enforced at protocol revision 73 (<code>x-revision: 73</code>, <code>x-min-revision: 73</code>).</p>
+      <lf-file path="tests/fixtures/dto/abandon_outcome.json"></lf-file>
+      <lf-diff path="rust/loopflow/src/lf/commands/write.rs"></lf-diff>
+      <lf-diff path="rust/loopflow-execution/src/machine/wire.rs"></lf-diff>
+    </section>
+
+    <section data-panel="layer:model">
+      <h3>Shared Swift DTO and sentence</h3>
+      <p><code>AbandonOutcome</code> rejects missing or unknown keys via <code>decoder.contractFields</code>.
+      <code>WorkEnding.retained(_:)</code> formats both the single-Work and batch sentences once in the shared
+      <code>Loopflow</code> module.</p>
+      <lf-diff path="swift/Loopflow/Models/Contract/WorkContract.swift"></lf-diff>
+      <lf-diff path="swift/Loopflow/Models/WorkScopes.swift"></lf-diff>
+    </section>
+
+    <section data-panel="layer:desktop">
+      <h3>Desktop batch triage Notice</h3>
+      <p>Desktop captures the Work display name before the open-only feed drops the ended row, falling back to
+      <code>receipt.label</code>. After the batch completes, it posts a single transient Notice for any retained
+      rows while leaving rows that failed to cancel open and selected.</p>
+      <lf-diff path="swift/LoopflowMac/Work/LiveWorkTransport.swift"></lf-diff>
+      <lf-diff path="swift/LoopflowMac/Work/WorkWindow.swift">
+        <lf-note line="180">Captures <code>work?.displayName ?? receipt.label</code> before the feed drops the canceled row.</lf-note>
+        <lf-note line="230">Posts once after the loop so a retained row that left the open list is never silent.</lf-note>
+      </lf-diff>
+    </section>
+
+    <section data-panel="layer:mobile">
+      <h3>Mobile abandon Notice</h3>
+      <p>Mobile plugs into the existing <code>received:</code> callback on <code>WorkFeed.change</code> (the same
+      hook completion uses for <code>pending</code>), forwarding <code>question.show</code> as the optional Notice
+      action and surfacing a read-failure Notice if the payload is malformed.</p>
+      <lf-diff path="swift/LoopflowiOS/WorkListView.swift">
+        <lf-note line="250">Posts only when <code>!outcome.cleaned</code>; malformed payloads post <code>Couldn’t read the abandon result</code>.</lf-note>
+      </lf-diff>
+    </section>
+  </div>
+</div>
+
+<h2>Trade-offs &amp; security</h2>
+
+<ul>
+  <li><strong>Lock-held predicate over post-lock reread:</strong> sharing the sweep’s rule inside
+    <code>cleanup_abandoned</code> avoids a racing DB read after unlocking and keeps the sweep diagnostic for
+    merged PRs. Intentional CLI change: abandoning Work whose PR already merged now reports
+    <code>checkout and branches retained</code> rather than <code>PRs and branches removed</code>.</li>
+  <li><strong><code>{ label, cleaned }</code> wire shape with Swift sentence:</strong> chosen over a wire
+    <code>retained: String?</code> field because Desktop’s batch count needs the boolean anyway. Reversible at
+    any future protocol bump.</li>
+  <li><strong>Exact-match protocol 73:</strong> Desktop, Mobile, CLI, and connected Machine servers must upgrade
+    together; older clients get <code>incompatible</code> at handshake (documented in
+    <code>release/unreleased/protocol-73-abandon-result.md</code>).</li>
+  <li><strong>Scope boundaries kept intentionally narrow:</strong> the Notice omits raw CLI-worded cleanup
+    reasons, carries no Retry action (re-running abandon on ended Work is not supported in apps), and covers
+    only the selected Work (descendants abandoned via <code>settle_children</code> log to the journal only).</li>
+  <li><strong>Review follow-ups:</strong> no security-sensitive surfaces (credential forwarding, auth, telemetry,
+    or release publishing) changed, so <code>lf security-review</code> is not needed. If you expand
+    <code>task_retirements</code> into a served read or add typed blocker causes, run <code>lf tech-review</code>
+    before changing the Machine wire schema again.</li>
+</ul>
+
+<h2>Fixed here</h2>
+
+<ul>
+  <li>Corrected PR #2520’s description where it stated <code>lf work abandon --json</code> printed
+    <code>{ label, cleaned }</code> (only the <code>work.abandon</code> Machine operation changed; CLI
+    <code>--json</code> still prints the Work object) and noted that the live dirty-checkout Desktop test ran.</li>
+</ul>
+
+<h2>Outside findings</h2>
+
+<p>Concept review at <code>2be9882279</code> surfaced six outside items (none blocking this PR). Related items
+are bundled into two follow-up decisions below; clear drops are listed as one-liners.</p>
+
+<lf-component name="decision" id="f1" title="1 · Surface pending retirement status and typed cause for ended Work (bundles d1 + d2 + d4)" recommendation="File Task">
+  <p>Once the transient Notice fades, pending cleanup is invisible: <code>task_retirements.reason</code> and
+  <code>failures</code> are written by the hourly sweep and read only by tests. On this Machine’s live store,
+  228 abandoned Tasks had a checkout, 192 failed the sweep at least once, and 40 of 65 abandoned 2–8 weeks ago
+  failed more than six times (one reached 296 over fifteen days). A typed blocker cause (waiting on running
+  Session vs dirty checkout needing <code>lf abandon --force</code> vs unreadable PR needing <code>gh</code>)
+  exposed on <code>machine.state</code> Workspace rows or a served read—and surfaced in Desktop—would close
+  ongoing visibility, tell a person whether to wait or act, and cover retained descendants from
+  <code>settle_children</code> without widening <code>AbandonOutcome</code>.</p>
+  <button data-lf='{"kind":"work.create","title":"Surface pending retirement status and blocker cause for ended Work"}'>File bundled Task</button>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2 · Align CLI abandon wording and move the single-Work retained sentence to Rust (bundles d3 + d5)" recommendation="File Task">
+  <p>In <code>rust/loopflow/src/lf/commands/mutation.rs</code> (lines 217–222), CLI output prints
+  <code>checkout and branches retained</code> (omitting PRs and asserting everything survived) and prints
+  <code>PRs and branches removed</code> even for unstarted Work with nothing to remove. Fixing both lines is
+  also the right time to move the single-Work retained sentence from Swift into Rust so CLI and Desktop share
+  one source of truth.</p>
+  <lf-file path="rust/loopflow/src/lf/commands/mutation.rs" lines="217-222"></lf-file>
+  <button data-lf='{"kind":"work.create","title":"Align CLI abandon cleanup wording and share single-Work retained sentence from Rust"}'>File bundled Task</button>
+</lf-component>
+
+<h3>Clear drops</h3>
+
+<ul>
+  <li><strong>d6 — Mixed Desktop batch Notice precedence:</strong> drop. In a batch where one row fails to cancel
+    and another is retained, the retained Notice posts last; the failed row stays visibly open and selected in
+    the sidebar while the retained row leaves the open list. No real mixed case observed.</li>
+  <li><strong><code>close_conversations</code> failure alone sets <code>cleaned: false</code>:</strong> drop.
+    “May remain” already covers incomplete cleanup accurately without overclaiming which resource survived.</li>
+</ul>
+
+<h3>Open questions</h3>
+
+<div data-choice="q1" data-label="1. Pending retirement visibility &amp; typed cause (f1: d1+d2+d4)">
+  <p>1. Pending cleanups often linger for hours or days after the Notice fades, and the Notice can’t distinguish a
+  running Session (wait) from a dirty checkout (run <code>lf abandon --force</code>). What should happen to
+  <code>f1</code>?</p>
+  <button data-value="1a">1a — File one bundled Task for pending retirement visibility + typed cause (recommended)</button>
+  <button data-value="1b">1b — File a smaller Task for pending retirement visibility only (defer typed cause)</button>
+  <button data-value="1c">1c — Drop for now</button>
+</div>
+
+<div data-choice="q2" data-label="2. CLI abandon wording &amp; shared sentence in Rust (f2: d3+d5)">
+  <p>2. CLI output still says <code>checkout and branches retained</code> / <code>PRs and branches removed</code>,
+  and the single-Work Notice sentence lives in Swift instead of Rust. What should happen to <code>f2</code>?</p>
+  <button data-value="2a">2a — File a small Task to fix CLI wording and move the single-Work sentence to Rust (recommended)</button>
+  <button data-value="2b">2b — Drop (keep CLI wording as-is and sentence in Swift)</button>
+</div>

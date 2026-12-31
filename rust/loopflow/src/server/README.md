@@ -75,12 +75,10 @@ non-ID strings with `invalid` at decode). `RepositoryId` fields (`repository` on
 `memory.*`, `repositories.set` `relocate`, `repo.checkout`, `plan.tracker`,
 `rental.place`, and peer frames; `id` on `repo.path`) strictly require
 `repo_<uuid>` and likewise reject malformed strings with `invalid` at decode.
-The server resolves the checkout
-directory from `workspace_id`. Both `workspace.changes`
-and `workspace.diff` serve any live Workspace (bound or unbound) via
-`OnMachine` and omit `work_id` and `identifier`. Clients must
-accept explicit nulls and reject missing keys for `files[].old_path` and
-`files[].lines` in `workspace.changes`, and `head_commit` and `path` in `workspace.diff`.
+
+[`workspace.changes` and `workspace.diff`](../../../../docs/server.md#reading-workspace-diffs)
+run on the Machine hosting `workspace_id`. Both accept unbound Workspaces.
+
 `work.create` returns `CreationAnswer<CreationTask>`. If `run: true` filed
 the Task but conversation launch failed, `launch_error` explains why so the
 client can reopen the saved Work without filing twice.

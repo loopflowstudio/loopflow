@@ -85,48 +85,7 @@ public struct ViewAddress: Codable, Hashable, Sendable {
         private enum Key: String, CodingKey {
             case brief, workflow, changes, pages, review, landed, retainedPage, page, files, file
         }
-        private enum Field: String, CodingKey { case work, machineId, workspace, path, fragment, turn, line, revision }
-
-        public func encode(to encoder: Encoder) throws {
-            var fields = encoder.container(keyedBy: Key.self)
-            func payload(_ kind: Key) -> KeyedEncodingContainer<Field> {
-                fields.nestedContainer(keyedBy: Field.self, forKey: kind)
-            }
-            switch self {
-            case .brief: _ = payload(.brief)
-            case .files: _ = payload(.files)
-            case .review: _ = payload(.review)
-            case .workflow(let machine):
-                var values = payload(.workflow)
-                try values.encodeIfPresent(machine, forKey: .machineId)
-            case .changes(let checkout, let turn):
-                var values = payload(.changes)
-                try values.encodeIfPresent(checkout?.machine, forKey: .machineId)
-                try values.encodeIfPresent(checkout?.workspace, forKey: .workspace)
-                try values.encodeIfPresent(turn, forKey: .turn)
-            case .landed(let work):
-                var values = payload(.landed)
-                try values.encode(work, forKey: .work)
-            case .retainedPage(let machine, let work, let path):
-                var values = payload(.retainedPage)
-                try values.encode(machine, forKey: .machineId)
-                try values.encode(work, forKey: .work)
-                try values.encode(path, forKey: .path)
-            case .page(let machine, let workspace, let path, let fragment):
-                var values = payload(.page)
-                try values.encode(machine, forKey: .machineId)
-                try values.encodeIfPresent(workspace, forKey: .workspace)
-                try values.encode(path, forKey: .path)
-                try values.encodeIfPresent(fragment, forKey: .fragment)
-            case .file(let machine, let workspace, let path, let line, let revision):
-                var values = payload(.file)
-                try values.encode(machine, forKey: .machineId)
-                try values.encode(workspace, forKey: .workspace)
-                try values.encode(path, forKey: .path)
-                try values.encodeIfPresent(line, forKey: .line)
-                try values.encodeIfPresent(revision, forKey: .revision)
-            }
-        }
+        private enum Field: String, CodingKey { case work, machineId, workspace, path, fragment, checkout, turn, line, revision }
 
         public init(from decoder: Decoder) throws {
             let fields = try decoder.container(keyedBy: Key.self)
@@ -145,10 +104,11 @@ public struct ViewAddress: Codable, Hashable, Sendable {
             case .landed: self = .landed(work: try payload.decode(WorkId.self, forKey: .work))
             case .workflow: self = .workflow(machineId: try payload.decodeIfPresent(String.self, forKey: .machineId))
             case .changes:
-                // Older visits recorded only a Machine. Resolve those like a fresh visit.
-                let workspace = try payload.decodeIfPresent(WorkspaceId.self, forKey: .workspace)
-                let checkout = try workspace.map {
-                    WorkspaceAddress(workspace: $0, machine: try payload.decode(String.self, forKey: .machineId))
+                let checkout: WorkspaceAddress?
+                if let id = try payload.decodeIfPresent(WorkspaceId.self, forKey: .workspace) {
+                    checkout = try WorkspaceAddress(workspace: id, machine: payload.decode(String.self, forKey: .machineId))
+                } else {
+                    checkout = try payload.decodeIfPresent(WorkspaceAddress.self, forKey: .checkout)
                 }
                 self = try .changes(checkout: checkout, turn: payload.decodeIfPresent(Turn.self, forKey: .turn))
             case .page:

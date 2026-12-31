@@ -291,8 +291,8 @@ before touching storage:
 | `work.link.{ls,add,rm,sync,resolve}` | Lists, attaches, removes, and syncs external tracker links on a `work_id`, or resolves a `loopflow://` address (`work.link.resolve`) through the same Rust resolver as `lf open --link --json` (including `?path=<file>&line=<n>`). Every [link target](../tests/fixtures/dto/work_links.json) field must be present, including nulls. `repo_id` and `task_id` each hold a `WorkId` or `null`. |
 | `work.proof` | Takes `{ work_id, machine }` and returns up to 64 recent verification receipts across up to 24 Sessions (at most 500 tool items or 16 transcript pages per Session), with `outcome` (`passed`, `failed`, `running`, or `unknown`), `stale_after_edits`, and `truncated`. |
 | `workspace.*` | `workspace.ls` lists Workspaces for `{ work_id, machine }`. `workspace.{commit,sync}` commit and sync branch changes. `workspace.shell.{start,attach,close}` manage shells by `(workspace_id, shell_id)`. |
-| `workspace.changes` | Lists changed files, commits, and scratch paths (`WorkspaceChangesSnapshot`, no Work identity) for `{ workspace_id, base, head, machine }` on any live Workspace, bound or unbound. Each file includes `old_path` and `lines` (or explicit `null`). `lf work diff <ID> --files --json` resolves the Work’s live Workspace and calls this operation. See [Reading Workspace diffs](#reading-workspace-diffs). |
-| `workspace.diff` | Returns a patch (`WorkspaceDiffSnapshot`, no Work identity) for `{ workspace_id, path, base, draft, head, machine }` on any live Workspace, bound or unbound. `head_commit` and `path` are required-nullable. `lf work diff <ID> [path] --json` resolves the Work’s live Workspace and calls this operation. See [Reading Workspace diffs](#reading-workspace-diffs). |
+| `workspace.changes` | Lists changed files, commits, and scratch paths for `{ workspace_id, base, head, machine }`. See [Reading Workspace diffs](#reading-workspace-diffs). |
+| `workspace.diff` | Returns a patch for `{ workspace_id, path, base, draft, head, machine }`. See [Reading Workspace diffs](#reading-workspace-diffs). |
 | `workspace.files.{ls,find,grep,symbols,watch}`, `workspace.file.{read,save}` | The hosting Machine resolves `workspace_id` to its live checkout, bound or unbound. Use `max_bytes` to cap reads and the returned `revision` to save edits. See [Saving Workspace files](#saving-workspace-files). |
 | `workspace.files.find` | Returns `WorkspaceFileInventory` (`{ paths, truncated }`). Search includes ignored files under `.lf/scratch/`. Use `work.review` for compiled pages and `workspace.files.watch` for change stamps in `scratch_files`. |
 | `workspace.files.watch` | Subscribes to file and scratch changes for `{ workspace_id, machine }`, returning `WorkspaceFilesRevision`. Keeps the subscription open across filesystem watch refusals and absent checkouts. See [Watching Workspace files](#watching-workspace-files). |
@@ -1050,8 +1050,10 @@ changes. To compare one turn’s snapshots, pass `before_oid` as `base` and
   the unsaved text to the base without touching the worktree or index.
 - The server rejects drafts over 1 MB. It returns the first 1 MB of longer
   patches with `truncated: true`.
-- `lf work diff <ID>` resolves the Work’s owning Machine and live Workspace via
-  `workspace.ls`, then calls `workspace.changes` or `workspace.diff`.
+
+`lf work diff <ID> [path] --json` resolves the Work’s live Workspace on its
+owning Machine with `workspace.ls`, then calls `workspace.diff`. With
+`--files`, it calls `workspace.changes` instead.
 
 ### Repositories and usage
 

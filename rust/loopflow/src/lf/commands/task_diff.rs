@@ -54,20 +54,11 @@ pub fn list(issue: &str, base: &str, head: Option<&str>, json: bool) -> Result<(
         println!("{} has no changes from its recorded base", issue);
     } else {
         for file in snapshot.files {
-            let mut states = Vec::new();
-            if file.committed {
-                states.push("committed");
-            }
-            if file.staged {
-                states.push("staged");
-            }
-            if file.unstaged {
-                states.push("unstaged");
-            }
-            if file.untracked {
-                states.push("untracked");
-            }
-            println!("{}\t{}", states.join(","), file.path);
+            println!(
+                "{}\t{}",
+                file.states().collect::<Vec<_>>().join(","),
+                file.path
+            );
         }
     }
     Ok(())

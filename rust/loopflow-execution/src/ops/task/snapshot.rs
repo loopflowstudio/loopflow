@@ -244,21 +244,17 @@ pub(super) async fn snapshot_here(
 }
 
 pub fn task_workspace_context(task: &Task) -> OpsResult<String> {
-    if !task.worktree.as_ref().is_some_and(|path| path.is_dir()) {
+    let Some(worktree) = task.worktree.as_deref().filter(|path| path.is_dir()) else {
         return Ok("This Task has no checkout here: none was made, or it was retired when the Task closed. Read its changes from its pull request and Git history.".into());
-    }
-    if !crate::git::commit_exists(task.worktree()?, &task.base_commit)? {
+    };
+    if !crate::git::commit_exists(worktree, &task.base_commit)? {
         return Ok(format!(
             "The recorded Task comparison base {} is unavailable in {}. The saved checkout and its edits remain the working copy. Inspect Git history and the actual files, recover the comparison base through managed sync, and do not treat the missing diff as an empty change.",
             task.base_commit,
-            task.worktree()?.display()
+            worktree.display()
         ));
     }
-    let comparison = CheckoutComparison {
-        worktree: task.worktree()?,
-        base_commit: &task.base_commit,
-        head_commit: None,
-    };
+    let comparison = CheckoutComparison::working_tree(worktree, &task.base_commit);
     let changes = comparison.changes()?;
     let diff = comparison.diff(None)?;
     // This inventory locates changes; it is not a content receipt. Avoid reading
@@ -267,16 +263,7 @@ pub fn task_workspace_context(task: &Task) -> OpsResult<String> {
         .files
         .iter()
         .map(|file| {
-            let states = [
-                (file.committed, "committed"),
-                (file.staged, "staged"),
-                (file.unstaged, "unstaged"),
-                (file.untracked, "untracked"),
-            ]
-            .into_iter()
-            .filter_map(|(present, state)| present.then_some(state))
-            .collect::<Vec<_>>()
-            .join(", ");
+            let states = file.states().collect::<Vec<_>>().join(", ");
             let path = serde_json::to_string(&file.path).expect("a file path is a JSON string");
             format!("{path}: {states}")
         })

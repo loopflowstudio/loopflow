@@ -58,7 +58,6 @@ pub struct TaskActionEvidence<'a> {
     /// The Task's Graph is parked at a breakpoint.
     pub breakpoint: Option<BreakpointActionEvidence<'a>>,
     pub open_children: u32,
-    pub completion_refusal: Option<&'a str>,
     pub run_refusal: Option<&'a str>,
     pub ci: Option<&'a CiObservation>,
     pub predecessor_phase: Option<PrPhase>,
@@ -113,7 +112,10 @@ pub fn derive_task_actions(evidence: &TaskActionEvidence) -> TaskActionModel {
         }
     }
     let model = match (finished, evidence.breakpoint) {
-        (Some(finished), _) => finished_action(finished, evidence),
+        (Some(finished), _) => action(
+            TaskAction::NoAction,
+            finished.reason(evidence.open_children),
+        ),
         (None, Some(breakpoint)) => action(
             if breakpoint.blocked {
                 TaskAction::NoAction
@@ -218,18 +220,6 @@ impl Finished {
     }
 }
 
-fn finished_action(finished: Finished, evidence: &TaskActionEvidence) -> TaskActionModel {
-    if evidence.open_children == 0 {
-        if let Some(refusal) = evidence.completion_refusal {
-            return action(TaskAction::NoAction, refusal);
-        }
-    }
-    action(
-        TaskAction::NoAction,
-        finished.reason(evidence.open_children),
-    )
-}
-
 fn apply_predecessor(model: TaskActionModel, predecessor: Option<PrPhase>) -> TaskActionModel {
     match predecessor {
         Some(PrPhase::Abandoned) => action(
@@ -292,7 +282,6 @@ mod tests {
             at_end: false,
             breakpoint: None,
             open_children: 0,
-            completion_refusal: None,
             run_refusal: None,
             ci,
             predecessor_phase: None,

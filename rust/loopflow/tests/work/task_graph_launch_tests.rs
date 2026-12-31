@@ -212,7 +212,10 @@ fn task_run_checks_admission_while_standalone_graphs_run_with_task_context() {
         assert!(error.contains("is at the end of graph proof"), "{error}");
         let output = run(&["task", "complete", "INF-123"]);
         let error = String::from_utf8_lossy(&output.stderr);
-        assert!(error.contains("pull request has not merged"), "{error}");
+        assert_eq!(
+            error.trim(),
+            "Error: No pull request has been published; publish and merge one, or abandon the Task"
+        );
         assert_eq!(support::recorded_graphs(home.path()).len(), 3);
         let status = run(&["work", "pane", "INF-123", "--json"]);
         assert!(
@@ -3288,9 +3291,9 @@ if (home / 'hold-turn').exists():
         serde_json::json!({"action": "continue", "label": "review"})
     );
     let completion = refusal(task.run(&["task", "run", "INF-123"]));
-    assert!(
-        completion.contains("pull request has not merged"),
-        "{completion}"
+    assert_eq!(
+        completion.trim(),
+        "Error: PR #42 has not merged; merge it or abandon the Task"
     );
     assert_eq!(task.graph()["position"], at("end"));
     assert!(sqlite.task_pause(id).unwrap().is_none());
@@ -3809,7 +3812,10 @@ fn end_is_retained_while_the_tasks_pr_blocks_completion() {
     task.publish(false);
     // Reaching end requests completion; the unmerged PR refuses it.
     let error = refusal(task.run(&["task", "run", "INF-123"]));
-    assert!(error.to_lowercase().contains("pull request"), "{error}");
+    assert_eq!(
+        error.trim(),
+        "Error: PR #42 has not merged; merge it or abandon the Task"
+    );
     assert_eq!(task.graph()["position"], at("end"));
     // Nothing runs while completion waits on the PR, so the Task reads idle.
     assert_eq!(task.state(), "idle");
@@ -3818,7 +3824,10 @@ fn end_is_retained_while_the_tasks_pr_blocks_completion() {
     let stop = String::from_utf8_lossy(&stop.stdout);
     assert!(stop.contains("INF-123: auto off"), "{stop}");
     let error = refusal(task.run(&["task", "complete", "INF-123"]));
-    assert!(error.to_lowercase().contains("pull request"), "{error}");
+    assert_eq!(
+        error.trim(),
+        "Error: PR #42 has not merged; merge it or abandon the Task"
+    );
     assert_eq!(task.graph()["position"], at("end"));
     // At end, a run points to `--from`.
     let error = refusal(task.run(&["task", "run", "INF-123"]));

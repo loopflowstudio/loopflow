@@ -435,8 +435,8 @@ actor WorkFixtureTransport: WorkTransport {
 
     private func recordTriage(_ action: String, _ work: WorkId, children: TaskChildChoice? = nil) async throws {
         try await triageWrite?(action, work)
-        if action == "complete", hasUnmergedPR(work), let parent = works[work] {
-            let sentence = "Task \(parent.displayName) cannot complete: its pull request has not merged; merge it or abandon the Task"
+        if action == "complete", hasUnmergedPR(work) {
+            let sentence = "PR #1979 has not merged; merge it or abandon the Task"
             throw ServerError(code: "conflict", failure: .sentence(sentence), data: .null)
         }
         triageWrites.append((action, work, children))

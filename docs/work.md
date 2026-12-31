@@ -563,13 +563,13 @@ with no PR whose Flow reached `end` stands the same way and reads
 `Finished · 1 child open`; once nothing under it is open it reads
 `Finished; complete the Task`.
 
-If the parent’s PR is still unmerged, `lf work complete` reports the blocker
-before asking about open children. It leaves the children in place and queues
-no completion.
+If the parent’s PR blocks completion—unpublished, not yet opened, open, or
+closed without merging—`lf work complete` reports that state before asking
+about open children. It leaves the children in place and queues no completion.
 
 ```text
 $ lf work complete LOO-12
-Error: Task LOO-12 cannot complete: its pull request has not merged; merge it or abandon the Task
+Error: PR #1979 has not merged; merge it or abandon the Task
 ```
 
 Once the parent’s PR has merged, or if it has no PR, bare `lf work complete`

@@ -383,6 +383,26 @@ struct WorkPaletteTests {
         #expect(observed == LoopflowPalette.light.definition.stage)
     }
 
+    @Test("The Notice panel fits short events and wraps long diagnostics within its window")
+    @MainActor
+    func noticeSize() {
+        func size(_ text: String, machine: String? = nil) -> NSSize {
+            let pill = NoticePill(notice: Notice(text, machine: machine), center: NoticeCenter(),
+                                  palette: .light, widthLimit: 520)
+            return NSHostingView(rootView: pill).intrinsicContentSize
+        }
+        let short = size("Saved")
+        let single = size("Save failed", machine: "locked")
+        let full = size("First line\nSecond line", machine: "one\ntwo\nthree")
+        let wrapped = size(String(repeating: "Cannot confirm. ", count: 20),
+                           machine: String(repeating: "database is locked ", count: 30))
+        #expect(short.width > 0 && short.width < 520)
+        #expect(single.height > short.height)
+        #expect(full.height > single.height)
+        #expect(wrapped.width <= 520)
+        #expect(wrapped.height == full.height)
+    }
+
     @Test("A notice in a separate host paints the presenting window’s palette")
     @MainActor
     func noticeGround() throws {

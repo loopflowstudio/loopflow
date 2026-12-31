@@ -78,7 +78,7 @@ pub(crate) fn admission_target(
     let task = match (saved, receipt.as_ref()) {
         (Some(task), _) => task,
         (None, Some(receipt)) if receipt.disposition == RecoveryDisposition::Inspect => {
-            return Err(Error::new(ErrorCode::OutcomeUnknown, &receipt.explanation).into());
+            return Err(Error::unconfirmed(&receipt.explanation).into());
         }
         (None, Some(_)) => {
             return Err(Error::conflict(format!(
@@ -94,7 +94,7 @@ pub(crate) fn admission_target(
     };
     let checkout = crate::repository::location::require_checkout(sqlite, &task.repository_id)
         .map_err(|error| match &receipt {
-            Some(receipt) => Error::new(ErrorCode::OutcomeUnknown, &receipt.explanation).into(),
+            Some(receipt) => Error::unconfirmed(&receipt.explanation).into(),
             None => error,
         })?;
     Ok((task, checkout, receipt))
@@ -153,7 +153,7 @@ pub(in crate::ops) async fn admit(
                 return Ok(admitted(task, receipt_ids(receipt)?, None, false));
             }
             RecoveryDisposition::Continue => {}
-            _ => return Err(Error::new(ErrorCode::OutcomeUnknown, &receipt.explanation).into()),
+            _ => return Err(Error::unconfirmed(&receipt.explanation).into()),
         }
     } else {
         // Report a primary Run even when its Work is paused or its Graph is gone.
@@ -308,8 +308,7 @@ fn recover(
         .as_ref()
         .filter(|(_, run)| run.id == original.carrier_id)
         .ok_or_else(|| {
-            Error::new(
-                ErrorCode::OutcomeUnknown,
+            Error::unconfirmed(
                 "The admitted carrier changed before registration could be confirmed",
             )
         })?;
@@ -336,10 +335,7 @@ fn recover(
 }
 
 fn replaced() -> Error {
-    Error::new(
-        ErrorCode::OutcomeUnknown,
-        "The admitted Workspace or Run was removed or replaced",
-    )
+    Error::unconfirmed("The admitted Workspace or Run was removed or replaced")
 }
 
 fn project(

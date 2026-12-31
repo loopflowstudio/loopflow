@@ -104,11 +104,8 @@ pub mod served {
             .map_err(refused)?
             .ok_or_else(|| unknown(id))?;
         receipt.terminal.ok_or_else(|| {
-            Error::new(
-                ErrorCode::OutcomeUnknown,
-                "Shell startup was not acknowledged; no replacement was started",
-            )
-            .with(json!({ "shell_id": id }))
+            Error::unconfirmed("Shell startup was not acknowledged; no replacement was started")
+                .with(json!({ "shell_id": id }))
         })
     }
 

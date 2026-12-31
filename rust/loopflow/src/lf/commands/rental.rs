@@ -529,20 +529,15 @@ fn hub_rental<T: serde::de::DeserializeOwned>(
     action: &str,
     operation: ServerOperation,
 ) -> anyhow::Result<T> {
-    use loopflow_execution::engine::{Error, ErrorCode};
-
     Connection::open()
         .context("ask this Machine's server to reach the hub")?
         .rental(operation)
         .map_err(|error| {
-            if Error::refused(&error, ErrorCode::Unavailable).code == ErrorCode::OutcomeUnknown {
-                Error::new(
-                    ErrorCode::OutcomeUnknown,
-                    format!(
-                        "{} may already {action}. Check lf machine ondemand ls before retrying",
-                        hub.name()
-                    ),
-                )
+            if Error::is_outcome_unknown(&error) {
+                Error::unconfirmed(format!(
+                    "{} may already {action}. Run lf machine ondemand ls to check",
+                    hub.name()
+                ))
                 .into()
             } else {
                 error.context(format!("{action} on {}", hub.name()))

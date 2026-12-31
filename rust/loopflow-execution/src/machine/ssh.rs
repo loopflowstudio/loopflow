@@ -283,9 +283,6 @@ impl Pipe {
         if !said.is_empty() {
             failure = failure.because(said);
         }
-        if code == ErrorCode::OutcomeUnknown {
-            failure = Error::outcome_unknown(&failure.into());
-        }
         failure
             .with(super::client::machine_error_data(&self.machine))
             .into()
@@ -402,25 +399,46 @@ pub fn run_ssh(dest: &str, forward_agent: bool, preamble: &str) -> anyhow::Resul
 mod tests {
     use super::{build_preamble, command_result, EXPECTED_MACHINE_ID_ENV, REPO_ID_ENV};
 
+    use loopflow_model::durable::{Machine, MachineId};
+    use std::process::{Command, Stdio};
+    use time::OffsetDateTime;
+
+    fn peer(label: Option<&str>) -> Machine {
+        Machine {
+            id: MachineId::new(),
+            route: "mini".into(),
+            label: label.map(str::to_owned),
+            created_at: OffsetDateTime::UNIX_EPOCH,
+            observed_at: OffsetDateTime::UNIX_EPOCH,
+        }
+    }
+
+    #[test]
+    fn lost_write_keeps_ssh_stderr_separate_from_guidance() {
+        use crate::engine::{Error, ErrorCode};
+
+        let mut pipe = super::Pipe {
+            machine: peer(Some("mini")),
+            child: Command::new("/usr/bin/true").spawn().unwrap(),
+            said: Some(std::thread::spawn(|| b"connection reset".to_vec())),
+        };
+        let error = pipe
+            .ended(ErrorCode::OutcomeUnknown, None)
+            .downcast::<Error>()
+            .unwrap();
+        assert_eq!(error.sentence.as_deref(), Some("mini closed the connection before answering. Inspect the affected work before retrying."));
+        assert_eq!(error.machine.as_deref(), Some("connection reset"));
+    }
+
     #[test]
     fn a_pipe_that_does_not_exit_only_names_configured_peers() {
-        use loopflow_model::durable::{Machine, MachineId};
-        use std::process::{Command, Stdio};
-        use time::OffsetDateTime;
-
         for (label, prefix) in [
             (None, "ssh did not exit: "),
             (Some("   "), "ssh did not exit: "),
             (Some("mini"), "ssh to mini did not exit: "),
         ] {
             let mut pipe = super::Pipe {
-                machine: Machine {
-                    id: MachineId::new(),
-                    route: "mini".into(),
-                    label: label.map(str::to_owned),
-                    created_at: OffsetDateTime::UNIX_EPOCH,
-                    observed_at: OffsetDateTime::UNIX_EPOCH,
-                },
+                machine: peer(label),
                 // Keep stdin open until Pipe drops the child.
                 child: Command::new("/bin/cat")
                     .stdin(Stdio::piped())
@@ -512,14 +530,7 @@ mod tests {
 
     #[test]
     fn pipe_command_finds_lf_without_invoking_npm() {
-        let now = time::OffsetDateTime::UNIX_EPOCH;
-        let machine = loopflow_model::durable::Machine {
-            id: loopflow_model::durable::MachineId::new(),
-            route: "mini".into(),
-            label: Some("mini".into()),
-            created_at: now,
-            observed_at: now,
-        };
+        let machine = peer(Some("mini"));
         let command = super::Pipe::command(&machine).unwrap();
         let script = command
             .get_args()

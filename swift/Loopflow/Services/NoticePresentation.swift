@@ -50,7 +50,6 @@ private struct NoticeWindowHost: NSViewRepresentable {
         func update(_ pill: NoticePill?, attached: Binding<Bool>) {
             self.pill = pill
             self.attached = attached
-            reportAttachment()
             position()
         }
 
@@ -72,7 +71,6 @@ private struct NoticeWindowHost: NSViewRepresentable {
                 }
                 center.addObserver(self, selector: #selector(detach), name: NSWindow.willCloseNotification, object: parent)
             }
-            reportAttachment()
             position()
         }
 
@@ -86,16 +84,20 @@ private struct NoticeWindowHost: NSViewRepresentable {
             position()
         }
 
+        // Keep the inline Notice until the parent can show a child window.
+        private var hasVisibleParent: Bool { parent?.isVisible == true }
+
         // Attachment can change during a SwiftUI layout pass.
         private func reportAttachment() {
-            guard attached?.wrappedValue != (parent != nil) else { return }
+            guard attached?.wrappedValue != hasVisibleParent else { return }
             Task { @MainActor [weak self] in
-                guard let self, let attached, attached.wrappedValue != (parent != nil) else { return }
-                attached.wrappedValue = parent != nil
+                guard let self, let attached, attached.wrappedValue != hasVisibleParent else { return }
+                attached.wrappedValue = hasVisibleParent
             }
         }
 
         @objc private func position() {
+            reportAttachment()
             guard let parent, parent.isVisible, !parent.isMiniaturized, parent.attachedSheet == nil,
                   var pill, bounds.width > Spacing.xl * 2, bounds.height > 0 else {
                 hide()

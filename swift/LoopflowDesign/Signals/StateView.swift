@@ -46,8 +46,7 @@ public struct StateView<Actions: View>: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if let machine {
-                    Text(verbatim: machine).font(Typography.mono)
-                        .foregroundStyle(palette.textSecondary)
+                    MachineDiagnostic(machine)
                         .textSelection(.enabled)
                         .frame(maxWidth: 400, alignment: .leading)
                         .fixedSize(horizontal: false, vertical: true)

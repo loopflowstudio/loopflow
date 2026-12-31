@@ -976,10 +976,11 @@ mod tests {
             );
         }
         expected["sentence"] = serde_json::Value::Null;
-        assert_eq!(
-            refusal(expected.clone()),
-            Error::machine(ErrorCode::OutcomeUnknown, "database is locked")
-        );
+        let decoded = refusal(expected.clone());
+        assert_eq!(decoded.code, ErrorCode::OutcomeUnknown);
+        assert_eq!(decoded.sentence, None);
+        assert_eq!(decoded.machine.as_deref(), Some("database is locked"));
+        assert_eq!(decoded.data, None);
         expected["machine"] = serde_json::Value::Null;
         assert_eq!(refusal(expected).code, ErrorCode::Unavailable);
     }

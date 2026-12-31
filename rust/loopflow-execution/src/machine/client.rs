@@ -1143,18 +1143,15 @@ fn unanswered(
     }
     let seconds = within.as_secs_f64().ceil();
     let message = match machine.configured_label() {
-        Some(name) => anyhow::anyhow!(
+        Some(name) => format!(
             "{name} did not answer within {seconds}s; check {}",
             status_command(name)
         ),
-        None => anyhow::anyhow!("Machine did not answer within {seconds}s"),
+        None => format!("Machine did not answer within {seconds}s"),
     };
-    match code {
-        ErrorCode::OutcomeUnknown => Error::outcome_unknown(&message),
-        code => Error::new(code, message.to_string()),
-    }
-    .with(machine_error_data(machine))
-    .into()
+    Error::new(code, message)
+        .with(machine_error_data(machine))
+        .into()
 }
 
 fn timed_out(error: &anyhow::Error) -> bool {

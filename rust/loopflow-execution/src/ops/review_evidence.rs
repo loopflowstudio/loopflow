@@ -8,6 +8,8 @@ use std::sync::LazyLock;
 use anyhow::{ensure, Result};
 use base64::prelude::*;
 use loopflow_model::id::WorkId;
+use loopflow_storage::sqlite::read_work_replies_at;
+use serde::Deserialize;
 
 use crate::git::scratch::{self, images::StampedImage};
 use crate::machine::files;
@@ -28,12 +30,20 @@ pub(super) fn work_dir(home: &Path, id: &str) -> Result<PathBuf> {
 }
 
 pub(super) fn retain_from_checkout(id: &WorkId, checkout: &Path) {
-    if let Err(error) = retain(&crate::store::lf_home_dir(), id.as_str(), checkout) {
+    let replies = read_work_replies_at(&crate::store::default_db_path(), id)
+        .inspect_err(|error| tracing::warn!(%id, %error, "could not read Review replies"))
+        .ok();
+    if let Err(error) = retain(
+        &crate::store::lf_home_dir(),
+        id.as_str(),
+        checkout,
+        replies.as_deref(),
+    ) {
         tracing::warn!(%id, %error, "could not retain Review pages");
     }
 }
 
-fn retain(home: &Path, id: &str, checkout: &Path) -> Result<()> {
+fn retain(home: &Path, id: &str, checkout: &Path, replies: Option<&[String]>) -> Result<()> {
     let pages = scratch::review_page_paths(checkout)?;
     if pages.is_empty() {
         return Ok(());
@@ -61,7 +71,7 @@ fn retain(home: &Path, id: &str, checkout: &Path) -> Result<()> {
             let other = total.saturating_sub(previous);
             let limit = scratch::PAGE_BYTES.min(WORK_BYTES.saturating_sub(other));
             let (mut html, modified) = scratch::read_review_page(&source, &path, limit)?;
-            retain_compiled_page(&source, id, &path, &mut html, limit);
+            retain_compiled_page(&source, id, &path, &mut html, limit, replies);
             files::publish_file(
                 &destination,
                 &path,
@@ -84,20 +94,140 @@ fn retain(home: &Path, id: &str, checkout: &Path) -> Result<()> {
 #[derive(serde::Deserialize)]
 struct Stamp {
     images: Option<Vec<serde_json::Value>>,
+    controls: Option<Vec<serde_json::Value>>,
+}
+
+#[derive(serde::Deserialize)]
+struct Control<'a> {
+    kind: &'a str,
+    id: &'a str,
+    reference: &'a str,
+    #[serde(borrow)]
+    options: Vec<ControlOption<'a>>,
+}
+
+#[derive(serde::Deserialize)]
+struct ControlOption<'a> {
+    value: &'a str,
+    reply: &'a str,
+}
+
+#[derive(Debug, serde::Serialize)]
+struct Answer<'a> {
+    kind: &'a str,
+    id: &'a str,
+    values: Vec<&'a str>,
+}
+
+fn recorded_answers<'a>(
+    controls: &'a [serde_json::Value],
+    replies: &'a [String],
+) -> Vec<Answer<'a>> {
+    // Replies carry the reference, not the control ID. A repeated label
+    // cannot tell us which of its controls was answered.
+    let mut counts = HashMap::new();
+    for reference in controls.iter().filter_map(|c| c.get("reference")?.as_str()) {
+        *counts.entry(reference).or_insert(0) += 1;
+    }
+    controls
+        .iter()
+        .filter_map(|entry| {
+            let control = Control::deserialize(entry).ok()?;
+            let reference = control.reference;
+            if reference.is_empty() || counts.get(reference) != Some(&1) {
+                return None;
+            }
+            let values = replies.iter().rev().find_map(|reply| {
+                reply.rmatch_indices(reference).find_map(|(offset, _)| {
+                    if offset > 0 && !reply[..offset].ends_with(char::is_whitespace) {
+                        return None;
+                    }
+                    control.answer(&reply[offset + reference.len()..])
+                })
+            })?;
+            Some(Answer {
+                kind: control.kind,
+                id: control.id,
+                values,
+            })
+        })
+        .collect()
+}
+
+impl<'a> Control<'a> {
+    fn answer(&self, mut text: &'a str) -> Option<Vec<&'a str>> {
+        match self.kind {
+            "question" => {
+                // A queue is one line, optionally followed by action receipts
+                // or a Task comment marker.
+                static END: LazyLock<regex::Regex> = LazyLock::new(|| {
+                    regex::Regex::new(r"[\r\n]| \([0-9]+\) `| \[already ran:| <!-- loopflow-")
+                        .expect("question reply boundaries")
+                });
+                let answer = END.split(text).next()?.trim();
+                return (!answer.is_empty()).then(|| vec![answer]);
+            }
+            "choice" | "multiselect" => {}
+            _ => return None,
+        }
+
+        // An option can itself contain ", ". Consume the longest whole
+        // reply and require a valid option after every list separator.
+        let mut values = Vec::new();
+        loop {
+            let option = self
+                .options
+                .iter()
+                .filter(|option| {
+                    !option.reply.is_empty()
+                        && text.strip_prefix(option.reply).is_some_and(|rest| {
+                            rest.is_empty()
+                                || rest.starts_with(", ")
+                                || rest.starts_with(char::is_whitespace)
+                        })
+                })
+                .max_by_key(|option| option.reply.len())?;
+            if !values.contains(&option.value) {
+                values.push(option.value);
+            }
+            let Some(rest) = text[option.reply.len()..].strip_prefix(", ") else {
+                break;
+            };
+            text = rest;
+        }
+        (self.kind == "multiselect" || values.len() == 1).then_some(values)
+    }
 }
 
 const TOO_LARGE: &str = "It was too large to keep with this page.";
 const MISSING: &str = "Its file was gone when this page was kept.";
 const CHANGED: &str = "Its file changed after this page was built.";
 
-fn retained_marker(unkept: &BTreeMap<&str, &str>, comma: &str) -> String {
-    let reasons = serde_json::to_string(unkept)
-        .expect("string keys and sentences serialize")
+fn retained_marker(
+    unkept: &BTreeMap<&str, &str>,
+    answers: Option<&[Answer<'_>]>,
+    comma: &str,
+) -> String {
+    #[derive(serde::Serialize)]
+    struct Retained<'a> {
+        unkept: &'a BTreeMap<&'a str, &'a str>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        answers: Option<&'a [Answer<'a>]>,
+    }
+    let record = serde_json::to_string(&Retained { unkept, answers })
+        .expect("Review evidence serializes")
         .replace('<', "\\u003c");
-    format!(r#""retained":{{"unkept":{reasons}}}{comma}"#)
+    format!(r#""retained":{record}{comma}"#)
 }
 
-fn retain_compiled_page(source: &File, id: &str, page: &Path, html: &mut String, limit: u64) {
+fn retain_compiled_page(
+    source: &File,
+    id: &str,
+    page: &Path,
+    html: &mut String,
+    limit: u64,
+    replies: Option<&[String]>,
+) {
     const START: &str = r#"<script type="application/json" id="lf-page">"#;
     let Some((body, tail)) = html.rsplit_once(START) else {
         return;
@@ -105,8 +235,8 @@ fn retain_compiled_page(source: &File, id: &str, page: &Path, html: &mut String,
     let Some((json, _)) = tail.split_once("</script>") else {
         return;
     };
-    let images = match serde_json::from_str::<Stamp>(json) {
-        Ok(stamp) => stamp.images.unwrap_or_default(),
+    let stamp = match serde_json::from_str::<Stamp>(json) {
+        Ok(stamp) => stamp,
         Err(error) => {
             tracing::warn!(%id, path = %page.display(), %error, "invalid Review page stamp");
             return;
@@ -123,6 +253,7 @@ fn retain_compiled_page(source: &File, id: &str, page: &Path, html: &mut String,
         ","
     };
 
+    let images = stamp.images.unwrap_or_default();
     // Count repeated uses once, then allocate the budget in stamp order.
     static ATTRS: LazyLock<regex::Regex> = LazyLock::new(|| {
         regex::Regex::new(r#" width="[0-9]+" height="[0-9]+" data-lf-src="[^"]*""#)
@@ -160,8 +291,15 @@ fn retain_compiled_page(source: &File, id: &str, page: &Path, html: &mut String,
         .iter()
         .map(|(image, _, _)| (image.src.as_str(), longest))
         .collect();
-    let reserve = retained_marker(&unkept, comma).len();
-    let mut size = html.len() + reserve;
+    let answers =
+        replies.map(|r| recorded_answers(stamp.controls.as_deref().unwrap_or_default(), r));
+    let mut answers = answers.as_deref();
+    let mut size = html.len() + retained_marker(&unkept, answers, comma).len();
+    if size > limit as usize && answers.is_some() {
+        tracing::warn!(%id, path = %page.display(), "no room for retained Review answers");
+        answers = None;
+        size = html.len() + retained_marker(&unkept, answers, comma).len();
+    }
     if size > limit as usize {
         tracing::warn!(%id, path = %page.display(), "no room for retained Review stamp");
         return;
@@ -192,7 +330,7 @@ fn retain_compiled_page(source: &File, id: &str, page: &Path, html: &mut String,
         }
     }
     output.push_str(&html[cursor..insert]);
-    output.push_str(&retained_marker(&unkept, comma));
+    output.push_str(&retained_marker(&unkept, answers, comma));
     output.push_str(&html[insert..]);
     *html = output;
 }
@@ -254,6 +392,102 @@ mod tests {
     }
 
     #[test]
+    fn matches_latest_whole_reply_and_keeps_original_button_values() {
+        let controls = ["choice", "multiselect"].map(|kind| {
+            serde_json::json!({
+                "kind": kind, "id": kind, "reference": format!("`qa.html` § QA: {kind}: "),
+                "options": [
+                    {"reply": "Yes", "value": "Yes"},
+                    {"reply": "Yes, later", "value": "Yes,  later"},
+                    {"reply": "No", "value": "No"}
+                ]
+            })
+        });
+        let replies = [
+            "`qa.html` § QA: choice: No".into(),
+            "Comment 123 by Reviewer:\n\n(1) `qa.html` § QA: choice: Yes (2) `qa.html` § QA: choice: Yes, later (3) `qa.html` § QA: multiselect: Yes, later, No, No".into(),
+            "`qa.html` § QA: choice: No, Yes".into(),
+            "`qa.html` § QA: multiselect: Yes, missing".into(),
+            "x`qa.html` § QA: choice: No".into(),
+            "`qa.html` § Old label: No".into(),
+        ];
+        let answers = recorded_answers(&controls, &replies);
+        assert_eq!(answers.len(), 2);
+        assert_eq!(answers[0].values, ["Yes,  later"]);
+        assert_eq!(answers[1].values, ["Yes,  later", "No"]);
+    }
+
+    #[test]
+    fn ambiguous_references_are_never_attributed_to_either_control() {
+        let first = serde_json::json!({
+            "kind": "choice", "id": "one", "reference": "Q: ",
+            "options": [{"reply": "Yes", "value": "Yes"}]
+        });
+        for kind in ["choice", "question"] {
+            let other = serde_json::json!({"kind":kind,"id":"two","reference":"Q: ","options":[]});
+            assert!(recorded_answers(&[first.clone(), other], &["Q: Yes".into()]).is_empty());
+        }
+    }
+
+    #[test]
+    fn question_ends_before_the_next_item_receipt_or_comment_metadata() {
+        let controls = [
+            serde_json::json!({"kind":"question","id":"q","reference":"`qa.html` § Reason: ","options":[]}),
+        ];
+        for end in [
+            " (2) `qa.html` § Next: No",
+            " [already ran: save]",
+            " <!-- loopflow-steer:123 -->",
+            "\nMore",
+            "\rMore",
+            "",
+        ] {
+            let reply = format!(
+                "Comment 123 by Reviewer:\n\n(1) `qa.html` § Reason: Keep (2) buttons{end}"
+            );
+            assert_eq!(
+                recorded_answers(&controls, &[reply])[0].values,
+                ["Keep (2) buttons"]
+            );
+        }
+    }
+
+    #[test]
+    fn answer_stamp_is_script_safe_and_optional_within_the_budget() {
+        let checkout = tempfile::tempdir().unwrap();
+        let source = File::open(checkout.path()).unwrap();
+        let input = r#"<script type="application/json" id="lf-page">{"controls":[
+            {}, ["question","invalid","Unknown: ",[]],
+            {"kind":"question","id":"why","reference":"Why: ","options":[]}
+        ]}</script>"#;
+        let keep = |reply: &str, limit| {
+            let mut html = input.to_owned();
+            retain_compiled_page(
+                &source,
+                "work",
+                Path::new("qa.html"),
+                &mut html,
+                limit,
+                Some(&[reply.into()]),
+            );
+            html
+        };
+        let reply = "Why: </script>";
+        let html = keep(reply, scratch::PAGE_BYTES);
+        assert_eq!(html.matches("</script>").count(), 1);
+        assert_eq!(
+            stamp(&html)["retained"]["answers"][0]["values"][0],
+            "</script>"
+        );
+        let short = keep(reply, html.len() as u64 - 1);
+        assert_eq!(stamp(&short)["retained"], serde_json::json!({"unkept":{}}));
+        assert_eq!(
+            keep("Accepted 1a and 2a", scratch::PAGE_BYTES),
+            short.replace(r#""unkept":{}"#, r#""unkept":{},"answers":[]"#)
+        );
+    }
+
+    #[test]
     fn compiled_pages_without_captures_still_become_records() {
         let checkout = tempfile::tempdir().unwrap();
         let source = File::open(checkout.path()).unwrap();
@@ -266,6 +500,7 @@ mod tests {
                 Path::new("qa.html"),
                 &mut html,
                 scratch::PAGE_BYTES,
+                None,
             );
             assert_eq!(stamp(&html)["retained"], serde_json::json!({"unkept": {}}));
             assert!(html.contains(fields));
@@ -287,9 +522,23 @@ mod tests {
         let reserve = r#""retained":{"unkept":{"a\u003c/script>\".png":"Its file changed after this page was built."}},"#.len();
         let limit = (input.len() + reserve) as u64;
         let mut html = input.clone();
-        retain_compiled_page(&source, "work", Path::new("qa.html"), &mut html, limit - 1);
+        retain_compiled_page(
+            &source,
+            "work",
+            Path::new("qa.html"),
+            &mut html,
+            limit - 1,
+            Some(&[]),
+        );
         assert_eq!(html, input);
-        retain_compiled_page(&source, "work", Path::new("qa.html"), &mut html, limit);
+        retain_compiled_page(
+            &source,
+            "work",
+            Path::new("qa.html"),
+            &mut html,
+            limit,
+            Some(&[]),
+        );
         assert!(html.len() as u64 <= limit);
         assert_eq!(html.matches("</script>").count(), 1);
         assert_eq!(
@@ -338,14 +587,14 @@ mod tests {
         let page = dir.join("qa.html");
         fs::write(&page, &html).unwrap();
         let modified = page.metadata().unwrap().modified().unwrap();
-        retain(home.path(), "work", checkout.path()).unwrap();
+        retain(home.path(), "work", checkout.path(), None).unwrap();
         let root = File::open(work_dir(home.path(), "work").unwrap()).unwrap();
         let read = || {
             scratch::read_review_page(&root, Path::new(".lf/scratch/qa.html"), scratch::PAGE_BYTES)
                 .unwrap()
         };
         let output = read();
-        retain(home.path(), "work", checkout.path()).unwrap();
+        retain(home.path(), "work", checkout.path(), None).unwrap();
         drop(checkout);
         assert_eq!(read(), output);
         let (html, kept_modified) = output;
@@ -396,6 +645,7 @@ mod tests {
             format!(r#"src="data:image/png;base64,{PNG}""#).len() - r#"data-lf-src="a.png""#.len();
         let reserve = retained_marker(
             &BTreeMap::from([("a.png", CHANGED), ("b.jpg", CHANGED)]),
+            None,
             ",",
         );
         let room = room + reserve.len();
@@ -409,7 +659,7 @@ mod tests {
             }
             let input = format!("{html}{}", " ".repeat(limit as usize - room - html.len()));
             fs::write(dir.join("qa.html"), &input).unwrap();
-            retain(home.path(), "work", checkout.path()).unwrap();
+            retain(home.path(), "work", checkout.path(), None).unwrap();
             let output = fs::read_to_string(retained.join("qa.html")).unwrap();
             assert_eq!(output.matches("data-lf-src=").count(), 2);
             assert_eq!(
@@ -438,7 +688,7 @@ mod tests {
             .unwrap()
             .set_len(scratch::PAGE_BYTES + 1)
             .unwrap();
-        let refresh = || retain(home.path(), "work-1", checkout.path()).unwrap();
+        let refresh = || retain(home.path(), "work-1", checkout.path(), None).unwrap();
         refresh();
         let root = work_dir(home.path(), "work-1").unwrap();
         let first = File::open(root.join(path)).unwrap();
@@ -474,10 +724,10 @@ mod tests {
         fill_work_budget(&retained, 0);
         fs::create_dir_all(&source).unwrap();
         fs::write(source.join("new.html"), "over budget").unwrap();
-        retain(home.path(), "work", checkout.path()).unwrap();
+        retain(home.path(), "work", checkout.path(), None).unwrap();
         assert!(!retained.join("new.html").exists());
         fs::write(source.join("0.html"), "replacement").unwrap();
-        retain(home.path(), "work", checkout.path()).unwrap();
+        retain(home.path(), "work", checkout.path(), None).unwrap();
         assert_eq!(
             fs::read_to_string(retained.join("new.html")).unwrap(),
             "over budget"

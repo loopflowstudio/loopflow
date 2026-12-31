@@ -738,13 +738,7 @@ pub(crate) fn resolved_with(
         outside: outside.clone(),
     };
     outside.shared(key, || {
-        let layers = file_layers(
-            repo_root,
-            repository,
-            wave,
-            &outside.home,
-            outside.remote.as_deref(),
-        )?;
+        let layers = FileLayers::for_checkout(repo_root, repository, wave, outside)?;
         layers.resolve(None, outside).map(Arc::new)
     })
 }
@@ -802,12 +796,43 @@ pub(crate) fn context_config_layers(
     .map(|layers| layers.declarations)
 }
 
-struct FileLayers {
-    declarations: Vec<ConfigDeclarations>,
-    ignored_private_file: Option<files::IgnoredPrivateFile>,
+pub(crate) struct FileLayers {
+    pub(crate) declarations: Vec<ConfigDeclarations>,
+    pub(crate) ignored_private_file: Option<files::IgnoredPrivateFile>,
 }
 
 impl FileLayers {
+    pub(crate) fn for_checkout(
+        checkout: Option<&Path>,
+        repository: Option<&Path>,
+        wave: Option<&str>,
+        outside: &settings::Outside,
+    ) -> Result<Self, LoadError> {
+        file_layers(
+            checkout,
+            repository,
+            wave,
+            &outside.home,
+            outside.remote.as_deref(),
+        )
+    }
+
+    pub(crate) fn for_work(
+        checkout: Option<&Path>,
+        repository: Option<&Path>,
+        work: &[WorkSettings],
+        outside: &settings::Outside,
+    ) -> Result<Self, LoadError> {
+        layers_for_work(
+            checkout,
+            repository,
+            None,
+            &outside.home,
+            outside.remote.as_deref(),
+            work.iter(),
+        )
+    }
+
     fn resolve(
         self,
         skill: Option<&crate::graph::Skill>,
@@ -866,15 +891,7 @@ pub fn resolved_with_work_settings(
     skill: Option<&crate::graph::Skill>,
 ) -> Result<settings::ResolvedSettings, LoadError> {
     let outside = settings::outside()?;
-    let layers = layers_for_work(
-        checkout,
-        repository,
-        None,
-        &outside.home,
-        outside.remote.as_deref(),
-        work.iter(),
-    )?;
-    layers.resolve(skill, &outside)
+    FileLayers::for_work(checkout, repository, work, &outside)?.resolve(skill, &outside)
 }
 
 struct LegacyWave {

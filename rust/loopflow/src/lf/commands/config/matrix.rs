@@ -1,20 +1,16 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io::{self, Write};
 use std::path::Path;
 
 use anyhow::{bail, Context, Result};
-use loopflow_execution::config::{
-    files::{Destination, IgnoredPrivateFile},
-    resolved, settings,
-};
+use loopflow_execution::config::files::{Destination, IgnoredPrivateFile};
 use loopflow_execution::engine::config::{self, SettingEdit};
 use loopflow_execution::journal;
 use loopflow_execution::ops::work::usage_report;
 use loopflow_execution::output::{format_cost, truncate};
 use loopflow_execution::repo::discover_repo_root;
-use loopflow_execution::skills::catalog::SkillCatalog;
 use loopflow_execution::work_context::WorkContextWalk;
-use loopflow_model::contract::{SkillUsage, UsageReport};
+use loopflow_model::contract::{SkillRoute, SkillUsage, UsageReport};
 use loopflow_model::id::WorkId;
 use serde::Serialize;
 use time::{Date, Duration, Month, OffsetDateTime};
@@ -138,9 +134,8 @@ impl Scope {
             Self::Repository => Destination::PersonalRepository {
                 repository: repo.expect("repository scope needs a checkout").to_owned(),
             },
-            Self::Work { id, .. } => Destination::PersonalWave {
-                repository: repo.expect("Work scope needs a checkout").to_owned(),
-                wave: id.to_string(),
+            Self::Work { id, .. } => Destination::Work {
+                work_id: id.clone(),
             },
         }
     }
@@ -168,59 +163,23 @@ impl Scope {
 }
 
 #[derive(Debug, Serialize)]
-struct Route {
-    agent: Option<String>,
-    source: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    error: Option<String>,
-}
-
-#[derive(Debug, Serialize)]
 struct Matrix {
     ignored_private_file: Option<IgnoredPrivateFile>,
     scope: String,
     window: &'static str,
-    routes: BTreeMap<String, Route>,
+    routes: BTreeMap<String, SkillRoute>,
     usage: UsageReport,
 }
 
 impl Matrix {
     fn read(repo: Option<&Path>, scope: &Scope, window: Window) -> Result<Self> {
-        let (checkout, work) = match scope {
-            Scope::Global => (None, None),
-            Scope::Repository => (repo, None),
-            Scope::Work { id, .. } => (repo, Some(id.as_str())),
-        };
-        let catalog = SkillCatalog::discover(checkout)?;
-        let general = resolved(checkout, work)?;
-        let mut routes = BTreeMap::new();
-        for skill in catalog.entries() {
-            let route = match catalog
-                .load_source(skill)
-                .and_then(|skill| settings::resolve(&general.config, Some(&skill)))
-            {
-                Ok(resolved) => {
-                    let source = resolved
-                        .settings
-                        .get("agent")
-                        .and_then(|agent| agent.selected());
-                    Route {
-                        agent: resolved.config.agent().ok().map(str::to_owned),
-                        source: source.map(super::source),
-                        error: None,
-                    }
-                }
-                Err(error) => Route {
-                    agent: None,
-                    source: None,
-                    error: Some(error.to_string()),
-                },
-            };
-            routes.insert(skill.name.clone(), route);
-        }
+        let config::Routes {
+            routes,
+            ignored_private_file,
+        } = config::routes(&scope.destination(repo))?;
         let (from, before) = window.days(OffsetDateTime::now_utc().date());
         Ok(Self {
-            ignored_private_file: general.ignored_private_file.clone(),
+            ignored_private_file,
             scope: scope.label(repo),
             window: window.name(),
             routes,
@@ -287,7 +246,12 @@ impl Matrix {
     }
 
     fn table(&self) -> String {
-        let rows: Vec<_> = self.rows().iter().map(|row| row.cells(false)).collect();
+        let mut labels = HashMap::new();
+        let rows: Vec<_> = self
+            .rows()
+            .iter()
+            .map(|row| row.cells(None, &mut labels))
+            .collect();
         let widths = std::array::from_fn(|index| {
             rows.iter()
                 .map(|row| row[index].chars().count())
@@ -343,27 +307,45 @@ pub(super) fn safe(value: &str) -> String {
 
 struct Row<'a> {
     skill: &'a str,
-    route: Option<&'a Route>,
+    route: Option<&'a SkillRoute>,
     usage: Option<&'a SkillUsage>,
 }
 
 impl Row<'_> {
-    fn cells(&self, compact: bool) -> [String; 8] {
-        let agent = match self.route {
-            None => "Not in catalog",
-            Some(route) => route.agent.as_deref().unwrap_or(if route.error.is_some() {
-                "Invalid skill"
-            } else {
-                "Not selected"
-            }),
+    fn cells(
+        &self,
+        agent_width: Option<usize>,
+        labels: &mut HashMap<WorkId, String>,
+    ) -> [String; 8] {
+        let (agent, source) = match self.route {
+            None => ("Not in catalog".into(), missing()),
+            Some(SkillRoute::Invalid { .. }) => ("Invalid skill".into(), missing()),
+            Some(SkillRoute::Resolved {
+                agent_order,
+                source,
+            }) => {
+                let mut first = safe(&agent_order.order[0]);
+                if agent_order.pinned {
+                    let suffix = " (pinned)";
+                    if let Some(width) = agent_width {
+                        first = truncate(&first, width - suffix.len());
+                    }
+                    first.push_str(suffix);
+                }
+                (
+                    first,
+                    source
+                        .as_ref()
+                        .map_or_else(missing, |source| super::layer_label(source, false, labels)),
+                )
+            }
+            Some(_) => ("Not selected".into(), missing()),
         };
-        let count = |n: Option<u64>| n.map_or_else(missing, |n| count(n, compact));
+        let count = |n: Option<u64>| n.map_or_else(missing, |n| count(n, agent_width.is_some()));
         [
             safe(self.skill),
-            safe(agent),
-            self.route
-                .and_then(|r| r.source.as_deref())
-                .map_or_else(missing, safe),
+            agent,
+            safe(&source),
             count(self.usage.map(|u| u.turns)),
             count(self.usage.and_then(|u| {
                 [u.usage.input_tokens, u.usage.output_tokens]
@@ -390,7 +372,19 @@ const HEADERS: [&str; 8] = [
     "Share",
     "Fallbacks",
 ];
-const SCREEN_WIDTHS: [usize; 8] = [13, 12, 12, 5, 6, 8, 6, 9];
+fn screen_widths(width: usize) -> [usize; 8] {
+    let extra = width.saturating_sub(80);
+    [
+        13,
+        16 + extra.min(8),
+        8 + extra.saturating_sub(8).min(18),
+        5,
+        6,
+        8,
+        6,
+        9,
+    ]
+}
 
 fn columns(cells: [&str; 8], widths: &[usize; 8]) -> String {
     cells
@@ -464,10 +458,12 @@ fn interactive_matrix(
     let mut first = 0usize;
     let mut message = String::new();
     let mut edited = false;
+    let mut labels = HashMap::new();
     let result =
         (|| {
             loop {
                 let rows = report.rows();
+                let widths = screen_widths(tty.width());
                 let mut lines = report
                     .summary()
                     .lines()
@@ -479,15 +475,17 @@ fn interactive_matrix(
                     .min(selected)
                     .max((selected + 1).saturating_sub(visible));
                 lines.push(String::new());
-                lines.push(format!("  {}", columns(HEADERS, &SCREEN_WIDTHS)));
+                lines.push(format!("  {}", columns(HEADERS, &widths)));
                 lines.extend(rows.iter().enumerate().skip(first).take(visible).map(
                     |(index, row)| {
                         let marker = if index == selected { "> " } else { "  " };
                         format!(
                             "{marker}{}",
                             columns(
-                                row.cells(true).each_ref().map(String::as_str),
-                                &SCREEN_WIDTHS
+                                row.cells(Some(widths[1]), &mut labels)
+                                    .each_ref()
+                                    .map(String::as_str),
+                                &widths
                             )
                         )
                     },
@@ -552,13 +550,21 @@ fn interactive_matrix(
                         };
                         let setting = format!("skill.{}.agent", row.skill);
                         if key == Key::Byte(b'x') {
-                            let details = if let Some(error) = &route.error {
+                            let details = if let SkillRoute::Invalid { error } = route {
                                 error.clone()
                             } else {
-                                match config::explain(&scope.destination(repo), &setting) {
-                                    Ok(explained) => super::render_explanation(&explained),
-                                    Err(error) => format!("{error:#}"),
-                                }
+                                let order = match route {
+                                    SkillRoute::Resolved { agent_order, .. } => {
+                                        super::format_agent_order(agent_order)
+                                    }
+                                    _ => "Not selected".into(),
+                                };
+                                let trace =
+                                    match config::explain(&scope.destination(repo), &setting) {
+                                        Ok(explained) => super::render_explanation(&explained),
+                                        Err(error) => format!("{error:#}"),
+                                    };
+                                format!("{order}\n{trace}")
                             };
                             tty.detail(
                                 &format!("Route for {}", safe(row.skill)),

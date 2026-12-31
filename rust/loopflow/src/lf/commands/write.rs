@@ -849,6 +849,16 @@ writes! {
         value: declared,
     } => loopflow_execution::engine::config::set(destination, key, declared)?,
 
+    /// Save a Skill preference and remove its pin at this destination. Null clears both.
+    #[serde(rename = "config.prefer")]
+    ConfigPrefer {
+        destination: loopflow_execution::config::files::Destination,
+        skill: String,
+        #[serde(deserialize_with = "Option::deserialize")]
+        agent: Option<String>,
+    } => loopflow_execution::engine::config::Declaration;
+    { destination, skill, agent } => loopflow_execution::engine::config::prefer(destination, skill, agent.as_deref())?,
+
     /// `lf config unset <key> <destination flags> --json`: remove that
     /// declaration so other sources choose.
     #[serde(rename = "config.unset")]
@@ -945,6 +955,7 @@ macro_rules! directory_of {
             | Write::SessionStatus { .. }
             | Write::RepositoriesSet { .. }
             | Write::ConfigSet { .. }
+            | Write::ConfigPrefer { .. }
             | Write::ConfigPromote { .. }
             | Write::ConfigPreview { .. }
             | Write::ConfigEdit { .. }

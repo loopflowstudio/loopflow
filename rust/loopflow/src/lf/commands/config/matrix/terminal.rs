@@ -77,6 +77,10 @@ impl Terminal {
         Ok(terminal)
     }
 
+    pub fn width(&self) -> usize {
+        size().0
+    }
+
     pub fn height(&self) -> usize {
         size().1
     }
@@ -157,6 +161,21 @@ impl Terminal {
     }
 
     pub fn detail(&mut self, title: &str, lines: Vec<String>) -> io::Result<()> {
+        let width = self.width().max(1);
+        let mut wrapped = Vec::new();
+        for line in lines {
+            let mut remaining = line.as_str();
+            while let Some((end, _)) = remaining.char_indices().nth(width) {
+                let split = remaining[..end]
+                    .rfind(' ')
+                    .filter(|i| *i > 0)
+                    .unwrap_or(end);
+                wrapped.push(remaining[..split].to_owned());
+                remaining = remaining[split..].trim_start();
+            }
+            wrapped.push(remaining.to_owned());
+        }
+        let lines = wrapped;
         let mut offset = 0usize;
         loop {
             let visible = self.height().saturating_sub(3).max(1);

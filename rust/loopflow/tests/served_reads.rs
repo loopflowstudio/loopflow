@@ -2702,6 +2702,118 @@ fn definitions_memory_budget_and_work_settings_are_served_by_id() {
 }
 
 #[test]
+fn config_routes_match_the_matrix_after_replacing_and_clearing_a_work_pin() {
+    use loopflow::lf::commands::{read::Read, write::Write};
+    use loopflow::server::wire::Operation;
+    use loopflow_execution::config::files::Destination;
+    use loopflow_execution::machine::client::Connection;
+    use loopflow_model::id::WorkId;
+    use serde_json::json;
+
+    let home = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
+    let _env = EnvGuard::with_home(&[], Some(home.path()));
+    std::env::set_var("LF_HOME", home.path());
+    let repo = TestRepo::new();
+    repo.create_file(
+        ".lf/config.yaml",
+        "agents: [claude]\nclaude: {model: fable}\n",
+    );
+    repo.create_file(
+        ".lf/skills/broken.md",
+        "---\nextends: absent-skill\n---\nBody.\n",
+    );
+    repo.stage_all();
+    repo.commit("Routing fixture");
+    let _server = Server::start(repo.path(), home.path());
+    let cli = |args: &[&str]| -> Value {
+        serde_json::from_str(&read(repo.path(), home.path(), args, None)).unwrap()
+    };
+    let task = cli(&["work", "create", "Tune routes", "--json"]);
+    let id = task["task"]["id"].as_str().unwrap();
+    let destination = Destination::Work {
+        work_id: WorkId::parse(id).unwrap(),
+    };
+    let routes = || {
+        server_read(Read::ConfigRoutes {
+            destination: destination.clone(),
+        })
+    };
+    let prefer = |agent: Option<&str>| Write::ConfigPrefer {
+        destination: destination.clone(),
+        skill: "implement".into(),
+        agent: agent.map(str::to_owned),
+    };
+    let get = |key: &str| cli(&["config", "get", key, "--work", id, "--json"])["value"].clone();
+    let pin = "skill.implement.agent";
+    let preference = "skill.implement.default_agent";
+    let set_pin = || {
+        server_write(Write::ConfigSet {
+            destination: destination.clone(),
+            key: pin.into(),
+            value: "pi".into(),
+        })
+    };
+    set_pin();
+    let mut connection = Connection::open().unwrap();
+    let refused = connection
+        .request(Operation::Write(prefer(Some("unknown"))))
+        .unwrap_err();
+    assert!(
+        refused.to_string().contains("unsupported agent harness"),
+        "{refused}"
+    );
+    let initial = routes();
+    assert_eq!(
+        initial["implement"],
+        json!({
+            "kind": "resolved",
+            "agent_order": {"order":["pi"], "pinned":true},
+            "source":{"kind":"work_setting", "work_id":id}
+        })
+    );
+    assert_eq!(initial["broken"]["kind"], "invalid");
+    assert!(initial["broken"]["error"]
+        .as_str()
+        .unwrap()
+        .contains("absent-skill"));
+
+    assert_eq!(server_write(prefer(Some("codex")))["value"], "codex");
+    assert_eq!(get(pin), Value::Null);
+    assert_eq!(get(preference), "codex");
+    let updated = routes();
+    assert_eq!(
+        updated["implement"],
+        json!({
+            "kind": "resolved",
+            "agent_order": {"order":["codex","claude:fable","claude:opus","claude:sonnet","claude:haiku"], "pinned":false},
+            "source":{"kind":"work_setting", "work_id":id}
+        })
+    );
+    assert_eq!(updated, cli(&["config", "--work", id, "--json"])["routes"]);
+    set_pin();
+    assert_eq!(server_write(prefer(None))["value"], Value::Null);
+    assert_eq!(get(pin), Value::Null);
+    assert_eq!(get(preference), Value::Null);
+    assert_eq!(routes()["implement"]["source"]["kind"], "repo_file");
+
+    let personal = server_read(Read::ConfigRoutes {
+        destination: Destination::Work {
+            work_id: WorkId::personal_root(),
+        },
+    });
+    assert_eq!(personal["implement"], json!({"kind":"unselected"}));
+    assert!(personal.get("broken").is_none());
+    let missing = connection
+        .request(Operation::Read(Read::ConfigRoutes {
+            destination: Destination::Work {
+                work_id: WorkId::parse("task_00000000000040008000000000000015").unwrap(),
+            },
+        }))
+        .unwrap_err();
+    assert!(missing.to_string().contains("not registered"), "{missing}");
+}
+
+#[test]
 fn configuration_edits_use_the_server_without_work_processes() {
     use loopflow::lf::commands::read::Read;
     use loopflow::lf::commands::write::Write;
@@ -3558,6 +3670,7 @@ fn server_operations_match_their_lf_commands() {
         | Read::ConfigCatalog {}
         | Read::ConfigGet { .. }
         | Read::ConfigExplain { .. }
+        | Read::ConfigRoutes { .. }
         | Read::ConfigShow { .. }
         | Read::SkillShow { .. }
         | Read::FlowList { .. }
@@ -3837,6 +3950,7 @@ fn server_operations_match_their_lf_commands() {
         | Write::SkillRun { .. }// configuration_edits_use_the_server_without_work_processes covers settings.
         | Write::RepositoriesSet { .. }
         | Write::ConfigSet { .. }
+        | Write::ConfigPrefer { .. }
         | Write::ConfigPromote { .. }
         | Write::ConfigPreview { .. }
         | Write::ConfigEdit { .. }
@@ -4450,6 +4564,7 @@ fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
             unreachable!("repository membership is exercised over the wire")
         }
         Write::ConfigSet { .. }
+        | Write::ConfigPrefer { .. }
         | Write::ConfigPromote { .. }
         | Write::ConfigPreview { .. }
         | Write::ConfigEdit { .. }

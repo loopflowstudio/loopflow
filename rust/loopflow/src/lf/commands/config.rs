@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::path::Path;
 
 use serde_json::Value;
@@ -6,7 +7,8 @@ use loopflow_execution::config::catalog::{definition, Category};
 use loopflow_execution::config::settings::{SettingCandidate, SettingTarget};
 use loopflow_execution::config::ConfigSource;
 use loopflow_execution::output::{column_width, truncate, Colors};
-use loopflow_model::contract::AgentOrder;
+use loopflow_model::contract::{AgentOrder, ConfigLayerSource};
+use loopflow_model::id::WorkId;
 
 use super::setting::{self, DestinationArgs};
 use crate::lf::{Cli, ConfigCommand};
@@ -102,8 +104,34 @@ fn notice(file: &loopflow_execution::config::files::IgnoredPrivateFile) -> Strin
     format!("Notice: {}", matrix::safe(&file.message))
 }
 
+fn layer_label(
+    source: &ConfigLayerSource,
+    host_local: bool,
+    labels: &mut HashMap<WorkId, String>,
+) -> String {
+    let mut label = |id: &WorkId| {
+        labels
+            .entry(id.clone())
+            .or_insert_with(|| config::work_label(id))
+            .clone()
+    };
+    match source {
+        ConfigLayerSource::Invocation => "Invocation".into(),
+        ConfigLayerSource::WorkSetting { work_id } => label(work_id),
+        ConfigLayerSource::LocalWorkSetting { work_id } => {
+            format!("{} (local)", label(work_id))
+        }
+        ConfigLayerSource::RepoFile { .. } => ".lf/config.yaml".into(),
+        ConfigLayerSource::PersonalRoot if host_local => "~/.lf/config.yaml".into(),
+        ConfigLayerSource::PersonalRoot => "My Work".into(),
+        ConfigLayerSource::Builtin => "Built-in".into(),
+        _ => "—".into(),
+    }
+}
+
 fn render_explanation(explained: &loopflow_model::contract::ConfigExplain) -> String {
-    use loopflow_model::contract::{ConfigLayerSource, ConfigValue};
+    use loopflow_model::contract::ConfigValue;
+    let mut labels = HashMap::new();
     let effective = explained
         .value
         .as_ref()
@@ -116,18 +144,7 @@ fn render_explanation(explained: &loopflow_model::contract::ConfigExplain) -> St
             definition.portability == loopflow_execution::config::catalog::Portability::HostLocal
         });
     for layer in &explained.layers {
-        let source = match &layer.source {
-            ConfigLayerSource::Invocation => "Invocation".into(),
-            ConfigLayerSource::WorkSetting { work_id } => config::work_label(work_id),
-            ConfigLayerSource::LocalWorkSetting { work_id } => {
-                format!("{} (local)", config::work_label(work_id))
-            }
-            ConfigLayerSource::RepoFile { .. } => ".lf/config.yaml".into(),
-            ConfigLayerSource::PersonalRoot if host_local => "~/.lf/config.yaml".into(),
-            ConfigLayerSource::PersonalRoot => "My Work".into(),
-            ConfigLayerSource::Builtin => "Built-in".into(),
-            _ => continue,
-        };
+        let source = layer_label(&layer.source, host_local, &mut labels);
         let value = match &layer.value {
             ConfigValue::Inherited => "inherited".into(),
             ConfigValue::Cleared => "cleared · inherits below".into(),

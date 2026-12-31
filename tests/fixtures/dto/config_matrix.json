@@ -4,8 +4,9 @@
   "window": "30d",
   "routes": {
     "aaa-matrix": {
-      "agent": "codex",
-      "source": "Shared project"
+      "kind": "resolved",
+      "agent_order": { "order": ["codex"], "pinned": false },
+      "source": { "kind": "repo_file", "work_id": "repo_00000000000040008000000000000001" }
     }
   },
   "usage": {

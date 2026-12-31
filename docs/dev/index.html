@@ -123,6 +123,11 @@ body {
     min-height: 100vh;
 }
 
+button {
+    font: inherit;
+    color: inherit;
+}
+
 h1, h2, h3 {
     color: var(--accent-ink);
 }
@@ -190,11 +195,10 @@ h1, h2, h3 {
     margin: 0 auto var(--space-20);
     line-height: 1.5;
 }
-/* One focus ring; it also clears Pico's blue box-shadow ring. */
+
 :is(a, button, summary, pre, [tabindex]):focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
-    box-shadow: none;
 }
 
 .install-code-wrapper {
@@ -218,9 +222,11 @@ h1, h2, h3 {
     text-align: left;
 }
 .install-code code {
+    font-family: inherit;
     color: var(--text);
 }
 .copy-btn {
+    font-size: var(--t-small);
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: var(--radius-md);
@@ -266,6 +272,7 @@ h1, h2, h3 {
     font-family: var(--font-serif);
     font-size: var(--t-head);
     font-weight: 400;
+    line-height: 1.15;
     margin-bottom: var(--space-8);
 }
 .install-option {
@@ -444,11 +451,6 @@ h1, h2, h3 {
 /* ---- Content column -------------------------------------- */
 .docs-content {
     min-width: 0;
-    margin: 0;
-    padding: 0;
-    border: 0;
-    background: transparent;
-    box-shadow: none;
 }
 .docs-breadcrumb,
 .docs-outline,
@@ -495,10 +497,9 @@ h1, h2, h3 {
 }
 
 .docs-page-header {
-    margin: 0 0 var(--space-48);
-    padding: 0 0 var(--space-32);
+    margin-bottom: var(--space-48);
+    padding-bottom: var(--space-32);
     border-bottom: 1px solid var(--border-strong);
-    background: transparent;
 }
 .docs-page-utility {
     display: flex;
@@ -547,12 +548,16 @@ h1, h2, h3 {
 }
 
 /* Section headings — technical subheads + the authority tick */
+.docs-content h2,
+.docs-content h3,
+.docs-content h4 {
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-weight: 600;
+}
 .docs-content h2 {
     position: relative;
-    font-family: var(--font-sans);
     font-size: var(--t-head);
-    font-weight: 600;
-    color: var(--text);
     margin: var(--space-64) 0 var(--space-20);
     padding-top: var(--space-24);
     border-top: 1px solid var(--border);
@@ -572,13 +577,15 @@ h1, h2, h3 {
     margin-top: var(--space-8);
 }
 .docs-content h3 {
-    color: var(--text);
-    font-family: var(--font-sans);
     font-size: var(--t-lede);
-    font-weight: 600;
     letter-spacing: -0.005em;
     margin: var(--space-32) 0 var(--space-12);
     line-height: 1.35;
+}
+.docs-content h4 {
+    font-size: var(--t-text);
+    margin: var(--space-24) 0 var(--space-8);
+    line-height: 1.4;
 }
 .anchor-link {
     opacity: 0;
@@ -590,6 +597,7 @@ h1, h2, h3 {
 }
 h2:hover .anchor-link,
 h3:hover .anchor-link,
+h4:hover .anchor-link,
 .anchor-link:focus {
     opacity: 0.6;
 }
@@ -623,14 +631,17 @@ h3:hover .anchor-link,
 
 /* Inline identifiers — the typed-value token */
 .docs-content code {
+    display: inline-block;
+    max-width: 100%;
+    overflow-wrap: anywhere;
     font-family: var(--font-mono);
     font-size: var(--t-small);
+    line-height: normal;
     color: var(--text);
     background: var(--surface-muted);
     padding: 1.5px var(--space-8);
     border-radius: var(--radius-sm);
     border: 1px solid var(--border);
-    white-space: nowrap;
 }
 .docs-content td code,
 .docs-content a code {
@@ -650,6 +661,7 @@ h3:hover .anchor-link,
     -webkit-overflow-scrolling: touch;
 }
 .docs-content pre code {
+    display: block;
     background: none;
     border: none;
     padding: 0;
@@ -934,29 +946,17 @@ h3:hover .anchor-link,
         font-weight: 600;
         list-style: none;
     }
-    /* Outranks Pico's accordion colors: closed, focused and open. */
-    .docs-nav .docs-nav-disclosure > summary:not([role]),
-    .docs-nav .docs-nav-disclosure[open] > summary:not([role]):not(:focus) {
-        color: var(--text);
-    }
     .docs-nav-disclosure > summary::-webkit-details-marker {
         display: none;
     }
     .docs-nav-disclosure > summary::after {
         content: "+";
-        float: none;
-        width: auto;
-        height: auto;
-        margin: 0;
-        background: none;
-        transform: none;
         color: var(--text-secondary);
         font-size: var(--t-lede);
         font-weight: 400;
     }
     .docs-nav-disclosure[open] > summary::after {
         content: "−";
-        transform: none;
     }
     .docs-nav-disclosure > summary span:last-child {
         color: var(--text-secondary);
@@ -1032,18 +1032,17 @@ h3:hover .anchor-link,
 .site-header, .site-footer, .home-page > main { max-width: 1240px; margin: 0 auto; padding: 0 var(--space-48); }
 .site-header, .site-footer { line-height: normal; }
 .site-header a, .site-footer a { color: inherit; text-decoration: none; }
-.site-header a:focus-visible, .site-footer a:focus-visible, .site-header nav details summary:focus-visible:not([role]) { outline: 3px solid var(--accent); outline-offset: 5px; }
+.site-header a:focus-visible, .site-footer a:focus-visible, .site-header nav summary:focus-visible { outline: 3px solid var(--accent); outline-offset: 5px; }
 .site-header header { height: 90px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--border); }
 .site-header .brand { font-size: var(--t-lede); font-weight: 700; display: flex; align-items: center; gap: var(--space-12); }
 .site-header .brand img { width: 29px; }
 .site-header nav { display: flex; gap: var(--space-24); align-items: center; font-size: var(--t-small); }
 .site-header nav a { display: inline-flex; align-items: center; min-height: 32px; }
 .site-header nav a[aria-current] { color: var(--accent-ink); }
-/* Pico, which fast_app loads first, styles details and summary; these undo it. */
-.site-header nav details { position: relative; margin: 0; padding: 0; border: 0; }
-.site-header nav summary, .site-header nav details[open] > summary { list-style: none; cursor: pointer; display: inline-flex; align-items: center; min-height: 32px; margin: 0; color: inherit; line-height: inherit; }
+.site-header nav details { position: relative; }
+.site-header nav summary { list-style: none; cursor: pointer; display: inline-flex; align-items: center; min-height: 32px; }
 .site-header nav summary::-webkit-details-marker { display: none; }
-.site-header nav summary::after { content: "▾"; float: none; width: auto; height: auto; margin-inline-start: var(--space-8); background: none; transform: none; font-size: var(--t-meta); color: var(--text-secondary); }
+.site-header nav summary::after { content: "▾"; margin-inline-start: var(--space-8); font-size: var(--t-meta); color: var(--text-secondary); }
 .site-header nav .menu { position: absolute; right: 0; top: 100%; z-index: 10; min-width: 190px; display: flex; flex-direction: column; padding: var(--space-8) var(--space-16); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); box-shadow: var(--shadow-menu); }
 .site-header nav .menu a { min-height: 40px; }
 .site-header nav .button { min-height: 44px; padding: var(--space-12) var(--space-16); }
@@ -1070,12 +1069,11 @@ h3:hover .anchor-link,
 /* Homepage — prototype 05. Scoped to leave docs and download layouts independent. */
 body:has(.home-page), html:has(.home-page) { overflow-x: visible; }
 .home-page { line-height: normal; }
-.home-page section { margin: 0; scroll-margin-top: var(--space-24); }
-.home-page article { margin: 0; background: none; border-radius: 0; box-shadow: none; }
-.home-page code { padding: 0; background: none; color: inherit; font-family: var(--font-mono); font-size: inherit; border-radius: 0; }
+.home-page section { scroll-margin-top: var(--space-24); }
+.home-page code { font-family: var(--font-mono); font-size: inherit; }
 .home-page a { color: inherit; text-decoration: none; }
 .home-page a:focus-visible, .home-page pre:focus-visible { outline: 3px solid var(--accent); outline-offset: 5px; }
-.home-page p { color: inherit; margin: 0 0 1em; line-height: 1.65; }
+.home-page p { margin: 0 0 1em; line-height: 1.65; }
 .home-page h1, .home-page h2 { margin-top: 0; font-family: var(--font-serif); font-weight: 400; }
 .home-page h1 { font-size: var(--t-display); line-height: 1.08; text-wrap: balance; }
 .home-page h2 { font-size: var(--t-title); line-height: 1.14; text-wrap: balance; }
@@ -1090,7 +1088,7 @@ body:has(.home-page), html:has(.home-page) { overflow-x: visible; }
 .home-page .more a { text-decoration: underline; text-underline-offset: 4px; }
 .home-page .install-row { display: flex; align-items: stretch; max-width: 680px; background: var(--terminal-background); border: 1px solid var(--border); border-radius: var(--radius-md); overflow: hidden; }
 .home-page .install-row .term { flex: 1; min-width: 0; border-radius: 0; padding: var(--space-12) var(--space-16); line-height: var(--space-20); }
-.home-page .copy { flex: none; width: auto; min-width: 84px; min-height: 44px; margin: 0; padding: 0 var(--space-16); border: 0; border-left: 1px solid var(--terminal-rule); border-radius: 0; background: none; color: var(--terminal-foreground); font: 500 var(--t-meta) var(--font-sans); cursor: pointer; box-shadow: none; }
+.home-page .copy { flex: none; min-width: 84px; min-height: 44px; padding: 0 var(--space-16); border: 0; border-left: 1px solid var(--terminal-rule); border-radius: 0; background: none; color: var(--terminal-foreground); font: 500 var(--t-meta) var(--font-sans); cursor: pointer; }
 .home-page .copy:hover { background: var(--terminal-hover); }
 .home-page .copy:focus-visible { outline: 3px solid var(--terminal-5); outline-offset: -4px; }
 .home-page .cost { font-size: var(--t-small); color: var(--text-secondary); margin: var(--space-12) 0 0; max-width: 680px; }
@@ -1161,7 +1159,6 @@ body:has(.home-page), html:has(.home-page) { overflow-x: visible; }
 .home-page .get .install-row{margin:0;flex:0 1 auto}
 .home-page .get .term{margin:0}
 .home-page .home-hero .cost{margin:var(--space-12) 0 var(--space-8)}
-.home-page .pair .halves article{padding:0;margin:0}
 .pair{padding-top:var(--space-64)}
 .pair h2{font-size:var(--t-title);margin:0 0 var(--space-12)}
 .pair .halves{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:var(--space-32) var(--space-48);margin:var(--space-20) 0;align-items:start}
@@ -1436,7 +1433,6 @@ body:has(.home-page), html:has(.home-page) { overflow-x: visible; }
 }
 .arch-filter-btn {
     appearance: none;
-    margin: 0;
     padding: var(--space-4) var(--space-12);
     min-height: 32px;
     border: 1px solid var(--border-strong);
@@ -1448,7 +1444,6 @@ body:has(.home-page), html:has(.home-page) { overflow-x: visible; }
     font-weight: 500;
     line-height: 1.3;
     cursor: pointer;
-    width: auto;
 }
 .arch-filter-btn:hover {
     background: var(--surface-muted);

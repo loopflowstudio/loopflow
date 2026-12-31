@@ -1,9 +1,7 @@
-"""The site's three faces load from this server and the serif keeps to display sizes."""
+"""The site loads its assets locally and keeps the serif to display sizes."""
 
 import pytest
 from playwright.sync_api import Page
-
-GOOGLE_FONT_HOSTS = ("fonts.googleapis.com", "fonts.gstatic.com")
 
 SERIF_TEXT = """() => [...document.querySelectorAll('body *')]
     .filter(el => getComputedStyle(el).fontFamily.startsWith('"Old Standard TT"'))
@@ -16,7 +14,9 @@ SERIF_TEXT = """() => [...document.querySelectorAll('body *')]
     }))"""
 
 
-@pytest.mark.parametrize("path", ["/", "/docs", "/download"])
+@pytest.mark.parametrize(
+    "path", ["/", "/studio", "/docs", "/docs/work", "/architecture", "/download", "/no-such-page"]
+)
 def test_faces_load_from_the_site(page: Page, base_url: str, path: str) -> None:
     requests: list[str] = []
     page.on("request", lambda request: requests.append(request.url))
@@ -27,7 +27,7 @@ def test_faces_load_from_the_site(page: Page, base_url: str, path: str) -> None:
     assert page.evaluate("document.fonts.check('32px \"Old Standard TT\"')")
     h1 = page.locator("h1").first
     assert h1.evaluate("el => getComputedStyle(el).fontFamily").startswith('"Old Standard TT"')
-    assert not [url for url in requests if any(host in url for host in GOOGLE_FONT_HOSTS)]
+    assert not [url for url in requests if not url.startswith(f"{base_url}/")]
 
 
 @pytest.mark.parametrize("path", ["/", "/studio", "/docs", "/download"])

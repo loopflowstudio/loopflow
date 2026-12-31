@@ -71,7 +71,6 @@ class TestFocusStates:
                 }"""
             )
             assert outline_width >= 2, f"'{name}' has no focus outline"
-            # Pico draws a translucent blue box-shadow ring under ours.
             colored = [c for c in box_shadow.split("rgba(")[1:] if not c.startswith("0, 0, 0, 0)")]
             assert box_shadow == "none" or not colored, f"'{name}' shows {box_shadow}"
 

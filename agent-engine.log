@@ -1,0 +1,35 @@
+warning: ignoring `registry.global-min-publish-age` without `-Zmin-publish-age`
+   Compiling loopflow-storage v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/b1d56c-expose-resolved-agent/rust/loopflow-storage)
+   Compiling loopflow-model v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/b1d56c-expose-resolved-agent/rust/loopflow-model)
+   Compiling loopflow-definitions v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/b1d56c-expose-resolved-agent/rust/loopflow-definitions)
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/b1d56c-expose-resolved-agent/rust/loopflow-execution)
+   Compiling loopflow-test-support v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/b1d56c-expose-resolved-agent/rust/loopflow-test-support)
+   Compiling loopflow-terminal v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/b1d56c-expose-resolved-agent/rust/loopflow-terminal)
+   Compiling loopflow-harness v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/b1d56c-expose-resolved-agent/rust/loopflow-harness)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2m 52s
+     Running unittests src/lib.rs (target/debug/deps/loopflow_execution-a875ce42a99a1668)
+
+running 3 tests
+test config::tests::resolved_choices_keep_configured_models_and_fallback_order ... ok
+test config::settings::tests::agent_source_tracks_the_deciding_pin_or_list ... FAILED
+test config::tests::config_explain_preserves_local_work_source_after_export ... ok
+
+failures:
+
+---- config::settings::tests::agent_source_tracks_the_deciding_pin_or_list stdout ----
+warning: work_settings/150a96ae-cc01-88b2-b851-e8b56c667700: skipping skills.review.agents: invalid value
+warning: work_settings/150a96ae-cc01-88b2-b851-e8b56c667700: skipping skills.review.agents: invalid value
+
+thread 'config::settings::tests::agent_source_tracks_the_deciding_pin_or_list' (55734708) panicked at rust/loopflow-execution/src/config/settings.rs:1700:9:
+assertion `left == right` failed
+  left: ["codex"]
+ right: ["pi", "gemini"]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    config::settings::tests::agent_source_tracks_the_deciding_pin_or_list
+
+test result: FAILED. 2 passed; 1 failed; 0 ignored; 0 measured; 2099 filtered out; finished in 0.60s
+
+error: test failed, to rerun pass `-p loopflow-execution --lib`

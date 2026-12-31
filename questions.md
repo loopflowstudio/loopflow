@@ -73,3 +73,9 @@ preferences instead of agent pins."
 - **Desktop screenshots (`OffscreenSnapshotHarnessTests.swift`):** Confirmed only
   `routing-failure` exists today; Pass 4 will add expanded routing table and edit sheet
   scenes so Dark / Light / Terracotta PNGs can be inspected.
+
+## Implementation decisions — pass 1
+
+- Keep authored entries in launcher availability diagnostics and scope previews. Both read the old `agent_order()` too. Only resolved inspection and routing use the new `AgentOrder`.
+- Preserve launch semantics for a bare `agent: claude` pin. It pins the harness, but the existing resolver can still return lower Claude models. Report the full order and `pinned: true` together. Desktop should still show `Pinned` per the plan.
+- Pin the two contract fixtures with the Rust types so pass 3 can consume the same examples. Refresh the inspection response schema from the test binary before adding pass 2's operations.

@@ -1,0 +1,25 @@
+warning: ignoring `registry.global-min-publish-age` without `-Zmin-publish-age`
+   Compiling syn v3.0.3
+   Compiling libc v0.2.190
+   Compiling bitflags v2.11.0
+   Compiling rusqlite v0.40.2
+   Compiling getrandom v0.4.1
+   Compiling serde_derive_internals v0.30.0
+   Compiling serde_derive v1.0.229
+   Compiling ref-cast-impl v1.0.27
+   Compiling thiserror-impl v2.0.21
+   Compiling uuid v1.27.0
+   Compiling ref-cast v1.0.27
+   Compiling schemars_derive v1.2.2
+   Compiling thiserror v2.0.21
+   Compiling serde v1.0.229
+   Compiling schemars v1.2.2
+   Compiling loopflow-model v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/b1d56c-expose-resolved-agent/rust/loopflow-model)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 14.05s
+     Running unittests src/lib.rs (target/debug/deps/loopflow_model-7ee92d905dcc2912)
+
+running 1 test
+test contract::tests::contract_config_and_sync_round_trip_and_require_keys ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 44 filtered out; finished in 0.00s
+

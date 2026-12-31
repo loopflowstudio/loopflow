@@ -130,7 +130,7 @@ pub enum SkillRoute {
      - On save: calls `preferAgent(agent, for: skill, in: scope)`, re-reads `routing(for: scope)`, dismisses.
 
 **Sibling harnesses & launch modes trace**
-- **Harnesses (`HarnessKind::ALL`):** `Config::resolve_agents()` queries `harness.model_rungs()`. Claude expands `fable → opus → sonnet → haiku` on bare `claude` or implicit ladder (`agent == None && agents.is_empty()`); Codex, Gemini, OpenCode, and Pi have empty `model_rungs()` and produce exact entries. `AgentOrder` carries no harness-specific fields.
+- **Harnesses (`HarnessKind::ALL`):** `Config::resolve_agents()` queries `harness.model_rungs()`. Claude expands `fable → opus → sonnet → haiku` on bare `claude` or implicit ladder (`agent == None && agents.is_empty()`); Codex, Antigravity (`agy`), OpenCode, and Pi have empty `model_rungs()` and produce exact entries. `AgentOrder` carries no harness-specific fields.
 - **Chat vs Work/Flow launches:** Both resolve through `ResolvedSettings` → `Config::resolve_agents()`. `config.show` inspects one checkout target (general, skill, or flow step); `config.routes` and `lf config` inspect all catalog Skills at a `Destination`. No launch path diverges from `Config::agent_order`.
 
 ## Boundaries & security
@@ -167,16 +167,12 @@ pub enum SkillRoute {
 
 ## Passes
 
-1. **Core Rust model & `Inspection.agent_order` (riskiest first)**
-   - Add `AgentOrder` and `SkillRoute` to `rust/loopflow-model/src/contract/system.rs` and re-export in `contract/mod.rs`.
-   - Rename `Config::agent_order` → `agent_entries`; add `Config::agent_order() -> Result<Option<AgentOrder>, LoadError>` in `config.rs`. Extract `candidate_layer_source` from `ResolvedSettings::explain` and add `ResolvedSettings::agent_source` in `config/settings.rs`.
-   - Add `agent_order: Option<AgentOrder>` to `Inspection`, remove `Inspection.config`, and update `lf config` `render` to read `item.agent_order`.
-   - Unit tests: repo-file pin under Work preference (`pinned: true`, `agent_source() == RepoFile`), outranking `agents` list, implicit Claude ladder (`pinned: false`), unselected (`Ok(None)`), invalid agent (`Err`), and `lf config show --json` matching printed output.
+1. **Done in `70e249d576`** — Inspection, CLI, source lookup, schema and both contract fixtures passed six focused tests and the four-model demo. Reuse `format_agent_order` and `ResolvedSettings::agent_source` in pass 2. Bare `agent: claude` can be pinned with multiple models.
 2. **Served `config.routes` & `config.prefer`, wire revision 74, schema**
    - Implement `engine::config::routes(&Destination)` (layers and `Outside` resolved once across Skills) and `engine::config::prefer(destination, skill, agent)` (Rust YAML quoting, and `file_declaration` pin-clearing on `SettingEdit::SkillPreference`).
    - Point `Matrix::read` at `engine::config::routes`, delete `matrix::Route`, share the order formatter and `ConfigLayerSource` labels with `commands/config.rs`, regenerate `config_matrix.json`, and update `config_matrix_joins_scoped_rollups_and_edits_the_same_route_in_a_terminal`.
    - Register `Read::ConfigRoutes` (`config.routes`) and `Write::ConfigPrefer` (`config.prefer`) in `read.rs`, `write.rs`, and `server/catalog.rs`.
-   - Bump `REVISION` 73 → 74 in `wire.rs`; add contract fixtures (`contract_agent_order.json`, `contract_config_routes.json`) and server request fixtures (`config_routes.json`, `config_prefer.json`); regenerate `tests/fixtures/dto/server_schema.json`.
+   - Bump `REVISION` 73 → 74 in `wire.rs`; add server request fixtures (`config_routes.json`, `config_prefer.json`); regenerate `tests/fixtures/dto/server_schema.json`.
    - Integration tests in `served_reads.rs` and `config_tests.rs` (including Work pin replacement, a `PersonalRepository` pin replacement through `file_declaration`, My Work without checkout, read-only `.lf/config.yaml` rejection, and `lf config --work <id> --json` `.routes` equal to served `config.routes` for the same Work).
 3. **Swift contract mirrors, fixtures, and transports**
    - Mirror `AgentOrder` and `SkillRoute` in `SystemContract.swift` (strict decoding, zero defaults, required-nullable `source` on `resolved`).
@@ -185,7 +181,7 @@ pub enum SkillRoute {
    - Add round-trip & key-stripping tests in `ContractFixtureTests.swift`, request-encoding tests in `ServerProtocolTests.swift`, and live transport coverage in `LiveWorkTransportTests.swift`.
 4. **Desktop routing table, edit sheet, tests & screenshots**
    - Move `ConfigExplain.winningLayer` to `RepositorySettings.swift`; update `RepositoriesTests.swift` away from `agents.implement`.
-   - Update `WorkRoutingMatrixView.swift`: **Then** column, `AgentOrder.source` for **Set by**, `WorkRoutingEditSheet` outcome sentence / pin notices / `"Preferred agent …"` / **Save Preference** calling `preferAgent` + refreshing `routes`.
+   - Update `WorkRoutingMatrixView.swift`: **Then** column, `SkillRoute.resolved.source` for **Set by**, `WorkRoutingEditSheet` outcome sentence / pin notices / `"Preferred agent …"` / **Save Preference** calling `preferAgent` + refreshing `routes`.
    - Rewrite `WorkDesktopTests.routingUsesPositionalProvenanceAndRendersProducerSpend` around `SkillRoute` + `preferAgent`.
    - Add expanded routing table & edit sheet snapshot scenes to `OffscreenSnapshotHarnessTests.swift`, run `scripts/test_desktop.sh --filter 'DesignDisciplineTests|DesignRatchetTests'`, render and visually inspect Dark / Light / Terracotta screenshots.
 
@@ -195,7 +191,7 @@ pub enum SkillRoute {
 cargo test -p loopflow-model --lib contract::
 cargo test -p loopflow-execution --lib config::settings::
 cargo test -p loopflow --test integration config_tests::
-cargo test -p loopflow --test integration served_reads::
+cargo test -p loopflow --test served_reads config_
 swift test --disable-sandbox --package-path swift --filter 'ContractFixtureTests|ServerProtocolTests|WorkDesktopTests|RepositoriesTests'
 scripts/test_desktop.sh --filter 'DesignDisciplineTests|DesignRatchetTests'
 uv run python scripts/loopflow-dev.py screenshots

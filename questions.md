@@ -45,3 +45,5 @@ Assumptions taken headless; each is reversible.
    have an actionable remedy too. It keeps the data URI and PNG/JPEG guidance.
 
 9. Desktop and Mobile share the notice layout and keep the handler scoped to each rendered document. The guide uses “Review pages” for the HTML retained by `is_compiled_page`, including hand-written pages.
+
+10. Removed the offscreen click-through test after CI timed out before either click and the test passed in isolation. Direct navigation-policy tests cover anchors and web handoff. The remaining Review tests cover fragment changes in a mounted page and clicks between sibling pages.

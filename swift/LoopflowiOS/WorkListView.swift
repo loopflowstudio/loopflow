@@ -151,9 +151,7 @@ final class WorkFeed {
 
         var message: String {
             var lines: [String] = []
-            if ending == .abandon {
-                lines.append("Cancels the Work, closes its PRs and deletes its branches.")
-            }
+            if let consequence = ending.consequence { lines.append(consequence) }
             if let children {
                 var names = direct.prefix(5).map(\.displayName)
                 if direct.count > names.count { names.append("and \(direct.count - names.count) more") }

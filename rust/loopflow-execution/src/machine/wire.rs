@@ -19,9 +19,9 @@ pub use loopflow_storage::sqlite::Revisions;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// Revision 66 addresses changes and patches by Workspace on its hosting Machine.
-pub const REVISION: u32 = 66;
-pub const MIN_REVISION: u32 = 66;
+/// Revision 67 previews completion and checks which open children the caller saw.
+pub const REVISION: u32 = 67;
+pub const MIN_REVISION: u32 = 67;
 
 pub fn compatible_revision(revision: u32, min_revision: u32) -> Option<u32> {
     let selected = REVISION.min(revision);
@@ -1021,6 +1021,7 @@ mod tests {
             include_str!("../../tests/fixtures/dto/server/error.json"),
             include_str!("../../tests/fixtures/dto/server/error_agent_selection.json"),
             include_str!("../../tests/fixtures/dto/server/error_checkout_missing.json"),
+            include_str!("../../tests/fixtures/dto/server/error_open_children.json"),
             include_str!("../../tests/fixtures/dto/server/error_written.json"),
             include_str!("../../tests/fixtures/dto/server/error_outcome_unknown.json"),
             include_str!("../../tests/fixtures/dto/server/not_found.json"),

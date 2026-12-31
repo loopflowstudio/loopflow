@@ -115,7 +115,9 @@ async fn abandon(
         .open_task_child_count(&task.id)
         .map_err(task_error)?;
     if open > 0 && children.is_none() {
-        return Err(super::refused(super::open_children_refusal(&store, &task)?));
+        return Err(super::open_children_error(super::open_children_refusal(
+            &store, &task,
+        )?));
     }
     if open > 0 && children == Some(ChildPolicy::Abandon) {
         if let Some(refusal) = super::live_abandon_refusal(&store, &task)? {

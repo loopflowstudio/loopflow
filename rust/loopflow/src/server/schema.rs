@@ -197,6 +197,9 @@ pub(super) const REQUESTS: &[&str] = &[
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_abandon.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_claim.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_complete.json"),
+    include_str!(
+        "../../../loopflow-execution/tests/fixtures/dto/server/work_complete_children.json"
+    ),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_create.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_move.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_reopen.json"),
@@ -938,6 +941,26 @@ mod tests {
         let mut missing = fixture["result"][1].clone();
         missing.as_object_mut().unwrap().remove("after_oid");
         assert!(serde_json::from_value::<SessionTurnDiff>(missing).is_err());
+    }
+
+    #[test]
+    fn work_complete_requires_seen_even_for_an_unrestricted_choice() {
+        use crate::server::wire::ClientMessage;
+
+        let mut request = fixtures().remove("work_complete_children").unwrap();
+        for seen in [
+            request["operation"]["children"]["seen"].clone(),
+            Value::Null,
+        ] {
+            request["operation"]["children"]["seen"] = seen;
+            let message: ClientMessage = serde_json::from_value(request.clone()).unwrap();
+            assert_eq!(serde_json::to_value(message).unwrap(), request);
+        }
+        request["operation"]["children"]
+            .as_object_mut()
+            .unwrap()
+            .remove("seen");
+        assert!(serde_json::from_value::<ClientMessage>(request).is_err());
     }
 
     #[test]

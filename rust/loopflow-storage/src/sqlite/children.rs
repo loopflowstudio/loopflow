@@ -3,7 +3,7 @@
 use super::planning_write;
 
 use loopflow_model::plan::WorkValue as Edit;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 // Product writes read before they write (for example, validating parent Work),
@@ -58,6 +58,23 @@ pub enum ChildPolicy {
     Abandon,
 }
 
+#[derive(
+    Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
+#[serde(deny_unknown_fields)]
+pub struct ChildChoice {
+    pub policy: ChildPolicy,
+    /// Descendants shown before choosing. Null accepts whatever is open.
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub seen: Option<Vec<WorkId>>,
+}
+
+impl ChildChoice {
+    pub fn any(policy: ChildPolicy) -> Self {
+        Self { policy, seen: None }
+    }
+}
+
 /// What completing a parent did with one child, in the order they are reported.
 #[derive(
     Debug,
@@ -99,6 +116,16 @@ pub struct OpenDescendant {
     pub pr: Option<TaskPr>,
     pub step: Option<String>,
     pub children: Vec<OpenDescendant>,
+}
+
+impl OpenDescendant {
+    pub fn merged(&self) -> bool {
+        merged(self.pr.as_ref())
+    }
+}
+
+fn merged(pr: Option<&TaskPr>) -> bool {
+    pr.is_some_and(|pr| pr.phase() == PrPhase::Merged)
 }
 
 /// What completing a Task now did with its open children.
@@ -627,6 +654,16 @@ impl SqliteStore {
         Ok(CompletionSettlement::Settled)
     }
 
+    /// Check the choice before PR reconciliation. Repeat under the write lock.
+    pub fn check_completion_children(
+        &self,
+        parent: &WorkId,
+        choice: Option<&ChildChoice>,
+    ) -> StoreResult<bool> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        check_completion_children(&conn, parent, choice)
+    }
+
     /// Complete the Task now and settle its open children by `children`.
     /// Refuses, writing nothing, while its PR is unmerged or while children
     /// are open and no policy was given.
@@ -634,7 +671,7 @@ impl SqliteStore {
         &self,
         task: &Task,
         note: Option<&str>,
-        children: Option<ChildPolicy>,
+        children: Option<&ChildChoice>,
     ) -> StoreResult<ParentCompletion> {
         validate_task(task)?;
         let mut conn = self.conn.lock().expect("store mutex poisoned");
@@ -654,15 +691,15 @@ impl SqliteStore {
                 "Task requires a verified merge".into(),
             ));
         }
-        if children.is_none() && open_task_child_count(&tx, &task.id)? > 0 {
-            return Err(StoreError::InvalidData(format!(
+        let open = check_completion_children(&tx, &task.id, children)?;
+        if open && children.is_none() {
+            return Err(StoreError::OpenChildren(format!(
                 "{} has open children; pass --children rehome or --children abandon",
-                task.identifier
+                super::work_tree::label(&tx, &task.id)?
             )));
         }
         record_task_completion(&tx, &task.id, note)?;
-        // Both policies touch only open children, so with none they settle nothing.
-        let settled = match children {
+        let settled = match children.filter(|_| open).map(|choice| choice.policy) {
             None => ParentCompletion::default(),
             Some(ChildPolicy::Abandon) => ParentCompletion {
                 children: complete_children(&tx, &task.id)?,
@@ -2118,6 +2155,44 @@ pub(super) fn open_task_child_count(conn: &Connection, task: &WorkId) -> StoreRe
     )?)
 }
 
+/// Read only IDs while holding the write lock. Moving a child keeps its
+/// subtree intact, so only abandonment needs to descend beyond the first row.
+fn check_completion_children(
+    conn: &Connection,
+    parent: &WorkId,
+    choice: Option<&ChildChoice>,
+) -> StoreResult<bool> {
+    let Some(ChildChoice {
+        policy,
+        seen: Some(seen),
+    }) = choice
+    else {
+        return Ok(open_task_child_count(conn, parent)? > 0);
+    };
+    let seen: HashSet<_> = seen.iter().collect();
+    let mut statement = conn.prepare_cached(&format!(
+        "WITH RECURSIVE affected(id) AS (
+           SELECT t.id FROM tasks t WHERE t.parent_task_id=?1 AND {open}
+           UNION ALL
+           SELECT t.id FROM affected a JOIN tasks t ON t.parent_task_id=a.id
+           WHERE ?2 AND {open}
+         ) SELECT id FROM affected",
+        open = open_task_children_where()
+    ))?;
+    let mut rows = statement.query(params![parent.as_str(), *policy == ChildPolicy::Abandon])?;
+    let mut open = false;
+    while let Some(row) = rows.next()? {
+        open = true;
+        if !seen.contains(&row.get::<_, WorkId>(0)?) {
+            return Err(StoreError::OpenChildren(format!(
+                "{} has open children that were not shown. Look again and choose.",
+                super::work_tree::label(conn, parent)?
+            )));
+        }
+    }
+    Ok(open)
+}
+
 fn completion_request(conn: &Connection, task: &WorkId) -> StoreResult<(Option<i64>, bool)> {
     Ok(conn.query_row(
         "SELECT r.completion_request,t.planning_state IS 'completed' FROM tasks t
@@ -2186,7 +2261,7 @@ fn complete_children(conn: &Connection, parent: &WorkId) -> StoreResult<Vec<Chil
     for task in children {
         let pr = active_task_pr_on(conn, &task.id)?;
         let step = parked_step(conn, &task.id)?;
-        let outcome = if pr.as_ref().is_some_and(|pr| pr.phase() == PrPhase::Merged) {
+        let outcome = if merged(pr.as_ref()) {
             record_task_completion(conn, &task.id, None)?;
             ChildOutcome::Done
         } else {
@@ -2818,5 +2893,66 @@ mod local_planning_tests {
                 .unwrap(),
             "ok"
         );
+    }
+}
+
+#[cfg(test)]
+mod completion_tests {
+    use super::*;
+
+    fn file(store: &SqliteStore, parent: Option<&Task>, title: &str) -> Task {
+        store
+            .create_task(&NewTask {
+                id: WorkId::new(),
+                repository_id: crate::test_fixture::repository(store, "/repo"),
+                parent_task_id: parent.map(|task| task.id.clone()),
+                project_id: None,
+                title: title.into(),
+                description: String::new(),
+                due_date: None,
+            })
+            .unwrap()
+    }
+
+    #[test]
+    fn completion_rechecks_the_affected_children_under_the_write_lock() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = crate::test_fixture::open(&dir.path().join("db")).unwrap();
+        let parent = file(&store, None, "Parent");
+        let child = file(&store, Some(&parent), "Child");
+        let mut choice = ChildChoice {
+            policy: ChildPolicy::Abandon,
+            seen: Some(vec![child.id.clone()]),
+        };
+        assert!(store
+            .check_completion_children(&parent.id, Some(&choice))
+            .unwrap());
+
+        // Filed while the parent's PR is being reconciled.
+        let grandchild = file(&store, Some(&child), "Grandchild");
+        let refuse = |choice: Option<&ChildChoice>| {
+            assert!(matches!(
+                store.complete_task_now(&parent, None, choice),
+                Err(StoreError::OpenChildren(_))
+            ));
+            for task in [&parent, &child, &grandchild] {
+                assert!(!store.task_state(&task.id).unwrap().is_terminal());
+            }
+        };
+        refuse(None);
+        refuse(Some(&choice));
+        choice.policy = ChildPolicy::Rehome;
+        refuse(Some(&ChildChoice {
+            policy: choice.policy,
+            seen: Some(vec![]),
+        }));
+
+        let moved = store
+            .complete_task_now(&parent, None, Some(&choice))
+            .unwrap();
+        assert_eq!(moved.children.len(), 1);
+        assert_eq!(moved.children[0].task.id, child.id);
+        assert_eq!(moved.children[0].outcome, ChildOutcome::Rehomed);
+        assert_eq!(store.open_task_child_count(&child.id).unwrap(), 1);
     }
 }

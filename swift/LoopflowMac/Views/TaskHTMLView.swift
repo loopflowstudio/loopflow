@@ -1,7 +1,6 @@
 #if os(macOS)
 import AppKit
 import Loopflow
-import LoopflowDesign
 import SwiftUI
 import WebKit
 
@@ -96,7 +95,7 @@ struct TaskHTMLView: View {
     private struct Document {
         let page: WebPage
         let bridge: ReviewPageBridge?
-        let missedFiles: ReviewPageMissedFiles
+        let fileNotice: ReviewPageFileNotice
     }
 
     @State private var displayedHTML: String?
@@ -107,12 +106,7 @@ struct TaskHTMLView: View {
     var body: some View {
         Group {
             if let document {
-                VStack(spacing: Spacing.sm) {
-                    if document.missedFiles.found {
-                        InlineCallout(ReviewPageMissedFiles.sentence, detail: ReviewPageMissedFiles.detail, tone: .neutral)
-                    }
-                    WebView(document.page)
-                }
+                document.fileNotice.above(WebView(document.page))
             } else if rulesUnavailable {
                 Text("Page unavailable: network blocking could not be set up.")
             } else {
@@ -157,8 +151,8 @@ struct TaskHTMLView: View {
         configuration.userContentController.add(rules)
         configuration.userContentController.keepEmbeddedPageFocusLocal()
         links.install(in: configuration.userContentController)
-        let missedFiles = ReviewPageMissedFiles()
-        missedFiles.install(in: configuration.userContentController)
+        let fileNotice = ReviewPageFileNotice()
+        fileNotice.install(in: configuration.userContentController)
         let handler = bridge.map { LoopflowScriptMessageHandler(bridge: $0, path: path, html: html) }
         if let handler {
             configuration.userContentController.addScriptMessageHandler(
@@ -170,7 +164,7 @@ struct TaskHTMLView: View {
         guard !Task.isCancelled else { return }
         let page = WebPage(configuration: configuration, navigationDecider: links)
         links.depart()
-        document = Document(page: page, bridge: handler?.document, missedFiles: missedFiles)
+        document = Document(page: page, bridge: handler?.document, fileNotice: fileNotice)
         do {
             // Offscreen WebKit can omit the final navigation event. Wait for
             // the document's scripts after commit, independent of painting.

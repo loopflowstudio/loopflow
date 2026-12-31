@@ -539,7 +539,7 @@ struct WorkReviewTests {
         let (window, host) = CompanionFixture.mount(page(#"<title>Preview</title><img src="shot.png">"#))
         defer { window.contentView = nil }
         let web = try await host.waitForReviewPage(title: "Preview")
-        try await host.waitForAX(ReviewPageMissedFiles.sentence)
+        try await host.waitForAX(ReviewPageFileNotice.sentence)
         #expect(try await web.evaluateJavaScript("document.images[0].naturalWidth") as? Int == 0)
 
         host.rootView = page("""
@@ -551,10 +551,10 @@ struct WorkReviewTests {
             """)
         let embedded = try await host.waitForReviewPage(title: "Embedded")
         #expect(try await embedded.evaluateJavaScript("document.images[0].naturalWidth") as? Int == 1)
-        #expect(host.axElement(ReviewPageMissedFiles.sentence) == nil)
+        #expect(host.axElement(ReviewPageFileNotice.sentence) == nil)
 
         _ = try await embedded.evaluateJavaScript("document.body.appendChild(new Image()).src = 'late.png'")
-        try await host.waitForAX(ReviewPageMissedFiles.sentence)
+        try await host.waitForAX(ReviewPageFileNotice.sentence)
         #expect(try await host.waitForReviewPage() === embedded)
     }
 
@@ -569,7 +569,7 @@ struct WorkReviewTests {
     func reviewPageReportsSiblingFilesWithoutImages(_ html: String) async throws {
         let (window, host) = CompanionFixture.mount(TaskHTMLView(path: "preview.html", html: html) { _ in })
         defer { window.contentView = nil }
-        try await host.waitForAX(ReviewPageMissedFiles.sentence)
+        try await host.waitForAX(ReviewPageFileNotice.sentence)
     }
 
     @Test func reviewPageNavigatesToAnchorsAndHandsOffWebLinks() async throws {

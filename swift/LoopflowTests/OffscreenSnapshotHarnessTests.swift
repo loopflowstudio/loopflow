@@ -887,12 +887,10 @@ struct OffscreenSnapshotHarnessTests {
             let web = try await host.waitForReviewPage(title: "Reconnect review")
             if scene == .reviewMissedFiles {
                 _ = try await web.evaluateJavaScript("""
-                    const shot = new Image();
-                    shot.alt = "Composer while offline";
-                    document.querySelector("p").after(shot);
-                    shot.src = "composer.png";
+                    document.querySelector("p").insertAdjacentHTML("afterend",
+                        '<img src="composer.png" alt="Composer while offline">');
                     """)
-                try await host.waitForAX(ReviewPageMissedFiles.sentence)
+                try await host.waitForAX(ReviewPageFileNotice.sentence)
                 return try await capturePage(host)
             }
             try await peer.disconnect()

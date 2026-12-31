@@ -79,23 +79,18 @@ struct MobileReviewPage: View {
     private struct Document: View {
         let page: MobileReviewPage
         let rules: WKContentRuleList
-        @State private var missedFiles = ReviewPageMissedFiles()
+        @State private var fileNotice = ReviewPageFileNotice()
 
         var body: some View {
-            VStack(spacing: Spacing.sm) {
-                if missedFiles.found {
-                    InlineCallout(ReviewPageMissedFiles.sentence, detail: ReviewPageMissedFiles.detail, tone: .neutral)
-                }
-                Browser(page: page, rules: rules, missedFiles: missedFiles,
-                        state: page.interaction?.comments.savedPageState(path: page.path))
-            }
+            fileNotice.above(Browser(page: page, rules: rules, fileNotice: fileNotice,
+                                     state: page.interaction?.comments.savedPageState(path: page.path)))
         }
     }
 
     private struct Browser: UIViewRepresentable {
         let page: MobileReviewPage
         let rules: WKContentRuleList
-        let missedFiles: ReviewPageMissedFiles
+        let fileNotice: ReviewPageFileNotice
         // Triggers updateUIView when the shared draft changes. The bridge reads the latest value.
         let state: JSONValue?
 
@@ -107,7 +102,7 @@ struct MobileReviewPage: View {
             configuration.websiteDataStore = .nonPersistent()
             configuration.userContentController.add(rules)
             coordinator.links.install(in: configuration.userContentController)
-            missedFiles.install(in: configuration.userContentController)
+            fileNotice.install(in: configuration.userContentController)
             if coordinator.bridge != nil {
                 configuration.userContentController.addScriptMessageHandler(coordinator, contentWorld: .page,
                                                                             name: ReviewPageBridge.handlerName)

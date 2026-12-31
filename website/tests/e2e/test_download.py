@@ -32,9 +32,9 @@ def test_copy_button_copies_and_says_so(page: Page, base_url: str) -> None:
     button = page.locator(".copy-btn")
     button.click()
     expect(button).to_have_text("Copied")
-    expect(button).to_have_css("color", "rgb(23, 22, 21)")
-    font = button.evaluate("el => getComputedStyle(el).fontFamily")
-    assert font.startswith('"Atkinson Hyperlegible Next"')
+    for prop in ("color", "font-family"):
+        body_value = page.evaluate("prop => getComputedStyle(document.body)[prop]", prop)
+        expect(button).to_have_css(prop, body_value)
     copied = page.evaluate("navigator.clipboard.readText()")
     assert copied == "curl -fsSL https://loopflow.studio/install.sh | sh"
 

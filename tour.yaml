@@ -1,0 +1,13 @@
+at: dd4cad87c0115f6834c67f94b1736f6b6b7e6556
+first:
+  - path: swift/Loopflow/Views/Chat/SessionChatModel.swift
+    why: disclosure state now lives here
+  - path: swift/Loopflow/Views/Chat/ChatTimelineProjection.swift
+    why: diff row identity from snapshot interval
+  - path: swift/Loopflow/Views/Chat/ChatTurnDiffCard.swift
+  - path: swift/Loopflow/Views/Chat/SessionChatView.swift
+  - path: swift/LoopflowTests/
+    why: model and remount tests
+  - path: swift/LoopflowiOSTests/
+    why: iPhone open-patch capture
+  - path: .lf/qa/iphone-simulator.md

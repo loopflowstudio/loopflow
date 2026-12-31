@@ -1,4 +1,4 @@
-at: 65a5ba74384563b0bbe6a7b4b0a7ec652a25902e
+at: c81d3c626f5e257fe8124e30be1eade8fc31d584
 first:
   - path: release/unreleased/protocol-66-workspace-diffs.md
     why: protocol 66 wire change and upgrade rule

@@ -3,12 +3,14 @@ first:
   - path: docs/surfaces.md
     why: Intended behavior of the row menu
   - path: swift/LoopflowMac/Work/WorkActions.swift
-    why: Shared rowMenu and attendance gate
+    why: Shared rowMenu, abandonAction, and attendance gate
   - path: swift/LoopflowMac/Work/WorkStore.swift
-    why: Attendance help and checks
+    why: Abandon availability and offline-cause wording
   - path: swift/LoopflowMac/Work/WorkOutlinerTable.swift
-    why: Table now uses the shared menu
+    why: Table now renders the shared menu
   - path: swift/LoopflowMac/Work/WorkSidebarView.swift
+    why: Sidebar menu tooltips and shared attendance gate
   - path: swift/LoopflowMac/Work/WorkDetailView.swift
+    why: Brief bell uses the shared attendance gate
   - path: swift/LoopflowTests/
-    why: Navigation and rendered menu tests
+    why: Navigation, scope, and rendered menu parity tests

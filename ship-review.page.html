@@ -1,0 +1,241 @@
+<h1>Ship review: Unify Desktop Work row menus</h1>
+
+<p>
+  Task <code>1b240e</code> · PR #2521 (follow-up to <code>6ab07a</code> / PR #2518).
+  Commit <code>80c1e5a110</code> against <code>1d3fc3e8af</code> — 9 files (+156 −77).
+  Sidebar and table Work row menus now build from one model (<code>WorkWindow.rowMenu(for:)</code>),
+  and a disabled <strong>Abandon Work…</strong> item explains why on hover.
+</p>
+
+<section data-region="what-changes">
+  <h2>What changes for the person</h2>
+  <p>
+    Right-clicking any Work row in the Desktop sidebar or in <strong>All repositories</strong> /
+    <strong>All Work</strong> now shows the same three-section menu. Non-Work rows
+    (<code>.portfolio</code>, unbound workspaces, unbound sessions) keep the single
+    <strong>Open in New Window</strong> section.
+  </p>
+  <pre>Attend | Unattend            ← hover: store.attendanceHelp(id)
+────────
+Open in New Window
+Scope Window to “&lt;name&gt;”     ← when store.projection.canScope(id)
+────────
+Abandon Work…                ← open non-repo Work under a repo; hover explains why when disabled</pre>
+
+  <p>
+    <strong>Attend</strong> / <strong>Unattend</strong> targets only the clicked row even when other
+    rows are marked, keeps its displayed intent if the fleet refreshes while the menu is open, and
+    disables in lockstep with the Brief bell and sidebar hover bell via
+    <code>WorkWindow.canChangeAttendance(_:)</code>. When <strong>Abandon Work…</strong> is
+    disabled, hovering it shows the exact reason (and <strong>⌘K</strong> continues to omit it);
+    enabled <strong>Abandon Work…</strong> has no tooltip.
+  </p>
+
+  <table>
+    <thead><tr><th>Condition</th><th>Disabled <strong>Abandon Work…</strong> tooltip</th></tr></thead>
+    <tbody>
+      <tr><td>Named owning Machine offline (or sole named cached reporter)</td><td><code>&lt;Machine&gt; is offline.</code></td></tr>
+      <tr><td>Local Machine offline (unowned Work with no reports, or local owner)</td><td><code>This Mac is offline.</code></td></tr>
+      <tr><td>Owning Machine offline with no known name</td><td><code>The owning Machine is offline.</code></td></tr>
+      <tr><td>Multiple cached reporters, unnamed cached reporter, or no local Machine</td><td><code>No live Machine reports this Work.</code></td></tr>
+      <tr><td>Machine is live, but a triage sheet or write is in flight</td><td><code>Another triage action is in progress.</code></td></tr>
+    </tbody>
+  </table>
+
+  <p>Try it headlessly (verifies rendered sidebar vs. table parity, tooltips, and offline guards):</p>
+  <pre>scripts/test_desktop.sh --filter 'WorkOutlinerRegressionTests|WorkDesktopNavigationTests|WorkScopeTests'</pre>
+  <p>
+    In Desktop, right-click any Work row in the sidebar or <strong>All repositories</strong> table;
+    with its owning Machine disconnected, hover the greyed <strong>Abandon Work…</strong> item.
+  </p>
+
+  <h3>Visual verification (Dark, Light, Terracotta)</h3>
+  <p>
+    Inspected rendered captures across <strong>Loopflow Dark</strong>, <strong>Loopflow Light</strong>,
+    and <strong>Terracotta</strong> for both <strong>All repositories</strong> and the scoped Work view:
+  </p>
+  <ul>
+    <li><strong>Pane alignment:</strong> clean 6pt gutters; sidebar headers and filter controls stay level with the top stage header and table header across all three themes.</li>
+    <li><strong>Control styling (<code>Design/</code>):</strong> existing <code>RexIconButton</code> bells in the Brief header and sidebar rows are untouched; flat selection fills with no leading accent bars, eyebrow pills, or nested borders.</li>
+    <li><strong>Hierarchy:</strong> resting chrome is unchanged (<code>Heading &gt; Content &gt; Control/Metadata</code>); the only UI additions live inside the right-click context menu.</li>
+    <li><strong>No leaked internals:</strong> only human titles, Machine names (<code>Away · as of 1:43 PM</code>), and branch names (<code>resume-after-sleep</code>) appear—no internal IDs or raw paths.</li>
+  </ul>
+  <p>
+    Native context menus do not appear in offscreen PNGs; rendered item titles, separators,
+    <code>isEnabled</code> states, and <code>NSMenuItem.toolTip</code> strings are verified
+    programmatically on both <code>WorkSidebarView</code> (<code>NSHostingView.menu(for:)</code>)
+    and <code>WorkOutlinerTable</code> (<code>NSTableView.menu(for:)</code>). Live right-click in a
+    running app remains for manual verification after merge.
+  </p>
+
+  <p>
+    <button data-show="theme:dark">Loopflow Dark</button>
+    <button data-show="theme:light">Loopflow Light</button>
+    <button data-show="theme:terracotta">Terracotta</button>
+  </p>
+
+  <section data-panel="theme:dark">
+    <p><strong>Loopflow Dark</strong> — All repositories (portfolio outliner + sidebar) and scoped Work window:</p>
+    <img src="screenshots/desktop-portfolio-wide-loopflow-dark.png" alt="All repositories outliner and sidebar in Loopflow Dark">
+    <img src="screenshots/desktop-scope-work-wide-loopflow-dark.png" alt="Scoped Work window with sidebar and Brief bell in Loopflow Dark">
+  </section>
+
+  <section data-panel="theme:light">
+    <p><strong>Loopflow Light</strong> — All repositories (portfolio outliner + sidebar) and scoped Work window:</p>
+    <img src="screenshots/desktop-portfolio-wide-loopflow-light.png" alt="All repositories outliner and sidebar in Loopflow Light">
+    <img src="screenshots/desktop-scope-work-wide-loopflow-light.png" alt="Scoped Work window with sidebar and Brief bell in Loopflow Light">
+  </section>
+
+  <section data-panel="theme:terracotta">
+    <p><strong>Terracotta</strong> — All repositories (portfolio outliner + sidebar) and scoped Work window:</p>
+    <img src="screenshots/desktop-portfolio-wide-terracotta.png" alt="All repositories outliner and sidebar in Terracotta">
+    <img src="screenshots/desktop-scope-work-wide-terracotta.png" alt="Scoped Work window with sidebar and Brief bell in Terracotta">
+  </section>
+</section>
+
+<section data-region="how-it-works">
+  <h2>How it works</h2>
+  <p>
+    Four types/functions carry the contract future work builds on (all in-memory Swift presentation
+    state; no storage or wire schema changes):
+  </p>
+  <ul>
+    <li><code>WorkRowAction</code> (<code>WorkActions.swift</code>): single menu-item value gaining <code>var help: String?</code>.</li>
+    <li><code>WorkWindow.canChangeAttendance(_:)</code> (<code>WorkActions.swift</code>): single <code>!triaging &amp;&amp; store.canSetAttended(id)</code> gate shared by the row menu, its click re-check, the sidebar hover bell, and the Brief bell.</li>
+    <li><code>WorkWindow.rowMenu(for:)</code> &amp; <code>abandonAction(for:)</code> (<code>WorkActions.swift</code>): canonical section order and disabled-reason precedence (offline beats triage-busy).</li>
+    <li><code>WorkStore.TriageAvailability</code> (<code>WorkStore.swift</code>): <code>.ineligible</code>, <code>.offline(String)</code>, <code>.available</code>, formatted via <code>offlineMachineLabel(_:)</code>.</li>
+  </ul>
+
+  <lf-diff path="swift/LoopflowMac/Work/WorkActions.swift">
+    <lf-note line="108">Shared by row menus, their click re-check, the Brief bell, and the sidebar hover bell.</lf-note>
+    <lf-note line="124">Captures the displayed Attend/Unattend intent so a fleet refresh while the menu is open cannot flip it.</lf-note>
+    <lf-note line="140">Offline reason takes precedence over triage-busy when both hold.</lf-note>
+  </lf-diff>
+
+  <lf-diff path="swift/LoopflowMac/Work/WorkStore.swift">
+    <lf-note line="312">Desktop-local offline sentence stays in Swift and never travels on the wire.</lf-note>
+    <lf-note line="333">Maps local Machine ID to sentence-case "This Mac" and remote IDs to their display name.</lf-note>
+  </lf-diff>
+
+  <p>
+    Both renderers are now thin loops over <code>rowMenu(for:)</code>. The table drops its
+    special-case Attend item, selector, and tuple payload; the sidebar applies <code>.help(help)</code>
+    only when non-nil so items without help keep <code>NSMenuItem.toolTip == nil</code>:
+  </p>
+  <lf-diff path="swift/LoopflowMac/Work/WorkOutlinerTable.swift"></lf-diff>
+  <lf-diff path="swift/LoopflowMac/Work/WorkSidebarView.swift" lines="384-418"></lf-diff>
+
+  <p>Docs updated in <code>docs/surfaces.md</code>:</p>
+  <lf-diff path="docs/surfaces.md"></lf-diff>
+</section>
+
+<section data-region="tradeoffs">
+  <h2>Trade-offs &amp; security</h2>
+  <ul>
+    <li>
+      <strong>Left disabled Attend tooltip unchanged:</strong> when offline, a greyed
+      <strong>Attend</strong> still hovers the shared checkpoint sentence
+      (<code>store.attendanceHelp(id)</code>) so the row menu, sidebar hover bell, and Brief bell do
+      not disagree. Explaining disabled Attend belongs in <code>attendanceHelp(_:)</code> itself
+      (see decision <code>d1</code> below).
+    </li>
+    <li>
+      <strong>Thin SwiftUI <code>.contextMenu</code> over an AppKit <code>NSMenu</code> bridge:</strong>
+      probed on macOS 26.7.4 / Swift 6.2.3 via <code>NSHostingView.menu(for:)</code>; conditional
+      <code>.help(help)</code> sets <code>NSMenuItem.toolTip</code> on both enabled and disabled
+      buttons and leaves it <code>nil</code> when omitted, avoiding a custom bridge.
+    </li>
+    <li>
+      <strong>No separate <code>disabledReason</code> type or <code>attendanceAction(for:)</code> helper:</strong>
+      <code>WorkRowAction.help: String?</code> covers every hover string, and
+      <code>rowMenu(for:)</code> is the only caller of Attend/Unattend (unlike
+      <code>abandonAction(for:)</code>, which <code>⌘K</code> also calls).
+    </li>
+    <li>
+      <strong>Offline wording stays Desktop-local:</strong> Machine liveness reflects this client's
+      fleet observation rather than a persisted store fact, so the sentence stays in Swift.
+    </li>
+    <li>
+      <strong>Security:</strong> no auth, secrets, storage, network transport, or untrusted input
+      handling changed. <code>lf security-review</code> and <code>lf tech-review</code> are not needed.
+    </li>
+  </ul>
+</section>
+
+<section data-region="outside-findings">
+  <h2>Outside findings</h2>
+
+  <lf-component name="decision" id="d1" title="Explain disabled Attend and unify write-route liveness" recommendation="File Task">
+    <p>
+      Bundles deferred findings 1 &amp; 2 (~60–80 lines with tests, separate outcome). With an
+      owning Machine offline, the same row menu shows two different conventions—the checkpoint
+      explanation on greyed <strong>Attend</strong> and <code>Away is offline.</code> on greyed
+      <strong>Abandon Work…</strong>:
+    </p>
+    <lf-component name="before-after">
+      <div slot="before">
+        <p><strong>Current (PR #2521)</strong></p>
+        <pre>Attend          (greyed)
+  hover: Attend · Its checkpoints come to you on
+         Away. Its conversation can answer for
+         unattended Work beneath it.
+────────
+Open in New Window
+────────
+Abandon Work…   (greyed)
+  hover: Away is offline.</pre>
+      </div>
+      <div slot="after">
+        <p><strong>Proposed follow-up (d1)</strong></p>
+        <pre>Attend          (greyed)
+  hover: Away is offline.
+────────
+Open in New Window
+────────
+Abandon Work…   (greyed)
+  hover: Away is offline.</pre>
+        <p>Fixes the row menu, sidebar hover bell, and Brief bell together via <code>attendanceHelp(_:)</code>.</p>
+      </div>
+    </lf-component>
+
+    <p>
+      Naming the offline Machine for Attend also intersects a pre-existing split between
+      <code>triageAvailability(for:)</code> and <code>canSetAttended(_:)</code>—when a Work has no
+      reports, Abandon requires this Mac to be live while Attend accepts any live Machine:
+    </p>
+    <lf-file path="swift/LoopflowMac/Work/WorkStore.swift" lines="445-484">
+      <lf-note line="451">Returns the checkpoint sentence unchanged even when <code>canSetAttended</code> is false.</lf-note>
+      <lf-note line="482">Accepts any live Machine when <code>reports.isEmpty</code>; <code>triageAvailability</code> checks <code>localMachineId</code>.</lf-note>
+    </lf-file>
+    <p>
+      Landing both in one Task lets one shared write-route helper return the offline Machine ID
+      (replacing prose in <code>TriageAvailability.offline(String)</code>) and feed both tooltips.
+    </p>
+    <p>
+      <button data-lf='{"kind":"work.create","title":"Explain disabled Attend and unify write-route liveness"}'>File bundled Task</button>
+    </p>
+  </lf-component>
+
+  <h3>Dropped (no action)</h3>
+  <ul>
+    <li><strong><code>Another triage action is in progress.</code> is nearly unreachable by hand:</strong> the confirmation sheet is modal, so a menu opens only during an in-flight write; keep the one-line copy (covered by tests).</li>
+    <li><strong>Prose inside <code>TriageAvailability.offline(String)</code>:</strong> harmless across three readers (only <code>.available</code> / <code>.ineligible</code> are compared); cleans up naturally if <code>d1</code> lands.</li>
+    <li><strong>Batch bar disabled actions &amp; <code>⌘K</code> omitted Abandon:</strong> multi-row reasons need different copy and there is no request yet.</li>
+    <li><strong>Sidebar builds each visible row's menu on render:</strong> SwiftUI evaluates <code>.contextMenu</code> with row body (unchanged since #2518); 1,000-row outliner test passes with no observed slowdown; switch to AppKit <code>menu(for:)</code> only if profiling shows it.</li>
+    <li><strong>Ended Work still gets an attendance section from <code>rowMenu(for:)</code>:</strong> matches prior table behavior; ended rows are not listed.</li>
+  </ul>
+
+  <h3>Open questions</h3>
+  <div data-choice="q1" data-label="Disabled Attend &amp; liveness follow-up">
+    <p>1. How should we handle disabled Attend tooltips and the two liveness rules?</p>
+    <button data-value="1a">1a. Ship as built and file one bundled Task (d1) for disabled Attend copy and unified liveness (recommended)</button>
+    <button data-value="1b">1b. File a Task for disabled Attend copy only; leave the two liveness rules separate</button>
+    <button data-value="1c">1c. Drop — keep the checkpoint sentence on disabled Attend permanently</button>
+  </div>
+
+  <div data-choice="q2" data-label="No-reports liveness rule (if d1 is filed)">
+    <p>2. For unowned Work with no reports, should Attend and Abandon share the same liveness rule?</p>
+    <button data-value="2a">2a. Yes — require this Mac to be live for both Attend and Abandon (recommended)</button>
+    <button data-value="2b">2b. No — keep Attend accepting any live Machine while Abandon requires this Mac live, sharing only Machine naming</button>
+  </div>
+</section>

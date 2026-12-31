@@ -605,10 +605,10 @@ public struct RegistryQuery: Sendable {
     }
 
     /// Send `change` under `requestID`; a repeat under it gets the first answer.
-    /// Returns the revisions observed across the write. A Machine failure
+    /// Returns the result and revisions observed across the write. A Machine failure
     /// carries its code and revisions in `ServerError`.
-    public func change(_ change: ServedWrite, requestID: String) async throws -> Revisions? {
-        try await self.change(change, requestID).revisions
+    public func change(_ change: ServedWrite, requestID: String) async throws -> ServerAnswer {
+        try await self.change(change, requestID)
     }
 
     public func steerSession(session: String, task: WorkId?, message: String,

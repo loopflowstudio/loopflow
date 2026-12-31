@@ -123,6 +123,7 @@ struct OffscreenSnapshotHarnessTests {
         case completeChildren = "LoopflowMac.CompleteChildrenSheet"
         case completeChildrenFinish = "LoopflowMac.CompleteChildrenSheet · Finish"
         case completeChildrenBatch = "LoopflowMac.CompleteChildrenSheet · Batch"
+        case workNoticeLeafWaiting = "LoopflowMac.WorkWindowView · Leaf waiting for merge"
         case workNoticeParentPr = "LoopflowMac.WorkWindowView · Parent PR not merged"
         case workNoticeRefusal = "LoopflowMac.WorkWindowView · Refused completion"
         case memorySave = "LoopflowMac.WorkMemoryView · Unconfirmed save"
@@ -199,7 +200,7 @@ struct OffscreenSnapshotHarnessTests {
             case .work, .completeChildren, .completeChildrenFinish, .completeChildrenBatch, .workNoticeRefusal, .workNoticeParentPr, .themeBanner, .indexAll, .repoScope, .workScope, .nestedScope, .collapsedScope, .workArea,
                  .live, .files, .palette, .shell, .staleShell, .endedShell, .staleTUI, .disconnectedTUI,
                  .disconnectedEndTUI, .replacedTUI, .endedTUI: .live
-            case .kickoff, .clean: .kickoff
+            case .kickoff, .clean, .workNoticeLeafWaiting: .kickoff
             case .changes, .workflow, .review, .reviewRevert, .staleChanges, .queuedCheckpointTUI: .review
             case .reviewEmpty, .queuedTUI: .live
             case .land: .land
@@ -324,6 +325,7 @@ struct OffscreenSnapshotHarnessTests {
             Surface(group: "desktop", name: "complete-children", scene: .completeChildren, viewports: [("sheet", 480, 200)]),
             Surface(group: "desktop", name: "complete-children-finish", scene: .completeChildrenFinish, viewports: [("sheet", 480, 200)]),
             Surface(group: "desktop", name: "complete-children-batch", scene: .completeChildrenBatch, viewports: [("sheet", 480, 320)]),
+            Surface(group: "desktop", name: "work-notice-leaf-waiting", scene: .workNoticeLeafWaiting, viewports: [("narrow", 840, 560)]),
             Surface(group: "desktop", name: "work-notice-parent-pr", scene: .workNoticeParentPr, viewports: [("narrow", 840, 560)]),
             Surface(group: "desktop", name: "work-notice-refusal", scene: .workNoticeRefusal, viewports: [("narrow", 840, 560)]),
             Surface(group: "desktop", name: "routing-failure", scene: .routingFailure, viewports: [("pane", 440, 380)]),
@@ -451,12 +453,16 @@ struct OffscreenSnapshotHarnessTests {
                 fixture.page?.navigate(to: .init(place: .portfolio))
             case .changes, .queuedTUI, .queuedCheckpointTUI:
                 try await fixture.seedNotes(surface.scene)
-            case .completeChildren, .completeChildrenFinish, .completeChildrenBatch, .workNoticeRefusal, .workNoticeParentPr:
+            case .completeChildren, .completeChildrenFinish, .completeChildrenBatch, .workNoticeRefusal, .workNoticeParentPr, .workNoticeLeafWaiting:
                 let window = try #require(fixture.page)
                 let tree = window.store.projection
                 let task = try #require(tree.workID(for: window.canvas))
                 let transport = try #require(window.store.transport as? WorkFixtureTransport)
-                if surface.scene == .workNoticeParentPr {
+                if surface.scene == .workNoticeLeafWaiting {
+                    window.setScope(tree.scopeParent(of: task))
+                    window.selectSidebarWork(task, ordered: window.sidebarEntries.map(\.id), extending: false, toggling: true)
+                }
+                if surface.scene == .workNoticeParentPr || surface.scene == .workNoticeLeafWaiting {
                     await transport.setPR(.open, for: [task])
                 } else if surface.scene == .completeChildrenFinish {
                     await transport.setPR(.merged, for: tree.children(of: task).map(\.id))
@@ -473,6 +479,9 @@ struct OffscreenSnapshotHarnessTests {
                     try #require(
                         window.notices.current?.text == "Resume after sleep couldn't be completed: PR #1979 has not merged; merge it or abandon the Task"
                     )
+                } else if surface.scene == .workNoticeLeafWaiting {
+                    try #require(window.notices.current?.text == "Resume after sleep will complete when PR #1979 merges")
+                    try #require(window.sidebarSelection == [task])
                 } else if surface.scene == .workNoticeRefusal {
                     await transport.handleTriageWrites { _, _ in
                         throw RegistryQueryError("LOO-14 is still running; stop with `lf work interrupt LOO-14` or use --children rehome:\n  LOO-14 is running: retry the handshake")
@@ -738,7 +747,7 @@ struct OffscreenSnapshotHarnessTests {
                             if surface.scene == .shell { try? GhosttyManager.shared.applyTheme(previousTheme) }
                         }
                         switch surface.scene {
-                        case .work, .workNoticeRefusal, .workNoticeParentPr, .repoScope, .workScope, .nestedScope, .collapsedScope,
+                        case .work, .workNoticeRefusal, .workNoticeParentPr, .workNoticeLeafWaiting, .repoScope, .workScope, .nestedScope, .collapsedScope,
                              .fresh, .live, .kickoff, .land:
                             workWindow.showCompanion(.brief)
                             visible = stage.brief
@@ -760,7 +769,7 @@ struct OffscreenSnapshotHarnessTests {
                         }
                         let alsoVisible: String? = switch surface.scene {
                         case .changes, .land: stage.question
-                        case .workNoticeRefusal, .workNoticeParentPr: try #require(workWindow.notices.event?.text)
+                        case .workNoticeRefusal, .workNoticeParentPr, .workNoticeLeafWaiting: try #require(workWindow.notices.event?.text)
                         default: nil
                         }
                         bitmap = try await renderMounted(WorkWindowView(window: workWindow),

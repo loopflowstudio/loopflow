@@ -219,19 +219,33 @@ final class WorkFeed {
         }
         let write: ServedWrite
         let verb: String
+        let received: @MainActor (RawJSON) -> Void
         switch ending {
         case .complete:
+            var undone = false
             let action = Notice.Action(choice == nil ? "Undo" : "Reopen") { [weak self] in
+                undone = true
                 self?.change(.workReopen(work: row.id), for: row, verb: "reopened")
             }
             notices.post(Notice("Completed \(row.noticeName)", key: key, action: action))
             write = .workComplete(work: row.id, children: choice)
             verb = "completed"
+            received = { [weak self] result in
+                guard let self, !undone else { return }
+                do {
+                    if let pending = try result.decode(TaskCompletionReceipt.self).pending {
+                        notices.post(Notice(pending, key: key, action: action))
+                    }
+                } catch {
+                    notices.post(Notice("Couldn’t read the completion result", failure: FailureText(error), key: key))
+                }
+            }
         case .abandon:
+            received = { _ in }
             write = .workAbandon(work: row.id, children: choice)
             verb = "abandoned"
         }
-        change(write, for: row, verb: verb, show: question.show) { [weak self] error, refusal in
+        change(write, for: row, verb: verb, show: question.show, received: received) { [weak self] error, refusal in
             guard let self, (error as? ServerError)?.openChildren == true else { return false }
             notices.clear(key: key)
             end(row, ending, after: refusal)
@@ -240,9 +254,10 @@ final class WorkFeed {
     }
 
     func change(_ write: ServedWrite, for row: MobileWorkRow, verb: String, show: Notice.Action? = nil,
+                received: @escaping @MainActor (RawJSON) -> Void = { _ in },
                 refused: @escaping @MainActor (any Error, Notice) -> Bool = { _, _ in false }) {
         pendingChanges.make(write, subject: row.noticeName, verb: verb, notices: notices,
-                            show: show, inline: ready.refusals, answered: { [weak self] in
+                            show: show, inline: ready.refusals, received: received, answered: { [weak self] in
             try? await self?.observation?.refresh()
         }, refused: refused)
     }

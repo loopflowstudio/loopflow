@@ -153,6 +153,7 @@ final class WorkWindow {
         var parents: [Work] = []
         var unanswered: [(id: WorkId, error: ServerError)] = []
         var failed = false
+        var waiting: Notice?
         // The sidebar is in preorder. Resolve selected children before their parent.
         for id in works.reversed() {
             do {
@@ -167,9 +168,13 @@ final class WorkWindow {
                 case .complete:
                     // The open-only feed can drop the parent before the write returns.
                     guard let work = store.projection.work(id) else { throw Self.triageUnavailable }
-                    let receipt = try await store.transport.completeWork(id, children: answer)
-                    store.confirm(id, ended: true, at: receipt.revisions)
-                    if receipt.settledChildren {
+                    let (revisions, receipt) = try await store.transport.completeWork(id, children: answer)
+                    if let pending = receipt.pending {
+                        waiting = Notice(pending, key: "complete-\(id.rawValue)")
+                        continue
+                    }
+                    store.confirm(id, ended: true, at: revisions)
+                    if !receipt.children.isEmpty {
                         parents.append(work)
                     } else {
                         undoable.append(id)
@@ -187,7 +192,9 @@ final class WorkWindow {
             undoBatches.append((action, undoable))
             if undoBatches.count > 20 { undoBatches.removeFirst() }
         }
-        if !failed, let first = parents.first {
+        if !failed, let waiting {
+            notices.post(waiting)
+        } else if !failed, let first = parents.first {
             let text = parents.count == 1 ? first.displayName : "\(parents.count) parents"
             let key = parents.count == 1 ? "complete-\(first.id.rawValue)" : "complete-batch"
             let ids = parents.map(\.id)

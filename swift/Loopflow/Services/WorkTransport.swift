@@ -20,7 +20,7 @@ public protocol WorkTransport: Sendable {
     func pauseWork(_ work: WorkId, run: RunId) async throws
     func completionPreview(_ works: [WorkId]) async throws -> CompletionPreview
     func completeWork(_ work: WorkId, children: TaskChildChoice?) async throws
-        -> (revisions: Revisions?, settledChildren: Bool)
+        -> (revisions: Revisions?, receipt: TaskCompletionReceipt)
     func reopenWork(_ work: WorkId) async throws -> Revisions?
     func workDetail(_ work: WorkId) async throws -> WorkDetail
     func workReviewPage(_ work: WorkId, path: String, on machine: String) async throws -> RetainedReviewPage

@@ -3,15 +3,19 @@ import Foundation
 @testable import LoopflowMobile
 import Testing
 
+private func response(_ revisions: Revisions?) -> ServerAnswer {
+    ServerAnswer(result: RawJSON(Data("null".utf8)), revisions: revisions)
+}
+
 /// A Machine whose replies the test hands out one at a time, each to the
 /// next write sent, waiting for that write to arrive.
 @MainActor
 final class HeldMachine {
     private(set) var sent: [String] = []
-    private var replies: [CheckedContinuation<Revisions?, any Error>] = []
+    private var replies: [CheckedContinuation<ServerAnswer, any Error>] = []
     private var waiting: [CheckedContinuation<Void, Never>] = []
 
-    func send(_ write: ServedWrite, _ requestID: String) async throws -> Revisions? {
+    func send(_ write: ServedWrite, _ requestID: String) async throws -> ServerAnswer {
         sent.append(requestID)
         return try await withCheckedThrowingContinuation { reply in
             replies.append(reply)
@@ -20,7 +24,7 @@ final class HeldMachine {
     }
 
     func answer(_ revisions: Revisions?) async {
-        await nextReply().resume(returning: revisions)
+        await nextReply().resume(returning: response(revisions))
         await settle()
     }
 
@@ -29,7 +33,7 @@ final class HeldMachine {
         await settle()
     }
 
-    private func nextReply() async -> CheckedContinuation<Revisions?, any Error> {
+    private func nextReply() async -> CheckedContinuation<ServerAnswer, any Error> {
         await nextSend()
         return replies.removeFirst()
     }
@@ -84,13 +88,13 @@ struct PendingChangesTests {
             writes.append(write)
             keys.append(key)
             let first = writes.count == 1
-            if let revision = saved[key] { return revision }
+            if let revision = saved[key] { return response(revision) }
             if !first || commitBeforeDrop {
                 row.ended = write == complete
                 saved[key] = at(5 + Int64(saved.count))
             }
             if first { return try await machine.send(write, key) }
-            return saved[key]
+            return response(saved[key])
         }
         changes.read("tasks", reading(4))
         let submit = self.complete(changes, children: choice)
@@ -113,6 +117,21 @@ struct PendingChangesTests {
         changes.read("tasks", reading(5))
         #expect(!changes.apply(to: [delayed], readAt: at(5))[0].ended)
         changes.read("tasks", reading(6))
+        #expect(changes.changes.isEmpty)
+    }
+
+    @Test func queuedCompletionPreviewEndsWhenTheFeedCoversTheAnswer() async throws {
+        let result = try #require(RawJSON(loadFixtureData("work_completed.json")).fields()["waiting"])
+        let changes = PendingChanges { _, _ in ServerAnswer(result: result, revisions: at(5)) }
+        let row = MobileWorkRow(id: work, title: "Review")
+        changes.read("tasks", reading(4))
+        var receipt: RawJSON?
+        await changes.make(.workComplete(work: work, children: nil), subject: "Review", verb: "completed",
+                           notices: notices, received: { receipt = $0 }).value
+        #expect(receipt == result)
+        #expect(changes.apply(to: [row], readAt: at(4))[0].ended)
+        changes.read("tasks", reading(5))
+        #expect(!changes.apply(to: [row], readAt: at(5))[0].ended)
         #expect(changes.changes.isEmpty)
     }
 
@@ -216,7 +235,7 @@ struct PendingChangesTests {
                                 placements: [.init(machine: "mini", execution: execution)])
         let pause = ServedWrite.runPause(work: row.id, run: run.id, machine: "mini")
         func preview(_ write: ServedWrite, on source: MobileWorkRow) -> MobileWorkRow {
-            let changes = PendingChanges { _, _ in nil }
+            let changes = PendingChanges { _, _ in response(nil) }
             changes.make(write, subject: source.title, verb: "changed", notices: notices)
             return changes.apply(to: [source], readAt: nil)[0]
         }
@@ -245,7 +264,7 @@ struct PendingChangesTests {
     func pauseRollsBackOrWaitsForBothPartsOfThePhoneReading(reply: PauseReply) async throws {
         let (answer, fence) = try workAnswerRevisions()
         let changes = PendingChanges { _, _ in
-            if reply == .accepted { return answer }
+            if reply == .accepted { return response(answer) }
             throw ServerError(code: "conflict", failure: .sentence("Run changed"), data: .null,
                               revisions: reply == .refused ? nil : answer)
         }
@@ -477,7 +496,7 @@ struct PendingChangesTests {
         let changes = PendingChanges { write, key in
             if write == .workComplete(work: work, children: nil) { return try await machine.send(write, key) }
             independent.append(write)
-            return at(5)
+            return response(at(5))
         }
         complete(changes)
         await machine.nextSend()

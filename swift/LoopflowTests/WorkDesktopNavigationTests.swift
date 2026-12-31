@@ -1029,6 +1029,34 @@ struct WorkDesktopNavigationTests {
         }
     }
 
+    @Test(arguments: [false, true])
+    func queuedLeafStaysOpenAndSelectedAlongsideAParent(blocked: Bool) async throws {
+        try await withLiveFixture(WorkFixtureTransport(workCount: 9, branchSize: 1)) { window, fixture in
+            let tree = window.store.projection
+            let parent = try #require(tree.catalog.first { $0.work.shortName == "fixture-4" }?.id)
+            let leaf = try #require(tree.catalog.first { $0.work.shortName == "fixture-6" }?.id)
+            await fixture.setPR(.open, for: blocked ? [leaf, parent] : [leaf])
+            window.setScope(tree.scopeParent(of: parent))
+            for id in [parent, leaf] {
+                window.selectSidebarWork(id, ordered: window.sidebarEntries.map(\.id), extending: false, toggling: true)
+            }
+            await window.triage(.complete, works: window.sidebarSelection)
+            if blocked {
+                #expect(window.completing == nil)
+                #expect(window.sidebarSelection == [parent, leaf])
+                #expect(window.notices.current?.text.hasPrefix("fixture-4 couldn't be completed") == true)
+            } else {
+                await window.answer(try #require(window.completing), with: .rehome)
+                #expect(window.sidebarSelection == [leaf])
+                #expect(window.notices.current?.text == "fixture-6 will complete when PR #1979 merges")
+            }
+            #expect(await fixture.triageWrites.map(\.work) == (blocked ? [leaf] : [leaf, parent]))
+            #expect(window.store.projection.work(leaf)?.isOpen == true)
+            #expect(!window.canUndoTriage)
+            #expect(window.notices.current?.action == nil)
+        }
+    }
+
     @Test func unmergedParentKeepsSelectionAndShowsTheRefusalWithoutAQuestion() async throws {
         try await withLiveFixture(WorkFixtureTransport(workCount: 7, branchSize: 1)) { window, fixture in
             let tree = window.store.projection

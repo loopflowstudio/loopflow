@@ -367,7 +367,7 @@ actor WorkFixtureTransport: WorkTransport {
 
     private func hasUnmergedPR(_ work: WorkId) -> Bool {
         guard let phase = prPhases[work] else { return false }
-        return phase != .merged
+        return phase != .working && phase != .merged
     }
 
     func completionPreview(_ selection: [WorkId]) throws -> CompletionPreview {
@@ -397,10 +397,21 @@ actor WorkFixtureTransport: WorkTransport {
     }
 
     func completeWork(_ work: WorkId, children: TaskChildChoice?) async throws
-        -> (revisions: Revisions?, settledChildren: Bool) {
-        let hadChildren = works.values.contains { $0.parentId == work && $0.isOpen }
-        try await recordTriage("complete", work, children: children)
-        return (try setWorkEnded(work, ended: true), hadChildren)
+        -> (revisions: Revisions?, receipt: TaskCompletionReceipt) {
+        let open = works.values.filter { $0.parentId == work && $0.isOpen }
+        try await triageWrite?("complete", work)
+        guard let node = works[work] else { throw FixtureError.missingWork }
+        if hasUnmergedPR(work) {
+            guard open.isEmpty, prPhases[work] != .abandoned else {
+                let sentence = "PR #1979 has not merged; merge it or abandon the Task"
+                throw ServerError(code: "conflict", failure: .sentence(sentence), data: .null)
+            }
+            triageWrites.append(("complete", work, children))
+            let wait = prPhases[work] == .publishing ? "its pull request opens and merges" : "PR #1979 merges"
+            return (workRevisions, TaskCompletionReceipt(pending: "\(node.displayName) will complete when \(wait)", children: []))
+        }
+        triageWrites.append(("complete", work, children))
+        return (try setWorkEnded(work, ended: true), TaskCompletionReceipt(pending: nil, children: open.map { .string($0.id.rawValue) }))
     }
 
     func reopenWork(_ work: WorkId) async throws -> Revisions? {
@@ -433,13 +444,9 @@ actor WorkFixtureTransport: WorkTransport {
         }
     }
 
-    private func recordTriage(_ action: String, _ work: WorkId, children: TaskChildChoice? = nil) async throws {
+    private func recordTriage(_ action: String, _ work: WorkId) async throws {
         try await triageWrite?(action, work)
-        if action == "complete", hasUnmergedPR(work) {
-            let sentence = "PR #1979 has not merged; merge it or abandon the Task"
-            throw ServerError(code: "conflict", failure: .sentence(sentence), data: .null)
-        }
-        triageWrites.append((action, work, children))
+        triageWrites.append((action, work, nil))
     }
 
     func attendWork(_ work: WorkId, attended: Bool, requestID: String) async throws -> AttendReceipt {

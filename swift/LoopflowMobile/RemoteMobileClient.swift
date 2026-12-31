@@ -329,8 +329,8 @@ public final class RemoteMobileClient: MobileWorkCreationClient {
     }
 
     /// A Work change under its request ID; a repeat after a lost answer runs nothing.
-    public func change(_ change: ServedWrite, requestID: String) async throws -> Revisions? {
-        try await connection().write(change, requestID: requestID).revisions
+    public func change(_ change: ServedWrite, requestID: String) async throws -> ServerAnswer {
+        try await connection().write(change, requestID: requestID)
     }
 
     public func reply(_ value: String, to target: WaitingStop,

@@ -23,6 +23,31 @@ public enum WorkEnding: String, Codable, Sendable {
     case abandon
 }
 
+/// The part of work.complete that determines the Notice and whether Undo is safe.
+public struct TaskCompletionReceipt: Codable, Sendable {
+    public let pending: String?
+    public let children: [JSONValue]
+
+    private enum CodingKeys: CodingKey { case pending, children }
+
+    public init(pending: String?, children: [JSONValue]) {
+        self.pending = pending
+        self.children = children
+    }
+
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        pending = try fields.decode(String?.self, forKey: .pending)
+        children = try fields.decode([JSONValue].self, forKey: .children)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        try fields.encode(pending, forKey: .pending)
+        try fields.encode(children, forKey: .children)
+    }
+}
+
 public struct CompletionPreview: Codable, Equatable, Sendable {
     public let parents: [CompletionParent]
     public let descendants: [WorkId]

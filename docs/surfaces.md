@@ -1310,10 +1310,11 @@ posts a Notice without asking about children. If the PR just merged, a child
 failed to complete, or a new child arrived, Desktop checks the affected
 parents again and shows any remaining choices. Earlier completions stand.
 
-After a successful batch, the Notice offers **Reopen** for parents whose
-children moved or ended. **⌘Z** reopens the other Tasks completed in that
-batch. If a write fails, the Notice shows the failure. Use `lf work reopen`
-for any completed parent.
+If a batch includes a failed write, the Notice shows the failure. Otherwise,
+a queued completion takes priority. When every selected Task completes, the Notice
+offers **Reopen** for parents whose children moved or ended. You can also
+run `lf work reopen <ID>` for a completed parent. **⌘Z** reopens the other
+Tasks completed in that batch.
 
 Completing a leaf whose PR is open or publishing queues completion instead of
 failing: the row stays open and selected, and Desktop shows the Machine’s

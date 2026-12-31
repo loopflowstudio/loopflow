@@ -1152,139 +1152,142 @@ button.lf-mark-number {
 <body>
 <main class="lf-page">
 <h1>Concept review: checkout-change cards in Chat</h1>
-<p>Area: the checkout-changes card (<code>ChatTurnDiffCard</code>) in the shared Chat timeline, as one person uses it on a Mac and an iPhone reading the same Session. Reviewed as a plan at <code data-no-check>25430941b5</code>; no code exists on the branch yet. <code>.lf/scratch/plan.md</code> now carries the fix below.</p>
+<p>Area: the checkout-changes card (<code>ChatTurnDiffCard</code>) in the shared Chat timeline, as one person uses it on a Mac and an iPhone reading the same Session. Built review at <code data-no-check>b5e3d44b6f</code> against <code data-no-check>25430941b5</code>. All three review targets hold; nothing found blocks the outcome.</p>
 
 <h2>Domain vs code concepts</h2>
 <table>
-  <thead><tr><th>Domain concept</th><th>Code today</th><th>Verdict</th></tr></thead>
+  <thead><tr><th>Domain concept</th><th>Code at HEAD</th><th>Verdict</th></tr></thead>
   <tbody>
-    <tr><td>An interval: what changed in the checkout between two snapshots</td><td><code>SessionTurnDiff</code> wire value; Rust <code>Interval</code> between two <code>Capture</code>s</td><td>Matches. Everything but <code>turn</code> is fixed by the two snapshot trees.</td></tr>
-    <tr><td>Which turn an interval belongs to</td><td><code>SessionTurnDiff.turn</code>, recomputed on every <code>session.turn_diffs</code> read</td><td>Matches the domain (a join, not identity). <strong>Mismatch:</strong> Swift treats it as part of identity.</td></tr>
-    <tr><td>"This card" (the thing a reader opened)</td><td><code>ChatTimelineTarget.diff(SessionTurnDiff)</code>, the whole value, as <code>ForEach</code> identity</td><td><strong>Mismatch.</strong> A join makes a new card.</td></tr>
-    <tr><td>Is this card open</td><td><code>@State expanded</code> inside the card; every other chat row asks <code>SessionChatModel</code></td><td><strong>Mismatch</strong>; the plan fixes it.</td></tr>
-    <tr><td>The list of intervals for a Session</td><td><code>SessionChatView.turnDiffReading</code>, view <code>@State</code></td><td>Split owner: the model owns the transcript and disclosure, the view owns this. Deferred (d1).</td></tr>
+    <tr><td>An interval: what changed in the checkout between two snapshots</td><td><code>SessionTurnDiff</code> wire value; Rust <code>Interval</code> between two <code>Capture</code>s</td><td>Matches.</td></tr>
+    <tr><td>Which turn an interval belongs to</td><td><code>SessionTurnDiff.turn</code>, recomputed on every <code>session.turn_diffs</code> read</td><td>Matches. A join, and Swift no longer counts it as identity.</td></tr>
+    <tr><td>"This card" (the thing a reader opened)</td><td><code>ChatTimelineTarget.diff(SessionTurnDiff.ID)</code></td><td>Matches. One identity names the row and the disclosure.</td></tr>
+    <tr><td>Is this card open</td><td><code>SessionChatModel.expandedDiffs</code>, toggled inside <code>disclose</code></td><td>Matches every other chat row.</td></tr>
+    <tr><td>The list of intervals for a Session</td><td><code>SessionChatView.turnDiffReading</code>, view <code>@State</code></td><td>Split owner remains: the model owns the transcript and disclosure, the view owns this. Deferred (d1).</td></tr>
+    <tr><td>The loaded patch of an open card</td><td><code>ChatTurnDiffCard.patch</code>, card <code>@State</code></td><td>Survives a join; reloads on remount. Deferred with d1 (d2).</td></tr>
   </tbody>
 </table>
 
-<h2>Biggest mismatch: one interval, two identities</h2>
-<p>The plan as written added a second identity, <code>SessionTurnDiff.Capture</code>, for disclosure only, and left the row identity as the whole value. The plan's own reason for the new key is that <code>turn</code> changes between reads. That reason applies to the row just as much.</p>
-<p>The real case: a turn ends, the card for it appears unjoined, the reader opens it. About a second later the next <code>session.turn_diffs</code> read returns the same interval with <code>turn</code> filled in.</p>
+<h2>Review targets</h2>
+<ol>
+  <li><strong>Met.</strong> <code>ChatTimelineTarget.diff</code> carries <code>SessionTurnDiff.ID</code>; no <code>Capture</code> type exists under <code>swift/Loopflow/Views/Chat/</code>.</li>
+  <li><strong>Met.</strong> <code>joiningAnOpenDiffKeepsItsLoadedPatch</code> opens an unjoined card, lets the join arrive, and expects one patch read with <code>main.swift</code> still on screen. Passed after the compress commit (<code>.lf/scratch/compress-mac.log</code>).</li>
+  <li><strong>Met.</strong> <code>ChatTurnDiffCard</code> reads <code>model.isExpanded(interval.id)</code> in <code>body</code>; <code>expandedDiffs</code> is the only store and is private to the model.</li>
+</ol>
+
+<h2>Biggest mismatch, now closed: one interval, one identity</h2>
+<p>The real case: a turn ends, its card appears unjoined, the reader opens it. About a second later the next read returns the same interval with <code>turn</code> filled in.</p>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-    <p><strong>Plan as written.</strong> Row identity includes <code>turn</code>.</p>
-    <div class="lf-codeblock" data-path="swift/Loopflow/Views/Chat/ChatTimelineProjection.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Views/Chat/ChatTimelineProjection.swift</span><span class="lf-codeblock-range">:3-7</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="3"><td class="lf-ln lf-ln-single">3</td><td>enum ChatTimelineTarget: Hashable {</td></tr>
-<tr class="lf-code-row" data-line="4"><td class="lf-ln lf-ln-single">4</td><td>    case row(ChatTimelineProjection.Row.ID)</td></tr>
-<tr class="lf-code-row" data-line="5"><td class="lf-ln lf-ln-single">5</td><td>    case page(String)</td></tr>
-<tr class="lf-code-row" data-line="6"><td class="lf-ln lf-ln-single">6</td><td>    case diff(SessionTurnDiff)</td></tr>
-<tr class="lf-code-row" data-line="7"><td class="lf-ln lf-ln-single">7</td><td>}</td></tr>
-</tbody></table></div></div>
-    <p>On the join the card is a new row. The well stays open (the model remembers it), but shows "Loading patch…", reads <code>work.diff</code> again, and forgets "Show more files", "Show more lines", the fork result and an open note editor. All of that lives here:</p>
-    <div class="lf-codeblock" data-path="swift/Loopflow/Views/Chat/ChatTurnDiffCard.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Views/Chat/ChatTurnDiffCard.swift</span><span class="lf-codeblock-range">:22-27</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="22"><td class="lf-ln lf-ln-single">22</td><td>    @State private var expanded = false</td></tr>
-<tr class="lf-code-row" data-line="23"><td class="lf-ln lf-ln-single">23</td><td>    @State private var patch = Reading&lt;(snapshot: TaskDiffSnapshot, diff: ReviewDiff)&gt;.loading</td></tr>
-<tr class="lf-code-row" data-line="24"><td class="lf-ln lf-ln-single">24</td><td>    @State private var fileLimit = 12</td></tr>
-<tr class="lf-code-row" data-line="25"><td class="lf-ln lf-ln-single">25</td><td>    @State private var forking = false</td></tr>
-<tr class="lf-code-row" data-line="26"><td class="lf-ln lf-ln-single">26</td><td>    @State private var forked: TurnFork?</td></tr>
-<tr class="lf-code-row" data-line="27"><td class="lf-ln lf-ln-single">27</td><td>    @State private var forkFailure: String?</td></tr>
+    <p><strong>On main.</strong> Row identity was the whole value, so the join made a new card: closed again, patch gone.</p>
+    <div class="lf-codeblock" data-path="swift/Loopflow/Views/Chat/ChatTimelineProjection.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Views/Chat/ChatTimelineProjection.swift</span><span class="lf-codeblock-range">:3-7 at base</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="3"><td class="lf-ln lf-ln-single">3</td><td>enum ChatTimelineTarget: Hashable {</td></tr>
+<tr class="lf-code-row" data-old-line="4"><td class="lf-ln lf-ln-single">4</td><td>    case row(ChatTimelineProjection.Row.ID)</td></tr>
+<tr class="lf-code-row" data-old-line="5"><td class="lf-ln lf-ln-single">5</td><td>    case page(String)</td></tr>
+<tr class="lf-code-row" data-old-line="6"><td class="lf-ln lf-ln-single">6</td><td>    case diff(SessionTurnDiff)</td></tr>
+<tr class="lf-code-row" data-old-line="7"><td class="lf-ln lf-ln-single">7</td><td>}</td></tr>
 </tbody></table></div></div>
   
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-    <p><strong>Plan now (proposed, not yet code).</strong> One identity for both jobs.</p>
-    <pre><code>extension SessionTurnDiff: Identifiable {
-    struct ID: Hashable, Sendable {
-        let beforeOID: String?
-        let afterOID: String?
-        let recordedAt: UnixSeconds
-    }
-    var id: ID { ... }
-}
-
-enum ChatTimelineTarget: Hashable {
-    case row(ChatTimelineProjection.Row.ID)
-    case page(String)
-    case diff(SessionTurnDiff.ID)
-}
-
-// SessionChatModel
-private(set) var expandedDiffs: Set&lt;SessionTurnDiff.ID&gt; = []</code></pre>
-    <p>On the join nothing visible happens. The view resolves an ID to its interval the way <code>.row(id)</code> already does through <code>timeline.indexByID</code>.</p>
+    <p><strong>At HEAD.</strong> On the join nothing visible happens.</p>
+    <div class="lf-codeblock" data-path="swift/Loopflow/Views/Chat/ChatTimelineProjection.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Views/Chat/ChatTimelineProjection.swift</span><span class="lf-codeblock-range">:3-18</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="3"><td class="lf-ln lf-ln-single">3</td><td>extension SessionTurnDiff: Identifiable {</td></tr>
+<tr class="lf-code-row" data-line="4"><td class="lf-ln lf-ln-single">4</td><td>    // The transcript join can change on refresh. The same trees can recur after a revert.</td></tr>
+<tr class="lf-code-row" data-line="5"><td class="lf-ln lf-ln-single">5</td><td>    public struct ID: Hashable, Sendable {</td></tr>
+<tr class="lf-code-row" data-line="6"><td class="lf-ln lf-ln-single">6</td><td>        let beforeOID: String?</td></tr>
+<tr class="lf-code-row" data-line="7"><td class="lf-ln lf-ln-single">7</td><td>        let afterOID: String?</td></tr>
+<tr class="lf-code-row" data-line="8"><td class="lf-ln lf-ln-single">8</td><td>        let recordedAt: UnixSeconds</td></tr>
+<tr class="lf-code-row" data-line="9"><td class="lf-ln lf-ln-single">9</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="10"><td class="lf-ln lf-ln-single">10</td><td></td></tr>
+<tr class="lf-code-row" data-line="11"><td class="lf-ln lf-ln-single">11</td><td>    public var id: ID { ID(beforeOID: beforeOID, afterOID: afterOID, recordedAt: recordedAt) }</td></tr>
+<tr class="lf-code-row" data-line="12"><td class="lf-ln lf-ln-single">12</td><td>}</td></tr>
+<tr class="lf-code-row" data-line="13"><td class="lf-ln lf-ln-single">13</td><td></td></tr>
+<tr class="lf-code-row" data-line="14"><td class="lf-ln lf-ln-single">14</td><td>enum ChatTimelineTarget: Hashable {</td></tr>
+<tr class="lf-code-row" data-line="15"><td class="lf-ln lf-ln-single">15</td><td>    case row(ChatTimelineProjection.Row.ID)</td></tr>
+<tr class="lf-code-row" data-line="16"><td class="lf-ln lf-ln-single">16</td><td>    case page(String)</td></tr>
+<tr class="lf-code-row" data-line="17"><td class="lf-ln lf-ln-single">17</td><td>    case diff(SessionTurnDiff.ID)</td></tr>
+<tr class="lf-code-row" data-line="18"><td class="lf-ln lf-ln-single">18</td><td>}</td></tr>
+</tbody></table></div></div>
   
   </div>
 </div>
 
 
-<p>Why the server makes this routine, not rare:</p>
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/git/turn_snapshots.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/git/turn_snapshots.rs</span><span class="lf-codeblock-range">:725-737</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="725"><td class="lf-ln lf-ln-single">725</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="726"><td class="lf-ln lf-ln-single">726</td><td>    let mut remaining = READ_BYTES - 2;</td></tr>
-<tr class="lf-code-row" data-line="727"><td class="lf-ln lf-ln-single">727</td><td>    let mut diffs = Vec::new();</td></tr>
-<tr class="lf-code-row" data-line="728"><td class="lf-ln lf-ln-single">728</td><td>    for mut interval in intervals.drain(..).rev() {</td></tr>
-<tr class="lf-code-row" data-line="729"><td class="lf-ln lf-ln-single">729</td><td>        interval.diff.turn = turn_keys(&amp;turns, &amp;interval);</td></tr>
-<tr class="lf-code-row" data-line="730"><td class="lf-ln lf-ln-single">730</td><td>        let size = serde_json::to_vec(&amp;interval.diff)?.len() + 1;</td></tr>
-<tr class="lf-code-row" data-line="731"><td class="lf-ln lf-ln-single">731</td><td>        let Some(left) = remaining.checked_sub(size) else {</td></tr>
-<tr class="lf-code-row" data-line="732"><td class="lf-ln lf-ln-single">732</td><td>            break;</td></tr>
-<tr class="lf-code-row" data-line="733"><td class="lf-ln lf-ln-single">733</td><td>        };</td></tr>
-<tr class="lf-code-row" data-line="734"><td class="lf-ln lf-ln-single">734</td><td>        remaining = left;</td></tr>
-<tr class="lf-code-row" data-line="735"><td class="lf-ln lf-ln-single">735</td><td>        diffs.push(interval.diff);</td></tr>
-<tr class="lf-code-row" data-line="736"><td class="lf-ln lf-ln-single">736</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="737"><td class="lf-ln lf-ln-single">737</td><td>    diffs.reverse();</td></tr>
+<p>The model side is eleven lines, and goes through the same <code>disclose</code> as every other row:</p>
+<div class="lf-codeblock" data-path="swift/Loopflow/Views/Chat/SessionChatModel.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Views/Chat/SessionChatModel.swift</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -157,6 +157,7 @@ public final class SessionChatModel {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="157" data-line="157"><td class="lf-ln lf-ln-old">157</td><td class="lf-ln lf-ln-new">157</td><td class="lf-sign"> </td><td>    private(set) var timelineRevision = UUID()</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="158" data-line="158"><td class="lf-ln lf-ln-old">158</td><td class="lf-ln lf-ln-new">158</td><td class="lf-sign"> </td><td>    private(set) var disclosureRevision = UUID()</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="159" data-line="159"><td class="lf-ln lf-ln-old">159</td><td class="lf-ln lf-ln-new">159</td><td class="lf-sign"> </td><td>    private(set) var expandedKeys: Set&lt;ChatItemKey&gt; = []</td></tr>
+<tr class="lf-add lf-code-row" data-line="160"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">160</td><td class="lf-sign">+</td><td>    private var expandedDiffs: Set&lt;SessionTurnDiff.ID&gt; = []</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="160" data-line="161"><td class="lf-ln lf-ln-old">160</td><td class="lf-ln lf-ln-new">161</td><td class="lf-sign"> </td><td>    private var expandedWorkKeys: Set&lt;ChatItemKey&gt; = []</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="161" data-line="162"><td class="lf-ln lf-ln-old">161</td><td class="lf-ln lf-ln-new">162</td><td class="lf-sign"> </td><td>    @ObservationIgnored private var presentKeys: Set&lt;ChatItemKey&gt; = []</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="162" data-line="163"><td class="lf-ln lf-ln-old">162</td><td class="lf-ln lf-ln-new">163</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -467,6 +468,16 @@ public final class SessionChatModel {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="467" data-line="468"><td class="lf-ln lf-ln-old">467</td><td class="lf-ln lf-ln-new">468</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="468" data-line="469"><td class="lf-ln lf-ln-old">468</td><td class="lf-ln lf-ln-new">469</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="469" data-line="470"><td class="lf-ln lf-ln-old">469</td><td class="lf-ln lf-ln-new">470</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="471"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">471</td><td class="lf-sign">+</td><td>    func toggleExpanded(_ id: SessionTurnDiff.ID) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="472"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">472</td><td class="lf-sign">+</td><td>        disclose {</td></tr>
+<tr class="lf-add lf-code-row" data-line="473"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">473</td><td class="lf-sign">+</td><td>            if expandedDiffs.remove(id) == nil { expandedDiffs.insert(id) }</td></tr>
+<tr class="lf-add lf-code-row" data-line="474"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">474</td><td class="lf-sign">+</td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="475"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">475</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="476"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">476</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="477"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">477</td><td class="lf-sign">+</td><td>    func isExpanded(_ id: SessionTurnDiff.ID) -&gt; Bool {</td></tr>
+<tr class="lf-add lf-code-row" data-line="478"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">478</td><td class="lf-sign">+</td><td>        expandedDiffs.contains(id)</td></tr>
+<tr class="lf-add lf-code-row" data-line="479"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">479</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="480"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">480</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="470" data-line="481"><td class="lf-ln lf-ln-old">470</td><td class="lf-ln lf-ln-new">481</td><td class="lf-sign"> </td><td>    func isExpanded(_ burst: ChatTimelineProjection.WorkBurst) -&gt; Bool {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="471" data-line="482"><td class="lf-ln lf-ln-old">471</td><td class="lf-ln lf-ln-new">482</td><td class="lf-sign"> </td><td>        burst.items.contains { expandedWorkKeys.contains($0.key) || find?.reveals($0.key) == true }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="472" data-line="483"><td class="lf-ln lf-ln-old">472</td><td class="lf-ln lf-ln-new">483</td><td class="lf-sign"> </td><td>    }</td></tr>
 </tbody></table></div></div>
-<p>Cost of the change over the original plan: three call sites (<code>ChatTimelineProjection.swift:151,158</code>, <code>SessionChatView.swift:442</code>) and one test pattern (<code>SessionChatTests.swift:766</code>). The name moved from <code>Capture</code> to <code>ID</code> because in Rust a <code>Capture</code> is a single snapshot, and this value names the interval between two.</p>
-
-<h2>Review targets</h2>
-<p>None existed before this pass. Recorded in <code>plan.md</code> for the built review:</p>
-<ol>
-  <li><code>ChatTimelineTarget.diff</code> carries <code>SessionTurnDiff.ID</code>; no <code>Capture</code> type in Swift. <em>Unmet (no code yet).</em></li>
-  <li>A join arriving on an open card issues no second <code>work.diff</code> read and keeps the patch on screen. <em>Unmet (no code yet).</em></li>
-  <li><code>ChatTurnDiffCard</code> holds no disclosure <code>@State</code>. <em>Unmet (no code yet).</em></li>
-</ol>
+<p>The view resolves an ID back to its interval at render:</p>
+<div class="lf-codeblock" data-path="swift/Loopflow/Views/Chat/SessionChatView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Views/Chat/SessionChatView.swift</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -412,7 +412,8 @@ public struct SessionChatView: View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="412" data-line="412"><td class="lf-ln lf-ln-old">412</td><td class="lf-ln lf-ln-new">412</td><td class="lf-sign"> </td><td>        let target = model.chatViewport != nil &amp;&amp; visible.targets.isEmpty ? nil : model.continuityScrollTarget</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="413" data-line="413"><td class="lf-ln lf-ln-old">413</td><td class="lf-ln lf-ln-new">413</td><td class="lf-sign"> </td><td>        let timeline = model.timeline</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="414" data-line="414"><td class="lf-ln lf-ln-old">414</td><td class="lf-ln lf-ln-new">414</td><td class="lf-sign"> </td><td>        let pages = actions.pages</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="415"><td class="lf-ln lf-ln-old">415</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        let targets = timeline.scrollTargets(turnDiffs, hasOlder: hasOlder, includePages: pages != nil)</td></tr>
+<tr class="lf-add lf-code-row" data-line="415"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">415</td><td class="lf-sign">+</td><td>        let diffs = turnDiffs</td></tr>
+<tr class="lf-add lf-code-row" data-line="416"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">416</td><td class="lf-sign">+</td><td>        let targets = timeline.scrollTargets(diffs, hasOlder: hasOlder, includePages: pages != nil)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="416" data-line="417"><td class="lf-ln lf-ln-old">416</td><td class="lf-ln lf-ln-new">417</td><td class="lf-sign"> </td><td>        return ScrollView {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="417" data-line="418"><td class="lf-ln lf-ln-old">417</td><td class="lf-ln lf-ln-new">418</td><td class="lf-sign"> </td><td>            let commands = actions.commands()</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="418" data-line="419"><td class="lf-ln lf-ln-old">418</td><td class="lf-ln lf-ln-new">419</td><td class="lf-sign"> </td><td>            let copyShortcut = commands.first { $0.id == &quot;chat-copy-turn&quot; }?.keys</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -439,11 +440,13 @@ public struct SessionChatView: View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="439" data-line="440"><td class="lf-ln lf-ln-old">439</td><td class="lf-ln lf-ln-new">440</td><td class="lf-sign"> </td><td>                            }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="440" data-line="441"><td class="lf-ln lf-ln-old">440</td><td class="lf-ln lf-ln-new">441</td><td class="lf-sign"> </td><td>                        case .page(let path):</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="441" data-line="442"><td class="lf-ln lf-ln-old">441</td><td class="lf-ln lf-ln-new">442</td><td class="lf-sign"> </td><td>                            if let pages { ChatPageCard(path: path, pages: pages) }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="442"><td class="lf-ln lf-ln-old">442</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                        case .diff(let interval):</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="443"><td class="lf-ln lf-ln-old">443</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                            ChatTurnDiffCard(interval: interval, openChanges: actions.openChanges, read: actions.readPatch,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="444"><td class="lf-ln lf-ln-old">444</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                                             fork: actions.forkTurn, comments: model.review,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="445"><td class="lf-ln lf-ln-old">445</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                                             canNote: showsComposer &amp;&amp; session?.isEndedHeadless != true,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="446"><td class="lf-ln lf-ln-old">446</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                                             willToggleDisclosure: willToggleDisclosure)</td></tr>
+<tr class="lf-add lf-code-row" data-line="443"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">443</td><td class="lf-sign">+</td><td>                        case .diff(let id):</td></tr>
+<tr class="lf-add lf-code-row" data-line="444"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">444</td><td class="lf-sign">+</td><td>                            if let interval = diffs.first(where: { $0.id == id }) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="445"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">445</td><td class="lf-sign">+</td><td>                                ChatTurnDiffCard(interval: interval, model: model, openChanges: actions.openChanges,</td></tr>
+<tr class="lf-add lf-code-row" data-line="446"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">446</td><td class="lf-sign">+</td><td>                                                 read: actions.readPatch, fork: actions.forkTurn,</td></tr>
+<tr class="lf-add lf-code-row" data-line="447"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">447</td><td class="lf-sign">+</td><td>                                                 canNote: showsComposer &amp;&amp; session?.isEndedHeadless != true,</td></tr>
+<tr class="lf-add lf-code-row" data-line="448"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">448</td><td class="lf-sign">+</td><td>                                                 willToggleDisclosure: willToggleDisclosure)</td></tr>
+<tr class="lf-add lf-code-row" data-line="449"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">449</td><td class="lf-sign">+</td><td>                            }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="447" data-line="450"><td class="lf-ln lf-ln-old">447</td><td class="lf-ln lf-ln-new">450</td><td class="lf-sign"> </td><td>                        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="448" data-line="451"><td class="lf-ln lf-ln-old">448</td><td class="lf-ln lf-ln-new">451</td><td class="lf-sign"> </td><td>                    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="449" data-line="452"><td class="lf-ln lf-ln-old">449</td><td class="lf-ln lf-ln-new">452</td><td class="lf-sign"> </td><td>                }</td></tr>
+</tbody></table></div></div>
 
 <h2>Findings</h2>
-<div class="lf-decision" data-decision-id="f1">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">One identity for an interval: SessionTurnDiff.ID as scroll target and disclosure key</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-  <p><em>This work.</em> Applied to the plan (noun inventory, Pass 1 steps 1 to 5). Reversible: the fallback is the whole value in both places.</p>
-</div>
-  <div data-choice="f1" data-label="One identity for an interval: SessionTurnDiff.ID as scroll target and disclosure key">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-<div class="lf-decision" data-decision-id="f2">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">Fold the remount check into the existing Terminal-and-back test</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-  <p><em>This work.</em> The plan added a second remount test beside <code>findAndFocusReturnFromInsideAnExpandedDiff</code>. Its tail is already that scenario: keep the passage assertion, then wait for <code>main.swift</code> to reappear with no press. Applied to Pass 1 step 6.</p>
-</div>
-  <div data-choice="f2" data-label="Fold the remount check into the existing Terminal-and-back test">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
 <div class="lf-decision" data-decision-id="d1">
   <div class="lf-decision-head">
     <span class="lf-decision-title">The interval list lives in the view; the transcript and disclosure live in the model</span>
     <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-  <p><em>Separate outcome, about 40 lines plus test moves.</em> On every return to Chat the cards are missing until <code>session.turn_diffs</code> answers, after a 1 s sleep in a live Session, and an open card then reads its patch again. The document height never matches the saved one, so the exact scroll offset is never restored in a Session that shows checkout cards. Pre-existing, and disclosure survives it. It becomes this work only if Pass 1 shows the remount test racing.</p>
-  <div class="lf-codeblock" data-path="swift/Loopflow/Views/Chat/SessionChatView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Views/Chat/SessionChatView.swift</span><span class="lf-codeblock-range">:387-397</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+  <p><em>Separate outcome, about 40 lines plus test moves.</em> On every return to Chat the cards are missing until <code>session.turn_diffs</code> answers, after a 1 s sleep in a live Session, and an open card then reads its patch again. The saved scroll offset is therefore never restored exactly in a Session that shows checkout cards; the reader lands on the saved passage and the well reopens by itself. <code>findAndFocusReturnFromInsideAnExpandedDiff</code> now asserts exactly that, with unchanged deadlines, so the race the plan feared did not appear. Pre-existing.</p>
+  <div class="lf-codeblock" data-path="swift/Loopflow/Views/Chat/SessionChatView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Views/Chat/SessionChatView.swift</span><span class="lf-codeblock-range">:387-401</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-code-row" data-line="387"><td class="lf-ln lf-ln-single">387</td><td>    private func refreshTurnDiffs() async {</td></tr>
 <tr class="lf-code-row" data-line="388"><td class="lf-ln lf-ln-single">388</td><td>        guard let read = actions.readTurnDiffs, turnDiffRefresh.connected else { return }</td></tr>
 <tr class="lf-code-row" data-line="389"><td class="lf-ln lf-ln-single">389</td><td>        do {</td></tr>
@@ -1296,6 +1299,10 @@ private(set) var expandedDiffs: Set&lt;SessionTurnDiff.ID&gt; = []</code></pre>
 <tr class="lf-code-row" data-line="395"><td class="lf-ln lf-ln-single">395</td><td>            try Task.checkCancellation()</td></tr>
 <tr class="lf-code-row" data-line="396"><td class="lf-ln lf-ln-single">396</td><td>            turnDiffReading = .available(intervals)</td></tr>
 <tr class="lf-code-row" data-line="397"><td class="lf-ln lf-ln-single">397</td><td>        } catch is CancellationError {</td></tr>
+<tr class="lf-code-row" data-line="398"><td class="lf-ln lf-ln-single">398</td><td>        } catch {</td></tr>
+<tr class="lf-code-row" data-line="399"><td class="lf-ln lf-ln-single">399</td><td>            guard !Task.isCancelled else { return }</td></tr>
+<tr class="lf-code-row" data-line="400"><td class="lf-ln lf-ln-single">400</td><td>            turnDiffReading = turnDiffReading.failed(FailureText(error))</td></tr>
+<tr class="lf-code-row" data-line="401"><td class="lf-ln lf-ln-single">401</td><td>        }</td></tr>
 </tbody></table></div></div>
 </div>
   <div data-choice="d1" data-label="The interval list lives in the view; the transcript and disclosure live in the model">
@@ -1320,12 +1327,27 @@ private(set) var expandedDiffs: Set&lt;SessionTurnDiff.ID&gt; = []</code></pre>
   </div>
 </div>
 
-<p>Notes, no action: two skipped intervals in the same second share an ID and the second is dropped (not expandable, no real case known); <code>willToggleDisclosure</code> and <code>disclose</code> both clear latest-follow, as for every other row; "Expand all in turn" skips checkout cards.</p>
+<div class="lf-decision" data-decision-id="d6">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">expandedDiffs is never pruned, unlike expandedKeys</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
+  </div>
+  <div class="lf-decision-body">
+  <p><em>Note.</em> <code>expandedKeys</code> is intersected with the keys present in the transcript; <code>expandedDiffs</code> only shrinks when a card is closed. The server keeps at most 64 captures per Session and an entry is three small fields, and a stale entry matches nothing. Pruning would need the interval list in the model, which is d1.</p>
+</div>
+  <div data-choice="d6" data-label="expandedDiffs is never pruned, unlike expandedKeys">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+<p>Notes, no action: two skipped intervals in the same second share an ID and the second is dropped (not expandable, no real case known); <code>willToggleDisclosure</code> and <code>disclose</code> both clear latest-follow, as for every other row; "Expand all in turn" skips checkout cards; each rendered card finds its interval by a linear scan of at most 64.</p>
 
 <h2>Open questions</h2>
-<p>None that cannot be undone. This is client view state and test fixtures; no wire or SQLite change. Assumptions are in <code>.lf/scratch/questions.md</code> (1 and 2 rewritten this pass).</p>
+<p>None that cannot be undone. This is client view state and test fixtures; no wire or SQLite change. Assumptions are in <code>.lf/scratch/questions.md</code>.</p>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"8a225d"},"steer":{"kind":"work","work_id":"8a225d68-cd8d-8480-8e8b-3ff26c667700"},"operations":[],"images":[],"base":"25430941b559ad887522c8c4cc270341d54b9e4c","head":"25430941b5","path":".lf/scratch/concept-review.html","build_id":"3b0ec944db9cf765","controls":[{"kind":"choice","id":"f1","label":"One identity for an interval: SessionTurnDiff.ID as scroll target and disclosure key","reference":"`.lf/scratch/concept-review.html` § One identity for an interval: SessionTurnDiff.ID as scroll target and disclosure key: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"Fold the remount check into the existing Terminal-and-back test","reference":"`.lf/scratch/concept-review.html` § Fold the remount check into the existing Terminal-and-back test: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"d1","label":"The interval list lives in the view; the transcript and disclosure live in the model","reference":"`.lf/scratch/concept-review.html` § The interval list lives in the view; the transcript and disclosure live in the model: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"d2","label":"Loaded patch stays card-local","reference":"`.lf/scratch/concept-review.html` § Loaded patch stays card-local: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":63,"min_revision":63}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"8a225d"},"steer":{"kind":"work","work_id":"8a225d68-cd8d-8480-8e8b-3ff26c667700"},"operations":[],"images":[],"base":"origin/main","head":"b5e3d44b6f","path":".lf/scratch/concept-review.html","build_id":"422a8d76b63d0afb","controls":[{"kind":"choice","id":"d1","label":"The interval list lives in the view; the transcript and disclosure live in the model","reference":"`.lf/scratch/concept-review.html` § The interval list lives in the view; the transcript and disclosure live in the model: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"d2","label":"Loaded patch stays card-local","reference":"`.lf/scratch/concept-review.html` § Loaded patch stays card-local: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"d6","label":"expandedDiffs is never pruned, unlike expandedKeys","reference":"`.lf/scratch/concept-review.html` § expandedDiffs is never pruned, unlike expandedKeys: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":64,"min_revision":64}}</script>
 <script>
 (function () {
   "use strict";
@@ -2078,6 +2100,17 @@ private(set) var expandedDiffs: Set&lt;SessionTurnDiff.ID&gt; = []</code></pre>
     renderDock();
   }
 
+  function serverErrorLine({ sentence, machine }) {
+    if ((sentence !== null && typeof sentence !== "string") ||
+        (machine !== null && typeof machine !== "string") ||
+        (sentence === null && machine === null)) {
+      return "Cannot read the server error. Update Loopflow and rebuild this page.";
+    }
+    if (sentence === null) return machine;
+    if (machine === null) return sentence;
+    return sentence + (/[.!?]$/.test(sentence) ? " " : ": ") + machine;
+  }
+
   function connectLoopback() {
     if (desktopHandler) return;
     const path = loopbackPath();
@@ -2121,7 +2154,7 @@ private(set) var expandedDiffs: Set&lt;SessionTurnDiff.ID&gt; = []</code></pre>
         return;
       }
       if (msg.type === "error" && !msg.id) {
-        handshakeError = msg.message || msg.code || "Loopflow server rejected connection";
+        handshakeError = serverErrorLine(msg);
         showBanner(handshakeError);
         return;
       }
@@ -2129,7 +2162,7 @@ private(set) var expandedDiffs: Set&lt;SessionTurnDiff.ID&gt; = []</code></pre>
         const entry = pending.get(msg.id);
         pending.delete(msg.id);
         if (msg.type === "response") entry.resolve(msg.result);
-        else entry.reject(new Error(msg.message || msg.code || "Server error"));
+        else entry.reject(new Error(serverErrorLine(msg)));
       }
     });
     ws.addEventListener("close", () => {

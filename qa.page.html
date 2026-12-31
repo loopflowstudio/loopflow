@@ -1,0 +1,14 @@
+<h1>QA — turn-diff disclosure in SessionChatModel</h1>
+<h2>Worked</h2>
+<ul>
+<li>Late join on an open card keeps its loaded patch (<code>joiningAnOpenDiffKeepsItsLoadedPatch</code>, passes alone in 0.6 s).</li>
+<li>Terminal-and-back remount lands on the saved passage, then reopens the well (<code>findAndFocusReturnFromInsideAnExpandedDiff</code>, passes alone).</li>
+<li>iPhone Simulator: open patch shows added and removed line fills in Light, Dark and Terracotta; determinism 0 of 6 differ (earlier pass).</li>
+</ul>
+<h2>Not clean</h2>
+<ul><li>Running the three Mac suites together while load average was 22–53 timed out 8–9 hosted-UI tests, a different set each run, and the same tests pass alone. This matches the earlier Desktop scenes that timed out under concurrent builds. Rerun the suites on a quiet Machine to confirm.</li>
+<li>The Simulator capture was not rerun at HEAD (<code>b5e3d44b6f</code> only touches tests); the PNGs are from <code>6c59ee7f01</code>.</li></ul>
+<h2>Screens</h2>
+<img src="screens/a/chat-checkout-patch-Terracotta.png" width="300">
+<img src="screens/a/chat-checkout-patch-Loopflow-Dark.png" width="300">
+<img src="screens/a/chat-checkout-patch-Loopflow-Light.png" width="300">

@@ -355,7 +355,7 @@ mod tests {
     }
 
     fn check_file_events(checkout: &Path) {
-        crate::git::exclude(checkout, ".lf/journal/").unwrap();
+        crate::git::exclude(checkout, "/.lf/journal/").unwrap();
         crate::git::scratch::ensure(checkout).unwrap();
         let (_home, store, mut task, pr) = loopflow_storage::test_fixture::task();
         task.worktree = Some(checkout.to_owned());

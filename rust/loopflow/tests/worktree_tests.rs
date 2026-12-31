@@ -459,7 +459,7 @@ fn prune_removes_old_checkout_whose_only_changes_are_notes() {
         .set_modified(SystemTime::now() - EIGHT_DAYS)
         .expect("age note");
     for dir in [".lf/prompts", ".lf/tmp", ".lf/journal"] {
-        loopflow_execution::git::exclude(&path, &format!("{dir}/")).unwrap();
+        loopflow_execution::git::exclude(&path, &format!("/{dir}/")).unwrap();
         fs::create_dir_all(path.join(dir)).unwrap();
         fs::write(path.join(dir).join("notes.md"), "local").unwrap();
     }

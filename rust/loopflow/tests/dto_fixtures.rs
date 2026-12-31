@@ -383,18 +383,20 @@ fn tracker_connect_requires_the_key_even_for_asana() {
 
 #[test]
 fn task_files_share_exact_bases_rename_paths_and_lossless_revisions() {
+    use loopflow_execution::ops::task;
+
     #[derive(serde::Serialize, serde::Deserialize)]
     struct Files {
-        symbols: loopflow_execution::ops::task::WorkspaceSymbols,
-        grep: loopflow_execution::ops::task::WorkspaceGrepResults,
-        find: loopflow_execution::ops::task::WorkspaceFileInventory,
-        directory: loopflow_execution::ops::task::WorkspaceDirectory,
-        changes: loopflow_execution::ops::task::TaskChangesSnapshot,
-        diff: loopflow_execution::ops::task::TaskDiffSnapshot,
-        file: loopflow_execution::ops::task::WorkspaceFileSnapshot,
-        image: loopflow_execution::ops::task::WorkspaceFileSnapshot,
-        save: loopflow_execution::ops::task::WorkspaceFileSave,
-        watch: loopflow_execution::ops::task::WorkspaceFilesRevision,
+        symbols: task::WorkspaceSymbols,
+        grep: task::WorkspaceGrepResults,
+        find: task::WorkspaceFileInventory,
+        directory: task::WorkspaceDirectory,
+        changes: task::TaskChangesSnapshot,
+        diff: task::TaskDiffSnapshot,
+        file: task::WorkspaceFileSnapshot,
+        image: task::WorkspaceFileSnapshot,
+        save: task::WorkspaceFileSave,
+        watch: task::WorkspaceFilesRevision,
     }
     let json = include_str!("../../../tests/fixtures/dto/task_files.json");
     let files: Files = serde_json::from_str(json).unwrap();
@@ -420,23 +422,6 @@ fn task_files_share_exact_bases_rename_paths_and_lossless_revisions() {
         serde_json::to_value(files).unwrap(),
         serde_json::from_str::<serde_json::Value>(json).unwrap()
     );
-}
-
-#[test]
-fn workspace_file_save_requires_a_nullable_recovery() {
-    use loopflow_execution::ops::task::WorkspaceFileSave;
-    use serde_json::{from_value, to_value, Value};
-
-    let files: Value =
-        serde_json::from_str(include_str!("../../../tests/fixtures/dto/task_files.json")).unwrap();
-    let mut save = files["save"].clone();
-    save["published"] = false.into();
-    save["message"] = "The file changed on disk. Keep your draft and reload the file.".into();
-    save["recovery"] = Value::Null;
-    let refused: WorkspaceFileSave = from_value(save.clone()).unwrap();
-    assert_eq!(refused.recovery, None);
-    assert_eq!(to_value(&refused).unwrap(), save);
-    assert_all_keys_required(&refused);
 }
 
 #[test]

@@ -46,27 +46,18 @@ fn recovery_root(worktree: &Path, path: &str) -> OpsResult<PathBuf> {
         .join(hex::encode(Sha256::digest(path.as_bytes()))))
 }
 
-fn inspect_recovery(directory: &Path, path: &str) -> WorkspaceFileRecovery {
-    let receipt = fs::read(directory.join("receipt.json"))
-        .ok()
-        .and_then(|bytes| serde_json::from_slice::<Receipt>(&bytes).ok());
-    let unchanged = receipt.is_some_and(|receipt| {
-        receipt.path == path
-            && revision_at(&directory.join("displaced"))
-                .is_ok_and(|revision| revision == receipt.expected_revision)
-    });
-    WorkspaceFileRecovery {
-        directory: directory.to_string_lossy().into_owned(),
-        changed: !unchanged,
-    }
-}
-
-fn revision_at(path: &Path) -> OpsResult<String> {
-    let file = OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .open(path)?;
-    revision_of(file)
+fn recovery_matches(directory: &File, path: &str) -> bool {
+    let Ok(file) = open_file(directory, c"receipt.json") else {
+        return false;
+    };
+    let Ok(receipt) = serde_json::from_reader::<_, Receipt>(std::io::BufReader::new(file)) else {
+        return false;
+    };
+    let Ok(displaced) = open_file(directory, c"displaced") else {
+        return false;
+    };
+    receipt.path == path
+        && revision_of(displaced).is_ok_and(|revision| revision == receipt.expected_revision)
 }
 
 fn revision_of(file: File) -> OpsResult<String> {
@@ -116,11 +107,11 @@ pub fn workspace_file_save(
     }
 
     let receipt = Receipt {
-        path: path.clone(),
+        path,
         expected_revision: revision.into(),
         draft_revision: hex::encode(Sha256::digest(content.as_bytes())),
     };
-    let (directory, recovery) = stage_exchange(worktree, &receipt, content, permissions)?;
+    let (directory, recovery_dir) = stage_exchange(worktree, &receipt, content, permissions)?;
     #[cfg(any(test, feature = "test-support"))]
     BEFORE_EXCHANGE.with(|hook| {
         if let Some(hook) = hook.borrow_mut().take() {
@@ -128,7 +119,7 @@ pub fn workspace_file_save(
         }
     });
     if let Err(error) =
-        crate::platform::file_exchange::exchange(&parent, &name, &recovery, c"displaced")
+        crate::platform::file_exchange::exchange(&parent, &name, &recovery_dir, c"displaced")
     {
         return Err(task_error(format!(
             "Save failed: {error}. Draft and recovery retained at {}",
@@ -143,17 +134,19 @@ pub fn workspace_file_save(
         ))
     };
     parent.sync_all().map_err(after_exchange_error)?;
-    recovery.sync_all().map_err(after_exchange_error)?;
-    // Saving inspects only this exchange, independent of retained history size.
-    let retained = inspect_recovery(&directory, &path);
-    let file = file_snapshot(worktree, &path, None).map_err(|error| {
+    recovery_dir.sync_all().map_err(after_exchange_error)?;
+    let recovery = WorkspaceFileRecovery {
+        directory: directory.to_string_lossy().into_owned(),
+        changed: !recovery_matches(&recovery_dir, &receipt.path),
+    };
+    let file = file_snapshot(worktree, &receipt.path, None).map_err(|error| {
         task_error(format!(
             "Save exchanged files but readback failed: {error}. Inspect recovery at {}",
             directory.display()
         ))
     })?;
     let published = file.revision.as_deref() == Some(&receipt.draft_revision);
-    let message = if retained.changed {
+    let message = if recovery.changed {
         "Concurrent change retained in recovery. Inspect recovery; no automatic restore was attempted."
     } else if !published {
         "File changed again during Save. Submitted draft and previous file remain in recovery."
@@ -164,7 +157,7 @@ pub fn workspace_file_save(
         file,
         published,
         message: message.into(),
-        recovery: Some(retained),
+        recovery: Some(recovery),
     })
 }
 
@@ -222,7 +215,7 @@ mod tests {
     use std::os::unix::fs::{symlink, PermissionsExt};
     use std::path::Path;
 
-    use super::{inspect_recovery, recovery_root, workspace_file_save, BEFORE_EXCHANGE};
+    use super::{recovery_root, workspace_file_save, BEFORE_EXCHANGE};
     use crate::ops::task::{file_snapshot, git_output};
 
     #[test]
@@ -264,7 +257,6 @@ mod tests {
             "late writer\n"
         );
         assert_eq!(fs::read_to_string(&path).unwrap(), "\u{feff}draft\r\n");
-        assert!(inspect_recovery(directory, "notes.txt").changed);
         let refused = workspace_file_save(
             worktree,
             "notes.txt",
@@ -321,43 +313,36 @@ mod tests {
             let mut entries = fs::read_dir(root).unwrap();
             let directory = entries.next().unwrap().unwrap().path();
             assert!(entries.next().is_none());
-            assert!(inspect_recovery(&directory, "notes.txt").changed);
             assert_eq!(
                 fs::read_to_string(directory.join("draft")).unwrap(),
                 "draft"
             );
-            match schedule {
-                "delete" | "rename" => {
-                    assert!(result.is_err());
-                    assert!(!path.exists());
-                    if schedule == "rename" {
-                        assert_eq!(
-                            fs::read_to_string(repo.path().join("moved")).unwrap(),
-                            "original"
-                        );
-                    }
-                }
-                "symlink" => {
-                    let saved = result.unwrap();
-                    assert!(saved.published);
-                    assert!(saved.recovery.unwrap().changed);
-                    assert!(fs::symlink_metadata(directory.join("displaced"))
-                        .unwrap()
-                        .is_symlink());
+            if matches!(schedule, "delete" | "rename") {
+                assert!(result.is_err());
+                assert!(!path.exists());
+                if schedule == "rename" {
                     assert_eq!(
-                        fs::read_to_string(repo.path().join("destination")).unwrap(),
-                        "external"
+                        fs::read_to_string(worktree.join("moved")).unwrap(),
+                        "original"
                     );
                 }
-                _ => {
-                    let saved = result.unwrap();
-                    assert!(saved.published);
-                    assert!(saved.recovery.unwrap().changed);
-                    assert_eq!(
-                        fs::read_to_string(directory.join("displaced")).unwrap(),
-                        "external"
-                    );
-                }
+                continue;
+            }
+
+            let saved = result.unwrap();
+            assert!(saved.published);
+            let recovery = saved.recovery.unwrap();
+            assert!(recovery.changed);
+            assert_eq!(Path::new(&recovery.directory), directory);
+            let displaced = directory.join("displaced");
+            if schedule == "symlink" {
+                assert!(fs::symlink_metadata(displaced).unwrap().is_symlink());
+                assert_eq!(
+                    fs::read_to_string(worktree.join("destination")).unwrap(),
+                    "external"
+                );
+            } else {
+                assert_eq!(fs::read_to_string(displaced).unwrap(), "external");
             }
         }
     }

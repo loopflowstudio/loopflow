@@ -12086,14 +12086,13 @@ fn served_workspace_files_read_and_save_on_the_owning_machine() {
 
     let (_server, socket) = served(&fixture);
     let mut client = Connection::open_at(Path::new(&socket)).unwrap();
-    let work_id = task.clone();
     let remote = loopflow_execution::store::machines::local_machine(&plan.remote)
         .unwrap()
         .id;
     let list: loopflow_model::contract::WorkspaceList = serde_json::from_value(
         client
             .query(Read::WorkspaceList {
-                work_id: Some(work_id),
+                work_id: Some(task),
                 machine: Some(remote.clone()),
             })
             .unwrap()
@@ -12125,16 +12124,14 @@ fn served_workspace_files_read_and_save_on_the_owning_machine() {
     };
     let original = client.query(read.clone()).unwrap().result;
     assert_eq!(original["content"], "written on mini\n");
-    let saved = client
-        .request(Write::WorkspaceFileSave {
-            workspace_id,
-            machine: Some(remote),
-            path: "notes.txt".into(),
-            revision: original["revision"].as_str().unwrap().into(),
-            content: "saved from the laptop\n".into(),
-        })
-        .unwrap()
-        .result;
+    let save = Write::WorkspaceFileSave {
+        workspace_id,
+        machine: Some(remote),
+        path: "notes.txt".into(),
+        revision: original["revision"].as_str().unwrap().into(),
+        content: "saved from the laptop\n".into(),
+    };
+    let saved = client.request(save.clone()).unwrap().result;
     assert_eq!(saved["published"], true);
     let directory = Path::new(saved["recovery"]["directory"].as_str().unwrap());
     assert!(directory.starts_with(plan.remote_path.join(".git/loopflow-file-recovery")));
@@ -12146,7 +12143,15 @@ fn served_workspace_files_read_and_save_on_the_owning_machine() {
         fs::read_to_string(directory.join("displaced")).unwrap(),
         "written on mini\n"
     );
+    let refused = client.request(save).unwrap().result;
+    assert_eq!(refused["published"], false);
+    assert_eq!(refused.get("recovery"), Some(&Value::Null));
+    let reply: loopflow_execution::ops::task::WorkspaceFileSave =
+        serde_json::from_value(refused.clone()).unwrap();
+    assert_eq!(serde_json::to_value(reply).unwrap(), refused);
+
     let reread = client.query(read).unwrap().result;
+    assert_eq!(reread, refused["file"]);
     assert_eq!(reread, saved["file"]);
     assert!(reread.get("recovery").is_none());
     assert!(reread.get("recoveries").is_none());

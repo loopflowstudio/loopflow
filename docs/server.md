@@ -377,8 +377,8 @@ Every `request` frame carries three distinct identities with separate roles:
   on `run.answer` (applied atomically by the write itself), expected revision on
   `session.reading.handoff` / `workspace.file.save` / `config.edit`, `request`
   on `session.open`, and `(workspace_id, shell_id)` on `workspace.shell.start`.
-  Resending the exact same body recovers the outcome without an envelope
-  `idempotency_key`.
+  Resend the same body without an envelope key. `workspace.file.save`
+  checks the revision again, so a retry can return a stale-revision refusal.
 
 Operations marked `x-replay: "never"` (such as `rental.*`) never accept an
 envelope `idempotency_key` and are not safe to retry automatically.
@@ -959,17 +959,15 @@ store version mismatches, end the stream.
 
 ### Saving Workspace files
 
-Read a file with `workspace.file.read` to get its current `WorkspaceFileSnapshot`
-and `revision`, then send `workspace.file.save` with `idempotency_key: null`
-(saves deduplicate on `revision` via `x-replay: "body"`).
+Pass the `revision` from `workspace.file.read` to `workspace.file.save` with
+`idempotency_key: null`. Keep the draft locally until the save succeeds.
 
 ```json
-{"type":"request","id":"wfs-1","idempotency_key":null,"operation":{"kind":"workspace.file.save","workspace_id":"ws_00000000000000000000000000000001","machine":null,"path":".lf/scratch/notes.md","revision":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","content":"notes\n"}}
+{"type":"request","id":"wfs-1","idempotency_key":null,"operation":{"kind":"workspace.file.save","workspace_id":"ws_00000000000000000000000000000001","machine":null,"path":".lf/scratch/notes.md","revision":"25718360e05d3c2d0963d1381e9dd4dae5fca789244ee4b9f861adcc0cc96218","content":"notes\n"}}
 ```
 
-After an exchange, `WorkspaceFileSave` includes the read-back
-`WorkspaceFileSnapshot`, an outcome `message`, and the retained directory
-in `recovery`.
+Only `WorkspaceFileSave` carries recovery data. Its `file` is the same
+`WorkspaceFileSnapshot` a read would return at that point.
 
 ```json
 {
@@ -978,7 +976,7 @@ in `recovery`.
     "content": "notes\n",
     "data": null,
     "state": "text",
-    "revision": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "revision": "444e0fffbd825e9610ff5b199485707a0c895339ae80c15cc8a8aee41b106fda",
     "read_only_reason": null,
     "size_bytes": 6
   },
@@ -991,18 +989,14 @@ in `recovery`.
 }
 ```
 
-- `WorkspaceFileSnapshot` carries no recovery list; `workspace.file.read` never
-  returns recovery data.
-- `WorkspaceFileSave.recovery` is required and nullable. Pre-exchange refusals
-  (stale `revision`, non-text file, or a change detected before exchange) return
-  `published: false`, `recovery: null`, and the current `file` on disk. Keep
-  the draft locally until the save succeeds.
-- After an exchange, `recovery` holds `{ directory, changed }`. `directory`
-  points to the retained folder under `.git/loopflow-file-recovery/` containing
-  `receipt.json`, `draft`, and `displaced`. `changed` is `false` when the
-  displaced file matched the expected `revision`, and `true` when a concurrent
-  write or mismatch was detected. A save can have both `published: true` and
-  `changed: true` when the draft is live and recovery holds a concurrent edit.
+`recovery` is required. A stale revision or non-text file returns
+`published: false`, `recovery: null`, and the current file.
+
+After an exchange, `recovery.directory` holds `receipt.json`, `draft`, and
+`displaced`. Check both flags. `published` means the draft was live at readback.
+`recovery.changed` means the server could not verify that the displaced file
+matched the expected revision. Both can be true if a concurrent edit landed
+just before the exchange.
 
 ### Repositories and usage
 

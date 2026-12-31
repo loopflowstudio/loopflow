@@ -90,13 +90,12 @@ and `target.task_id`. Every field on `CreationAnswer`, `CreationTask`, and
 `workspace.files.find` returns `WorkspaceFileInventory` with two required fields,
 `paths` and `truncated`. Search includes ignored files under `.lf/scratch/`.
 `workspace.file.read`, `workspace.file.save`, and `workspace.files.watch` serve
-any live Workspace. `WorkspaceFileSnapshot` carries no recovery list;
-`workspace.file.save` returns `WorkspaceFileSave` with required-nullable
-`recovery` (`WorkspaceFileRecovery`: `{ directory, changed }`), `null` on
-pre-exchange refusals and populated after an exchange. Clients must accept
-explicit nulls and reject missing keys on `WorkspaceFileSnapshot` (`content`,
-`data`, `revision`, `read_only_reason`), `WorkspaceFileSave` (`recovery`), and
-`WorkspaceFilesRevision` (`checkout`, `revision`).
+any live Workspace. Only [save replies](../../../../docs/server.md#saving-workspace-files)
+include `recovery`, either a `WorkspaceFileRecovery` after exchange or `null`
+on refusal. Clients must accept explicit nulls and reject missing keys on
+`WorkspaceFileSnapshot` (`content`, `data`, `revision`, `read_only_reason`),
+`WorkspaceFileSave` (`recovery`), and `WorkspaceFilesRevision` (`checkout`,
+`revision`).
 
 For [`workspace.files.watch`](../../../../docs/server.md#watching-workspace-files),
 release the blocking thread, cache lock and `Materializing` permit before

@@ -103,7 +103,7 @@ fn extract(repo: &Path, commit: &str) -> Result<tempfile::TempDir> {
     let commit = format!("{commit}^{{commit}}");
     let mut args = vec!["ls-tree", "-rz", "--end-of-options", &commit, "--"];
     args.extend_from_slice(ROOTS);
-    let files = super::snapshot::git_output_bytes(repo, &args)?;
+    let files = crate::ops::util::git_output_bytes(repo, &args)?;
     let mut entries = Vec::new();
     if files.is_empty() {
         return Ok(tree);

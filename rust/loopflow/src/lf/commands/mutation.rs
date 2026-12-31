@@ -397,7 +397,7 @@ pub fn selected_task_repository(
 }
 
 pub fn read_task_draft(input: &mut dyn Read) -> Result<String> {
-    let limit = loopflow_execution::ops::task::MAX_FILE_BYTES;
+    let limit = loopflow_execution::ops::workspace::files::MAX_FILE_BYTES;
     let mut bytes = Vec::new();
     input.take(limit as u64 + 1).read_to_end(&mut bytes)?;
     anyhow::ensure!(bytes.len() <= limit, "Draft exceeds 1 MB");

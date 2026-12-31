@@ -33,7 +33,7 @@ pub use models::harness_catalog;
 
 use loopflow_model::contract::FileAccess;
 
-use crate::ops::task::WorkspaceFileInventory;
+use crate::ops::workspace::files::WorkspaceFileInventory;
 use crate::process::OsProcess;
 
 static SPAWNS: AtomicU64 = AtomicU64::new(0);

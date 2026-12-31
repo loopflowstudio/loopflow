@@ -2,8 +2,8 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use super::{task_error, validate_workspace_relative_path};
-use crate::ops::error::OpsResult;
+use super::validate_workspace_relative_path;
+use crate::ops::{OpsError, OpsResult};
 
 const PAGE_SIZE: usize = 500;
 
@@ -56,26 +56,32 @@ pub fn workspace_files(
         .components()
         .any(|part| part.as_os_str() == ".git")
     {
-        return Err(task_error("Git metadata is not a Workspace directory"));
+        return Err(OpsError::message(
+            "Git metadata is not a Workspace directory",
+        ));
     }
     let cursor: Option<Cursor> = cursor
         .map(|value| {
-            let bytes = hex::decode(value).map_err(|_| task_error("Invalid directory cursor"))?;
-            serde_json::from_slice(&bytes).map_err(|_| task_error("Invalid directory cursor"))
+            let bytes =
+                hex::decode(value).map_err(|_| OpsError::message("Invalid directory cursor"))?;
+            serde_json::from_slice(&bytes)
+                .map_err(|_| OpsError::message("Invalid directory cursor"))
         })
         .transpose()?;
     if cursor
         .as_ref()
         .is_some_and(|cursor| cursor.directory != directory || cursor.show_ignored != show_ignored)
     {
-        return Err(task_error(
+        return Err(OpsError::message(
             "Directory cursor belongs to another directory or ignored-file selection",
         ));
     }
     let root = worktree.canonicalize()?;
     let absolute = root.join(&directory).canonicalize()?;
     if !absolute.starts_with(&root) || !absolute.is_dir() {
-        return Err(task_error("Directory must remain inside the Workspace"));
+        return Err(OpsError::message(
+            "Directory must remain inside the Workspace",
+        ));
     }
     let mut entries = Vec::new();
     for entry in std::fs::read_dir(&absolute)? {
@@ -86,7 +92,7 @@ pub fn workspace_files(
         let name = entry
             .file_name()
             .into_string()
-            .map_err(|_| task_error("Workspace directory contains a non-UTF-8 filename"))?;
+            .map_err(|_| OpsError::message("Workspace directory contains a non-UTF-8 filename"))?;
         let kind = entry.file_type()?;
         let kind = if kind.is_symlink() {
             WorkspaceFileKind::Symlink
@@ -107,7 +113,7 @@ pub fn workspace_files(
     if !show_ignored && !entries.is_empty() {
         let ignored =
             crate::git::ignored_paths(&root, entries.iter().map(|entry| entry.path.as_str()))
-                .map_err(task_error)?;
+                .map_err(OpsError::message)?;
         entries.retain(|entry| {
             !ignored.contains(&entry.path) || crate::git::scratch::overlaps(Path::new(&entry.path))
         });
@@ -125,7 +131,7 @@ pub fn workspace_files(
                 show_ignored,
                 last: entries.last().expect("full page has entries").clone(),
             })
-            .map_err(task_error)?,
+            .map_err(OpsError::message)?,
         ))
     } else {
         None

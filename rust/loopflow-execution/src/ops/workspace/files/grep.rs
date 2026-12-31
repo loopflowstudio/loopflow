@@ -8,9 +8,9 @@ use grep_searcher::{sinks::UTF8, SearcherBuilder};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use super::{task_error, WorkspaceFileInventory, MAX_FILE_BYTES};
+use super::{WorkspaceFileInventory, MAX_FILE_BYTES};
 use crate::machine::files::{open_file, parent_directory};
-use crate::ops::OpsResult;
+use crate::ops::{OpsError, OpsResult};
 
 pub(super) const MAX_HITS: usize = 100;
 const EXCERPT_BYTES: usize = 240;
@@ -59,7 +59,7 @@ fn search(
         return Ok(result);
     }
     if query.contains(['\n', '\r']) {
-        return Err(task_error("Search for text on a single line."));
+        return Err(OpsError::message("Search for text on a single line."));
     }
     let matcher = literal_matcher(query, whole_word)?;
     let mut searcher = SearcherBuilder::new()
@@ -119,7 +119,7 @@ pub(super) fn literal_matcher(query: &str, whole_word: bool) -> OpsResult<RegexM
         .fixed_strings(true)
         .word(whole_word)
         .build(query)
-        .map_err(task_error)
+        .map_err(OpsError::message)
 }
 
 /// Returns true when the visitor stopped before consuming every match.
@@ -136,12 +136,16 @@ pub(super) fn scan_checkout<'a>(
     let mut bytes = Vec::new();
     for path in paths {
         if cancelled() {
-            return Err(task_error("Search cancelled"));
+            return Err(OpsError::message("Search cancelled"));
         }
         let source = match read_search_file(&root, &checkout, path, &mut bytes) {
             Ok(None) => continue,
             Err(error) if skip_search_error(&error) => continue,
-            Err(error) => return Err(task_error(format!("Cannot search {path:?}: {error}"))),
+            Err(error) => {
+                return Err(OpsError::Message(format!(
+                    "Cannot search {path:?}: {error}"
+                )))
+            }
             Ok(Some(source)) => source,
         };
         if !visit(path, source)? {

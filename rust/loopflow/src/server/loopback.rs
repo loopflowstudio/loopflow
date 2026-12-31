@@ -29,7 +29,7 @@ use hyper_util::rt::TokioIo;
 use loopflow_execution::engine::{Error, ErrorCode};
 use loopflow_execution::journal::request::spawn_blocking;
 use loopflow_execution::ops::session::image;
-use loopflow_execution::{git::scratch, ops::task::MAX_BINARY_DATA_BYTES};
+use loopflow_execution::{git::scratch, ops::workspace::files::MAX_BINARY_DATA_BYTES};
 use sha2::{Digest, Sha256};
 use tokio::net::TcpListener;
 use tokio::sync::Semaphore;

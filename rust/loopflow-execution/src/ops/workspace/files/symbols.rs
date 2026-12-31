@@ -5,8 +5,7 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 
 use super::grep::{literal_matcher, scan_checkout, MAX_HITS};
-use super::task_error;
-use crate::ops::OpsResult;
+use crate::ops::{OpsError, OpsResult};
 
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct WorkspaceSymbol {
@@ -39,7 +38,7 @@ pub fn workspace_symbols(
         return Ok(result);
     }
     if name.contains(['\r', '\n']) {
-        return Err(task_error("Search for a name on a single line."));
+        return Err(OpsError::message("Search for a name on a single line."));
     }
     let path = path
         .map(super::validate_workspace_relative_path)

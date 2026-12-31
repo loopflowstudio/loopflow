@@ -6,11 +6,12 @@ use std::path::{Path, PathBuf};
 use sha2::{Digest, Sha256};
 
 use super::{
-    file_snapshot, git_output, task_error, validate_workspace_relative_path, WorkspaceFileSnapshot,
+    read::file_snapshot, validate_workspace_relative_path, WorkspaceFileSnapshot,
     WorkspaceFileState, MAX_FILE_BYTES,
 };
 use crate::machine::files::{open_file, parent_directory};
-use crate::ops::error::OpsResult;
+use crate::ops::util::git_output;
+use crate::ops::{OpsError, OpsResult};
 
 #[derive(
     Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
@@ -62,13 +63,13 @@ fn recovery_matches(directory: &File, path: &str) -> bool {
 
 fn revision_of(file: File) -> OpsResult<String> {
     if !file.metadata()?.is_file() {
-        return Err(task_error("Expected a regular file"));
+        return Err(OpsError::message("Expected a regular file"));
     }
     let mut bytes = Vec::new();
     file.take(MAX_FILE_BYTES as u64 + 1)
         .read_to_end(&mut bytes)?;
     if bytes.len() > MAX_FILE_BYTES {
-        return Err(task_error("File exceeds 1 MB"));
+        return Err(OpsError::message("File exceeds 1 MB"));
     }
     Ok(hex::encode(Sha256::digest(bytes)))
 }
@@ -84,10 +85,12 @@ pub fn workspace_file_save(
         .components()
         .any(|part| part.as_os_str() == ".git")
     {
-        return Err(task_error("Git metadata is not editable"));
+        return Err(OpsError::message("Git metadata is not editable"));
     }
     if content.len() > MAX_FILE_BYTES || content.contains('\0') {
-        return Err(task_error("Save requires complete UTF-8 text at most 1 MB"));
+        return Err(OpsError::message(
+            "Save requires complete UTF-8 text at most 1 MB",
+        ));
     }
     let refused = |file| WorkspaceFileSave {
         file,
@@ -121,14 +124,14 @@ pub fn workspace_file_save(
     if let Err(error) =
         crate::platform::file_exchange::exchange(&parent, &name, &recovery_dir, c"displaced")
     {
-        return Err(task_error(format!(
+        return Err(OpsError::Message(format!(
             "Save failed: {error}. Draft and recovery retained at {}",
             directory.display()
         )));
     }
     // Any failure after exchange must leave a discoverable receipt and both files.
     let after_exchange_error = |error| {
-        task_error(format!(
+        OpsError::Message(format!(
             "Save exchanged files but could not confirm completion: {error}. Inspect recovery at {}",
             directory.display()
         ))
@@ -140,7 +143,7 @@ pub fn workspace_file_save(
         changed: !recovery_matches(&recovery_dir, &receipt.path),
     };
     let file = file_snapshot(worktree, &receipt.path, None).map_err(|error| {
-        task_error(format!(
+        OpsError::Message(format!(
             "Save exchanged files but readback failed: {error}. Inspect recovery at {}",
             directory.display()
         ))
@@ -179,7 +182,7 @@ fn stage_exchange(
     // displaced inode: an arbitrary writer can still hold an open descriptor.
     write_new(
         &directory.join("receipt.json"),
-        &serde_json::to_vec_pretty(receipt).map_err(|error| task_error(error.to_string()))?,
+        &serde_json::to_vec_pretty(receipt).map_err(OpsError::message)?,
     )?;
     write_new(&directory.join("draft"), content.as_bytes())?;
     let displaced = directory.join("displaced");
@@ -215,8 +218,8 @@ mod tests {
     use std::os::unix::fs::{symlink, PermissionsExt};
     use std::path::Path;
 
+    use super::{file_snapshot, git_output};
     use super::{recovery_root, workspace_file_save, BEFORE_EXCHANGE};
-    use crate::ops::task::{file_snapshot, git_output};
 
     #[test]
     fn workspace_file_save_retains_late_descriptor_writes_and_refuses_stale_revision() {

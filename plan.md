@@ -150,6 +150,7 @@ In `LiveWorkTransportTests` against a live local `lf` (`LOOPFLOW_TEST_LF`):
 2. **Built in 184b2be472.** Machine read and schema. Four storage tests, 26 schema tests and the isolated served preview → stale refusal → refresh → Move test passed. Shared examples live in `rust/loopflow-execution/tests/fixtures/dto/server/`.
 3. **Built in b7390a489a.** Swift protocol 67 and Mobile choices. All 53 protocol and pending-change tests passed, plus both iOS WorkFeed swipe tests in a disposable Simulator.
 4. **Built in b7390a489a.** Desktop completion and Finish Children. All 29 focused Desktop, design and remote-work tests passed, including a frozen window with two unseen CLI additions and a typed refusal. Inspected all nine standard, batch and Finish sheets under `.lf/scratch/screenshots/desktop-complete-children*.png` across Loopflow Dark, Loopflow Light and Terracotta. Docs and upgrade note were already in e3afe0e04a.
+5. **Built concept review at 0875d2f239: advance.** No review targets opened. `swift test --filter 'WorkDesktopNavigationTests|WorkReviewTests'` passes 72/72 at `HEAD`, including `nestedRehomeUsesTheSameAnswerForBothWrites`, which failed in the compress log before the last commit.
 
 ## Deliberate constraints
 
@@ -164,6 +165,8 @@ For `ship-review`. None blocks the outcome.
 - **Parent with open children and an unmerged PR** gets the sheet, then a PR refusal. Present at `HEAD`. `work.completion` could carry a per-parent refusal sentence from the recorded PR phase. Separate outcome, small.
 - **Finish Children sends `abandon`** (questions.md #3): `seen` fences which children, not their PR phase. Renaming the policy touches the public `--children` flag.
 - **`seen` does not fence the destination**: an ancestor completed elsewhere between preview and click lands children one level higher than the button said; they stay open.
+- **Failed re-preview drops the refusal sentence**: after an `open_children` refusal, a failing `work.completion` posts “Couldn’t check open children” and the saved refusal is never posted. One Notice either way; nothing written.
+- **Three walks, one predicate**: `preview_children`, the recursive query in `check_completion_children`, and settlement each walk open children with `open_task_children_where`. A new caller should reuse one.
 - **Considered, not taken:** no read at all, with the refusal carrying the preview. For a batch it writes leaves before asking (Cancel stops cancelling) and names a selected, still-open ancestor as the destination.
 
 ## Docs written

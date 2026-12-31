@@ -1153,198 +1153,270 @@ button.lf-mark-number {
 <main class="lf-page">
 <h1>Concept review — completing Work that has open children</h1>
 
-<p>Area: completing one or more Works from Loopflow Desktop when they have open children, for one laptop running Desktop against its own Machine, with an always-on Machine and other terminals filing children behind Desktop's back. This is a plan review: no code exists on the branch yet, so every excerpt below is <code>HEAD</code> and every proposed shape is marked as proposed.</p>
+<p>Area: completing one or more Works from Loopflow Desktop when they have open children, for one laptop running Desktop against its own Machine while other terminals file children behind Desktop's back. This is a built review at <code>0875d2f239</code>: four build commits and one compress pass sit on the branch.</p>
 
-<p><strong>Verdict.</strong> The plan puts the right facts on the right side. Three naming and wording fixes went straight into <code>plan.md</code>. One mismatch stays open on purpose and is recorded as deliberate: the selection is a concept in the read and not in the write.</p>
+<p><strong>Verdict: advance.</strong> The code puts each fact where the plan said it belongs. Desktop no longer decides which children are open, where they land, or whether the answer is still current. One split stays on purpose: the selection is a concept in the read and not in the write. Nothing found blocks the outcome; three small notes join the deferred list.</p>
 
 <section data-region="concepts">
 <h2>Domain vs code concepts</h2>
 
 <table>
-<thead><tr><th>Domain concept</th><th>At <code>HEAD</code></th><th>After the plan</th><th>Aligned?</th></tr></thead>
+<thead><tr><th>Domain concept</th><th>In code at <code>HEAD</code></th><th>Aligned?</th></tr></thead>
 <tbody>
 <tr>
   <td>Which children are open under a Work</td>
-  <td>Twice: <code>open_task_children_where</code> on the Machine, <code>WorkTreeProjection.openChildren</code> on Desktop's feed</td>
-  <td>Machine only, through <code>work.completion</code></td>
-  <td>Yes</td>
+  <td>Machine only. <code>completion_preview</code>, <code>check_completion_children</code> and settlement all use <code>open_task_children_where</code>. <code>WorkTreeProjection.openChildren</code> is deleted.</td>
+  <td>Yes. Three walks, one predicate (note n2).</td>
 </tr>
 <tr>
   <td>Where moved children land</td>
-  <td>Twice: <code>rehome_destination_in</code> and <code>WorkTreeProjection.rehomeDestination</code></td>
-  <td>Machine only, as <code>CompletionParent.destination</code></td>
-  <td>Yes for the label. The write still computes its own destination per Work (see the biggest mismatch).</td>
+  <td><code>rehome_destination_in(conn, parent, skipping)</code>: the preview passes the selection, the write passes an empty set. <code>CompletionParent.destination</code> labels the button.</td>
+  <td>Yes for the label. The write still decides per Work (biggest mismatch).</td>
 </tr>
 <tr>
   <td>“The person answered for these children”</td>
-  <td>Desktop-only: <code>answer.shown.isSuperset(of:)</code> compared against Desktop's own tree, so a child Desktop never saw is never compared</td>
-  <td><code>ChildChoice.seen</code>, compared inside the write transaction</td>
-  <td>Yes. This is the piece that makes the rest safe.</td>
+  <td><code>ChildChoice.seen</code>, checked before PR reconciliation and again inside the <code>Immediate</code> write transaction.</td>
+  <td>Yes. This is what makes the rest safe.</td>
 </tr>
 <tr>
   <td>“Open children need an answer” as a refusal</td>
-  <td>A <code>conflict</code> with a CLI sentence; Desktop cannot tell it from “PR not merged”</td>
-  <td><code>conflict</code> + <code>data.reason = "open_children"</code></td>
-  <td>Yes. Same shape as <code>ticket_expired</code>, <code>moved</code>, <code>checkout_missing</code> in <code>server/service.rs</code>.</td>
+  <td><code>StoreError::OpenChildren</code> → <code>conflict</code> + <code>data.reason = "open_children"</code>; Swift <code>ServerError.openChildren</code>.</td>
+  <td>Yes. One typed error covers “no choice” and “unseen child”, with two sentences.</td>
 </tr>
 <tr>
   <td>Every open descendant's PR has merged</td>
-  <td>Inlined twice in Rust (<code>complete_children</code>, <code>live_abandon_refusal</code>); unknown to Desktop, so Finish Children was withdrawn</td>
-  <td><code>OpenDescendant::merged()</code> once; <code>all_merged</code> on the wire</td>
+  <td>One <code>merged()</code> helper used by the preview's <code>all_merged</code>, by <code>complete_children</code> and by <code>live_abandon_refusal</code>.</td>
   <td>Yes</td>
 </tr>
 <tr>
-  <td>The selection (a batch of Works completed together)</td>
-  <td>Desktop only: order, inheritance (<code>rehomedInto</code>), and one answer for all</td>
-  <td>The read takes the selection. The write still takes one Work, and Desktop still orders the writes.</td>
-  <td><strong>Split.</strong> See below.</td>
+  <td>A choice that settles children vs one that settles none</td>
+  <td><code>Some(choice) if open</code> settles; a leaf ignores the choice and still queues its wait-for-merge.</td>
+  <td>Yes. Desktop sends one answer to every Work with no per-Work branch.</td>
 </tr>
 <tr>
-  <td>Which Machine answers</td>
-  <td><code>work.complete</code> runs <code>Here</code> (<code>catalog.rs:277</code>)</td>
-  <td><code>work.completion</code> also <code>Here</code></td>
-  <td>Yes. Preview and write read the same store. Neither is fresher than this Machine's copy of the plan.</td>
+  <td>The selection (several Works completed together)</td>
+  <td>The read takes it. The write takes one Work; <code>applyTriage</code> orders the writes child-first.</td>
+  <td><strong>Split, deliberate.</strong></td>
 </tr>
 </tbody>
 </table>
 
-<p>What Desktop still knows about completion after the plan: write children before parents, send the same <code>seen</code> to every Work, and read <code>TaskCompleted.children</code> to choose ⌘Z or the Reopen Notice. None of the three can end the wrong Work. A wrong order or a stale <code>seen</code> gets the typed refusal and the sheet again.</p>
+<p>What Desktop still knows about completion: the write order, the same <code>seen</code> on every write, and <code>TaskCompleted.children</code> emptiness choosing ⌘Z or the Reopen Notice. None of the three can end a Work the person did not answer for.</p>
 </section>
 
 <section data-region="targets">
 <h2>Review targets</h2>
-<p><code>plan.md</code> had no <code>## Review targets</code> section, so there was nothing to mark met or unmet. The plan's own demo was walked instead, plus four batch cases the demo does not cover:</p>
+<p><code>plan.md</code> carries no <code>## Review targets</code> section. The plan's outcome and the four batch cases from the plan review were walked through the code instead.</p>
 <table>
-<thead><tr><th>Case (selection → event)</th><th>What the plan does</th><th>Holds?</th></tr></thead>
+<thead><tr><th>Behavior</th><th>Evidence</th><th>Holds?</th></tr></thead>
 <tbody>
-<tr><td>[A, P], P has C; C2 filed under P while the sheet is open; Move</td><td>P refused (C2 unseen). A refused (P still open and not in <code>seen</code>). Re-preview of [A, P] lists C and C2 under P.</td><td>Yes</td></tr>
-<tr><td>[A, P], P has C running; Abandon</td><td>P refused for live work (plain <code>conflict</code>, Notice). A gets the typed refusal because P is unseen. Sheet reopens for A listing P.</td><td>Yes. Notice and sheet appear together; both are true.</td></tr>
-<tr><td>[P, C] where C is a selected leaf with an unmerged PR</td><td>Preview has no parents (C is selected). C queues its wait-for-merge and reports. P sends <code>children: null</code>, gets the typed refusal, and the re-preview of [P] alone lists C.</td><td>Yes, and only because the re-preview drops the Works that were already attempted. Now stated in the plan.</td></tr>
-<tr><td>[A, P] sent parent-first by a future caller</td><td>A is refused: P is open and unseen. Nothing written.</td><td>Yes. Order is a courtesy, not a safety property.</td></tr>
+<tr><td>Complete asks the Machine first; empty <code>parents</code> writes directly</td><td><code>canCompleteWithoutAsking</code> in <code>WorkWindow.swift</code>; <code>failedCompletionPreviewKeepsTheSelectionAndWritesNothing</code></td><td>Yes</td></tr>
+<tr><td>A child filed while the sheet is open is refused, nothing written, sheet reopens</td><td><code>served_reads::work_completion_refuses_a_child_filed_after_the_preview</code>; live <code>completeParentRefreshesAStaleSheetWithoutSettlingAnyChildren</code> (5/5 in QA)</td><td>Yes</td></tr>
+<tr><td>[P, C] where selected leaf C fails: P is refused and re-previewed alone, so C is listed</td><td><code>selectedChildCompletesFirstOrPromptsOnFailure(fail: true)</code></td><td>Yes</td></tr>
+<tr><td>[A, P] with P → C, Move: both writes carry the same choice</td><td><code>nestedRehomeUsesTheSameAnswerForBothWrites</code>; storage <code>preview_prunes_selected_subtrees_and_skips_selected_destinations</code></td><td>Yes</td></tr>
+<tr><td>Finish Children only when every descendant merged</td><td><code>inlineCompletionAsksBeforeSettlingOpenChildren(merged: true)</code>; screenshots below</td><td>Yes</td></tr>
+<tr><td>Old Desktop preflight is gone, not kept beside the new path</td><td><code>openChildren(of:)</code>, <code>rehomeDestination(of:)</code>, <code>childQuestion</code>, <code>rehomedInto</code> and <code>shown</code> have no remaining references</td><td>Yes</td></tr>
 </tbody>
 </table>
+<p>This pass reran <code>swift test --filter 'WorkDesktopNavigationTests|WorkReviewTests'</code> at <code>HEAD</code>: 72 tests pass. The compress log from before the last commit showed <code>nestedRehomeUsesTheSameAnswerForBothWrites</code> failing; it passes at <code>HEAD</code>. Rust suites were not rerun here; pass notes in <code>plan.md</code> and <code>qa.page.html</code> record them, and CI owns the full run.</p>
+
+<p><img width="960" height="400" data-lf-src="screenshots/desktop-complete-children-finish-sheet-loopflow-dark.png"  alt="Finish Children sheet, Loopflow Dark"></p>
+<p><img width="960" height="640" data-lf-src="screenshots/desktop-complete-children-batch-sheet-loopflow-light.png"  alt="Batch sheet with two parents, Loopflow Light"></p>
 </section>
 
 <section data-region="mismatch">
 <h2>Biggest mismatch: the selection exists in the read and not in the write</h2>
 
-<p><code>work.completion</code> answers for a whole selection: it prunes selected Works out of each other's children and walks past selected ancestors to name a destination. <code>work.complete</code> answers for one Work and knows nothing about the others. So the preview is a prediction about a sequence of writes that Desktop runs.</p>
+<p><code>work.completion</code> answers for a whole selection: it prunes selected Works out of each other's children and walks past selected ancestors to name a destination. <code>work.complete</code> answers for one Work. The preview is a prediction about a sequence of writes that Desktop runs.</p>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-<p><strong><code>HEAD</code>: Desktop simulates the batch.</strong> It tracks <code>completed</code> and <code>rehomedInto</code> to guess what each write will find, and checks <code>shown</code> against its own tree.</p>
-<div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkWindow.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkWindow.swift</span><span class="lf-codeblock-range">:178-212</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="178"><td class="lf-ln lf-ln-single">178</td><td>        // The sidebar is in preorder. Resolve selected children before their parent.</td></tr>
-<tr class="lf-code-row" data-line="179"><td class="lf-ln lf-ln-single">179</td><td>        for id in works.reversed() {</td></tr>
-<tr class="lf-code-row" data-line="180"><td class="lf-ln lf-ln-single">180</td><td>            do {</td></tr>
-<tr class="lf-code-row" data-line="181"><td class="lf-ln lf-ln-single">181</td><td>                guard store.canApply(action, to: id) else { throw Self.triageUnavailable }</td></tr>
-<tr class="lf-code-row" data-line="182"><td class="lf-ln lf-ln-single">182</td><td>                switch action {</td></tr>
-<tr class="lf-code-row" data-line="183"><td class="lf-ln lf-ln-single">183</td><td>                case .unattend:</td></tr>
-<tr class="lf-code-row" data-line="184"><td class="lf-ln lf-ln-single">184</td><td>                    guard let write = store.setAttended(false, for: id, notices: notices), await write.value else { continue }</td></tr>
-<tr class="lf-code-row" data-line="185"><td class="lf-ln lf-ln-single">185</td><td>                    undoable.append(id)</td></tr>
-<tr class="lf-code-row" data-line="186"><td class="lf-ln lf-ln-single">186</td><td>                case .pause:</td></tr>
-<tr class="lf-code-row" data-line="187"><td class="lf-ln lf-ln-single">187</td><td>                    guard let run = store.currentRun(of: id) else { continue }</td></tr>
-<tr class="lf-code-row" data-line="188"><td class="lf-ln lf-ln-single">188</td><td>                    try await store.transport.pauseWork(id, run: run)</td></tr>
-<tr class="lf-code-row" data-line="189"><td class="lf-ln lf-ln-single">189</td><td>                case .complete:</td></tr>
-<tr class="lf-code-row" data-line="190"><td class="lf-ln lf-ln-single">190</td><td>                    let tree = store.projection</td></tr>
-<tr class="lf-code-row" data-line="191"><td class="lf-ln lf-ln-single">191</td><td>                    let remaining = tree.openChildren(of: id, excluding: completed)</td></tr>
-<tr class="lf-code-row" data-line="192"><td class="lf-ln lf-ln-single">192</td><td>                    var policy: TaskChildPolicy?</td></tr>
-<tr class="lf-code-row" data-line="193"><td class="lf-ln lf-ln-single">193</td><td>                    if !remaining.isEmpty || rehomedInto.contains(id) {</td></tr>
-<tr class="lf-code-row" data-line="194"><td class="lf-ln lf-ln-single">194</td><td>                        // An inherited child was shown under its original parent. A new or failed child wasn&#39;t.</td></tr>
-<tr class="lf-code-row" data-line="195"><td class="lf-ln lf-ln-single">195</td><td>                        guard let answer, answer.shown.isSuperset(of: remaining.map(\.id)) else {</td></tr>
-<tr class="lf-code-row" data-line="196"><td class="lf-ln lf-ln-single">196</td><td>                            unanswered.append(id)</td></tr>
-<tr class="lf-code-row" data-line="197"><td class="lf-ln lf-ln-single">197</td><td>                            continue</td></tr>
-<tr class="lf-code-row" data-line="198"><td class="lf-ln lf-ln-single">198</td><td>                        }</td></tr>
-<tr class="lf-code-row" data-line="199"><td class="lf-ln lf-ln-single">199</td><td>                        policy = answer.policy</td></tr>
-<tr class="lf-code-row" data-line="200"><td class="lf-ln lf-ln-single">200</td><td>                    }</td></tr>
-<tr class="lf-code-row" data-line="201"><td class="lf-ln lf-ln-single">201</td><td>                    // The open-only feed can drop the parent before the write returns.</td></tr>
-<tr class="lf-code-row" data-line="202"><td class="lf-ln lf-ln-single">202</td><td>                    let parent = policy == nil ? nil : tree.work(id)</td></tr>
-<tr class="lf-code-row" data-line="203"><td class="lf-ln lf-ln-single">203</td><td>                    let destination = policy == .rehome ? tree.rehomeDestination(of: id) : nil</td></tr>
-<tr class="lf-code-row" data-line="204"><td class="lf-ln lf-ln-single">204</td><td>                    let revisions = try await store.transport.completeWork(id, children: policy)</td></tr>
-<tr class="lf-code-row" data-line="205"><td class="lf-ln lf-ln-single">205</td><td>                    store.confirm(id, ended: true, at: revisions)</td></tr>
-<tr class="lf-code-row" data-line="206"><td class="lf-ln lf-ln-single">206</td><td>                    completed.insert(id)</td></tr>
-<tr class="lf-code-row" data-line="207"><td class="lf-ln lf-ln-single">207</td><td>                    if let parent {</td></tr>
-<tr class="lf-code-row" data-line="208"><td class="lf-ln lf-ln-single">208</td><td>                        parents.append(parent)</td></tr>
-<tr class="lf-code-row" data-line="209"><td class="lf-ln lf-ln-single">209</td><td>                        if let destination { rehomedInto.insert(destination) }</td></tr>
-<tr class="lf-code-row" data-line="210"><td class="lf-ln lf-ln-single">210</td><td>                    } else {</td></tr>
-<tr class="lf-code-row" data-line="211"><td class="lf-ln lf-ln-single">211</td><td>                        undoable.append(id)</td></tr>
-<tr class="lf-code-row" data-line="212"><td class="lf-ln lf-ln-single">212</td><td>                    }</td></tr>
+<p><strong>Before: Desktop simulated the batch</strong> with <code>completed</code>, <code>rehomedInto</code> and a <code>shown</code> check against its own tree.</p>
+<div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkWindow.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkWindow.swift</span><span class="lf-codeblock-range">:168-212 at base</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="168"><td class="lf-ln lf-ln-single">168</td><td>    private func applyTriage(_ action: WorkTriageAction, works: [WorkId],</td></tr>
+<tr class="lf-code-row" data-old-line="169"><td class="lf-ln lf-ln-single">169</td><td>                             answer: (policy: TaskChildPolicy, shown: Set&lt;WorkId&gt;)?) async {</td></tr>
+<tr class="lf-code-row" data-old-line="170"><td class="lf-ln lf-ln-single">170</td><td>        triaging = true</td></tr>
+<tr class="lf-code-row" data-old-line="171"><td class="lf-ln lf-ln-single">171</td><td>        defer { triaging = false }</td></tr>
+<tr class="lf-code-row" data-old-line="172"><td class="lf-ln lf-ln-single">172</td><td>        var undoable: [WorkId] = []</td></tr>
+<tr class="lf-code-row" data-old-line="173"><td class="lf-ln lf-ln-single">173</td><td>        var completed: Set&lt;WorkId&gt; = []</td></tr>
+<tr class="lf-code-row" data-old-line="174"><td class="lf-ln lf-ln-single">174</td><td>        var rehomedInto: Set&lt;WorkId&gt; = []</td></tr>
+<tr class="lf-code-row" data-old-line="175"><td class="lf-ln lf-ln-single">175</td><td>        var parents: [Work] = []</td></tr>
+<tr class="lf-code-row" data-old-line="176"><td class="lf-ln lf-ln-single">176</td><td>        var unanswered: [WorkId] = []</td></tr>
+<tr class="lf-code-row" data-old-line="177"><td class="lf-ln lf-ln-single">177</td><td>        var failed = false</td></tr>
+<tr class="lf-code-row" data-old-line="178"><td class="lf-ln lf-ln-single">178</td><td>        // The sidebar is in preorder. Resolve selected children before their parent.</td></tr>
+<tr class="lf-code-row" data-old-line="179"><td class="lf-ln lf-ln-single">179</td><td>        for id in works.reversed() {</td></tr>
+<tr class="lf-code-row" data-old-line="180"><td class="lf-ln lf-ln-single">180</td><td>            do {</td></tr>
+<tr class="lf-code-row" data-old-line="181"><td class="lf-ln lf-ln-single">181</td><td>                guard store.canApply(action, to: id) else { throw Self.triageUnavailable }</td></tr>
+<tr class="lf-code-row" data-old-line="182"><td class="lf-ln lf-ln-single">182</td><td>                switch action {</td></tr>
+<tr class="lf-code-row" data-old-line="183"><td class="lf-ln lf-ln-single">183</td><td>                case .unattend:</td></tr>
+<tr class="lf-code-row" data-old-line="184"><td class="lf-ln lf-ln-single">184</td><td>                    guard let write = store.setAttended(false, for: id, notices: notices), await write.value else { continue }</td></tr>
+<tr class="lf-code-row" data-old-line="185"><td class="lf-ln lf-ln-single">185</td><td>                    undoable.append(id)</td></tr>
+<tr class="lf-code-row" data-old-line="186"><td class="lf-ln lf-ln-single">186</td><td>                case .pause:</td></tr>
+<tr class="lf-code-row" data-old-line="187"><td class="lf-ln lf-ln-single">187</td><td>                    guard let run = store.currentRun(of: id) else { continue }</td></tr>
+<tr class="lf-code-row" data-old-line="188"><td class="lf-ln lf-ln-single">188</td><td>                    try await store.transport.pauseWork(id, run: run)</td></tr>
+<tr class="lf-code-row" data-old-line="189"><td class="lf-ln lf-ln-single">189</td><td>                case .complete:</td></tr>
+<tr class="lf-code-row" data-old-line="190"><td class="lf-ln lf-ln-single">190</td><td>                    let tree = store.projection</td></tr>
+<tr class="lf-code-row" data-old-line="191"><td class="lf-ln lf-ln-single">191</td><td>                    let remaining = tree.openChildren(of: id, excluding: completed)</td></tr>
+<tr class="lf-code-row" data-old-line="192"><td class="lf-ln lf-ln-single">192</td><td>                    var policy: TaskChildPolicy?</td></tr>
+<tr class="lf-code-row" data-old-line="193"><td class="lf-ln lf-ln-single">193</td><td>                    if !remaining.isEmpty || rehomedInto.contains(id) {</td></tr>
+<tr class="lf-code-row" data-old-line="194"><td class="lf-ln lf-ln-single">194</td><td>                        // An inherited child was shown under its original parent. A new or failed child wasn&#39;t.</td></tr>
+<tr class="lf-code-row" data-old-line="195"><td class="lf-ln lf-ln-single">195</td><td>                        guard let answer, answer.shown.isSuperset(of: remaining.map(\.id)) else {</td></tr>
+<tr class="lf-code-row" data-old-line="196"><td class="lf-ln lf-ln-single">196</td><td>                            unanswered.append(id)</td></tr>
+<tr class="lf-code-row" data-old-line="197"><td class="lf-ln lf-ln-single">197</td><td>                            continue</td></tr>
+<tr class="lf-code-row" data-old-line="198"><td class="lf-ln lf-ln-single">198</td><td>                        }</td></tr>
+<tr class="lf-code-row" data-old-line="199"><td class="lf-ln lf-ln-single">199</td><td>                        policy = answer.policy</td></tr>
+<tr class="lf-code-row" data-old-line="200"><td class="lf-ln lf-ln-single">200</td><td>                    }</td></tr>
+<tr class="lf-code-row" data-old-line="201"><td class="lf-ln lf-ln-single">201</td><td>                    // The open-only feed can drop the parent before the write returns.</td></tr>
+<tr class="lf-code-row" data-old-line="202"><td class="lf-ln lf-ln-single">202</td><td>                    let parent = policy == nil ? nil : tree.work(id)</td></tr>
+<tr class="lf-code-row" data-old-line="203"><td class="lf-ln lf-ln-single">203</td><td>                    let destination = policy == .rehome ? tree.rehomeDestination(of: id) : nil</td></tr>
+<tr class="lf-code-row" data-old-line="204"><td class="lf-ln lf-ln-single">204</td><td>                    let revisions = try await store.transport.completeWork(id, children: policy)</td></tr>
+<tr class="lf-code-row" data-old-line="205"><td class="lf-ln lf-ln-single">205</td><td>                    store.confirm(id, ended: true, at: revisions)</td></tr>
+<tr class="lf-code-row" data-old-line="206"><td class="lf-ln lf-ln-single">206</td><td>                    completed.insert(id)</td></tr>
+<tr class="lf-code-row" data-old-line="207"><td class="lf-ln lf-ln-single">207</td><td>                    if let parent {</td></tr>
+<tr class="lf-code-row" data-old-line="208"><td class="lf-ln lf-ln-single">208</td><td>                        parents.append(parent)</td></tr>
+<tr class="lf-code-row" data-old-line="209"><td class="lf-ln lf-ln-single">209</td><td>                        if let destination { rehomedInto.insert(destination) }</td></tr>
+<tr class="lf-code-row" data-old-line="210"><td class="lf-ln lf-ln-single">210</td><td>                    } else {</td></tr>
+<tr class="lf-code-row" data-old-line="211"><td class="lf-ln lf-ln-single">211</td><td>                        undoable.append(id)</td></tr>
+<tr class="lf-code-row" data-old-line="212"><td class="lf-ln lf-ln-single">212</td><td>                    }</td></tr>
 </tbody></table></div></div>
 
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-<p><strong>Proposed: the Machine checks each write; Desktop only orders them.</strong> The simulation goes. The loop and its order stay.</p>
-<pre><code>// proposed, WorkWindow.applyTriage
-for id in works.reversed() {            // still Desktop's order
-    do {
-        let receipt = try await store.transport.completeWork(
-            id, children: answer.map { TaskChildChoice(policy: $0, seen: preview.descendants) })
-        …
-    } catch let error as ServerError where error.openChildren {
-        unanswered.append(id)           // Machine said: look again
-    }
-}
-// then: completing = question(from: completionPreview(unanswered.reversed()))</code></pre>
-<p>The write-side destination is still computed per Work, with no knowledge of the selection:</p>
-<div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/children.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/children.rs</span><span class="lf-codeblock-range">:2253-2274</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="2253"><td class="lf-ln lf-ln-single">2253</td><td>/// Follow visible parents past closed Tasks, stopping where the tree ends.</td></tr>
-<tr class="lf-code-row" data-line="2254"><td class="lf-ln lf-ln-single">2254</td><td>fn rehome_destination_in(conn: &amp;Connection, parent: &amp;WorkId) -&gt; StoreResult&lt;Option&lt;Task&gt;&gt; {</td></tr>
-<tr class="lf-code-row" data-line="2255"><td class="lf-ln lf-ln-single">2255</td><td>    let mut statement = conn.prepare_cached(&amp;format!(</td></tr>
-<tr class="lf-code-row" data-line="2256"><td class="lf-ln lf-ln-single">2256</td><td>        &quot;SELECT t.id, {} FROM tasks child JOIN tasks t ON t.id=child.parent_task_id</td></tr>
-<tr class="lf-code-row" data-line="2257"><td class="lf-ln lf-ln-single">2257</td><td>         WHERE child.id=?1 AND t.id&lt;&gt;t.repository_id AND t.planning_deleted_at IS NULL&quot;,</td></tr>
-<tr class="lf-code-row" data-line="2258"><td class="lf-ln lf-ln-single">2258</td><td>        super::durable::task_open_sql(&quot;t&quot;)</td></tr>
-<tr class="lf-code-row" data-line="2259"><td class="lf-ln lf-ln-single">2259</td><td>    ))?;</td></tr>
-<tr class="lf-code-row" data-line="2260"><td class="lf-ln lf-ln-single">2260</td><td>    let mut current = parent.clone();</td></tr>
-<tr class="lf-code-row" data-line="2261"><td class="lf-ln lf-ln-single">2261</td><td>    // Parent links never form a cycle: `parent_refusal` refuses one.</td></tr>
-<tr class="lf-code-row" data-line="2262"><td class="lf-ln lf-ln-single">2262</td><td>    while let Some((ancestor, open)) = statement</td></tr>
-<tr class="lf-code-row" data-line="2263"><td class="lf-ln lf-ln-single">2263</td><td>        .query_row([current.as_str()], |row| {</td></tr>
-<tr class="lf-code-row" data-line="2264"><td class="lf-ln lf-ln-single">2264</td><td>            Ok((row.get::&lt;_, WorkId&gt;(0)?, row.get::&lt;_, bool&gt;(1)?))</td></tr>
-<tr class="lf-code-row" data-line="2265"><td class="lf-ln lf-ln-single">2265</td><td>        })</td></tr>
-<tr class="lf-code-row" data-line="2266"><td class="lf-ln lf-ln-single">2266</td><td>        .optional()?</td></tr>
-<tr class="lf-code-row" data-line="2267"><td class="lf-ln lf-ln-single">2267</td><td>    {</td></tr>
-<tr class="lf-code-row" data-line="2268"><td class="lf-ln lf-ln-single">2268</td><td>        current = ancestor;</td></tr>
-<tr class="lf-code-row" data-line="2269"><td class="lf-ln lf-ln-single">2269</td><td>        if open {</td></tr>
-<tr class="lf-code-row" data-line="2270"><td class="lf-ln lf-ln-single">2270</td><td>            return task_on(conn, &amp;current);</td></tr>
-<tr class="lf-code-row" data-line="2271"><td class="lf-ln lf-ln-single">2271</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="2272"><td class="lf-ln lf-ln-single">2272</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="2273"><td class="lf-ln lf-ln-single">2273</td><td>    Ok(None)</td></tr>
-<tr class="lf-code-row" data-line="2274"><td class="lf-ln lf-ln-single">2274</td><td>}</td></tr>
+<p><strong>Now: the Machine checks each write; Desktop only orders them.</strong></p>
+<div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkWindow.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkWindow.swift</span><span class="lf-codeblock-range">:153-210</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="153"><td class="lf-ln lf-ln-single">153</td><td>    private func applyTriage(_ action: WorkTriageAction, works: [WorkId], answer: TaskChildChoice?) async {</td></tr>
+<tr class="lf-code-row" data-line="154"><td class="lf-ln lf-ln-single">154</td><td>        triaging = true</td></tr>
+<tr class="lf-code-row" data-line="155"><td class="lf-ln lf-ln-single">155</td><td>        defer { triaging = false }</td></tr>
+<tr class="lf-code-row" data-line="156"><td class="lf-ln lf-ln-single">156</td><td>        if action == .complete, answer == nil {</td></tr>
+<tr class="lf-code-row" data-line="157"><td class="lf-ln lf-ln-single">157</td><td>            let eligible = works.filter { store.canApply(action, to: $0) }</td></tr>
+<tr class="lf-code-row" data-line="158"><td class="lf-ln lf-ln-single">158</td><td>            guard await canCompleteWithoutAsking(eligible) else { return }</td></tr>
+<tr class="lf-code-row" data-line="159"><td class="lf-ln lf-ln-single">159</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="160"><td class="lf-ln lf-ln-single">160</td><td>        var undoable: [WorkId] = []</td></tr>
+<tr class="lf-code-row" data-line="161"><td class="lf-ln lf-ln-single">161</td><td>        var parents: [Work] = []</td></tr>
+<tr class="lf-code-row" data-line="162"><td class="lf-ln lf-ln-single">162</td><td>        var unanswered: [(id: WorkId, error: ServerError)] = []</td></tr>
+<tr class="lf-code-row" data-line="163"><td class="lf-ln lf-ln-single">163</td><td>        var failed = false</td></tr>
+<tr class="lf-code-row" data-line="164"><td class="lf-ln lf-ln-single">164</td><td>        // The sidebar is in preorder. Resolve selected children before their parent.</td></tr>
+<tr class="lf-code-row" data-line="165"><td class="lf-ln lf-ln-single">165</td><td>        for id in works.reversed() {</td></tr>
+<tr class="lf-code-row" data-line="166"><td class="lf-ln lf-ln-single">166</td><td>            do {</td></tr>
+<tr class="lf-code-row" data-line="167"><td class="lf-ln lf-ln-single">167</td><td>                guard store.canApply(action, to: id) else { throw Self.triageUnavailable }</td></tr>
+<tr class="lf-code-row" data-line="168"><td class="lf-ln lf-ln-single">168</td><td>                switch action {</td></tr>
+<tr class="lf-code-row" data-line="169"><td class="lf-ln lf-ln-single">169</td><td>                case .unattend:</td></tr>
+<tr class="lf-code-row" data-line="170"><td class="lf-ln lf-ln-single">170</td><td>                    guard let write = store.setAttended(false, for: id, notices: notices), await write.value else { continue }</td></tr>
+<tr class="lf-code-row" data-line="171"><td class="lf-ln lf-ln-single">171</td><td>                    undoable.append(id)</td></tr>
+<tr class="lf-code-row" data-line="172"><td class="lf-ln lf-ln-single">172</td><td>                case .pause:</td></tr>
+<tr class="lf-code-row" data-line="173"><td class="lf-ln lf-ln-single">173</td><td>                    guard let run = store.currentRun(of: id) else { continue }</td></tr>
+<tr class="lf-code-row" data-line="174"><td class="lf-ln lf-ln-single">174</td><td>                    try await store.transport.pauseWork(id, run: run)</td></tr>
+<tr class="lf-code-row" data-line="175"><td class="lf-ln lf-ln-single">175</td><td>                case .complete:</td></tr>
+<tr class="lf-code-row" data-line="176"><td class="lf-ln lf-ln-single">176</td><td>                    // The open-only feed can drop the parent before the write returns.</td></tr>
+<tr class="lf-code-row" data-line="177"><td class="lf-ln lf-ln-single">177</td><td>                    guard let work = store.projection.work(id) else { throw Self.triageUnavailable }</td></tr>
+<tr class="lf-code-row" data-line="178"><td class="lf-ln lf-ln-single">178</td><td>                    let receipt = try await store.transport.completeWork(id, children: answer)</td></tr>
+<tr class="lf-code-row" data-line="179"><td class="lf-ln lf-ln-single">179</td><td>                    store.confirm(id, ended: true, at: receipt.revisions)</td></tr>
+<tr class="lf-code-row" data-line="180"><td class="lf-ln lf-ln-single">180</td><td>                    if receipt.settledChildren {</td></tr>
+<tr class="lf-code-row" data-line="181"><td class="lf-ln lf-ln-single">181</td><td>                        parents.append(work)</td></tr>
+<tr class="lf-code-row" data-line="182"><td class="lf-ln lf-ln-single">182</td><td>                    } else {</td></tr>
+<tr class="lf-code-row" data-line="183"><td class="lf-ln lf-ln-single">183</td><td>                        undoable.append(id)</td></tr>
+<tr class="lf-code-row" data-line="184"><td class="lf-ln lf-ln-single">184</td><td>                    }</td></tr>
+<tr class="lf-code-row" data-line="185"><td class="lf-ln lf-ln-single">185</td><td>                }</td></tr>
+<tr class="lf-code-row" data-line="186"><td class="lf-ln lf-ln-single">186</td><td>                selectedWorkIDs.remove(id)</td></tr>
+<tr class="lf-code-row" data-line="187"><td class="lf-ln lf-ln-single">187</td><td>            } catch let error as ServerError where action == .complete &amp;&amp; error.openChildren {</td></tr>
+<tr class="lf-code-row" data-line="188"><td class="lf-ln lf-ln-single">188</td><td>                unanswered.append((id, error))</td></tr>
+<tr class="lf-code-row" data-line="189"><td class="lf-ln lf-ln-single">189</td><td>            } catch {</td></tr>
+<tr class="lf-code-row" data-line="190"><td class="lf-ln lf-ln-single">190</td><td>                failed = true</td></tr>
+<tr class="lf-code-row" data-line="191"><td class="lf-ln lf-ln-single">191</td><td>                notices.post(store.triageFailure(action.verb, for: id, error: error))</td></tr>
+<tr class="lf-code-row" data-line="192"><td class="lf-ln lf-ln-single">192</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="193"><td class="lf-ln lf-ln-single">193</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="194"><td class="lf-ln lf-ln-single">194</td><td>        if !undoable.isEmpty {</td></tr>
+<tr class="lf-code-row" data-line="195"><td class="lf-ln lf-ln-single">195</td><td>            undoBatches.append((action, undoable))</td></tr>
+<tr class="lf-code-row" data-line="196"><td class="lf-ln lf-ln-single">196</td><td>            if undoBatches.count &gt; 20 { undoBatches.removeFirst() }</td></tr>
+<tr class="lf-code-row" data-line="197"><td class="lf-ln lf-ln-single">197</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="198"><td class="lf-ln lf-ln-single">198</td><td>        if !failed, let first = parents.first {</td></tr>
+<tr class="lf-code-row" data-line="199"><td class="lf-ln lf-ln-single">199</td><td>            let text = parents.count == 1 ? first.displayName : &quot;\(parents.count) parents&quot;</td></tr>
+<tr class="lf-code-row" data-line="200"><td class="lf-ln lf-ln-single">200</td><td>            let key = parents.count == 1 ? &quot;complete-\(first.id.rawValue)&quot; : &quot;complete-batch&quot;</td></tr>
+<tr class="lf-code-row" data-line="201"><td class="lf-ln lf-ln-single">201</td><td>            let ids = parents.map(\.id)</td></tr>
+<tr class="lf-code-row" data-line="202"><td class="lf-ln lf-ln-single">202</td><td>            notices.post(Notice(&quot;Completed \(text)&quot;, key: key, action: .init(&quot;Reopen&quot;) { [weak self] in</td></tr>
+<tr class="lf-code-row" data-line="203"><td class="lf-ln lf-ln-single">203</td><td>                Task { await self?.undo(.complete, works: ids) }</td></tr>
+<tr class="lf-code-row" data-line="204"><td class="lf-ln lf-ln-single">204</td><td>            }))</td></tr>
+<tr class="lf-code-row" data-line="205"><td class="lf-ln lf-ln-single">205</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="206"><td class="lf-ln lf-ln-single">206</td><td>        // Recheck only refused parents so a failed selected child now appears.</td></tr>
+<tr class="lf-code-row" data-line="207"><td class="lf-ln lf-ln-single">207</td><td>        if let refusal = unanswered.first, await canCompleteWithoutAsking(unanswered.reversed().map(\.id)) {</td></tr>
+<tr class="lf-code-row" data-line="208"><td class="lf-ln lf-ln-single">208</td><td>            notices.post(store.triageFailure(action.verb, for: refusal.id, error: refusal.error))</td></tr>
+<tr class="lf-code-row" data-line="209"><td class="lf-ln lf-ln-single">209</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="210"><td class="lf-ln lf-ln-single">210</td><td>    }</td></tr>
 </tbody></table></div></div>
 
   </div>
 </div>
 
 
-<p>Follow one example, [A, P] with P → C, answered “Move Children to X” (X is A's parent):</p>
+<p>The check that makes Desktop's order a courtesy and not a safety property:</p>
+<div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/children.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/children.rs</span><span class="lf-codeblock-range">:2215-2251</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="2215"><td class="lf-ln lf-ln-single">2215</td><td>/// Read only IDs while holding the write lock. Moving a child keeps its</td></tr>
+<tr class="lf-code-row" data-line="2216"><td class="lf-ln lf-ln-single">2216</td><td>/// subtree intact, so only abandonment needs to descend beyond direct children.</td></tr>
+<tr class="lf-code-row" data-line="2217"><td class="lf-ln lf-ln-single">2217</td><td>fn check_completion_children(</td></tr>
+<tr class="lf-code-row" data-line="2218"><td class="lf-ln lf-ln-single">2218</td><td>    conn: &amp;Connection,</td></tr>
+<tr class="lf-code-row" data-line="2219"><td class="lf-ln lf-ln-single">2219</td><td>    parent: &amp;WorkId,</td></tr>
+<tr class="lf-code-row" data-line="2220"><td class="lf-ln lf-ln-single">2220</td><td>    choice: Option&lt;&amp;ChildChoice&gt;,</td></tr>
+<tr class="lf-code-row" data-line="2221"><td class="lf-ln lf-ln-single">2221</td><td>) -&gt; StoreResult&lt;bool&gt; {</td></tr>
+<tr class="lf-code-row" data-line="2222"><td class="lf-ln lf-ln-single">2222</td><td>    let Some(ChildChoice {</td></tr>
+<tr class="lf-code-row" data-line="2223"><td class="lf-ln lf-ln-single">2223</td><td>        policy,</td></tr>
+<tr class="lf-code-row" data-line="2224"><td class="lf-ln lf-ln-single">2224</td><td>        seen: Some(seen),</td></tr>
+<tr class="lf-code-row" data-line="2225"><td class="lf-ln lf-ln-single">2225</td><td>    }) = choice</td></tr>
+<tr class="lf-code-row" data-line="2226"><td class="lf-ln lf-ln-single">2226</td><td>    else {</td></tr>
+<tr class="lf-code-row" data-line="2227"><td class="lf-ln lf-ln-single">2227</td><td>        return Ok(open_task_child_count(conn, parent)? &gt; 0);</td></tr>
+<tr class="lf-code-row" data-line="2228"><td class="lf-ln lf-ln-single">2228</td><td>    };</td></tr>
+<tr class="lf-code-row" data-line="2229"><td class="lf-ln lf-ln-single">2229</td><td>    let seen: HashSet&lt;_&gt; = seen.iter().collect();</td></tr>
+<tr class="lf-code-row" data-line="2230"><td class="lf-ln lf-ln-single">2230</td><td>    let mut statement = conn.prepare_cached(&amp;format!(</td></tr>
+<tr class="lf-code-row" data-line="2231"><td class="lf-ln lf-ln-single">2231</td><td>        &quot;WITH RECURSIVE affected(id) AS (</td></tr>
+<tr class="lf-code-row" data-line="2232"><td class="lf-ln lf-ln-single">2232</td><td>           SELECT t.id FROM tasks t WHERE t.parent_task_id=?1 AND {open}</td></tr>
+<tr class="lf-code-row" data-line="2233"><td class="lf-ln lf-ln-single">2233</td><td>           UNION ALL</td></tr>
+<tr class="lf-code-row" data-line="2234"><td class="lf-ln lf-ln-single">2234</td><td>           SELECT t.id FROM affected a JOIN tasks t ON t.parent_task_id=a.id</td></tr>
+<tr class="lf-code-row" data-line="2235"><td class="lf-ln lf-ln-single">2235</td><td>           WHERE ?2 AND {open}</td></tr>
+<tr class="lf-code-row" data-line="2236"><td class="lf-ln lf-ln-single">2236</td><td>         ) SELECT id FROM affected&quot;,</td></tr>
+<tr class="lf-code-row" data-line="2237"><td class="lf-ln lf-ln-single">2237</td><td>        open = open_task_children_where()</td></tr>
+<tr class="lf-code-row" data-line="2238"><td class="lf-ln lf-ln-single">2238</td><td>    ))?;</td></tr>
+<tr class="lf-code-row" data-line="2239"><td class="lf-ln lf-ln-single">2239</td><td>    let mut rows = statement.query(params![parent.as_str(), *policy == ChildPolicy::Abandon])?;</td></tr>
+<tr class="lf-code-row" data-line="2240"><td class="lf-ln lf-ln-single">2240</td><td>    let mut open = false;</td></tr>
+<tr class="lf-code-row" data-line="2241"><td class="lf-ln lf-ln-single">2241</td><td>    while let Some(row) = rows.next()? {</td></tr>
+<tr class="lf-code-row" data-line="2242"><td class="lf-ln lf-ln-single">2242</td><td>        open = true;</td></tr>
+<tr class="lf-code-row" data-line="2243"><td class="lf-ln lf-ln-single">2243</td><td>        if !seen.contains(&amp;row.get::&lt;_, WorkId&gt;(0)?) {</td></tr>
+<tr class="lf-code-row" data-line="2244"><td class="lf-ln lf-ln-single">2244</td><td>            return Err(StoreError::OpenChildren(format!(</td></tr>
+<tr class="lf-code-row" data-line="2245"><td class="lf-ln lf-ln-single">2245</td><td>                &quot;{} has open children that were not shown. Look again and choose.&quot;,</td></tr>
+<tr class="lf-code-row" data-line="2246"><td class="lf-ln lf-ln-single">2246</td><td>                super::work_tree::label(conn, parent)?</td></tr>
+<tr class="lf-code-row" data-line="2247"><td class="lf-ln lf-ln-single">2247</td><td>            )));</td></tr>
+<tr class="lf-code-row" data-line="2248"><td class="lf-ln lf-ln-single">2248</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="2249"><td class="lf-ln lf-ln-single">2249</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="2250"><td class="lf-ln lf-ln-single">2250</td><td>    Ok(open)</td></tr>
+<tr class="lf-code-row" data-line="2251"><td class="lf-ln lf-ln-single">2251</td><td>}</td></tr>
+</tbody></table></div></div>
+
+<p>Follow [A, P] with P → C, answered “Move Children to X” (X is A's parent):</p>
 <ol>
 <li>Preview: P's destination is X, because A is selected and skipped.</li>
-<li>Write P: <code>rehome_destination_in</code> finds A, which is still open. C moves under <strong>A</strong>, and <code>place_work_child</code> queues a tracker parent change to A.</li>
-<li>Write A: C is now A's direct child and is in <code>seen</code>. C moves to <strong>X</strong>; a second tracker parent change is queued.</li>
+<li>Write P: the write skips nothing, finds A open, and moves C under <strong>A</strong>. One tracker parent change is queued.</li>
+<li>Write A: C is now A's direct child and is in <code>seen</code>. C moves to <strong>X</strong>. A second tracker parent change is queued.</li>
 </ol>
-<p>The end state matches the button. C moved twice and the tracker heard about both. If step 3 fails (A's own PR is not merged), C stays under A, which is still open. Nothing is lost and nothing is ended that the person did not answer for.</p>
+<p>The end state matches the button. If step 3 fails because A's own PR is unmerged, C stays under A, still open. Nothing is ended that the person did not answer for.</p>
 
-<h3>Recommendation: keep the split in this Task, and say so</h3>
-<p>The alternative is a batch write, <code>work.complete { work_ids, children }</code>, with the Machine owning order and inheritance. That removes Desktop's loop, the double move, and the “same <code>seen</code> for every Work” rule. It also needs an answer for partial failure across Works that each reconcile a GitHub PR, a new shape for <code>TaskCompleted</code>, and a new undo story. Desktop is the only client that completes more than one Work at a time. With <code>seen</code> checked in the write transaction, the split costs a redundant tracker write, not correctness. Recorded in <code>plan.md</code> as a deliberate constraint with the batch write under Deferred findings.</p>
-
-<p>Also considered and not taken: dropping the read and letting the refusal carry the preview (try, get refused, show the sheet). It works for one Work. For a batch it writes the leaves before the question is asked, so Cancel no longer cancels, and a refusal for P computed while A is still open names A as the destination. <code>questions.md</code> #6 already rejects it for the second reason.</p>
+<h3>Recommendation: ship the split</h3>
+<p>A batch write (<code>work.complete { work_ids, children }</code>) would remove Desktop's loop, the double move and the shared-<code>seen</code> rule. It needs a partial-failure contract across Works that each reconcile a GitHub PR, a new <code>TaskCompleted</code> shape and an undo story: about a week, for the only client that completes several Works at once. The split costs one redundant tracker write. <code>plan.md</code> records it as a deliberate constraint with the batch write deferred.</p>
 </section>
 
 <section data-region="findings">
 <h2>Findings</h2>
 
-<div class="lf-decision" data-decision-id="f1">
+<div class="lf-decision" data-decision-id="n1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">One name for the child answer on both sides of the wire</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">A failed re-preview drops the Machine&#39;s refusal sentence</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p><em>This work — applied to the plan.</em> The plan declared <code>ChildChoice</code> in two crates (the noun inventory said <code>loopflow_storage::sqlite::children</code>, the wire section said <code>lf/commands/write.rs</code>) and named its Swift mirror <code>TaskChildren</code>. <code>complete_task_now</code> takes it, so it lives in storage beside <code>ChildPolicy</code>, which <code>write.rs</code> already references there. Swift mirrors <code>ChildPolicy</code> as <code>TaskChildPolicy</code>, so the mirror is <code>TaskChildChoice</code>.</p>
+<p><em>Note, this work, a few lines.</em> The plan says a refused write whose re-preview fails posts the saved refusal. The code posts “Couldn’t check open children” with the preview error and leaves the refusal unposted. Someone sees one Notice either way, nothing is written, and the selection stays. It needs the Machine to answer a write and then fail a read a moment later. Deferred.</p>
 </div>
-  <div data-choice="f1" data-label="One name for the child answer on both sides of the wire">
+  <div data-choice="n1" data-label="A failed re-preview drops the Machine&#39;s refusal sentence">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1352,24 +1424,15 @@ for id in works.reversed() {            // still Desktop's order
 </div>
 
 
-<div class="lf-decision" data-decision-id="f2">
+<div class="lf-decision" data-decision-id="n2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">The unseen-child refusal needs its own sentence</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">Three walks share one open-child predicate</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p><em>This work — applied to the plan.</em> The plan kept the existing sentence for “no choice given” and left the <code>seen</code> mismatch unworded. The storage sentence today tells the reader to pass <code>--children</code>:</p>
-<div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/children.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/children.rs</span><span class="lf-codeblock-range">:657-662</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="657"><td class="lf-ln lf-ln-single">657</td><td>        if children.is_none() &amp;&amp; open_task_child_count(&amp;tx, &amp;task.id)? &gt; 0 {</td></tr>
-<tr class="lf-code-row" data-line="658"><td class="lf-ln lf-ln-single">658</td><td>            return Err(StoreError::InvalidData(format!(</td></tr>
-<tr class="lf-code-row" data-line="659"><td class="lf-ln lf-ln-single">659</td><td>                &quot;{} has open children; pass --children rehome or --children abandon&quot;,</td></tr>
-<tr class="lf-code-row" data-line="660"><td class="lf-ln lf-ln-single">660</td><td>                task.identifier</td></tr>
-<tr class="lf-code-row" data-line="661"><td class="lf-ln lf-ln-single">661</td><td>            )));</td></tr>
-<tr class="lf-code-row" data-line="662"><td class="lf-ln lf-ln-single">662</td><td>        }</td></tr>
-</tbody></table></div></div>
-<p>A caller that sent <code>seen</code> already passed a choice. Desktop posts this sentence as a Notice when the re-preview fails, so it now reads: “<em>P has open children that were not shown. Look again and choose.</em>”</p>
+<p><em>Note.</em> The plan said the preview would reuse <code>open_descendants_in</code>. The compress pass replaced that with an ID-only walk (<code>preview_children</code>), and the write check is a recursive query. Settlement keeps its own walk. All three use <code>open_task_children_where</code>, and the storage test feeds the preview's <code>descendants</code> into the write as <code>seen</code>. A fourth caller should take one of these, not add another.</p>
 </div>
-  <div data-choice="f2" data-label="The unseen-child refusal needs its own sentence">
+  <div data-choice="n2" data-label="Three walks share one open-child predicate">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1377,34 +1440,15 @@ for id in works.reversed() {            // still Desktop's order
 </div>
 
 
-<div class="lf-decision" data-decision-id="f3">
+<div class="lf-decision" data-decision-id="n3">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">A choice on a Work with no open children is ignored</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">work.abandon carries the typed code and nobody reads it</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-<p><em>This work — confirms <code>questions.md</code> #1, changes a CLI edge.</em> Today a leaf with an unmerged PR is refused outright when <code>--children</code> was passed, instead of queuing its wait-for-merge:</p>
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/task.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/task.rs</span><span class="lf-codeblock-range">:2461-2476</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="2461"><td class="lf-ln lf-ln-single">2461</td><td>        if let Some(refusal) = refusal.or_else(|| completion_refusal(pr.as_ref(), &amp;label)) {</td></tr>
-<tr class="lf-code-row" data-line="2462"><td class="lf-ln lf-ln-single">2462</td><td>            if open &gt; 0 || children.is_some() {</td></tr>
-<tr class="lf-code-row" data-line="2463"><td class="lf-ln lf-ln-single">2463</td><td>                return Err(refused(refusal));</td></tr>
-<tr class="lf-code-row" data-line="2464"><td class="lf-ln lf-ln-single">2464</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="2465"><td class="lf-ln lf-ln-single">2465</td><td>            // A leaf waits for its merge, as a Graph&#39;s `end` does.</td></tr>
-<tr class="lf-code-row" data-line="2466"><td class="lf-ln lf-ln-single">2466</td><td>            if let Some(request) = store</td></tr>
-<tr class="lf-code-row" data-line="2467"><td class="lf-ln lf-ln-single">2467</td><td>                .sqlite</td></tr>
-<tr class="lf-code-row" data-line="2468"><td class="lf-ln lf-ln-single">2468</td><td>                .request_task_completion(&amp;task.id, note)</td></tr>
-<tr class="lf-code-row" data-line="2469"><td class="lf-ln lf-ln-single">2469</td><td>                .map_err(task_error)?</td></tr>
-<tr class="lf-code-row" data-line="2470"><td class="lf-ln lf-ln-single">2470</td><td>            {</td></tr>
-<tr class="lf-code-row" data-line="2471"><td class="lf-ln lf-ln-single">2471</td><td>                store</td></tr>
-<tr class="lf-code-row" data-line="2472"><td class="lf-ln lf-ln-single">2472</td><td>                    .sqlite</td></tr>
-<tr class="lf-code-row" data-line="2473"><td class="lf-ln lf-ln-single">2473</td><td>                    .fail_task_completion(&amp;task.id, request, &amp;refusal)</td></tr>
-<tr class="lf-code-row" data-line="2474"><td class="lf-ln lf-ln-single">2474</td><td>                    .map_err(task_error)?;</td></tr>
-<tr class="lf-code-row" data-line="2475"><td class="lf-ln lf-ln-single">2475</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="2476"><td class="lf-ln lf-ln-single">2476</td><td>            return Err(task_error(refusal));</td></tr>
-</tbody></table></div></div>
-<p>A search of the Rust tests found none that completes a leaf with a policy and an unmerged PR, and #2041 gives no reason for the <code>children.is_some()</code> arm. The likely one: a queued request cannot carry the choice, and <code>complete_task</code> says “a pending request never settles children”. Dropping the arm keeps that rule intact. If children appear before the merge, the queued request stops at <code>WaitingForChildren</code> and a person is asked. What a person sees: <code>lf work complete LEAF --children abandon</code> on an unmerged leaf now says it will complete on merge, as it does without the flag.</p>
+<p><em>Separate outcome, small. Already in the plan's exclusions.</em> <code>work.abandon</code> refuses with <code>open_children</code> through the shared helper, but takes a bare policy with no <code>seen</code>, and Desktop's Abandon Work posts the refusal as a Notice. Giving Abandon the same sheet would use <code>work.completion</code> unchanged.</p>
 </div>
-  <div data-choice="f3" data-label="A choice on a Work with no open children is ignored">
+  <div data-choice="n3" data-label="work.abandon carries the typed code and nobody reads it">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1418,7 +1462,7 @@ for id in works.reversed() {            // still Desktop's order
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p><em>Separate outcome, about a week: new write shape, partial-failure contract, undo.</em> See the biggest mismatch. Worth filing only when a second client completes several Works at once, or when the double tracker move shows up in a real tracker history.</p>
+<p><em>Separate outcome, about a week.</em> See the biggest mismatch. File when a second client completes several Works at once or the double tracker move shows in a real history.</p>
 </div>
   <div data-choice="f4" data-label="Batch write owned by the Machine">
     <button type="button" data-value="Fix here">Fix here</button>
@@ -1434,25 +1478,9 @@ for id in works.reversed() {            // still Desktop's order
     <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-<p><em>Separate outcome, small. Present at <code>HEAD</code>, not introduced here.</em> <code>task_complete</code> checks open children before the parent's PR. A parent with open children and an unmerged PR gets the sheet, the person answers, and the write is refused for the PR. <code>work.completion</code> could carry a per-parent refusal sentence from the recorded PR phase so Desktop posts the Notice before asking. It would not replace the fresh GitHub check in the write.</p>
+<p><em>Separate outcome, small. Present before this branch.</em> A parent with open children and an unmerged PR gets the sheet, then a PR refusal. <code>work.completion</code> could carry a per-parent refusal sentence from the recorded PR phase so Desktop posts the Notice before asking.</p>
 </div>
   <div data-choice="f5" data-label="A parent whose own PR is unmerged is asked a question that cannot be applied">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f6">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">open_grandchildren is derivable from the other fields</span>
-    <span class="lf-decision-rec">Recommended: Drop</span>
-  </div>
-  <div class="lf-decision-body">
-<p><em>Note.</em> <code>open_grandchildren</code> equals <code>descendants.len() &gt; Σ parents[].children.len()</code>: pruning and single parentage make every descendant that is not a shown child a grandchild. Deleting the field would move that comparison into Swift, which is the kind of mirrored rule this Task retires. It survives; the noun inventory now says why.</p>
-</div>
-  <div data-choice="f6" data-label="open_grandchildren is derivable from the other fields">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1466,7 +1494,7 @@ for id in works.reversed() {            // still Desktop's order
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p><em>Note — confirms <code>questions.md</code> #3.</em> <code>ChildPolicy::Abandon</code> already means “merged are done, the rest abandoned”; with <code>all_merged</code> true it can only mark Works done. <code>seen</code> fences which children, not their PR phase. The gap needs an open child with a merged PR to gain a new unmerged PR in the seconds between preview and click, and the result is undone with <code>lf work reopen</code>. A rename of the policy (<code>settle</code>) would touch the public <code>--children</code> flag and belongs to nobody's current outcome.</p>
+<p><em>Note.</em> <code>seen</code> fences which children, not their PR phase. The gap needs a shown child to gain a new unmerged PR between preview and click, and <code>lf work reopen</code> undoes it. Renaming the policy touches the public <code>--children</code> flag.</p>
 </div>
   <div data-choice="f7" data-label="Finish Children sends a policy named abandon">
     <button type="button" data-value="Fix here">Fix here</button>
@@ -1482,7 +1510,7 @@ for id in works.reversed() {            // still Desktop's order
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p><em>Note.</em> If an ancestor is completed from another terminal between preview and click, children land one level higher than the button said. They stay open and <code>lf work move</code> puts them back. Carrying the destination in the choice would add a second refusal reason for a move that is already reversible.</p>
+<p><em>Note.</em> An ancestor completed elsewhere between preview and click lands children one level higher than the button said. They stay open and <code>lf work move</code> puts them back.</p>
 </div>
   <div data-choice="f8" data-label="seen fences which children move, not where they go">
     <button type="button" data-value="Fix here">Fix here</button>
@@ -1495,10 +1523,11 @@ for id in works.reversed() {            // still Desktop's order
 
 <section data-region="questions">
 <h2>Open questions</h2>
-<p>None that cannot be undone. The protocol moves to revision 67 with an exact-match handshake, as revision 66 did; the public <code>lf work complete --children</code> flag and its JSON are unchanged. The eight assumptions in <code>.lf/scratch/questions.md</code> stand, with #1 and #3 examined above.</p>
+<p>None that cannot be undone. Protocol revision 67 needs an exact client and server match, as revision 66 did; <code>release/unreleased/protocol-67-completion-preview.md</code> says so. The public <code>lf work complete --children</code> flag and its JSON are unchanged, apart from an unmerged leaf with <code>--children</code> now queuing its wait-for-merge. The assumptions in <code>.lf/scratch/questions.md</code> stand.</p>
+<p>Not reached in this run: a native Desktop bundle, and the full Rust and iOS suites, which CI owns.</p>
 </section>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"84e1cb"},"steer":{"kind":"work","work_id":"84e1cb7c-d92e-8ab2-bc40-de856c667700"},"operations":[],"images":[],"base":"de5df7c91361a5248881558fb7e1cc4cb41517ca","head":"de5df7c913","path":".lf/scratch/concept-review.html","build_id":"214681c624810fc3","controls":[{"kind":"choice","id":"f1","label":"One name for the child answer on both sides of the wire","reference":"`.lf/scratch/concept-review.html` § One name for the child answer on both sides of the wire: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"The unseen-child refusal needs its own sentence","reference":"`.lf/scratch/concept-review.html` § The unseen-child refusal needs its own sentence: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"A choice on a Work with no open children is ignored","reference":"`.lf/scratch/concept-review.html` § A choice on a Work with no open children is ignored: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"Batch write owned by the Machine","reference":"`.lf/scratch/concept-review.html` § Batch write owned by the Machine: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f5","label":"A parent whose own PR is unmerged is asked a question that cannot be applied","reference":"`.lf/scratch/concept-review.html` § A parent whose own PR is unmerged is asked a question that cannot be applied: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f6","label":"open_grandchildren is derivable from the other fields","reference":"`.lf/scratch/concept-review.html` § open_grandchildren is derivable from the other fields: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f7","label":"Finish Children sends a policy named abandon","reference":"`.lf/scratch/concept-review.html` § Finish Children sends a policy named abandon: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f8","label":"seen fences which children move, not where they go","reference":"`.lf/scratch/concept-review.html` § seen fences which children move, not where they go: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":66,"min_revision":66}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"84e1cb"},"steer":{"kind":"work","work_id":"84e1cb7c-d92e-8ab2-bc40-de856c667700"},"operations":[],"images":[{"src":"screenshots/desktop-complete-children-batch-sheet-loopflow-light.png","path":".lf/scratch/screenshots/desktop-complete-children-batch-sheet-loopflow-light.png","sha256":"42481124606a27c4c39443206a87d692d0bb363514ead7101b4c72a2acade6ac","width":960,"height":640,"mime":"image/png"},{"src":"screenshots/desktop-complete-children-finish-sheet-loopflow-dark.png","path":".lf/scratch/screenshots/desktop-complete-children-finish-sheet-loopflow-dark.png","sha256":"40127e1c0c7f55c0e32a8d603a8dde3be895c2c9761e749421e33e02cce899a1","width":960,"height":400,"mime":"image/png"}],"base":"6390b986ee","head":"0875d2f239","path":".lf/scratch/concept-review.html","build_id":"c3486e3f44ffe5be","controls":[{"kind":"choice","id":"n1","label":"A failed re-preview drops the Machine's refusal sentence","reference":"`.lf/scratch/concept-review.html` § A failed re-preview drops the Machine's refusal sentence: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"n2","label":"Three walks share one open-child predicate","reference":"`.lf/scratch/concept-review.html` § Three walks share one open-child predicate: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"n3","label":"work.abandon carries the typed code and nobody reads it","reference":"`.lf/scratch/concept-review.html` § work.abandon carries the typed code and nobody reads it: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"Batch write owned by the Machine","reference":"`.lf/scratch/concept-review.html` § Batch write owned by the Machine: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f5","label":"A parent whose own PR is unmerged is asked a question that cannot be applied","reference":"`.lf/scratch/concept-review.html` § A parent whose own PR is unmerged is asked a question that cannot be applied: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f7","label":"Finish Children sends a policy named abandon","reference":"`.lf/scratch/concept-review.html` § Finish Children sends a policy named abandon: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f8","label":"seen fences which children move, not where they go","reference":"`.lf/scratch/concept-review.html` § seen fences which children move, not where they go: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":66,"min_revision":66}}</script>
 <script>
 (function () {
   "use strict";

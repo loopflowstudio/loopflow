@@ -1,0 +1,14 @@
+<h1>QA — completion preview and typed open-children refusal (84e1cb)</h1>
+<h2>Ran</h2>
+<ul>
+<li>Live <code>LiveWorkTransportTests</code> against a debug <code>lf</code>: 5/5 pass. They cover the stale-sheet refusal that settles nothing and reopens from a fresh preview, rehome and abandon of an open child, batch complete with undo, and session resume after server replacement.</li>
+<li><code>served_reads work_completion_refuses_a_child_filed_after_the_preview</code>: passes.</li>
+<li>Storage <code>children</code> tests, 14/14. They cover pruning of selected subtrees and skipping ended parents.</li>
+<li>Dark-theme screenshots of the Finish Children sheet and the batch sheet. Text, spacing and buttons are consistent, with no raw IDs or paths.</li>
+</ul>
+<h2>Not reached</h2>
+<ul>
+<li>Light and Terracotta screenshots, and a native Desktop bundle: this run is headless.</li>
+<li>iOS Simulator: the iOS changes are small, and only their unit tests were left to CI.</li>
+</ul>
+<h2>Broken</h2><p>Nothing found; no fixes made.</p>

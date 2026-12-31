@@ -1,0 +1,233 @@
+[0/1] Planning build
+Building for debugging...
+[0/4] Write swift-version--58304C5D6DBC2206.txt
+[2/5] Emitting module LoopflowMac
+[3/4] Emitting module LoopflowTests
+/Users/jack/.lf/workspaces/loopflow-306e2db2/84e1cb-serve-completion-preview/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:1641:24: warning: no calls to throwing functions occur within 'try' expression
+1639 |                 return ["bucket_seconds": hours * 3600, "buckets": buckets, "totals": totals(visible.reduce(0, +))]
+1640 |             }
+1641 |             let last = try #require(hourly.lastIndex { $0 > 0 })
+     |                        `- warning: no calls to throwing functions occur within 'try' expression
+1642 |             let series = ["hours_24": scale(24, 1), "days_7": scale(28, 6), "days_30": scale(30, 24)]
+1643 |             return ["repository_id": id, "series": series, "last_activity_at": end - (hourly.count - last) * 3600]
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/84e1cb-serve-completion-preview/swift/LoopflowTests/TerminalFeedbackTests.swift:146:13: warning: no calls to throwing functions occur within 'try' expression
+144 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+145 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+146 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+147 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+148 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/84e1cb-serve-completion-preview/swift/LoopflowTests/TerminalFeedbackTests.swift:151:13: warning: no calls to throwing functions occur within 'try' expression
+149 |         }
+150 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+151 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+152 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+153 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/84e1cb-serve-completion-preview/swift/LoopflowTests/TerminalFeedbackTests.swift:239:13: warning: no calls to throwing functions occur within 'try' expression
+237 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+238 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+239 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+240 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+241 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/84e1cb-serve-completion-preview/swift/LoopflowTests/TerminalFeedbackTests.swift:244:13: warning: no calls to throwing functions occur within 'try' expression
+242 |         }
+243 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+244 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+245 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+246 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+Build complete! (21.81s)
+Test Suite 'Selected tests' started at 2026-12-31 01:32:09.562.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-31 01:32:09.563.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-31 01:32:09.563.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-31 01:32:09.563.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite WorkDesktopNavigationTests started.
+◇ Suite WorkReviewTests started.
+◇ Test failedCompletionPreviewKeepsTheSelectionAndWritesNothing() started.
+◇ Test openOnlyPageStillOffersEarlierAndDisablesCompletionOffline() started.
+◇ Test terminalLineFlattensTheEntireDraftAndLeavesRoomToType() started.
+◇ Test pageArrivesAtFragmentAndChangesItInPlace() started.
+◇ Test sidebarBatchUnattendAndUndoYieldToTextTerminalAndWebFocus() started.
+◇ Test failedMachineLeavesSyncedLandingsVisibleAndDoesNotMeanEmpty() started.
+◇ Test legacyPagesAndWindowRatiosSurviveRelaunch() started.
+◇ Test waveMergesByWorkWithoutReorderingAndKeepsPagesOnTheirMachine() started.
+◇ Test chatWorkLinkOpensTheWorkOrItsExactSession() started.
+◇ Test unopenedStepLeavesItsDropWithTheWork(endsBeforeOpen:) started.
+◇ Test rejectedSidebarDropsLeaveNoImageBehind() started.
+◇ Test "A running Run with a blocked landing is Waiting" started.
+◇ Test reopenedWorkReturnsToOpenMergedAcrossReloadsAndOutsideReopens() started.
+◇ Test inlineCompletionAsksBeforeSettlingOpenChildren(merged:) started.
+◇ Test inlineCompletionKeepsSelectionAndUndoRestoresTheOpenGroup() started.
+◇ Test mixedDropsKeepTheOpenActionAndTheDiagnostic() started.
+◇ Test "A checkpoint a parent's Session answers is Working" started.
+◇ Test countsOnlyNotesForThisPage() started.
+◇ Test selectedChildCompletesFirstOrPromptsOnFailure(fail:) started.
+◇ Test waitingShortcutVisitsCheckpointAndLandingOnSeparateMachines() started.
+◇ Test unboundPageWithoutAnOwnerLeavesSessionFilesOpen() started.
+◇ Test completingTheCursorKeepsDetailAndDoesNotSkipNewerLandings() started.
+◇ Test followUpKeepsTheNoteAndFallsBackToTheRepositoryWithoutStartingARun() started.
+◇ Test retainedPageReturnsToLandingAndRetrySuppliesRevertCommit() started.
+◇ Test pageAnnouncesStatusAndMetadataOnce(waiting:machine:value:) started.
+◇ Test flatPreferencesMigrateToOneWindowWithSharedShellTabs() started.
+◇ Test sidebarDropsPersistBeforeOpeningTheWork() started.
+◇ Test narrowReviewOpensLandedWorkAndReturnsToTheWaveList() started.
+◇ Test reviewKeepsEachMachinesPagesUntilItAnswersOrLeaves() started.
+◇ Test doneLoadsEndedWorkOnDemandAndRestoresSidebarPreferences() started.
+◇ Test mixedDestinationsShareOneChoiceAndKeepTheFailureNotice() started.
+◇ Test unseenGrandchildReopensOnlyTheParentAndKeepsLeafUndo() started.
+◇ Test nestedRehomeUsesTheSameAnswerForBothWrites() started.
+◇ Test answeringClearsWaitingEvenWhenReviewReloadFails() started.
+◇ Test fileLinksRevealLocalFoldersAndOutsideFilesWithoutLeavingThePage() started.
+◇ Test unnamedAwayPeerKeepsRetryWhenPhoneLinkWouldStayQuiet() started.
+◇ Test confirmedMergesRespectTimeIdTiesAndTheLoadedTail() started.
+◇ Test terminalCountsBothPageAndChangesNotes() started.
+◇ Test repositoryReviewKeepsSiblingPagesAndOpensFilesInTheOwningWork(remote:) started.
+◇ Test chatAndTerminalPathsOpenTheSameLineOnTheSessionsMachine() started.
+◇ Test onlyAcceptedInsertionsConsumeNotesAndMarks() started.
+◇ Test landedLinksKeepTheHeaderSeparateFromTheSummary(pr:valid:) started.
+◇ Test reviewRestoresLegacyPreferencesAndPreciseSelections() started.
+◇ Test olderLandingReadsRemoteProofAndCreatesOnlyAfterConfirmation() started.
+◇ Test queuedNotesNameTheDestinationWhenKnown() started.
+◇ Test terminalInsertsOnlyIntoAReadyPrompt() started.
+◇ Test fileLinksSelectTheReportedCheckoutAndUpdateOneHistoryEntry() started.
+◇ Test rewrittenPageRestoresTheLivePanel() started.
+◇ Test batchLifecycleKeepsOnlySuccessfulCompletionsForUndo() started.
+◇ Test sessionCheckoutNarrowsLiveWorkspacesAndFallsBackWhenEnded(ended:) started.
+◇ Test needsMeUsesLiveFleetEvidenceAndRollsUpCollapsedBranches() started.
+◇ Test modifierReleaseCommitsWithTerminalOrWebFocus(focus:) started.
+◇ Test aCompletedCursorCanReturnAsTheLastLandingOnAnEarlierPage() started.
+◇ Test confirmedChangesStandUntilTheWorkListCatchesUp() started.
+◇ Test heldWorkAsksNothing() started.
+◇ Test boundChatReviewsAnUnboundWorkspaceFromEveryPlace() started.
+◇ Test workspaceSessionsKeepLocalMembershipAndPreferThePrimaryChat() started.
+◇ Test reselectingTheCurrentPlaceKeepsTargetAndFocus() started.
+◇ Test historyRestoresPaneAndScrollAndKeepsRecentsOnANewBranch() started.
+◇ Test terminalLinksProbeTheSessionsMachineAndKeepTheLine() started.
+◇ Test crossBoundChatOpensTheWorkspaceOwnersPageAndForksOnTheSessionMachine() started.
+◇ Test historyCapsVisitsAndDeduplicatesRecentTargets() started.
+◇ Test runningWorkWithoutAskCountsAsMoving() started.
+◇ Test repositoryScopePreservesSavedProjectsSpelling() started.
+◇ Test parentQuestionHoldsWholeSelectionAndOnlyLeavesAreUndoable() started.
+◇ Test case passing 1 argument endsBeforeOpen → true to unopenedStepLeavesItsDropWithTheWork(endsBeforeOpen:) started.
+◇ Test case passing 1 argument endsBeforeOpen → false to unopenedStepLeavesItsDropWithTheWork(endsBeforeOpen:) started.
+◇ Test case passing 1 argument merged → true to inlineCompletionAsksBeforeSettlingOpenChildren(merged:) started.
+◇ Test case passing 1 argument fail → false to selectedChildCompletesFirstOrPromptsOnFailure(fail:) started.
+◇ Test case passing 1 argument fail → true to selectedChildCompletesFirstOrPromptsOnFailure(fail:) started.
+◇ Test chatQueuesPageChoicesWithTheWorkspaceOwner(sessionBound:) started.
+◇ Test sessionCheckpointAddsAnUnwalkedPageWithoutAnnouncingWaiting() started.
+◇ Test wideReviewReadsTheSelectedMachineAndWorkspaceWhenPathsCollide() started.
+◇ Test reviewPageNavigatesToAnchorsAndHandsOffWebLinks() started.
+◇ Test sidebarDropJoinsSavedDraftWithoutOverwritingUnreadableStorage(damaged:) started.
+◇ Test case passing 3 arguments waiting → false, machine → "Studio Mac", value → "Studio Mac" to pageAnnouncesStatusAndMetadataOnce(waiting:machine:value:) started.
+◇ Test case passing 3 arguments waiting → true, machine → "Studio Mac", value → "Waiting · Studio Mac" to pageAnnouncesStatusAndMetadataOnce(waiting:machine:value:) started.
+◇ Test case passing 3 arguments waiting → true, machine → "", value → "Waiting" to pageAnnouncesStatusAndMetadataOnce(waiting:machine:value:) started.
+◇ Test case passing 3 arguments waiting → false, machine → "", value → "" to pageAnnouncesStatusAndMetadataOnce(waiting:machine:value:) started.
+◇ Test reviewTracksThePageQueueWithoutReloading(fromWave:unbound:) started.
+◇ Test sessionPageLinksOpenTheOwnerUnlessAlreadyInScope(bound:) started.
+◇ Test case passing 1 argument ended → true to sessionCheckoutNarrowsLiveWorkspacesAndFallsBackWhenEnded(ended:) started.
+◇ Test case passing 2 arguments pr → "https://user@github.com/team/repo/pull/42", valid → false to landedLinksKeepTheHeaderSeparateFromTheSummary(pr:valid:) started.
+◇ Test case passing 1 argument merged → false to inlineCompletionAsksBeforeSettlingOpenChildren(merged:) started.
+◇ Test case passing 2 arguments pr → "file:///tmp/test", valid → false to landedLinksKeepTheHeaderSeparateFromTheSummary(pr:valid:) started.
+◇ Test case passing 1 argument remote → false to repositoryReviewKeepsSiblingPagesAndOpensFilesInTheOwningWork(remote:) started.
+◇ Test case passing 2 arguments pr → "mailto:team@example.com", valid → false to landedLinksKeepTheHeaderSeparateFromTheSummary(pr:valid:) started.
+◇ Test case passing 1 argument remote → true to repositoryReviewKeepsSiblingPagesAndOpensFilesInTheOwningWork(remote:) started.
+◇ Test case passing 1 argument focus → .terminal to modifierReleaseCommitsWithTerminalOrWebFocus(focus:) started.
+◇ Test case passing 1 argument focus → .web to modifierReleaseCommitsWithTerminalOrWebFocus(focus:) started.
+◇ Test case passing 1 argument damaged → false to sidebarDropJoinsSavedDraftWithoutOverwritingUnreadableStorage(damaged:) started.
+◇ Test case passing 1 argument damaged → true to sidebarDropJoinsSavedDraftWithoutOverwritingUnreadableStorage(damaged:) started.
+◇ Test case passing 1 argument bound → false to sessionPageLinksOpenTheOwnerUnlessAlreadyInScope(bound:) started.
+◇ Test case passing 2 arguments fromWave → true, unbound → false to reviewTracksThePageQueueWithoutReloading(fromWave:unbound:) started.
+◇ Test case passing 2 arguments pr → "https://github.com/team/repo/pull/42", valid → true to landedLinksKeepTheHeaderSeparateFromTheSummary(pr:valid:) started.
+◇ Test case passing 2 arguments fromWave → true, unbound → true to reviewTracksThePageQueueWithoutReloading(fromWave:unbound:) started.
+◇ Test case passing 1 argument ended → false to sessionCheckoutNarrowsLiveWorkspacesAndFallsBackWhenEnded(ended:) started.
+◇ Test case passing 2 arguments fromWave → false, unbound → false to reviewTracksThePageQueueWithoutReloading(fromWave:unbound:) started.
+◇ Test case passing 1 argument bound → true to sessionPageLinksOpenTheOwnerUnlessAlreadyInScope(bound:) started.
+◇ Test case passing 1 argument sessionBound → false to chatQueuesPageChoicesWithTheWorkspaceOwner(sessionBound:) started.
+◇ Test case passing 1 argument sessionBound → true to chatQueuesPageChoicesWithTheWorkspaceOwner(sessionBound:) started.
+✔ Test pageAnnouncesStatusAndMetadataOnce(waiting:machine:value:) with 4 test cases passed after 0.332 seconds.
+[GhosttyManager] CoreVideo display link unavailable (-6661); using timer rendering
+✔ Test landedLinksKeepTheHeaderSeparateFromTheSummary(pr:valid:) with 4 test cases passed after 0.804 seconds.
+✔ Test "A running Run with a blocked landing is Waiting" passed after 0.946 seconds.
+✔ Test "A checkpoint a parent's Session answers is Working" passed after 1.005 seconds.
+✔ Test fileLinksRevealLocalFoldersAndOutsideFilesWithoutLeavingThePage() passed after 1.033 seconds.
+✔ Test heldWorkAsksNothing() passed after 1.061 seconds.
+✔ Test runningWorkWithoutAskCountsAsMoving() passed after 1.200 seconds.
+✔ Test workspaceSessionsKeepLocalMembershipAndPreferThePrimaryChat() passed after 1.215 seconds.
+✔ Test historyRestoresPaneAndScrollAndKeepsRecentsOnANewBranch() passed after 1.252 seconds.
+✔ Test needsMeUsesLiveFleetEvidenceAndRollsUpCollapsedBranches() passed after 1.285 seconds.
+✔ Test legacyPagesAndWindowRatiosSurviveRelaunch() passed after 1.335 seconds.
+✔ Test flatPreferencesMigrateToOneWindowWithSharedShellTabs() passed after 1.335 seconds.
+✔ Test unboundPageWithoutAnOwnerLeavesSessionFilesOpen() passed after 1.336 seconds.
+✔ Test countsOnlyNotesForThisPage() passed after 1.336 seconds.
+✔ Test followUpKeepsTheNoteAndFallsBackToTheRepositoryWithoutStartingARun() passed after 1.336 seconds.
+✔ Test terminalLineFlattensTheEntireDraftAndLeavesRoomToType() passed after 1.336 seconds.
+✔ Test unnamedAwayPeerKeepsRetryWhenPhoneLinkWouldStayQuiet() passed after 1.336 seconds.
+✔ Test confirmedMergesRespectTimeIdTiesAndTheLoadedTail() passed after 1.336 seconds.
+✔ Test terminalCountsBothPageAndChangesNotes() passed after 1.336 seconds.
+✔ Test reviewRestoresLegacyPreferencesAndPreciseSelections() passed after 1.336 seconds.
+✔ Test queuedNotesNameTheDestinationWhenKnown() passed after 1.336 seconds.
+✔ Test aCompletedCursorCanReturnAsTheLastLandingOnAnEarlierPage() passed after 1.336 seconds.
+✔ Test historyCapsVisitsAndDeduplicatesRecentTargets() passed after 1.336 seconds.
+✔ Test modifierReleaseCommitsWithTerminalOrWebFocus(focus:) with 2 test cases passed after 1.337 seconds.
+✔ Test repositoryScopePreservesSavedProjectsSpelling() passed after 1.337 seconds.
+✔ Test onlyAcceptedInsertionsConsumeNotesAndMarks() passed after 1.339 seconds.
+✔ Test sessionPageLinksOpenTheOwnerUnlessAlreadyInScope(bound:) with 2 test cases passed after 1.340 seconds.
+✔ Test sessionCheckoutNarrowsLiveWorkspacesAndFallsBackWhenEnded(ended:) with 2 test cases passed after 1.662 seconds.
+✔ Test crossBoundChatOpensTheWorkspaceOwnersPageAndForksOnTheSessionMachine() passed after 1.663 seconds.
+✔ Test reviewKeepsEachMachinesPagesUntilItAnswersOrLeaves() passed after 1.790 seconds.
+✔ Test sidebarDropsPersistBeforeOpeningTheWork() passed after 1.925 seconds.
+✔ Test chatWorkLinkOpensTheWorkOrItsExactSession() passed after 2.416 seconds.
+✔ Test failedCompletionPreviewKeepsTheSelectionAndWritesNothing() passed after 2.521 seconds.
+✔ Test mixedDropsKeepTheOpenActionAndTheDiagnostic() passed after 2.600 seconds.
+✔ Test unopenedStepLeavesItsDropWithTheWork(endsBeforeOpen:) with 2 test cases passed after 2.686 seconds.
+✔ Test sidebarDropJoinsSavedDraftWithoutOverwritingUnreadableStorage(damaged:) with 2 test cases passed after 2.686 seconds.
+✔ Test waitingShortcutVisitsCheckpointAndLandingOnSeparateMachines() passed after 2.687 seconds.
+✔ Test selectedChildCompletesFirstOrPromptsOnFailure(fail:) with 2 test cases passed after 2.698 seconds.
+✔ Test rejectedSidebarDropsLeaveNoImageBehind() passed after 2.730 seconds.
+✔ Test narrowReviewOpensLandedWorkAndReturnsToTheWaveList() passed after 2.877 seconds.
+✔ Test parentQuestionHoldsWholeSelectionAndOnlyLeavesAreUndoable() passed after 2.913 seconds.
+✔ Test mixedDestinationsShareOneChoiceAndKeepTheFailureNotice() passed after 2.945 seconds.
+✔ Test unseenGrandchildReopensOnlyTheParentAndKeepsLeafUndo() passed after 2.974 seconds.
+✔ Test batchLifecycleKeepsOnlySuccessfulCompletionsForUndo() passed after 2.974 seconds.
+✔ Test nestedRehomeUsesTheSameAnswerForBothWrites() passed after 3.051 seconds.
+✔ Test reviewPageNavigatesToAnchorsAndHandsOffWebLinks() passed after 3.165 seconds.
+✔ Test chatAndTerminalPathsOpenTheSameLineOnTheSessionsMachine() passed after 3.226 seconds.
+✔ Test pageArrivesAtFragmentAndChangesItInPlace() passed after 3.357 seconds.
+✔ Test reselectingTheCurrentPlaceKeepsTargetAndFocus() passed after 3.360 seconds.
+✔ Test answeringClearsWaitingEvenWhenReviewReloadFails() passed after 3.360 seconds.
+✔ Test sessionCheckpointAddsAnUnwalkedPageWithoutAnnouncingWaiting() passed after 3.447 seconds.
+✔ Test doneLoadsEndedWorkOnDemandAndRestoresSidebarPreferences() passed after 3.555 seconds.
+✔ Test wideReviewReadsTheSelectedMachineAndWorkspaceWhenPathsCollide() passed after 3.585 seconds.
+✔ Test openOnlyPageStillOffersEarlierAndDisablesCompletionOffline() passed after 3.611 seconds.
+✔ Test waveMergesByWorkWithoutReorderingAndKeepsPagesOnTheirMachine() passed after 3.754 seconds.
+✔ Test fileLinksSelectTheReportedCheckoutAndUpdateOneHistoryEntry() passed after 3.754 seconds.
+✔ Test failedMachineLeavesSyncedLandingsVisibleAndDoesNotMeanEmpty() passed after 3.866 seconds.
+✔ Test sidebarBatchUnattendAndUndoYieldToTextTerminalAndWebFocus() passed after 3.866 seconds.
+✔ Test completingTheCursorKeepsDetailAndDoesNotSkipNewerLandings() passed after 3.868 seconds.
+✔ Test inlineCompletionAsksBeforeSettlingOpenChildren(merged:) with 2 test cases passed after 3.869 seconds.
+✔ Test terminalInsertsOnlyIntoAReadyPrompt() passed after 3.963 seconds.
+✔ Test inlineCompletionKeepsSelectionAndUndoRestoresTheOpenGroup() passed after 4.075 seconds.
+✔ Test terminalLinksProbeTheSessionsMachineAndKeepTheLine() passed after 4.156 seconds.
+✔ Test reopenedWorkReturnsToOpenMergedAcrossReloadsAndOutsideReopens() passed after 4.163 seconds.
+✔ Test confirmedChangesStandUntilTheWorkListCatchesUp() passed after 4.163 seconds.
+✔ Test olderLandingReadsRemoteProofAndCreatesOnlyAfterConfirmation() passed after 4.169 seconds.
+✔ Test chatQueuesPageChoicesWithTheWorkspaceOwner(sessionBound:) with 2 test cases passed after 4.175 seconds.
+✔ Test reviewTracksThePageQueueWithoutReloading(fromWave:unbound:) with 3 test cases passed after 4.177 seconds.
+✔ Test rewrittenPageRestoresTheLivePanel() passed after 4.524 seconds.
+✔ Test retainedPageReturnsToLandingAndRetrySuppliesRevertCommit() passed after 4.689 seconds.
+✔ Test boundChatReviewsAnUnboundWorkspaceFromEveryPlace() passed after 4.927 seconds.
+✔ Suite WorkDesktopNavigationTests passed after 4.927 seconds.
+✔ Test repositoryReviewKeepsSiblingPagesAndOpensFilesInTheOwningWork(remote:) with 2 test cases passed after 4.927 seconds.
+✔ Suite WorkReviewTests passed after 4.928 seconds.
+✔ Test run with 72 tests in 2 suites passed after 4.928 seconds.

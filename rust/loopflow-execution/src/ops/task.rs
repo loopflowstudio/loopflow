@@ -2447,7 +2447,7 @@ pub fn task_complete(
                 refusal = Some(reason.clone());
             }
         }
-        if let Some(refusal) = refusal.or_else(|| completion_refusal(pr.as_ref(), &label)) {
+        if let Some(refusal) = refusal.or_else(|| completion_refusal(pr.as_ref())) {
             // Only a leaf can wait for its merge.
             let Some(request) = store
                 .sqlite
@@ -2794,16 +2794,10 @@ fn carrier_status(store: &Store, repo: &str) -> OpsResult<String> {
     })
 }
 
-pub fn completion_pending(store: &SharedStore, task: &Task) -> OpsResult<Option<String>> {
-    Ok(store
-        .sqlite
-        .task_completion_pending(&task.id)
-        .map_err(task_error)?
-        .map(|(_, reason)| completion_pending_text(task, &reason)))
-}
-
-/// How a pending completion request reads, with its retry.
-pub fn completion_pending_text(task: &Task, reason: &str) -> String {
+/// A request can outlive publication. Describe the current PR while it blocks.
+pub fn completion_pending_text(task: &Task, pr: Option<&TaskPr>, stored: &str) -> String {
+    let refusal = completion_refusal(pr);
+    let reason = refusal.as_deref().unwrap_or(stored);
     format!(
         "Completion pending: {reason}. Retry: lf task complete {}",
         task.identifier
@@ -2873,9 +2867,24 @@ async fn finish_completion(store: &SharedStore, task: &Task) -> OpsResult<()> {
 // are ordinary Work and do not supply completion or cleanup authority.
 // ---------------------------------------------------------------------------
 
-pub fn completion_refusal(pr: Option<&TaskPr>, identifier: &str) -> Option<String> {
-    pr.filter(|pr| pr.blocks_completion()).map(|_| {
-        format!("Task {identifier} cannot complete: its pull request has not merged; merge it or abandon the Task")
+fn completion_refusal(pr: Option<&TaskPr>) -> Option<String> {
+    let pr = pr?;
+    let describe = |reason: &str| match pr.github() {
+        Some(github) => format!("PR #{} {reason}", github.number),
+        None => format!("The pull request {reason}"),
+    };
+    Some(match pr.phase() {
+        PrPhase::Merged => return None,
+        PrPhase::Working => {
+            "No pull request has been published; publish and merge one, or abandon the Task".into()
+        }
+        PrPhase::Publishing => {
+            "The pull request has not opened; merge it once it does, or abandon the Task".into()
+        }
+        PrPhase::Abandoned => {
+            describe("was closed without merging; publish again or abandon the Task")
+        }
+        _ => describe("has not merged; merge it or abandon the Task"),
     })
 }
 
@@ -2884,7 +2893,7 @@ pub(crate) async fn task_completion_refusal(
     task: &Task,
 ) -> OpsResult<Option<String>> {
     let pr = store.active_task_pr(&task.id).await.map_err(task_error)?;
-    Ok(completion_refusal(pr.as_ref(), &task.identifier))
+    Ok(completion_refusal(pr.as_ref()))
 }
 
 pub(crate) async fn reconcile_task_completion(

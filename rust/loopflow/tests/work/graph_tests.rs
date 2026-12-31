@@ -2227,7 +2227,7 @@ fn start_review_server(home: &Path) -> MachineServer {
     MachineServer::start_with_path(lf_binary(), home, &path)
 }
 
-/// A fresh feature Task on a private Machine with a quit primary conversation.
+/// Seed a fresh feature Task and a quit primary conversation before server startup.
 fn with_feature_task(test: impl FnOnce(&Path, &Path, &support::RegisteredTask)) {
     let repo = loopflow_test_support::TestRepo::new();
     support::bind_task_planning(&repo);
@@ -2240,7 +2240,6 @@ fn with_feature_task(test: impl FnOnce(&Path, &Path, &support::RegisteredTask)) 
         &repo.head_sha(),
     );
     install_review_primary(home.path(), &checkout, &task);
-    let _server = start_review_server(home.path());
     observe_planning(&task, &checkout);
     repo.create_branch("feature-review");
     test(&checkout, home.path(), &task);
@@ -2292,14 +2291,17 @@ fn breakpoint_runs_the_released_pending_worker_once() {
             .unwrap();
         store.set_task_graph_step(&task.task.id, "explore").unwrap();
 
-        // Replay just the data migration on the review server's populated store.
-        let mut db = rusqlite::Connection::open(home.join("loopflow.db")).unwrap();
-        let tx = db.transaction().unwrap();
-        loopflow_storage::migration_runner::fixtures::apply_migration_section(
-            &tx,
-            "retire_legacy_interactive_graphs",
-        );
-        tx.commit().unwrap();
+        // Replay the data migration before the server can write to the store.
+        {
+            let mut db = rusqlite::Connection::open(home.join("loopflow.db")).unwrap();
+            let tx = db.transaction().unwrap();
+            loopflow_storage::migration_runner::fixtures::apply_migration_section(
+                &tx,
+                "retire_legacy_interactive_graphs",
+            );
+            tx.commit().unwrap();
+        }
+        let _server = start_review_server(home);
         let graph = loopflow_execution::store::task_work::task_graph(store, &task.task.id)
             .unwrap()
             .unwrap();
@@ -2409,6 +2411,7 @@ fn run_layout_choice(choice: LayoutChoice) {
     let result =
         format!("Compare .lf/scratch/explore.html. {recommendation} 1a Roomy. 1b Compact.");
     with_feature_task(|checkout, home, task| {
+        let _server = start_review_server(home);
         let (_bin, path) = scripted_provider(home, &[&result, WORK]);
         // Explore writes its artifacts during its turn. Hold kickoff once it has
         // read its input so the real feature Graph never runs build or delivery.
@@ -2695,6 +2698,7 @@ fn breakpoint_presents_finished_work() {
 #[test]
 fn breakpoint_direct_graph_in_task_checkout_leaves_task_alone() {
     with_feature_task(|checkout, home, task| {
+        let _server = start_review_server(home);
         let result = "Explore result in scratch/explore.html.";
         let (_bin, path) = scripted_provider(home, &[result, ADVANCE]);
         let run = run_lf(

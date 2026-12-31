@@ -1109,11 +1109,10 @@ fn a_merged_parent_stays_open_until_it_is_completed_with_its_children() {
         let mut args = vec!["task", "complete", unmerged.as_str()];
         args.extend_from_slice(children);
         let refusal = refused(&args);
-        assert!(
-            refusal.contains("cannot complete: its pull request has not merged"),
-            "{refusal}"
+        assert_eq!(
+            refusal.trim(),
+            "Error: PR #1995 has not merged; merge it or abandon the Task"
         );
-        assert!(!refusal.contains("--children"), "{refusal}");
     }
     let request: Option<i64> = database
         .query_row(

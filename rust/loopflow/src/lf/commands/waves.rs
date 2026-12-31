@@ -1865,8 +1865,12 @@ async fn snapshot_task_detail(
 ) -> Result<RoadmapTask> {
     let facts = &reads.facts;
     let shared = reads.shared;
-    let pr = facts.active_prs.get(&task.id).cloned();
-    let active = pr.as_ref().filter(|pr| pr.is_active());
+    let pr = facts.active_prs.get(&task.id);
+    let pr_phase = pr.map(TaskPr::phase);
+    let open_pr = pr.filter(|_| pr_phase == Some(PrPhase::Open));
+    let presentation_current = open_pr.map(|pr| pr.presentation().is_some());
+    let merge_request = open_pr.and_then(TaskPr::merge_request);
+    let ci = open_pr.and_then(TaskPr::fresh_ci);
     let observed_at = now();
     let status = *facts
         .states
@@ -1885,7 +1889,7 @@ async fn snapshot_task_detail(
     let pending = facts
         .completion_pending
         .get(&task.id)
-        .map(|reason| loopflow_execution::ops::task::completion_pending_text(task, reason));
+        .map(|reason| loopflow_execution::ops::task::completion_pending_text(task, pr, reason));
     let ownership = facts.ownership.get(&task.id);
     let owner = ownership.and_then(|ownership| ownership.owner.clone());
     let runs_on = ownership.and_then(|ownership| ownership.runs_on(&shared.local_machine));
@@ -1998,7 +2002,7 @@ async fn snapshot_task_detail(
     };
     let finished = loopflow_execution::ops::task_actions::Finished::of(
         status,
-        pr.as_ref().map(TaskPr::phase),
+        pr_phase,
         at_end,
         breakpoint.is_some(),
     );
@@ -2069,26 +2073,15 @@ async fn snapshot_task_detail(
     } else {
         next_move_for_task(
             &runtime.status.work_status(),
-            active.map(TaskPr::phase),
-            active
-                .filter(|pr| pr.phase() == PrPhase::Open)
-                .map(|pr| pr.presentation().is_some()),
-            active.and_then(|pr| pr.fresh_ci()),
-            active.and_then(TaskPr::merge_request),
+            pr_phase,
+            presentation_current,
+            ci,
+            merge_request,
             launch_refusal.as_deref(),
         )
     };
-    let local_progress = task_local_progress(
-        Some(task),
-        Some(&runtime),
-        pr.as_ref(),
-        worktree_blocker.as_ref(),
-    );
-    let completion_refusal = if runtime.status != TaskState::Abandoned {
-        loopflow_execution::ops::task::completion_refusal(pr.as_ref(), &task.identifier)
-    } else {
-        None
-    };
+    let local_progress =
+        task_local_progress(Some(task), Some(&runtime), pr, worktree_blocker.as_ref());
     let run_refusal = worktree_blocker
         .as_ref()
         .map(|blocker| blocker.reason.clone());
@@ -2101,18 +2094,14 @@ async fn snapshot_task_detail(
         hold_reason: hold_reason.as_deref(),
         status: runtime.status,
         execution: Some(&execution),
-        latest_pr_phase: pr.as_ref().map(TaskPr::phase),
-        latest_pr_merge_request: pr.as_ref().and_then(TaskPr::merge_request),
-        latest_pr_presentation_current: pr
-            .as_ref()
-            .filter(|pr| pr.phase() == PrPhase::Open)
-            .map(|pr| pr.presentation().is_some()),
+        latest_pr_phase: pr_phase,
+        latest_pr_merge_request: merge_request,
+        latest_pr_presentation_current: presentation_current,
         at_end,
         breakpoint: breakpoint.as_ref().map(|(_, review)| *review),
         open_children,
-        completion_refusal: completion_refusal.as_deref(),
         run_refusal: run_refusal.as_deref(),
-        ci: active.and_then(|pr| pr.fresh_ci()),
+        ci,
         predecessor_phase,
         launch_refusal: launch_refusal.as_deref(),
     };
@@ -2189,7 +2178,7 @@ async fn snapshot_task_detail(
         execution: Some(execution),
         run_control,
         breakpoint_arrival: breakpoint.map(|(arrival, _)| arrival),
-        pr: pr.as_ref().map(|pr| {
+        pr: pr.map(|pr| {
             let empty = (probe_pr_empty && pr.is_active())
                 .then(|| task_pr_empty(task, pr))
                 .flatten();
@@ -2325,10 +2314,12 @@ fn derive_task_condition(
     execution: Option<&TaskExecutionSnapshot>,
     observed_at: time::OffsetDateTime,
 ) -> TaskConditionSnapshot {
+    let pr_phase = action_evidence.and_then(|evidence| evidence.latest_pr_phase);
     // A removed historical checkout does not reopen settled work.
     let unresolved_execution = runtime.is_some_and(|runtime| {
         (runtime.owner.is_some() && !runtime.status.is_terminal())
-            || action_evidence.is_some_and(|evidence| evidence.completion_refusal.is_some())
+            || (runtime.status != TaskState::Abandoned
+                && pr_phase.is_some_and(|phase| phase != PrPhase::Merged))
             || execution.is_some_and(|execution| {
                 execution.state != TaskExecutionState::Idle
                     && !(runtime.status.is_terminal()
@@ -2337,14 +2328,12 @@ fn derive_task_condition(
             || (local_progress.state == LocalProgressEvidenceState::Observed
                 && local_progress.unsettled == Some(true))
     });
-    let active_pr_phase = action_evidence
-        .and_then(|e| e.latest_pr_phase)
-        .filter(|phase| phase.is_active());
+    let publishing_or_open = matches!(pr_phase, Some(PrPhase::Publishing | PrPhase::Open));
     let launch_blocked = action_evidence.is_some_and(|evidence| evidence.launch_refusal.is_some());
     let delivery_owned_by_active_pr = local_progress.dirty == Some(false)
         && local_progress.recovery_required == Some(false)
         && local_progress.authored_commits == Some(true)
-        && matches!(active_pr_phase, Some(PrPhase::Open | PrPhase::Publishing));
+        && publishing_or_open;
     let breakpoint = action_evidence.and_then(|evidence| evidence.breakpoint);
     // Settled work keeps its retained history without asking anyone to act.
     let settled = runtime
@@ -2397,9 +2386,10 @@ fn derive_task_condition(
         let reason = if local_progress.dirty == Some(true) {
             "Task has uncommitted work".to_string()
         } else if local_progress.authored_commits == Some(true) {
-            match active_pr_phase {
-                Some(PrPhase::Open) | Some(PrPhase::Publishing) => next_move.reason.clone(),
-                _ => "Task has unsettled commits".to_string(),
+            if publishing_or_open {
+                next_move.reason.clone()
+            } else {
+                "Task has unsettled commits".to_string()
             }
         } else if let Some(reason) = &local_progress.reason {
             reason.clone()
@@ -3487,7 +3477,6 @@ mod tests {
                 },
             ),
             open_children: 0,
-            completion_refusal: None,
             run_refusal: None,
             ci: None,
             predecessor_phase: None,
@@ -3603,7 +3592,6 @@ mod tests {
                         at_end: false,
                         breakpoint: None,
                         open_children: 0,
-                        completion_refusal: None,
                         run_refusal: None,
                         ci: None,
                         predecessor_phase: None,
@@ -3644,7 +3632,6 @@ mod tests {
                 at_end: false,
                 breakpoint: None,
                 open_children: 0,
-                completion_refusal: None,
                 run_refusal: None,
                 ci: None,
                 predecessor_phase: None,
@@ -3711,13 +3698,16 @@ mod tests {
                         Some(&TaskActionEvidence {
                             status: runtime.status,
                             execution: None,
-                            completion_refusal: Some("Pull request has not merged"),
+                            latest_pr_phase: Some(PrPhase::Open),
                             ..actions
                         }),
                         None,
                         OffsetDateTime::now_utc(),
                     );
-                    assert!(pending_delivery.unresolved_execution);
+                    assert_eq!(
+                        pending_delivery.unresolved_execution,
+                        status != TaskState::Abandoned
+                    );
                 }
             }
         }
@@ -3769,7 +3759,6 @@ mod tests {
                     at_end: false,
                     breakpoint: None,
                     open_children: 0,
-                    completion_refusal: None,
                     run_refusal: None,
                     ci: None,
                     predecessor_phase: None,
@@ -3803,7 +3792,6 @@ mod tests {
             at_end: false,
             breakpoint: None,
             open_children: 0,
-            completion_refusal: None,
             run_refusal: None,
             ci: None,
             predecessor_phase: None,

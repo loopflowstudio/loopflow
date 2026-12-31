@@ -1038,9 +1038,9 @@ struct WorkDesktopNavigationTests {
             window.selectSidebarWork(parent, ordered: window.sidebarEntries.map(\.id), extending: false, toggling: true)
             await window.triage(.complete, works: window.sidebarSelection)
             #expect(window.completing == nil)
-            let notice = try #require(window.notices.current?.text)
-            #expect(notice.hasPrefix("fixture-4 couldn't be completed"))
-            #expect(notice.contains("its pull request has not merged"))
+            #expect(
+                window.notices.current?.text == "fixture-4 couldn't be completed: PR #1979 has not merged; merge it or abandon the Task"
+            )
             #expect(window.sidebarSelection == [parent])
             #expect(await fixture.triageWrites.isEmpty)
         }
@@ -1078,7 +1078,9 @@ struct WorkDesktopNavigationTests {
             await window.answer(question, with: .rehome)
             #expect(window.completing == nil)
             #expect(await fixture.triageWrites.map(\.work) == [other])
-            #expect(window.notices.current?.text.contains("its pull request has not merged") == true)
+            #expect(
+                window.notices.current?.text == "fixture-4 couldn't be completed: PR #1979 has not merged; merge it or abandon the Task"
+            )
         }
     }
 

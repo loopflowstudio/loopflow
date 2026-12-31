@@ -1,0 +1,11 @@
+at: 18feb6636bfe4dee3bae9b8cc915842c0f0650d0
+first:
+  - path: website/main.py
+    why: Drops Pico and FastHTML CDN scripts
+  - path: website/static/style.css
+    why: Resets removed; Pico's five base styles inlined
+  - path: website/tests/e2e/test_faces.py
+    why: Same-origin request assertion
+hide:
+  - path: docs/dev/index.html
+    why: Regenerated copy of style.css

@@ -17,3 +17,5 @@ Assumptions taken headless. Each is reversible before implementation.
 7. **Grandchild line stays.** `open_grandchildren` travels as a bool so “Abandoning also ends their open children.” still appears only when true. Folding it into the always-shown consequence line would drop the field and one snapshot variant, but changes a sheet that was just reviewed.
 
 8. **`work.abandon` picks up the typed code** because both commands share `refused(open_children_refusal(..))`. Desktop does not act on it there yet.
+
+9. **Compression keeps the wire and sheet unchanged.** The preview reads ordered child IDs with the settlement predicate and checks PRs only until the first unmerged descendant. CLI refusal text still uses the richer Task tree. Desktop fixtures script refusals and the nested move. The live stale-sheet test and Rust transaction tests own the actual settlement rules.

@@ -1140,7 +1140,7 @@ struct OffscreenSnapshotHarnessTests {
             }
             let request = item(0, .request(from: .person, body: ChatText("Review the waiting status on the Task row.")))
             func make(_ items: [ChatItem], checkpoint: Checkpoint? = nil, provenance: TranscriptTurnProvenance? = nil,
-                      page: WorkspaceFileSnapshot? = nil, interval: SessionTurnDiff? = nil, patch: TaskDiffSnapshot? = nil,
+                      page: WorkspaceFileSnapshot? = nil, interval: SessionTurnDiff? = nil, patch: WorkspaceDiffSnapshot? = nil,
                       press: String? = nil, visible: String, alsoVisible: String? = nil) -> CardFixture {
                 let turn = ChatTurn(key: request.key, conversation: conversation, state: .ended,
                                     items: items, provenance: provenance)
@@ -1249,10 +1249,10 @@ struct OffscreenSnapshotHarnessTests {
                      Text(subtitle)
                     """
                 let patchData = try JSONSerialization.data(withJSONObject: [
-                    "base_commit": "before", "head_commit": "after", "identifier": "LOO-1",
-                    "work_id": "00000000-0000-4000-8000-000000000004", "path": path, "patch": rawPatch, "binary": false, "truncated": false,
+                    "base_commit": "before", "head_commit": "after",
+                    "path": path, "patch": rawPatch, "binary": false, "truncated": false,
                 ])
-                let patch = try decoder.decode(TaskDiffSnapshot.self, from: patchData)
+                let patch = try decoder.decode(WorkspaceDiffSnapshot.self, from: patchData)
                 let key = try JSONSerialization.jsonObject(with: JSONEncoder().encode(request.key))
                 let intervalData = try JSONSerialization.data(withJSONObject: [
                     "before_oid": "before", "after_oid": "after", "recorded_at": 1796507000,
@@ -1663,7 +1663,8 @@ final class WorkWindowSnapshotFixture {
         let work = try #require(projection.workID(for: window.canvas))
         let deck = window.deck
         let comments = deck.transcripts.reviewQueues[work]
-        let snapshot = try await deck.query.workDiff(work: work, path: CompanionFixture.path)
+        let files = try #require(projection.checkouts(for: window.canvas).first)
+        let snapshot = try await deck.query.workspaceDiff(files, path: CompanionFixture.path)
         let patch = CompanionPatch(snapshot)
         let file = try #require(patch.file)
         comments.selection = ReviewSelection(path: file.path, side: .new, revision: patch.after, first: 4, last: 5)

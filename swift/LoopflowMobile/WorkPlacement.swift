@@ -11,8 +11,8 @@ struct WorkPlacement: Equatable, Sendable {
     }
 }
 
-struct WorkNotStarted: LocalizedError {
-    var errorDescription: String? { "No Workspace yet." }
+public struct WorkNotStarted: LocalizedError {
+    public var errorDescription: String? { "No Workspace yet." }
 }
 
 extension RemoteMobileClient {
@@ -31,6 +31,16 @@ extension RemoteMobileClient {
     public func file(work: WorkId, path: String, maxBytes: UInt64? = nil) async throws -> WorkspaceFileSnapshot {
         let address = try await workspaceAddress(for: work)
         return try await query.workspaceFile(address, path: path, maxBytes: maxBytes)
+    }
+
+    public func changes(work: WorkId) async throws -> WorkspaceChangesSnapshot {
+        let address = try await workspaceAddress(for: work)
+        return try await query.workspaceChanges(address)
+    }
+
+    public func diff(work: WorkId, path: String) async throws -> WorkspaceDiffSnapshot {
+        let address = try await workspaceAddress(for: work)
+        return try await query.workspaceDiff(address, path: path)
     }
 
     func shell(work: WorkId) async throws -> (workspace: WorkspaceId, machine: String, shellID: String) {

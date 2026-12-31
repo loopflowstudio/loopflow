@@ -34,7 +34,7 @@ struct WorkCompanionTests {
         return window
     }
 
-    @Test func restoredChangesReturnWhenTheWorkspaceBindingArrives() async throws {
+    @Test func restoredChangesStaySelectedWhileTheWorkspaceBindingArrives() async throws {
         let transport = try WorkFixtureTransport()
         let snapshot = await transport.snapshot()
         let (machine, report) = try #require(snapshot.machines.first { entry in
@@ -42,7 +42,8 @@ struct WorkCompanionTests {
         })
         let workspace = try #require(report.state?.works.flatMap(\.workspaces).first)
         let place = ViewAddress.Place.workspace(machineId: machine, id: workspace.id)
-        let changes = ViewAddress.Target.changes(machineId: machine, turn: .init(before: "a", after: "b"))
+        let changes = ViewAddress.Target.changes(checkout: .init(workspace: workspace.id, machine: machine),
+                                                 turn: .init(before: "a", after: "b"))
         var state = WorkWindowState()
         state.visits.record(WorkVisit(canvas: place, target: changes))
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -50,9 +51,9 @@ struct WorkCompanionTests {
         let store = WorkStore(transport: transport, directory: directory, snapshot: nil)
         let window = WorkWindow(store: store, state: state, deck: WorkSessionDeckStore(transcripts: store.transcripts))
         let companion = window.companion(for: place)
-        #expect(companion.shownTarget(for: window.companionWork) == .brief)
-        #expect(CompanionMode.items(for: window.companionWork).map(\.id) == [.brief, .files])
-        #expect(!WorkAction.modes[1].perform(window))
+        #expect(companion.shownTarget(for: window.companionWork) == changes)
+        #expect(CompanionMode.items(for: window.companionWork).map(\.id) == [.brief, .changes, .files])
+        #expect(WorkAction.modes[1].perform(window))
         #expect(window.restoringVisit.target == changes)
 
         try await withThrowingTaskGroup(of: Void.self) { group in
@@ -64,47 +65,50 @@ struct WorkCompanionTests {
         }
     }
 
-    @Test func changesChoosesMachinesAndRefusesSiblingRepositories() {
+    @Test func changesAndFilesShareThePickedWorkspaceAndSwitchingDropsTheTurn() {
         let sibling = WorkspaceAddress(workspace: WorkspaceId(rawValue: "ws_other"), machine: files.machine)
         let remote = WorkspaceAddress(workspace: files.workspace, machine: "remote")
         let choices = [files, sibling, remote]
-        #expect(ChangesScope([files, sibling], requested: nil).destination == .ambiguous)
-        #expect(ChangesScope(choices, requested: nil).destination == .chooseMachine)
-        #expect(ChangesScope(choices, requested: files.machine).destination == .ambiguous)
-        #expect(ChangesScope(choices, requested: remote.machine).destination == .checkout(remote))
+        let companion = WorkCompanionStore()
+        companion.select(.changes())
+        #expect(companion.resolve(choices) == nil)
+        companion.select(companion.choose(sibling))
+        #expect(companion.resolve(choices) == sibling)
+        companion.select(.changes(checkout: files, turn: .init(before: "a", after: "b")))
+        #expect(companion.resolve(choices) == files)
+        companion.select(companion.choose(remote))
+        #expect(companion.target == .changes(checkout: remote))
+        companion.select(companion.destination(.files))
+        #expect(companion.resolve(choices) == remote)
+        companion.select(companion.choose(sibling))
+        companion.select(companion.destination(.changes))
+        #expect(companion.resolve(choices) == sibling)
     }
 
-    @Test func changesPrefersAnAvailableMachineButHonorsExplicitRequests() {
-        let remote = WorkspaceAddress(workspace: files.workspace, machine: "remote")
-        let choices = [files, remote]
-        #expect(ChangesScope(choices, requested: nil, preferred: remote.machine).destination == .checkout(remote))
-        #expect(ChangesScope(choices, requested: files.machine, preferred: remote.machine).destination == .checkout(files))
-        #expect(ChangesScope([files], requested: nil, preferred: remote.machine).destination == .checkout(files))
-        #expect(ChangesScope([files], requested: remote.machine, preferred: files.machine).destination == .chooseMachine)
-    }
-
-    @Test func changesDefaultsToTheSessionMachineAndAsksOnItsWork() async throws {
+    @Test func changesUsesTheSessionCheckoutAndAsksOnItsWork() async throws {
         let log = CheckoutReadLog()
         try await withLiveFixture(query: Fixture.query { await log.append($0) }) { window, transport in
             let machine = await transport.localMachine()
             let work = try #require(window.store.machines[machine]?.state?.works.first)
             let session = try #require(work.sessions.first)
-            let remote = try #require(window.store.projection.unboundWorkspaces.first { $0.machine != machine })
+            let sibling = try #require(window.store.machines[machine]?.state?.unboundWorkspaces.first)
+            let workspace = try #require(work.workspaces.first)
+            try await transport.setSessionWorkspace(workspace.id, for: session.id, on: machine)
             let place = ViewAddress.Place.work(work.workId)
-            try await transport.reportWorkspace(remote.value, on: remote.machine, for: work.workId)
+            try await transport.reportWorkspace(sibling, on: machine, for: work.workId)
             try await awaitWorkChange { window.store.projection.checkouts(for: place).count == 2 }
 
             window.navigate(to: .init(place: place, target: .changes()))
             let (mounted, host) = Fixture.mount(WorkDetailView(window: window, selection: place))
             defer { mounted.contentView = nil }
-            try await host.waitForAX("Select a Machine")
+            try await host.waitForAX("Select an active Workspace")
             #expect(await log.reads.isEmpty)
 
             let address = ViewAddress.Place.session(machineId: machine, id: session.id)
             window.navigate(to: .init(place: address, target: .changes()))
             host.rootView = WorkDetailView(window: window, selection: address)
             try await host.waitForAX(Fixture.signature)
-            #expect(await log.reads.first == .workChanges(work: work.workId, base: "parent", head: nil, machine: machine))
+            #expect(await log.reads.first == .workspaceChanges(workspace.id, machine: machine, base: "parent", head: nil))
         }
     }
 
@@ -268,7 +272,7 @@ struct WorkCompanionTests {
             let place = workWindow.canvas
             let visit = workWindow.restoringVisit.id
             let companion = workWindow.companion(for: place)
-            let target = ViewAddress.Target.changes(machineId: files.machine, turn: .init(before: "a", after: "b"))
+            let target = ViewAddress.Target.changes(checkout: files, turn: .init(before: "a", after: "b"))
             workWindow.navigate(to: .init(place: place, target: target))
             companion.diff = DiffPosition(path: Fixture.path, row: 4)
             #expect(WorkAction.openFile.perform(workWindow))
@@ -280,35 +284,84 @@ struct WorkCompanionTests {
             workWindow.navigate(to: .init(place: place))
             #expect(workWindow.restoringVisit.target == target)
             let other = WorkspaceAddress(workspace: files.workspace, machine: "elsewhere")
-            #expect(companion.resolve([other]) == nil)
+            #expect(companion.resolve([other]) == other)
             #expect(companion.resolve([other, files]) == files)
         }
     }
 
-    @Test(.timeLimit(.minutes(1))) func turnJumpReadsBothTheListAndPatchAtTheOriginalOIDs() async throws {
-        try await WorkWindowSnapshotFixture.use { fixture in
-            let (reads, send) = AsyncStream.makeStream(of: ServedRead.self)
-            defer { send.finish() }
-            let query = Fixture.query { read in send.yield(read) }
-            let workWindow = try companionWindow(fixture, query: query)
-            let place = workWindow.canvas
-            let work = try #require(workWindow.store.projection.workID(for: place))
-            let checkout = try #require(workWindow.store.projection.checkouts(for: place).first)
-            let target = ViewAddress.Target.changes(machineId: checkout.machine, turn: .init(before: "aaa", after: "bbb"))
-            workWindow.navigate(to: .init(place: place, target: target))
-            let view = WorkDetailView(window: workWindow, selection: place)
-            let (window, host) = Fixture.mount(view, width: 500, height: 650)
-            defer { window.contentView = nil }
-            var calls: [ServedRead] = []
-            window.layoutIfNeeded()
-            for await read in reads.prefix(2) {
-                calls.append(read)
-                host.displayIfNeeded()
+    @Test func turnActionsRequireOneLiveCheckoutOnTheSessionMachine() async throws {
+        try await withLiveFixture(query: Fixture.query()) { window, transport in
+            let machine = await transport.localMachine()
+            let state = try #require(window.store.machines[machine]?.state)
+            let work = try #require(state.works.first)
+            let session = try #require(state.unboundSessions.first)
+            let sibling = try #require(state.unboundWorkspaces.first)
+            let address = WorkTreeProjection.SessionAddress(machine: machine, id: session.id)
+            let unbound = try await sessionChat(window, for: address).actions
+            #expect(unbound.readPatch == nil && unbound.openChanges == nil)
+
+            try await transport.bindSession(session.id, on: machine, to: work.workId)
+            try await awaitWorkChange { window.store.projection.work(for: address) == work.workId }
+            let bound = try await sessionChat(window, for: address).actions
+            #expect(bound.readPatch != nil && bound.openChanges != nil)
+
+            try await transport.reportWorkspace(sibling, on: machine, for: work.workId)
+            try await awaitWorkChange { window.store.projection.checkouts(for: address.place).count == 2 }
+            let ambiguous = try await sessionChat(window, for: address).actions
+            #expect(ambiguous.readPatch == nil && ambiguous.openChanges == nil)
+        }
+    }
+
+    @Test(arguments: [false, true])
+    func turnInAnUnboundWorkspaceOpensItsOwnChanges(sessionBound: Bool) async throws {
+        let log = CheckoutReadLog()
+        let query = Fixture.query { read in
+            switch read {
+            case .workspaceDiff, .workspaceChanges: await log.append(read)
+            default: break
             }
-            #expect(calls == [
-                .workChanges(work: work, base: "aaa", head: "bbb", machine: checkout.machine),
-                .workDiff(work: work, path: Fixture.path, base: "aaa", head: "bbb", draft: nil, machine: checkout.machine)
+        }
+        try await withLiveFixture(query: query) { window, transport in
+            let machine = await transport.localMachine()
+            let state = try #require(window.store.machines[machine]?.state)
+            let work = try #require(state.works.first)
+            let session = try #require(state.unboundSessions.first)
+            let workspace = try #require(state.unboundWorkspaces.first)
+            let files = WorkspaceAddress(workspace: workspace.id, machine: machine)
+            let address = WorkTreeProjection.SessionAddress(machine: machine, id: session.id)
+            let place = sessionBound ? .work(work.workId) : address.place
+            try await transport.setSessionWorkspace(workspace.id, for: session.id, on: machine)
+            if sessionBound { try await transport.bindSession(session.id, on: machine, to: work.workId) }
+            try await awaitWorkChange {
+                window.store.projection.session(address.place)?.value.workspaceId == workspace.id &&
+                    (window.store.projection.work(for: address) != nil) == sessionBound
+            }
+            let chat = try await sessionChat(window, for: address, on: place)
+            let interval = try turnDiffInterval(at: 10)
+            let card = ChatTurnDiffCard(interval: interval, model: chat.model, openChanges: chat.actions.openChanges,
+                                        read: chat.actions.readPatch, fork: nil, canNote: false, willToggleDisclosure: { _ in })
+            let (mounted, host) = Fixture.mount(card)
+            defer { mounted.contentView = nil }
+            try await host.pressAX(ChatTurnDiffCard.summary(interval))
+            try await host.waitForAX(Fixture.path)
+            try await host.pressAX("Open in Changes")
+            #expect(window.restoringVisit.target == .changes(checkout: files, turn: .init(before: "base", after: "head")))
+            let detail = WorkDetailView(window: window, selection: place)
+            let changes = try detail.inspect().find(WorkChangesView.self).actualView()
+            #expect((changes.comments != nil) == sessionBound)
+            let (pane, companion) = Fixture.mount(detail)
+            defer { pane.contentView = nil }
+            try await companion.waitForAX(Fixture.signature)
+            #expect(await log.reads == [
+                .workspaceDiff(workspace.id, machine: machine, path: nil, base: "base", head: "head", draft: nil),
+                .workspaceChanges(workspace.id, machine: machine, base: "base", head: "head"),
+                .workspaceDiff(workspace.id, machine: machine, path: Fixture.path, base: "base", head: "head", draft: nil)
             ])
+            try await companion.pressAX("Workspace changes")
+            #expect(window.restoringVisit.target == .changes(checkout: files))
+            try await companion.waitForAX(Fixture.signature)
+            #expect(await log.reads.last == .workspaceDiff(workspace.id, machine: machine, path: Fixture.path,
+                                                         base: "parent", head: nil, draft: nil))
         }
     }
 
@@ -347,9 +400,8 @@ struct WorkCompanionTests {
             let workWindow = try companionWindow(fixture, query: query)
             let place = workWindow.canvas
             let checkout = try #require(workWindow.store.projection.checkouts(for: place).first)
-            let work = try #require(workWindow.store.projection.workID(for: place))
             let view = WorkChangesView(window: workWindow, companion: WorkCompanionStore(), files: checkout,
-                                       work: work, turn: nil, focused: false)
+                                       comments: nil, turn: nil, focused: false)
             let (window, host) = Fixture.mount(view)
             defer { window.contentView = nil }
             try await host.waitForAX(binary ? "Binary file" : "import Foundation")
@@ -364,9 +416,10 @@ struct WorkCompanionTests {
             let workWindow = try companionWindow(fixture, query: query)
             let transport = try #require(workWindow.store.transport as? WorkFixtureTransport)
             let place = workWindow.canvas
-            let machine = try #require(workWindow.store.projection.checkouts(for: place).first?.machine)
+            let checkout = try #require(workWindow.store.projection.checkouts(for: place).first)
+            let machine = checkout.machine
             let state = try #require(workWindow.store.machines[machine]?.state)
-            workWindow.navigate(to: .init(place: place, target: .changes(machineId: machine)))
+            workWindow.navigate(to: .init(place: place, target: .changes(checkout: checkout)))
             let (window, host) = Fixture.mount(WorkDetailView(window: workWindow, selection: place))
             defer { window.contentView = nil }
             let line = Fixture.signature
@@ -395,7 +448,7 @@ struct WorkCompanionTests {
             let workWindow = try companionWindow(fixture, query: query)
             let place = workWindow.canvas
             let checkout = try #require(workWindow.store.projection.checkouts(for: place).first)
-            workWindow.navigate(to: .init(place: place, target: .changes(machineId: checkout.machine)))
+            workWindow.navigate(to: .init(place: place, target: .changes(checkout: checkout)))
             let view = WorkDetailView(window: workWindow, selection: place)
             let (window, host) = Fixture.mount(view)
             defer { window.contentView = nil }
@@ -610,7 +663,7 @@ struct WorkCompanionTests {
             +\(prefix) new
 
             """)
-        let patch = try CompanionPatch(diff.decode(TaskDiffSnapshot.self))
+        let patch = try CompanionPatch(diff.decode(WorkspaceDiffSnapshot.self))
         let palette = LoopflowPalette.dark
         let surface = DiffSurface(rows: patch.rows, maximum: patch.maximum, inset: Spacing.md)
             .environment(\.palette, palette)
@@ -638,8 +691,7 @@ struct WorkCompanionTests {
     }
 
     @Test func notedRangeSkipsRemovalsAndKeepsChangedWordsWhenPinned() async throws {
-        let snapshot = try await Fixture.query().workDiff(work: Fixture.work, path: Fixture.path, base: "abc",
-                                                         head: "def", machine: files.machine)
+        let snapshot = try await Fixture.query().workspaceDiff(files, path: Fixture.path, base: "abc", head: "def")
         let patch = CompanionPatch(snapshot)
         let comments = ReviewComments()
         let removed = try #require(patch.rows.firstIndex { $0.old != nil && $0.new == nil })
@@ -676,8 +728,7 @@ struct WorkCompanionTests {
         comments.insert(route: .terminal) { _ in true }
         #expect(comments.items.isEmpty)
         #expect(patch.selected(by: comments) == selected.union([removed]))
-        let otherBase = try await Fixture.query().workDiff(work: Fixture.work, path: Fixture.path, base: "other",
-                                                           head: "def", machine: files.machine)
+        let otherBase = try await Fixture.query().workspaceDiff(files, path: Fixture.path, base: "other", head: "def")
         #expect(CompanionPatch(otherBase).selected(by: comments) == selected)
     }
 
@@ -691,7 +742,7 @@ struct WorkCompanionTests {
 
             """
         let diff = try Fixture.diff(path: "data", base: "abc", head: nil, patch: patch)
-        return try CompanionPatch(diff.decode(TaskDiffSnapshot.self))
+        return try CompanionPatch(diff.decode(WorkspaceDiffSnapshot.self))
     }
 
     @Test func sentNotesFollowTheirLinesInChangesUntilDismissed() async throws {
@@ -799,8 +850,7 @@ struct WorkCompanionTests {
 
     @Test func wholeFileFollowsTheSelectedSideAndReviewNotesReanchor() async throws {
         let query = Fixture.query()
-        let snapshot = try await query.workDiff(work: Fixture.work, path: Fixture.path, base: "abc",
-                                                head: "def", machine: files.machine)
+        let snapshot = try await query.workspaceDiff(files, path: Fixture.path, base: "abc", head: "def")
         let patch = CompanionPatch(snapshot)
         #expect(patch.hunks == [0])
         #expect(!patch.rows.contains { $0.text.hasPrefix("diff --git") })
@@ -893,7 +943,7 @@ private actor CheckoutOutage {
     func fail(_ request: Request?) { failed = request }
     func read(_ read: ServedRead) throws {
         switch (failed, read) {
-        case (.changes, .workChanges), (.patch, .workDiff), (.file, .workspaceFileRead),
+        case (.changes, .workspaceChanges), (.patch, .workspaceDiff), (.file, .workspaceFileRead),
              (.folder, .workspaceFilesLs), (.history, .runLs):
             throw RegistryQueryError("Offline")
         default: break
@@ -958,7 +1008,7 @@ enum CompanionFixture {
     static func diff(path: String?, base: String, head: String?, patch: String,
                      binary: Bool = false, truncated: Bool = false) throws -> ReadOutput {
         let diff: [String: Any] = [
-            "path": path as Any? ?? NSNull(), "identifier": "Review", "work_id": work.rawValue,
+            "path": path as Any? ?? NSNull(),
             "base_commit": base, "head_commit": head as Any? ?? NSNull(), "patch": patch,
             "binary": binary, "truncated": truncated
         ]
@@ -1021,21 +1071,21 @@ enum CompanionFixture {
                 return try textFile(path, content: html)
             case .workspaceFileRead(_, _, path, _, _):
                 return try textFile(path, content: source)
-            case .workChanges where stage == .kickoff:
+            case .workspaceChanges where stage == .kickoff:
                 return ReadOutput("""
-                    {"identifier":"LOO-12","work_id":"work_review","base_commit":"abc","head_commit":"abc",
+                    {"base_commit":"abc","head_commit":"abc",
                     "commits":[],"scratch":[],"scratch_truncated":false,"files":[]}
                     """)
-            case .workChanges:
+            case .workspaceChanges:
                 return ReadOutput("""
-                    {"identifier":"Review","work_id":"work_review","base_commit":"abc","head_commit":"def",
+                    {"base_commit":"abc","head_commit":"def",
                     "commits":[],"scratch":[],"scratch_truncated":false,"files":[
                     {"path":"Sources/Transport.swift","old_path":null,"committed":false,"staged":false,
                     "unstaged":true,"untracked":false,"changes":1,"lines":{"added":2,"removed":1}},
                     {"path":"README.md","old_path":null,"committed":false,"staged":false,
                     "unstaged":true,"untracked":false,"changes":1,"lines":{"added":1,"removed":0}}]}
                     """)
-            case .workDiff(_, let path, let base, let head, _, _):
+            case .workspaceDiff(_, _, let path, let base, let head, _):
                 let patch = """
                     diff --git a/Sources/Transport.swift b/Sources/Transport.swift
                     --- a/Sources/Transport.swift

@@ -48,7 +48,8 @@ struct ServerProtocolTests {
         let work = WorkId("task_00000000000040008000000000000001")
         let workspace = WorkspaceId(rawValue: "ws_00000000000000000000000000000001")
         let reads: [(String, ServedRead)] = [
-            ("work_diff", .workDiff(work: work, path: nil, base: "base", head: nil, draft: nil, machine: nil)),
+            ("workspace_diff", .workspaceDiff(workspace, machine: nil, path: nil, base: "parent", head: nil, draft: nil)),
+            ("workspace_changes", .workspaceChanges(workspace, machine: nil, base: "parent", head: nil)),
             ("workspace_file_read", .workspaceFileRead(workspace, machine: nil, path: "src/lib.rs", at: nil, maxBytes: nil)),
             ("workspace_files_find", .workspaceFilesFind(workspace, machine: nil, query: nil, limit: nil)),
         ]
@@ -888,7 +889,6 @@ struct ServerProtocolTests {
             ("steer_preview", "steer-preview-1", .steerPreview(target: .work(workId: work))),
             ("steer_retract", "retract-1", .command(.steerRetract(steer: "9d2b7c3e-5a41-4f0e-8c6d-1b2a3c4d5e6f", task: nil))),
             ("run_answer", "reply-1", .command(.runAnswer(work: work, reply: reply, machine: machine))),
-            ("work_changes", "work_changes", .read(.workChanges(work: work, base: "parent", head: nil, machine: nil))),
             ("checkpoint_get", "checkpoint-get-1", .read(.checkpointGet(runStepId: reply.runStepId, generation: reply.generation, work: work, machine: machine))),
         ]
         for (name, id, operation) in samples {

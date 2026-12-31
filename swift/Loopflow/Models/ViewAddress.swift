@@ -69,7 +69,7 @@ public struct ViewAddress: Codable, Hashable, Sendable {
     public enum Target: Codable, Hashable, Sendable {
         case brief
         case workflow(machineId: String? = nil)
-        case changes(machineId: String? = nil, turn: Turn? = nil)
+        case changes(checkout: WorkspaceAddress? = nil, turn: Turn? = nil)
         case review
         case landed(work: WorkId)
         case retainedPage(machineId: String, work: WorkId, path: String)
@@ -86,6 +86,47 @@ public struct ViewAddress: Codable, Hashable, Sendable {
             case brief, workflow, changes, pages, review, landed, retainedPage, page, files, file
         }
         private enum Field: String, CodingKey { case work, machineId, workspace, path, fragment, turn, line, revision }
+
+        public func encode(to encoder: Encoder) throws {
+            var fields = encoder.container(keyedBy: Key.self)
+            func payload(_ kind: Key) -> KeyedEncodingContainer<Field> {
+                fields.nestedContainer(keyedBy: Field.self, forKey: kind)
+            }
+            switch self {
+            case .brief: _ = payload(.brief)
+            case .files: _ = payload(.files)
+            case .review: _ = payload(.review)
+            case .workflow(let machine):
+                var values = payload(.workflow)
+                try values.encodeIfPresent(machine, forKey: .machineId)
+            case .changes(let checkout, let turn):
+                var values = payload(.changes)
+                try values.encodeIfPresent(checkout?.machine, forKey: .machineId)
+                try values.encodeIfPresent(checkout?.workspace, forKey: .workspace)
+                try values.encodeIfPresent(turn, forKey: .turn)
+            case .landed(let work):
+                var values = payload(.landed)
+                try values.encode(work, forKey: .work)
+            case .retainedPage(let machine, let work, let path):
+                var values = payload(.retainedPage)
+                try values.encode(machine, forKey: .machineId)
+                try values.encode(work, forKey: .work)
+                try values.encode(path, forKey: .path)
+            case .page(let machine, let workspace, let path, let fragment):
+                var values = payload(.page)
+                try values.encode(machine, forKey: .machineId)
+                try values.encodeIfPresent(workspace, forKey: .workspace)
+                try values.encode(path, forKey: .path)
+                try values.encodeIfPresent(fragment, forKey: .fragment)
+            case .file(let machine, let workspace, let path, let line, let revision):
+                var values = payload(.file)
+                try values.encode(machine, forKey: .machineId)
+                try values.encode(workspace, forKey: .workspace)
+                try values.encode(path, forKey: .path)
+                try values.encodeIfPresent(line, forKey: .line)
+                try values.encodeIfPresent(revision, forKey: .revision)
+            }
+        }
 
         public init(from decoder: Decoder) throws {
             let fields = try decoder.container(keyedBy: Key.self)
@@ -104,8 +145,12 @@ public struct ViewAddress: Codable, Hashable, Sendable {
             case .landed: self = .landed(work: try payload.decode(WorkId.self, forKey: .work))
             case .workflow: self = .workflow(machineId: try payload.decodeIfPresent(String.self, forKey: .machineId))
             case .changes:
-                self = try .changes(machineId: payload.decodeIfPresent(String.self, forKey: .machineId),
-                                    turn: payload.decodeIfPresent(Turn.self, forKey: .turn))
+                // Older visits recorded only a Machine. Resolve those like a fresh visit.
+                let workspace = try payload.decodeIfPresent(WorkspaceId.self, forKey: .workspace)
+                let checkout = try workspace.map {
+                    WorkspaceAddress(workspace: $0, machine: try payload.decode(String.self, forKey: .machineId))
+                }
+                self = try .changes(checkout: checkout, turn: payload.decodeIfPresent(Turn.self, forKey: .turn))
             case .page:
                 self = try .page(machineId: payload.decode(String.self, forKey: .machineId),
                                  workspace: payload.decodeIfPresent(WorkspaceId.self, forKey: .workspace),

@@ -22,10 +22,7 @@ struct MobileRemoteWorkTests {
             let files = WorkFilesTree(client: client, work: work.id)
             await files.load("")
             #expect(files.notStarted)
-            do {
-                _ = try await client.query.workChanges(work: work.id)
-                Issue.record("Changes of unstarted Work must say Not started")
-            } catch let refusal as ServerError { #expect(refusal.notStarted, "\(refusal)") }
+            await #expect(throws: WorkNotStarted.self) { try await client.changes(work: work.id) }
             let shell = TerminalLink(client: client, work: work, target: .shell)
             shell.fit(columns: 80, rows: 24)
             defer { shell.close() }
@@ -51,9 +48,9 @@ struct MobileRemoteWorkTests {
             #expect(document.content == "unchanged on mini\n")
 
             // Changes: mini's uncommitted hunk.
-            let changes = try await client.query.workChanges(work: work.id)
+            let changes = try await client.changes(work: work.id)
             #expect(changes.files.map(\.path).contains("notes.txt"), "\(changes.files)")
-            let diff = try await client.query.workDiff(work: work.id, path: "notes.txt")
+            let diff = try await client.diff(work: work.id, path: "notes.txt")
             #expect(diff.patch.contains("+changed on mini"), "\(diff.patch)")
 
             // Try again gets as far as the first start, but the connection drops.
@@ -210,7 +207,7 @@ struct MobileRemoteWorkTests {
                     && files.listing("")?.entries.map(\.path).contains("mini.txt") == true
             }
             #expect(files.checkout == moved.path)
-            let changes = try await client.query.workChanges(work: work.id)
+            let changes = try await client.changes(work: work.id)
             #expect(changes.files.map(\.path).contains("mini.txt"), "\(changes.files)")
 
             // The phone's shell was started on the laptop. Reattaching reaches mini,

@@ -32,18 +32,17 @@ struct DTOFixtureTests {
         try check("find", WorkspaceFileInventory.self)
     }
 
-    @Test func workChangesAndDiffShareIdentityAndRequireNullableKeys() throws {
+    @Test func workspaceChangesAndDiffRequireNullableKeys() throws {
         let files = try loadFixture("task_files.json")
         let changes = try #require(files["changes"] as? [String: Any])
         let diff = try #require(files["diff"] as? [String: Any])
-        let listing = try roundTrip(TaskChangesSnapshot.self, changes)
-        let patch = try roundTrip(TaskDiffSnapshot.self, diff)
-        #expect(listing.workId == patch.workId)
-        #expect(listing.identifier == "TEST-1")
+        let listing = try roundTrip(WorkspaceChangesSnapshot.self, changes)
+        let patch = try roundTrip(WorkspaceDiffSnapshot.self, diff)
+        #expect(listing.baseCommit == patch.baseCommit)
         #expect(patch.headCommit == nil)
         let paths = try #require(changes["files"] as? [[String: Any]])
-        try requireKeys(TaskChangedFile.self, in: paths[0], ["old_path", "lines"])
-        try requireKeys(TaskDiffSnapshot.self, in: diff, ["head_commit", "path"])
+        try requireKeys(WorkspaceChangedFile.self, in: paths[0], ["old_path", "lines"])
+        try requireKeys(WorkspaceDiffSnapshot.self, in: diff, ["head_commit", "path"])
     }
 
     @Test func creationReceiptsRequireNullableKeys() throws {

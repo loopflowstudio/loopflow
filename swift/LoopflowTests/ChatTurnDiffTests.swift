@@ -54,7 +54,8 @@ struct ChatTurnDiffTests {
         let interval = try turnDiffInterval(at: 10)
         let query = CompanionFixture.query(truncated: truncated)
         let card = ChatTurnDiffCard(interval: interval, model: SessionChatModel(), read: { before, after in
-            try await query.workDiff(work: CompanionFixture.work, base: before, head: after)
+            try await query.workspaceDiff(.init(workspace: CompanionFixture.workspace, machine: CompanionFixture.machine),
+                                           base: before, head: after)
         }, fork: nil, canNote: false, willToggleDisclosure: { _ in })
         let (window, host) = CompanionFixture.mount(card)
         defer { window.contentView = nil }
@@ -192,12 +193,12 @@ func turnDiffInterval(at time: Int, turn: ChatItemKey? = nil, files: Int = 1, re
     """.utf8))
 }
 
-func checkoutPatch(lines: Int) throws -> TaskDiffSnapshot {
+func checkoutPatch(lines: Int) throws -> WorkspaceDiffSnapshot {
     let patch = "diff --git a/main.swift b/main.swift\n--- a/main.swift\n+++ b/main.swift\n@@ -0,0 +1,\(lines) @@\n"
         + (1...lines).map { "+let value\($0) = \($0)\n" }.joined()
     let data = try JSONSerialization.data(withJSONObject: [
-        "base_commit": "base", "head_commit": "head", "identifier": "LOO-1", "work_id": "task_1",
+        "base_commit": "base", "head_commit": "head",
         "path": "main.swift", "patch": patch, "binary": false, "truncated": false,
     ])
-    return try JSONDecoder().decode(TaskDiffSnapshot.self, from: data)
+    return try JSONDecoder().decode(WorkspaceDiffSnapshot.self, from: data)
 }

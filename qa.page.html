@@ -1,0 +1,16 @@
+<h1>QA — Workspace-keyed turn diffs (24ab2c)</h1>
+<h2>Passed (headless)</h2>
+<ul>
+<li>Rust: <code>ops::workspace::files::diff::</code> (6), <code>served_reads workspace_</code> (unbound checkout, bound Session), <code>task_diff_tests::</code> (4), <code>dto_fixtures::</code> (51), <code>server::schema::</code> (24).</li>
+<li><code>lf server describe --json</code> equals <code>server_schema.json</code>: lists workspace.diff/changes, no work.diff/changes, revision 66/66.</li>
+<li>Swift: 125 tests in 5 suites. <code>check_repo_rules.py</code> passes.</li>
+</ul>
+<h2>Screenshots inspected (Dark, Light, Terracotta fixtures)</h2>
+<p>Unbound Session expands the turn card inline and Open in Changes pins before → after (light). Strip reads Brief · Changes · Files (dark, terracotta); no notes affordance. No stock controls, leaked IDs or paths seen.</p>
+<img src="screenshots/desktop-work-unbound-changes-wide-loopflow-light.png" width="900">
+<img src="screenshots/desktop-work-unbound-session-wide-loopflow-dark.png" width="900">
+<img src="screenshots/desktop-work-unbound-turn-wide-terracotta.png" width="900">
+<h2>Not reached</h2>
+<ul><li>Live Desktop/iPhone Simulator interaction (headless run); only fixture-rendered screenshots, and the iOS screenshot suite was not run separately.</li>
+<li>Cross-Machine <code>lf work diff</code> against a real peer.</li></ul>
+<h2>Still broken</h2><p>Nothing found; no code changes made.</p>

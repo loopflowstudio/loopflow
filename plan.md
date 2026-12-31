@@ -71,7 +71,7 @@ lists `workspace.diff` / `workspace.changes`, omits `work.diff` /
 | `TaskComparison`, `comparison_context`, `task_diff`, `task_changes` | **deleted** | Replaced by `workspace_changes(&WorkspaceRecord, ...)` and `workspace_diff(&WorkspaceRecord, ...)` built directly on existing `CheckoutComparison` in `ops/workspace/files/diff.rs`. |
 | `ChangesScope` (+ `.ambiguous`, `.chooseMachine`) | **deleted** | Existed only because `work.changes` took `(work_id, machine)` instead of `WorkspaceAddress`. Sibling Task `03042e` (PR #2434) already landed; Desktop Changes collapses onto `checkouts(for:)` + `WorkCompanionStore.resolve(_:)` + Workspace `DropdownMenu` like `filesMode`. |
 | `ViewAddress.Turn` | **survives** | Holds `(before, after)` commit OIDs for a pinned turn interval. Does **not** gain a `workspace` field; the checkout lives beside it on the target. |
-| `ViewAddress.Target.changes(checkout:turn:)` | **survives** (reshaped) | `.changes(machineId: String?, turn:)` becomes `.changes(checkout: WorkspaceAddress? = nil, turn: Turn? = nil)`. One optional `WorkspaceAddress` replaces a Machine half and a Workspace half that could disagree: `nil` means "resolve for this page", a value names the checkout. Encodes as `machineId` + `workspace`; a persisted target with `machineId` alone (pre-66) decodes to `checkout: nil`. `ViewAddress` is Swift-only local state (no Rust mirror, no DTO fixture). |
+| `ViewAddress.Target.changes(checkout:turn:)` | **survives** (reshaped) | `.changes(machineId: String?, turn:)` becomes `.changes(checkout: WorkspaceAddress? = nil, turn: Turn? = nil)`. One optional `WorkspaceAddress` replaces a Machine half and a Workspace half that could disagree: `nil` means "resolve for this page", a value names the checkout. Encodes `checkout` as a nested `WorkspaceAddress`; a persisted target with `machineId` alone (pre-66) decodes to `checkout: nil`. `ViewAddress` is Swift-only local state (no Rust mirror, no DTO fixture). |
 | Session checkout (`files` in `WorkSessionDeckView.chatActions`) | **survives** (sole resolver) | `projection.checkouts(for: address.place)` filtered to `address.machine`, used when exactly one remains: the Session's own live Workspace, else its Work's. Already feeds `pages` and file completions; `readPatch` and `openChanges` join it rather than adding a stricter second resolver. |
 | `workspace.diff` / `workspace.changes` (`Read::WorkspaceDiff`, `Read::WorkspaceChanges`) | **survives** (new wire ops) | The sole wire operations for checkout diffs and file-change inventories, keyed by `(workspace_id, machine)`, running `OnMachine`. |
 | `WorkspaceAddress` | **survives** | Canonical `(workspace: WorkspaceId, machine: String)` identity shared by Desktop Files, Desktop Changes, Desktop Chat turn actions, and Mobile. |
@@ -231,6 +231,19 @@ For `ship-review`; none blocks the outcome.
   keeps them in step through the dropdown; whether `.files` should carry its
   checkout on the target too (and `companion.checkout` disappear) is a
   separate, Desktop-only outcome.
+
+- **Saved Changes visits decode a shape only this branch wrote.** (Built
+  concept review.) `ViewAddress.Target.changes` still decodes the flat
+  `machineId` + `workspace` pair from pass 2, which never reached `main`.
+  Deleting that branch in `swift/Loopflow/Models/ViewAddress.swift` (lines
+  106-113) costs four lines; affected visits reopen as a fresh Changes visit.
+- **Stale operation name in the iPhone QA guide.** `.lf/qa/iphone-simulator.md`
+  line 44 says to wait for `work.diff` revisions in `patchReads`; it is
+  `workspace.diff` now. One word.
+- **Mobile turn checkout reads as three resolvers.** `WorkPanelsView.turnCheckout`
+  → `MobileWorkRow.turnCheckout` → `Placement.turnCheckout` together are the
+  Desktop `files` rule. Each owns data the others cannot see and
+  `MobileReadyView` calls the innermost directly. Note, not a fix.
 
 ## Visual Intent
 

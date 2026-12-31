@@ -3,11 +3,15 @@ additive or a dated contract."""
 
 import datetime as dt
 import os
+import sqlite3
 import subprocess
 import sys
+from contextlib import closing
 from pathlib import Path
 
 import pytest
+
+from scripts import check_architecture, check_migrations
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts/check_migrations.py"
@@ -65,6 +69,117 @@ def merge(repo: Path, name: str, sql: str, days_ago: int) -> None:
 
 
 CONTRACT = "-- expand: add_title\n-- exports: ~/.lf/exports/waves-name.json\n"
+
+
+@pytest.fixture
+def replay(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(sqlite3, "sqlite_version_info", (3, 51, 0))
+    with closing(check_migrations.migration_connection()) as conn:
+        yield conn
+
+
+def test_drop_not_null_preserves_data_and_dependents(replay):
+    check_migrations.apply_migration(
+        replay,
+        "nullable_label.sql",
+        """
+PRAGMA foreign_keys = ON;
+CREATE TABLE items (
+    id INTEGER PRIMARY KEY,
+    label TEXT NOT NULL,
+    owner TEXT NOT NULL,
+    size INTEGER AS (length(label)) STORED,
+    CHECK (owner IS NOT NULL)
+);
+CREATE UNIQUE INDEX item_label ON items(label);
+CREATE TABLE log (item INTEGER REFERENCES items(id));
+CREATE TRIGGER record_item AFTER INSERT ON items BEGIN INSERT INTO log VALUES (new.id); END;
+INSERT INTO items VALUES (1, 'abc', 'me');
+ALTER TABLE items ALTER COLUMN label DROP NOT NULL;
+INSERT INTO items VALUES (2, NULL, 'you');
+""",
+    )
+    assert replay.execute("SELECT * FROM items ORDER BY id").fetchall() == [
+        (1, "abc", "me", 3),
+        (2, None, "you", None),
+    ]
+    assert replay.execute("SELECT * FROM log ORDER BY item").fetchall() == [(1,), (2,)]
+    with pytest.raises(sqlite3.IntegrityError, match="UNIQUE"):
+        replay.execute("INSERT INTO items VALUES (3, 'abc', 'you')")
+    with pytest.raises(sqlite3.IntegrityError, match="NOT NULL"):
+        replay.execute("INSERT INTO items VALUES (3, NULL, NULL)")
+    with pytest.raises(sqlite3.IntegrityError, match="FOREIGN KEY"):
+        replay.execute("INSERT INTO log VALUES (99)")
+
+
+def test_drop_not_null_keeps_an_independent_check(replay):
+    replay.execute("CREATE TABLE items (label TEXT CHECK (label IS NOT NULL) NOT NULL)")
+    check_migrations.apply_migration(
+        replay, "nullable_label.sql", "ALTER TABLE items ALTER COLUMN label DROP NOT NULL;"
+    )
+    with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+        replay.execute("INSERT INTO items VALUES (NULL)")
+
+
+def test_drop_not_null_restores_legacy_alter_table(replay):
+    replay.execute("PRAGMA legacy_alter_table = ON")
+    replay.execute("CREATE TABLE items (label TEXT NOT NULL)")
+    check_migrations.apply_migration(
+        replay, "nullable_label.sql", "ALTER TABLE items ALTER COLUMN label DROP NOT NULL;"
+    )
+    assert replay.execute("PRAGMA legacy_alter_table").fetchone() == (1,)
+
+
+def test_broken_unmerged_migration_reports_file_and_sqlite_version(repo: Path):
+    (repo / MIGRATIONS / "broken.sql").write_text("ALTER TABLE waves INVALID;\n")
+    result = check(repo)
+    assert result.returncode == 1
+    assert "Traceback" not in result.stderr
+    assert "broken.sql" in result.stderr
+    assert f"SQLite {sqlite3.sqlite_version}" in result.stderr
+    assert "syntax error" in result.stderr
+
+
+@pytest.mark.parametrize(
+    "table, column, error",
+    [("missing", "label", "no such table"), ("items", "missing", "no such column")],
+)
+def test_drop_not_null_rejects_unknown_target(replay, table, column, error):
+    replay.execute("CREATE TABLE items (label TEXT)")
+    sql = f"ALTER TABLE {table} ALTER COLUMN {column} DROP NOT NULL;"
+    with pytest.raises(ValueError, match=error):
+        check_migrations.apply_migration(replay, "broken.sql", sql)
+
+
+@pytest.mark.skipif(sqlite3.sqlite_version_info >= (3, 53, 0), reason="native SET NOT NULL")
+def test_old_sqlite_still_rejects_other_alter_statements(replay):
+    replay.execute("CREATE TABLE items (label TEXT)")
+    with pytest.raises(ValueError, match="syntax error"):
+        check_migrations.apply_migration(
+            replay, "required.sql", "ALTER TABLE items ALTER COLUMN label SET NOT NULL;"
+        )
+
+
+@pytest.mark.skipif(sqlite3.sqlite_version_info < (3, 53, 0), reason="needs native DROP NOT NULL")
+def test_rebuilt_schema_matches_native_migration_history(monkeypatch: pytest.MonkeyPatch):
+    migrations = [(p.name, p.read_text()) for p in check_architecture._ordered_migrations(ROOT)]
+
+    def snapshot():
+        with closing(check_migrations.migration_connection()) as conn:
+            for name, sql in migrations:
+                check_migrations.apply_migration(conn, name, sql)
+            assert conn.execute("PRAGMA quick_check").fetchall() == [("ok",)]
+            assert not conn.execute("PRAGMA foreign_key_check").fetchall()
+            objects = conn.execute(
+                "SELECT type, name, tbl_name, sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%'"
+            )
+            return {
+                (kind, name, table): " ".join(sql.split()) for kind, name, table, sql in objects
+            }, check_migrations._schema(conn)
+
+    native = snapshot()
+    monkeypatch.setattr(sqlite3, "sqlite_version_info", (3, 51, 0))
+    assert snapshot() == native
 
 
 def test_merged_history_left_alone_passes(repo: Path):

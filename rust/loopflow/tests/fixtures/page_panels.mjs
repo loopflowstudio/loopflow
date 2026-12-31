@@ -4,7 +4,7 @@ import { runInNewContext } from "node:vm";
 
 const runtime = readFileSync(process.argv[2], "utf8");
 
-function load(hash, expected, scroll = []) {
+function load(hash, expected, scroll = [], metadata = {}) {
   const scrolled = [];
   const elements = [];
   class Element {
@@ -51,6 +51,7 @@ function load(hash, expected, scroll = []) {
 
   const body = new Element("body");
   const stamp = new Element("script");
+  stamp.textContent = JSON.stringify(metadata);
   const document = {
     body, documentElement: body,
     getElementById: id => id === "lf-page" ? stamp : elements.find(el => el.attrs.id === id),
@@ -118,3 +119,7 @@ nested.click("detail:b", "#detail:b&tab:y", "view:a topic:1 detail:b tab:y");
 nested.click("view:b topic:2", "#view:b&topic:2", "view:b topic:2 detail:b tab:y");
 nested.go("#outside", "view:b topic:2 detail:b tab:y");
 nested.click("topic:1", "#view:b&detail:b&tab:y", "view:b topic:1 detail:b tab:y");
+
+const retained = load("", defaults, [], { retained: { unkept: {} } });
+retained.click("view:b topic:2", "#view:b&topic:2", selected);
+retained.go("#inside-1", "view:b topic:1 detail:a tab:x", ["inside-1"]);

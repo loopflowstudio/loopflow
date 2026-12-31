@@ -60,6 +60,10 @@ targets:
     platform: iOS
     sources:
       - path: LoopflowiOSTests
+      - path: LoopflowTests/RetainedPageFixture.swift
+      - path: ../rust/loopflow-definitions/src/builtins/page
+        type: folder
+        buildPhase: resources
       - path: ../rust/loopflow-execution/tests/fixtures/dto/server
         type: folder
         buildPhase: resources

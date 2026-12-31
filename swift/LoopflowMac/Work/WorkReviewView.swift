@@ -133,7 +133,7 @@ struct WorkReviewView: View {
             PageReader(path: path, attempt: $pageAttempt, away: pageAway(machine), load: {
                 try await store.transport.workReviewPage(owner, path: path, on: machine).html
             }) { path, html in
-                TaskHTMLView(path: path, html: html) { window.openLink($0, files: .landed) }
+                TaskHTMLView(path: path, html: html, retained: true) { window.openLink($0, files: .landed) }
             }
             .id(selected)
         } else if case .page(let machine, let id, let path, let fragment) = selected {

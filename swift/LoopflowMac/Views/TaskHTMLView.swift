@@ -87,6 +87,7 @@ private final class LoopflowScriptMessageHandler: NSObject, WKScriptMessageHandl
 struct TaskHTMLView: View {
     let path: String
     let html: String
+    var retained = false
     var fragment: String? = nil
     var bridge: TaskHTMLBridge? = nil
     var fragmentChanged: @MainActor (String?) -> Void = { _ in }
@@ -106,7 +107,7 @@ struct TaskHTMLView: View {
     var body: some View {
         Group {
             if let document {
-                document.fileNotice.above(WebView(document.page))
+                document.fileNotice.above(WebView(document.page), retained: retained)
             } else if rulesUnavailable {
                 Text("Page unavailable: network blocking could not be set up.")
             } else {

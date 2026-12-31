@@ -1,0 +1,174 @@
+<h1>Ship review: Open in Changes reads the turn from its Session</h1>
+
+<p><strong>Task:</strong> <code>9fdcad</code> · <strong>PR:</strong> <a href="https://github.com/loopflowstudio/loopflow/pull/2506">#2506</a> · <strong>HEAD:</strong> <code>d3213dba84</code>. No code fixes were needed in this pass; concept review and QA both passed at HEAD.</p>
+
+<h2>What changes for the person</h2>
+
+<p><strong>Open in Changes</strong> on any Chat turn card now works whenever the turn card can expand — even after the checkout is removed or when a Work has several live checkouts. The file list and per-file patches read from the Session's retained turn-boundary Git captures on the Session's Machine, so the file count and <code>+a −r</code> line counts match the Chat card by construction.</p>
+
+<ul>
+  <li><strong>No live checkout:</strong> Companion opens <code>before → after</code> directly from the Session. <strong>Whole file</strong>, <strong>Workspace changes</strong> (when the place has no checkouts), the Workspace picker, and "No Workspace yet" stay out of the way.</li>
+  <li><strong>Live checkout present:</strong> <strong>Whole file</strong> and <strong>Workspace changes</strong> remain available alongside the turn diff. On a multi-checkout Work, <strong>Workspace changes</strong> returns to the Workspace picker.</li>
+  <li><strong>CLI literal comparisons:</strong> <code>lf work diff --head</code> (and <code>workspace.changes</code> / <code>workspace.diff</code> with <code>head</code> set) compare commits literally again, including tracked <code>.lf/</code> paths.</li>
+  <li><strong>Protocol 69 (exact match):</strong> Desktop, Mobile, CLI, and Machine servers update together. Old turn pins saved in local Desktop preferences reopen as Workspace changes until re-pinned from the Chat card.</li>
+</ul>
+
+<p>Run the headless acceptance check (real server, real Git, last worktree removed):</p>
+<pre><code>env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow --test served_reads turn_ &lt; /dev/null
+test turn_pair_matches_chat_for_a_bound_session_in_an_unbound_checkout ... ok
+test turn_patch_and_fork_survive_removing_the_last_workspace ... ok</code></pre>
+
+<h3>Desktop visual verification</h3>
+
+<p>Inspected all nine offscreen renders (<code>work-turn-changes</code>, <code>work-unbound-changes</code>, and <code>work-unbound-patch</code>) across <strong>Loopflow Dark</strong>, <strong>Loopflow Light</strong>, and <strong>Terracotta</strong>:</p>
+<ul>
+  <li><strong>Pane alignment &amp; chrome:</strong> Left rail, Chat header, and Companion header share one top baseline across all three themes; zero chrome added.</li>
+  <li><strong>Controls from <code>LoopflowDesign</code>:</strong> <code>MetaLine</code> (<code>before → after</code>, <code>+2 −1</code>), <code>DropdownMenu</code>, <code>DiffSurface</code>, <code>LoopflowButtonStyle</code>, and <code>RexIconButton</code> only — no extra banners, pills, or "checkout removed" notices.</li>
+  <li><strong>Hierarchy &amp; gating:</strong> <code>DiffSurface</code> dominates the pane. With no checkout (<code>work-turn-changes</code>), neither <strong>Workspace changes</strong>, <strong>Whole file</strong>, nor a Workspace picker renders; with a live checkout (<code>work-unbound-changes</code>), both buttons appear cleanly.</li>
+  <li><strong>No leaked internals:</strong> Only repo-relative paths (<code>Sources/Transport.swift</code>) and short capture labels appear — no raw filesystem paths or internal IDs.</li>
+</ul>
+<p><em>Not run headlessly:</em> a live click-through in a built Desktop bundle against a removed checkout and interactive <code>j</code>/<code>k</code>/<code>n</code>/<code>p</code> keystrokes (covered by offscreen renders, <code>WorkCompanionTests</code>, and <code>served_reads</code>).</p>
+
+<p>
+  <button data-show="shot:dark">No checkout · Dark</button>
+  <button data-show="shot:light">No checkout · Light</button>
+  <button data-show="shot:terracotta">No checkout · Terracotta</button>
+  <button data-show="shot:live">Live checkout · Dark</button>
+  <button data-show="shot:card">Chat card · No checkout</button>
+</p>
+
+<section data-panel="shot:dark">
+  <img src="screenshots/desktop-work-turn-changes-wide-loopflow-dark.png" alt="Pinned turn in Companion Changes with no live checkout (Loopflow Dark)">
+</section>
+<section data-panel="shot:light">
+  <img src="screenshots/desktop-work-turn-changes-wide-loopflow-light.png" alt="Pinned turn in Companion Changes with no live checkout (Loopflow Light)">
+</section>
+<section data-panel="shot:terracotta">
+  <img src="screenshots/desktop-work-turn-changes-wide-terracotta.png" alt="Pinned turn in Companion Changes with no live checkout (Terracotta)">
+</section>
+<section data-panel="shot:live">
+  <img src="screenshots/desktop-work-unbound-changes-wide-loopflow-dark.png" alt="Pinned turn in Companion Changes with a live checkout (Loopflow Dark)">
+</section>
+<section data-panel="shot:card">
+  <img src="screenshots/desktop-work-unbound-patch-wide-loopflow-dark.png" alt="Expanded Chat turn card showing Open in Changes with no checkout (Loopflow Dark)">
+</section>
+
+<h2>How it works</h2>
+
+<div class="lf-split">
+  <div class="lf-sticky">
+    <lf-map group="sub">
+      <lf-node key="refs" title="Retained turn refs" kicker="git/turn_snapshots" delta="+130 −61" diff="changed">One numstat reader &amp; literal per-path diff</lf-node>
+      <lf-node key="wire" title="Session turn reads" kicker="rev 69 · read.rs" delta="session.turn_changes" diff="added">Contract types, catalog &amp; per-path patch</lf-node>
+      <lf-node key="workspace" title="Workspace diff" kicker="ops/workspace" delta="−75 lines" diff="changed">Literal commit comparison restored</lf-node>
+      <lf-node key="mobile" title="Mobile Chat" kicker="LoopflowMobile" delta="path: nil" diff="changed">Explicit whole-turn patch parameter</lf-node>
+      <lf-node key="desktop" title="Desktop Changes" kicker="WorkChangesView" delta="Target.turn" diff="changed">Session-pinned target &amp; gated controls</lf-node>
+      <lf-tier label="Git &amp; Capture">refs</lf-tier>
+      <lf-tier label="Server (rev 69)">wire workspace</lf-tier>
+      <lf-tier label="Clients">mobile desktop</lf-tier>
+      <lf-edge from="refs" to="wire"/>
+      <lf-edge from="wire" to="mobile"/>
+      <lf-edge from="wire" to="desktop"/>
+      <lf-edge from="workspace" to="desktop"/>
+    </lf-map>
+  </div>
+
+  <div>
+    <section data-panel="sub:refs">
+      <h3>Retained turn refs &amp; shared <code>parse_numstat</code></h3>
+      <p><code>RetainedPair</code> resolves the Session's retained captures (<code>refs/lf/turns/&lt;session_id&gt;/*</code>, 64 captures / 14 days) without needing a live worktree. <code>files()</code> runs <code>git diff --no-textconv --find-renames --numstat -z</code> through <code>git::parse_numstat</code> (shared with <code>prompt::Change::read</code>), and <code>stats()</code> folds <code>files()</code> so the Chat card count and the Changes file list cannot disagree.</p>
+      <lf-diff path="rust/loopflow-execution/src/git/turn_snapshots.rs" lines="463-506">
+        <lf-note line="475">Per-file reads insert <code>--literal-pathspecs</code> and pass both <code>old_path</code> and <code>path</code> so renames and bracketed names like <code>[id].txt</code> match the card.</lf-note>
+        <lf-note line="498"><code>stats()</code> sums <code>files()</code> directly: one reader feeds both the Chat card summary and <code>session.turn_changes</code>.</lf-note>
+      </lf-diff>
+      <lf-diff path="rust/loopflow-execution/src/git/turn_snapshots.rs" lines="677-705">
+        <lf-note line="693">A requested <code>path</code> reaches Git only if it matches an entry from <code>files()</code>; untouched, <code>.lf/</code>, absolute, empty, and <code>../</code> paths return empty bytes without spawning Git.</lf-note>
+      </lf-diff>
+    </section>
+
+    <section data-panel="sub:wire">
+      <h3>Wire contract (protocol revision 69)</h3>
+      <p>Two contract types in <code>loopflow-model</code> (mirrored in Swift with required-nullable decoding, zero defaults): <code>ChangedLines</code> moved into <code>loopflow_model::contract</code> so <code>WorkspaceChangedFile</code> and <code>SessionTurnFile</code> share one shape. <code>session.turn_changes</code> is registered as an <code>answer</code> on <code>OnMachineOrWork</code> alongside <code>session.turn_patch</code>, which gains required-nullable <code>path</code>.</p>
+      <lf-diff path="rust/loopflow-model/src/contract/session_turn_diffs.rs" lines="23-41">
+        <lf-note line="38">Binary files carry <code>lines: null</code> (unknown, not zero).</lf-note>
+      </lf-diff>
+      <lf-diff path="rust/loopflow/src/lf/commands/read.rs" lines="139-166">
+        <lf-note line="164"><code>path: null</code> serves the whole-turn patch for Chat cards; a relative path serves one file with <code>WorkspaceDiffSnapshot.path</code> echoed.</lf-note>
+      </lf-diff>
+    </section>
+
+    <section data-panel="sub:workspace">
+      <h3>Workspace comparisons are literal again</h3>
+      <p>Removing <code>if self.head_commit.is_some()</code> from <code>CheckoutComparison::diff_args</code> eliminates the second turn pathspec rule. <code>workspace.changes</code> and <code>workspace.diff</code> (and <code>lf work diff --head</code>) now compare two commits literally, matching working-tree comparisons when <code>.lf/</code> files are tracked.</p>
+      <lf-diff path="rust/loopflow-execution/src/ops/workspace/files/diff.rs" lines="70-82">
+        <lf-note old-line="76">Turn filtering moved out of <code>workspace.*</code> into <code>turn_snapshots</code>.</lf-note>
+      </lf-diff>
+    </section>
+
+    <section data-panel="sub:mobile">
+      <h3>Mobile Chat</h3>
+      <p>Mobile has no Open in Changes pane; <code>SessionTranscriptStream</code> passes explicit <code>path: nil</code> to <code>sessionTurnPatch</code> to match protocol 69.</p>
+      <lf-diff path="swift/LoopflowMobile/SessionTranscriptStream.swift" lines="305-312"></lf-diff>
+    </section>
+
+    <section data-panel="sub:desktop">
+      <h3>Desktop pinned turns &amp; gated controls</h3>
+      <p><code>ViewAddress.Target</code> splits <code>.turn(ViewAddress.Turn)</code> out of <code>.changes(checkout:)</code>. A pin stores only <code>{ machine, session, before, after }</code>; both the route (<code>transcriptKey</code>) and live checkout (<code>projection.checkout(for:)</code>) are derived at render from the same helpers the Chat card uses.</p>
+      <lf-diff path="swift/Loopflow/Models/ViewAddress.swift" lines="59-80">
+        <lf-note line="78">Dedicated case replaces the old <code>.changes(checkout:turn:)</code> product type; legacy pins decode cleanly as plain <code>.changes(checkout:)</code>.</lf-note>
+      </lf-diff>
+      <lf-diff path="swift/LoopflowMac/Work/WorkChangesView.swift" lines="121-150">
+        <lf-note line="128"><strong>Workspace changes</strong> appears only when a live checkout exists or the canvas has checkouts.</lf-note>
+        <lf-note line="140"><strong>Whole file</strong> is enabled only when <code>live != nil</code>; removing the checkout while viewing Whole file falls back to the diff.</lf-note>
+      </lf-diff>
+    </section>
+  </div>
+</div>
+
+<h2>Trade-offs &amp; security</h2>
+
+<ul>
+  <li><strong>New <code>session.turn_changes</code> read vs. parsing whole-turn patch in Desktop:</strong> Parsing client-side would save one RPC, but whole-turn patches cut off at 1 MB — dropping files from the list on large turns so Changes would disagree with the Chat card.</li>
+  <li><strong>Allowlist by <code>files()</code> vs. separate path validator:</strong> <code>RetainedPair::patch(Some(path))</code> looks up <code>path</code> in <code>files()</code> and passes only matched paths after <code>--</code> with <code>--literal-pathspecs</code>. That costs a second local Git call per file click, in exchange for zero custom path-validation logic and guaranteed parity with <code>.lf/</code> exclusion.</li>
+  <li><strong>Separate <code>SessionTurnFile</code> vs. reusing <code>WorkspaceChangesSnapshot</code>:</strong> Capture pairs have no commit log, scratch list, or working-tree layers (<code>staged</code>/<code>unstaged</code>/<code>untracked</code>). Returning <code>Vec&lt;SessionTurnFile&gt;</code> avoids synthetic placeholder fields.</li>
+  <li><strong>Intentional behavior reversal:</strong> <code>lf work diff --head</code> now lists tracked <code>.lf/</code> files again (reversing the CLI half of #2502 so commit comparisons are literal).</li>
+  <li><strong>Security &amp; deeper review:</strong> No auth, credential forwarding, outbound network, Tailscale, or install changes — <code>lf security-review</code> is not needed. Run <code>lf tech-review</code> if you want a living map of the Session vs. Workspace read boundary across protocol 69.</li>
+</ul>
+
+<h2>Outside findings</h2>
+
+<lf-component name="decision" id="f1" title="1. Whole file after checkout removal (session.turn_file)" recommendation="File Task">
+  <p><strong>Whole file</strong> reads <code>workspace.file.read</code>, so pinned turns hide it once the checkout is removed. Adding <code>session.turn_file</code> against the retained capture commits would let <strong>Whole file</strong> outlive the checkout too, or we can leave removed-checkout turns diff-only.</p>
+  <p>
+    <button data-lf='{"kind":"work.create","title":"Serve whole turn files from session.turn_file so Whole file outlives the checkout"}'>File Task</button>
+  </p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2. Rename Capture::tree() to Capture::commit() and Session-name turn_patch's wire type" recommendation="File Task">
+  <p>Both predate this branch (revision 68): <code>Capture::tree()</code> returns a commit OID, and <code>session.turn_patch</code> answers in <code>WorkspaceDiffSnapshot</code> whose <code>base_commit</code> / <code>head_commit</code> carry capture commits. Pure rename cleanup (touching the wire type requires a protocol bump).</p>
+  <lf-file path="rust/loopflow-execution/src/git/turn_snapshots.rs" lines="60-67"></lf-file>
+  <p>
+    <button data-lf='{"kind":"work.create","title":"Rename Capture::tree() to Capture::commit() and give session.turn_patch a Session-named wire type"}'>File Task</button>
+  </p>
+</lf-component>
+
+<h3>Dropped</h3>
+<ul>
+  <li><strong><code>Target.turn</code> encodes payload under <code>_0</code> in local preferences:</strong> matches existing <code>Place.work(_0)</code> in <code>ViewAddress.swift</code>, lives only in local <code>desktop-preferences.json</code>, and round-trips cleanly.</li>
+  <li><strong>Line notes on a pinned turn without a checkout:</strong> already attach to the canvas's Work via <code>pageOwner(nil, asking:)</code>.</li>
+  <li><strong>Pinned turn restored after 64-capture / 14-day retention expires:</strong> shows <strong>Changes unavailable</strong> with the server's reason, agreeing with the Chat card that also stops expanding.</li>
+  <li><strong>Two Git calls per single-file <code>session.turn_patch</code>:</strong> deliberate trade-off to avoid a separate path validator; negligible next to transport.</li>
+  <li><strong>Extra test for pinned-turn routing after Work ownership moves:</strong> <code>WorkChangesView</code> calls the same 4-line <code>transcriptKey(for:in:)</code> helper as the Chat card.</li>
+</ul>
+
+<h3>Open questions</h3>
+<div data-choice="q1" data-label="1. Whole file after checkout removal">
+  <p><strong>1.</strong> Should <strong>Whole file</strong> also work after checkout removal via a follow-up <code>session.turn_file</code> read?</p>
+  <button data-value="1a">1a · File Task for session.turn_file (recommended)</button>
+  <button data-value="1b">1b · Drop — diff-only is enough after checkout removal</button>
+</div>
+<div data-choice="q2" data-label="2. Rename Capture::tree() and turn_patch wire type">
+  <p><strong>2.</strong> Should we file a small cleanup Task to rename <code>Capture::tree()</code> → <code>commit()</code> and give <code>session.turn_patch</code> a Session-named wire type?</p>
+  <button data-value="2a">2a · File Task (bundle both renames)</button>
+  <button data-value="2b">2b · Drop — keep existing rev-68 names</button>
+</div>

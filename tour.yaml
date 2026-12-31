@@ -1,17 +1,34 @@
 at: d3213dba847700575d3e3ce1f73d94d7fe39aa92
 first:
   - path: docs/server.md
-    why: Wire contract for turn reads
+    why: Wire contract for session.turn_changes and turn_patch
+  - path: release/unreleased/protocol-69-turn-changes.md
+    why: Protocol 69 upgrade note and behavior changes
   - path: rust/loopflow-model/src/contract/session_turn_diffs.rs
-    why: New session.turn_changes and turn_patch shapes
+    why: SessionTurnFile and shared ChangedLines wire types
+  - path: rust/loopflow-execution/src/git/mod.rs
+    why: Shared NUL-delimited numstat parser
   - path: rust/loopflow-execution/src/git/turn_snapshots.rs
-    why: Reads files and patches from retained refs
+    why: Reads turn file lists and per-file patches from retained refs
+  - path: rust/loopflow/src/lf/commands/read.rs
+    why: Serves session.turn_changes and per-path session.turn_patch
   - path: rust/loopflow/src/server/catalog.rs
-    why: Serves the new reads
-  - path: rust/loopflow-execution/src/ops/workspace/files.rs
-    why: workspace.* compares commits literally again
+  - path: rust/loopflow-execution/src/ops/workspace/files/diff.rs
+    why: Restores literal commit comparisons in workspace.*
+  - path: swift/Loopflow/Models/ViewAddress.swift
+    why: Dedicated Target.turn pin addressed by Session
+  - path: swift/LoopflowMac/Work/WorkChangesView.swift
+    why: Switches pinned turns to Session reads and gates checkout controls
+  - path: swift/LoopflowMac/Work/WorkSessionDeckView.swift
   - path: rust/loopflow/tests/served_reads.rs
-    why: Acceptance tests
+    why: Removed-checkout acceptance tests and literal workspace.changes check
+  - path: swift/LoopflowTests/WorkCompanionTests.swift
+    why: Zero, one, and multi-checkout Desktop coverage
 hide:
-  - path: tests/fixtures/dto/
-    why: Pinned wire fixtures
+  - path: tests/fixtures/dto/server_schema.json
+    why: Regenerated server schema fixture
+  - path: rust/loopflow-execution/tests/fixtures/dto/server/hello.json
+    why: Protocol revision 69 bump
+  - path: rust/loopflow-execution/tests/fixtures/dto/server/readiness.json
+  - path: rust/loopflow-execution/tests/fixtures/dto/server/status.json
+  - path: rust/loopflow-execution/tests/fixtures/dto/server/welcome.json

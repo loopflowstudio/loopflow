@@ -1,0 +1,16 @@
+<h1>QA: top air and edge-aware Notices (9c661d)</h1>
+<h2>Walked</h2>
+<ul>
+<li><code>testNoticeViewAnchorsToItsEdgeOnPhone</code>, <code>testSheetNoticesInsetAcrossThemes</code>, <code>testMobileReviewScreens</code> pass on the iOS Simulator.</li>
+<li>Rendered PNGs inspected (Light sheet, Terracotta panel): pill sits 12 pt below the header divider / panel header, text is crisp, no inner vignette, nothing reserved below.</li>
+</ul>
+<img src="screenshots/qa/notice-sheet-Loopflow-Light.png" width="300">
+<img src="screenshots/qa/notice-panel-Terracotta.png" width="300">
+<h2>Fixes made</h2><p>None needed.</p>
+<h2>Not reached</h2>
+<ul>
+<li>Live entrance/exit motion (settled captures cannot show travel).</li>
+<li>Taps passing through to the host under a Notice, and diagnostic selection/copy with <code>.compositingGroup()</code>.</li>
+</ul>
+<h2>Still rough</h2>
+<p>Light-theme shadow still reads heavy (<code>palette.shadow</code> is a shared token; excluded from this Task).</p>

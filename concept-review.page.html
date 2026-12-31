@@ -2,7 +2,7 @@
 
 <p>Area: Notice placement, for one iPhone paired with one Machine, where a Notice appears at the bottom of the Work list and Waiting sheet and below the header on Work panels and their sheets. Desktop shares <code>NoticeView</code> and is checked only for what it shares.</p>
 
-<p><strong>Stage: plan review.</strong> No code exists on this branch; <code>HEAD</code> is the base commit. The plan was corrected in place and the next <code>implement</code> pass can act on it.</p>
+<p><strong>Stage: built review of <code>0f60d3d7ae</code>.</strong> The code now says the edge once per host, and the captures show it. Four of five review targets are met from code, tests and captures; the fifth (taps passing through) can only be checked on a booted Simulator and goes to <code>qa</code>. Decision: <strong>advance</strong>.</p>
 
 <section data-region="concepts">
 <h2>Domain and code concepts</h2>
@@ -11,117 +11,85 @@
 <thead><tr><th>Domain</th><th>Code at HEAD</th><th>Aligned?</th></tr></thead>
 <tbody>
 <tr><td>A Notice: one transient event or standing condition</td><td><code>Notice</code>, queued by <code>NoticeCenter</code></td><td>Yes. Untouched.</td></tr>
-<tr><td>What a Notice looks like</td><td><code>NoticePill</code></td><td>Yes. One view on both platforms.</td></tr>
-<tr><td>Where Notices float in this host: bottom, or below the header</td><td>Host's <code>.overlay(alignment:)</code>, plus <code>NoticeView</code>'s fixed bottom padding, plus its fixed bottom entrance</td><td><strong>No.</strong> One fact, three places, two owners. This is the mismatch below.</td></tr>
-<tr><td>How much room the Work panel header takes</td><td><code>HitTarget.touch</code> in <code>MobileDeckView</code>, copied by hand in the Review capture harness; the header itself lives in <code>WorkPanelsView</code></td><td>Partly. The number is right today; its owner is not the view that draws the header. Deferred.</td></tr>
-<tr><td>The Notice floats above content</td><td>iPhone: SwiftUI shadow. Desktop: child <code>NSPanel</code> with its own shadow and its own bottom offset.</td><td>Yes, by necessity (WebKit and Metal surfaces on Desktop).</td></tr>
+<tr><td>What a Notice looks like</td><td><code>NoticePill</code></td><td>Yes. One view on both platforms, untouched.</td></tr>
+<tr><td>Where Notices float in this host: bottom, or below the header</td><td><code>NoticeView(center:, edge:)</code>. The view fills its host's height, anchors the pill, sets the air, and enters from that edge.</td><td><strong>Yes, on iPhone.</strong> One fact, one owner. No iPhone host passes <code>alignment:</code>.</td></tr>
+<tr><td>The same, on Desktop</td><td><code>NoticePresentation</code> pins the child panel to the bottom whatever <code>edge</code> says</td><td>Partly. <code>edge: .top</code> is expressible and ignored. The doc comment says so; no Desktop host asks for it. Deferred.</td></tr>
+<tr><td>How much room the Work panel header takes</td><td><code>HitTarget.touch</code> in <code>MobileDeckView</code>, copied by hand in the Review capture harness; the header is drawn by <code>WorkPanelsView</code></td><td>Partly. Right today; the owner is not the view that draws the header. Deferred.</td></tr>
+<tr><td>Which host shows the Notice when one covers another</td><td>Each host mounts its own <code>NoticeView</code> on the shared <code>NoticeCenter</code>. New: the deck's copy goes to opacity 0 while its Work sheet is up.</td><td>Mostly. The sheet's copy is the visible one; the deck now knows it is covered. Note below.</td></tr>
 </tbody>
 </table>
 </section>
 
 <section data-region="mismatch">
-<h2>Biggest mismatch: the edge is said by the host and assumed by the Notice</h2>
+<h2>Biggest mismatch, now closed: the edge was said by the host and assumed by the Notice</h2>
 
-<p>On Desktop, <code>NoticePresentation</code> already makes the Notice fill its host and align itself to the bottom, so the four Desktop hosts' <code>alignment: .bottom</code> does nothing. On iPhone the Notice hugs its pill and the host's alignment is the only placement, while the Notice still pads and animates as if it were at the bottom. That is how #2488 shipped a top Notice flush against the header with 20 pt of nothing beneath it.</p>
-
-<img src="screenshots/base-notice-sheet-Loopflow-Light.png" alt="Base capture: the sheet Notice sits flush under the sheet header and its shadow darkens the header">
-
-<p>The plan as written added <code>edge:</code> to <code>NoticeView</code> and kept the host's <code>alignment:</code>. Each top host would then say <code>.top</code> twice, and a host that forgot the second one would get the old bug back with no test noticing. The corrected plan gives the edge one owner.</p>
+<p>Before, a host chose <code>.top</code> through its overlay alignment while <code>NoticeView</code> padded and animated as if it were at the bottom. That is how #2488 shipped a top Notice flush against the header with 20 pt of nothing beneath it. Now the host names the edge once and the Notice does the rest.</p>
 
 <lf-component name="before-after">
 <div slot="before">
-<p>HEAD. Host picks the edge; the Notice assumes bottom.</p>
-<lf-file path="swift/Loopflow/Services/Notice.swift" lines="139-158"></lf-file>
-<lf-file path="swift/LoopflowiOS/MobileDeckView.swift" lines="81-85"></lf-file>
-<lf-file path="swift/LoopflowiOS/WorkPanelsView.swift" lines="146-147"></lf-file>
+<p>Base. Flush under the sheet header, shadow on the header, ghosted text.</p>
+<img src="screenshots/base-notice-sheet-Loopflow-Light.png" alt="Base capture: the sheet Notice sits flush under the sheet header and its shadow darkens the header">
+<lf-file path="swift/Loopflow/Services/Notice.swift" lines="139-158" rev="base"></lf-file>
 </div>
 <div slot="after">
-<p>Planned. The host names the edge once; the Notice anchors itself there.</p>
-<pre><code>let top = edge == .top
-let air = top ? Spacing.md : Spacing.xl
-ZStack {
-    if let pill {
-        pill
-            .compositingGroup()
-            .shadow(color: palette.shadow, radius: 8, y: 2)
-            .padding(top ? .top : .bottom, air)
-            .transition(.offset(y: top ? -air : air)
-                .combined(with: .opacity))
-    }
-}
-.animation(…)
-.modifier(NoticePresentation(pill: pill))
-.frame(maxHeight: .infinity, alignment: top ? .top : .bottom)</code></pre>
-<pre><code>// MobileDeckView
-let onList = deck.resting == .list
-.overlay {
-    NoticeView(center: feed.notices, edge: onList ? .bottom : .top)
-        .padding(.top, onList ? 0 : HitTarget.touch)
-}
-
-// WorkPanelsView sheet
-.overlay { NoticeView(center: feed.notices, edge: .top) }
-
-// MobileReadyView sheet
-.overlay { NoticeView(center: feed.notices) }</code></pre>
+<p>HEAD. 12 pt of sheet ground between divider and pill; text and border crisp.</p>
+<img src="screenshots/head/notice-sheet-Loopflow-Light.png" alt="Head capture: the sheet Notice floats 12 pt below the sheet header divider">
+<lf-diff path="swift/Loopflow/Services/Notice.swift"></lf-diff>
 </div>
 </lf-component>
 
-<p>What someone sees: nothing different from the original plan when every host is written correctly. The difference is the failure. A new host that forgets the edge shows an ordinary bottom Notice, visibly in the wrong place, instead of a top pill with bottom air and a bottom entrance that looks almost right.</p>
+<p>The hosts, each naming its edge at most once:</p>
+<lf-diff path="swift/LoopflowiOS/WorkPanelsView.swift"></lf-diff>
+<lf-diff path="swift/LoopflowiOS/MobileReadyView.swift"></lf-diff>
+<lf-diff path="swift/LoopflowiOS/MobileDeckView.swift">
+<lf-note line="87">New since the plan. Added because a second pill behind the native sheet kept the sheet capture from settling. The sheet's own <code>NoticeView</code> is the one a person sees. Opacity instead of unmounting keeps this copy's six-second timer from restarting when the sheet closes.</lf-note>
+</lf-diff>
 
-<p>Desktop already works this way:</p>
-<lf-file path="swift/Loopflow/Services/NoticePresentation.swift" lines="19-26"></lf-file>
-
-<p>Cost: <code>NoticeView</code> stops hugging vertically, so <code>testNoticeViewInsetsAndHugsContentOnPhone</code>, one day old, is replaced by a test that measures where the pill sits in a 390×844 host. Width still hugs. Undo is one deleted line and four restored arguments (questions.md 4).</p>
+<p>The deck's own top Notice, which no capture rendered before this branch:</p>
+<img src="screenshots/head/notice-panel-Loopflow-Light.png" alt="Head capture: the Work panel Notice floats 12 pt below the 44 pt panel header, nothing reserved at the bottom">
 </section>
 
 <section data-region="targets">
 <h2>Review targets</h2>
-<p>The plan had none. This pass set five in <code>.lf/scratch/plan.md</code> for the built review; all are unmet because nothing is built.</p>
-<ol>
-<li>No iPhone Notice overlay passes <code>alignment:</code>; each host names its edge at most once.</li>
-<li>Default edge: pill 20 pt above the bottom of a 390×844 host. <code>edge: .top</code>: 12 pt below the top, nothing reserved below.</li>
-<li><code>notice-panel-&lt;theme&gt;.png</code> shows the real <code>MobileDeckView</code> panel Notice in all three themes.</li>
-<li>Bottom Notices differ from the <code>/private/tmp/qa549</code> baseline only in crispness, not position.</li>
-<li>Taps outside the pill still reach the host while a Notice shows.</li>
-</ol>
+<table>
+<thead><tr><th>#</th><th>Target</th><th>Verdict</th><th>Evidence</th></tr></thead>
+<tbody>
+<tr><td>1</td><td>No iPhone Notice overlay passes <code>alignment:</code>; each host names its edge at most once</td><td>Met</td><td>The plan's grep finds nothing in <code>swift/LoopflowiOS</code> or <code>swift/LoopflowiOSTests</code>. Sheet says <code>.top</code>, Waiting sheet says nothing, deck computes one value.</td></tr>
+<tr><td>2</td><td>Default edge sits 20 pt above the bottom; <code>.top</code> sits 12 pt below the top with nothing reserved below</td><td>Met</td><td><code>testNoticeViewAnchorsToItsEdgeOnPhone</code> measures the rendered opaque rows in a 390×844 host for three Notices on both edges; passed in <code>.lf/scratch/compress.log</code>.</td></tr>
+<tr><td>3</td><td><code>notice-panel-&lt;theme&gt;.png</code> shows the real deck panel Notice 12 pt below the header</td><td>Met</td><td>All three exist. Pill top at y=354 px: 118 pt = 62 pt safe area + 44 pt header + 12 pt.</td></tr>
+<tr><td>4</td><td>Bottom Notices differ from the base only in crispness, not position</td><td>Met</td><td><code>.lf/scratch/positions.txt</code>: <code>notice-ready-sheet-*</code> edges at 2049 and 2457 px before and after; Work list captures likewise. Largest pixel change 46 of 255, against 212 where the pill moved.</td></tr>
+<tr><td>5</td><td>A tap on the host outside the pill still lands</td><td>Not checkable headless</td><td>The fill frame has no content shape, so it should not take touches, but a UIKit hit test cannot prove SwiftUI gesture routing (questions.md 8). Owned by <code>qa</code> on a booted Simulator.</td></tr>
+</tbody>
+</table>
 </section>
 
 <section data-region="findings">
-<h2>Findings</h2>
+<h2>Findings and open questions</h2>
+<p>None blocks this change. All are recorded under <code>## Deferred findings</code> in the plan for <code>ship-review</code>.</p>
 
-<lf-component name="decision" id="f1" title="NoticeView anchors itself; iPhone hosts drop alignment" recommendation="Fix here">
-<p><em>This work.</em> Applied to the plan. About ten more lines than the original plan, across one more file (<code>MobileReadyView.swift</code>). Reversible.</p>
+<lf-component name="decision" id="f1" title="Taps under the full-height Notice frame are unproven" recommendation="Fix here">
+<p><em>This work, in qa.</em> With a Notice showing, tap a Work list row under a bottom Notice and the sheet body under a top Notice; touch-hold the pill; select and copy the diagnostic. Also watch one entrance from each edge. If a tap is swallowed, add <code>.allowsHitTesting</code> scoping to the frame, or fall back to questions.md 4's undo.</p>
 </lf-component>
 
-<lf-component name="decision" id="f2" title="No capture renders the deck's own top Notice" recommendation="Fix here">
-<p><em>This work.</em> The outcome names Work panels in <code>MobileDeckView</code>, but <code>mobile-review-*</code> renders a hand-written copy of that overlay and <code>notice-sheet-*</code> shows only the sheet. The plan now captures <code>panels</code> before presenting the sheet, as <code>notice-panel-&lt;theme&gt;</code>. About five lines in <code>testSheetNoticesInsetAcrossThemes</code>.</p>
-<lf-file path="swift/LoopflowiOSTests/SessionChatTests.swift" lines="684-690"></lf-file>
+<lf-component name="decision" id="f2" title="The deck knows its Notice is covered by its sheet" recommendation="Drop">
+<p><em>Note.</em> Three hosts mount a <code>NoticeView</code> on one <code>NoticeCenter</code> and rely on covering to show one. The deck's new <code>.opacity(sheet.top == nil ? 1 : 0)</code> is the first place a host says so out loud. A single presenting owner per screen would remove the line and the duplicate timers, but needs one overlay that floats above native sheets, which SwiftUI does not give without a window. Not worth a Task until a second host needs the same line.</p>
 </lf-component>
 
-<lf-component name="decision" id="f3" title="Desktop hosts pass an alignment that does nothing" recommendation="File Task">
-<p><em>Separate outcome</em>, four one-argument deletions on the <code>desktop</code> flow. Left out so a <code>mobile</code> change does not touch Desktop views. Dropping it is also fine; it is dead, not wrong.</p>
+<lf-component name="decision" id="f3" title="edge: .top means nothing on Desktop" recommendation="Drop">
+<p><em>Note.</em> The panel sits at <code>anchor.minY + Spacing.xl</code> whatever the edge. The doc comment now states this. Closing it means teaching the panel a top position, which nobody has asked for.</p>
 </lf-component>
 
-<lf-component name="decision" id="f4" title="The 44 pt header clearance belongs to the view that draws the header" recommendation="File Task">
-<p><em>Separate outcome</em>, and the plan already excludes taller headers. If the Notice overlay moved under <code>panelHeader</code> in <code>WorkPanelsView</code>, the clearance, its copy in the Review harness, and the taller-header exclusion would all go. The open part is which of the two sliding panels carries it. Worth filing only once a two-line title or checkout callout is seen pushing the header past 44 pt.</p>
+<lf-component name="decision" id="f4" title="Desktop hosts pass an alignment that does nothing" recommendation="File Task">
+<p><em>Separate outcome, about 4 lines on the <code>desktop</code> flow.</em> <code>WorkWindowView</code>, <code>RepositoriesWindowView</code>, <code>WorkMemoryView</code> and <code>SettingsWindow</code> write <code>.overlay(alignment: .bottom)</code>; <code>NoticePresentation</code> overrides it. Deleting them makes both platforms read the same.</p>
 </lf-component>
 
-<lf-component name="decision" id="f5" title="edge: .top means nothing on Desktop" recommendation="Drop">
-<p><em>Note.</em> The Desktop panel is always at the bottom. No Desktop host asks for top. Closing the gap means new Desktop behavior or an iPhone-only argument; neither earns its lines today.</p>
+<lf-component name="decision" id="f5" title="The 44 pt header clearance is a guess kept away from the header" recommendation="File Task">
+<p><em>Separate outcome.</em> A two-line title or a checkout callout makes the panel header taller than <code>HitTarget.touch</code> and the Notice would overlap it. Moving the overlay under <code>panelHeader</code> in <code>WorkPanelsView</code> deletes the clearance and its hand copy in the Review harness. Cost: deciding which sliding panel carries the Notice. File when a taller header is seen in use.</p>
 </lf-component>
 
-<lf-component name="decision" id="f6" title="A showing Notice jumps from bottom to top when the deck leaves the list" recommendation="Drop">
-<p><em>Note, pre-existing.</em> Complete a Work on the list, open another within four seconds: the same pill reappears under the panel header with no motion. Unchanged by this work.</p>
+<lf-component name="decision" id="f6" title="Bottom entrance now travels 20 pt instead of the pill's height" recommendation="Drop">
+<p><em>This work, reversible in one line (questions.md 2).</em> Applies to the Work list, the Waiting sheet and Desktop's brief pre-window fallback. If the longer slide is missed, keep <code>.move(edge: .bottom)</code> for the bottom edge only.</p>
 </lf-component>
-</section>
 
-<section data-region="open">
-<h2>Open, none blocking</h2>
-<ul>
-<li>Bottom entrance shortens from a full pill height to 20 pt on the Work list, Waiting sheet and Desktop's pre-window fallback. Recorded in questions.md 2; motion is first seen at <code>qa</code>.</li>
-<li>Top air is 12 pt and bottom air 20 pt. Two numbers for one idea, each with a measured reason (shadow reach above; tab bar and Desktop parity below). Kept.</li>
-<li>Bottom air is written in <code>NoticeView</code> and again for the Desktop panel. They agree today.</li>
-</ul>
-<p>Nothing here is irreversible. No wire shape, schema, or stored data is involved.</p>
+<p>Notes, pre-existing and unchanged: bottom air is written in both <code>NoticeView</code> and <code>NoticePresentation</code>; a showing Notice jumps from bottom to top without animation when the deck leaves the list within its six seconds.</p>
 </section>

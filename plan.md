@@ -139,13 +139,9 @@ Explicit exclusions (not in this change):
 
 ## Review targets
 
-Set by the plan-stage concept-review; the built review checks each against code and captures.
+Built review of `0f60d3d7ae` (concept-review): targets 1–4 met from code, `testNoticeViewAnchorsToItsEdgeOnPhone`, the three `notice-panel-*` captures, and `.lf/scratch/positions.txt`. One remains, and only a booted Simulator can check it:
 
-1. No iPhone Notice overlay passes `alignment:`; `grep -n 'overlay(alignment' swift/LoopflowiOS swift/LoopflowiOSTests | grep -B1 -A2 NoticeView` finds none, and each host names its edge at most once.
-2. `NoticeView(center:)` with no edge, hosted in a 390×844 view, puts the pill 20 pt above the bottom; with `edge: .top`, 12 pt below the top with nothing reserved below it. `testNoticeViewAnchorsToItsEdgeOnPhone` asserts both.
-3. `notice-panel-<theme>.png` exists for all three themes and shows the real `MobileDeckView` panel Notice 12 pt below the header.
-4. `notice-ready-sheet-*` and the Work list Notice diff against `/private/tmp/qa549` only in text and border crispness, not position.
-5. With a Notice showing, a tap on the host outside the pill still lands (a Work list row under a bottom Notice; the sheet body under a top Notice).
+1. With a Notice showing, a tap on the host outside the pill still lands (a Work list row under a bottom Notice; the sheet body under a top Notice). Owned by `qa`, together with touch-hold, diagnostic selection/copy, and one entrance from each edge. If a tap is swallowed, scope hit testing on `NoticeView`'s fill frame or take questions.md 4's undo.
 
 ## Deferred findings
 
@@ -157,3 +153,4 @@ For `ship-review`. None blocks this change.
 - **The 44 pt header clearance is a guess about `WorkPanelsView.panelHeader`.** It lives in `MobileDeckView` and is hand-copied in the Review harness. The owner that knows the header's real height is `WorkPanelsView`; moving the Notice overlay under `panelHeader` there would delete the clearance and the taller-header exclusion together, at the cost of deciding which sliding panel carries it. Separate outcome, already excluded above.
 - **A showing Notice jumps edges when the deck leaves the list.** Complete a Work on the list, open another within the six-second lifetime: the same pill moves from bottom to top without animation, since the animation keys on Notice id. Pre-existing. Note.
 - **Bottom entrance shortens from full pill height to 20 pt** on the Work list, Waiting sheet, and Desktop's pre-window fallback (questions.md 2). Motion is unverified until `qa` on a booted Simulator.
+- **The deck knows its Notice is covered by its sheet.** `MobileDeckView` sets `.opacity(sheet.top == nil ? 1 : 0)` on its `NoticeView`, added so the sheet capture settles (questions.md 9). Three hosts mount a `NoticeView` on one `NoticeCenter` and rely on covering; this is the first to say so. Opacity rather than unmounting keeps the copy's timer from restarting when the sheet closes. Note; one presenting owner per screen would need a window above native sheets.

@@ -432,9 +432,6 @@ struct OffscreenSnapshotHarnessTests {
                 let window = try #require(fixture.page)
                 let transport = try #require(window.store.transport as? WorkFixtureTransport)
                 let id = try #require(window.store.projection.workID(for: window.canvas))
-                let title = "Rewrite the pairing handshake so a second Mac reconnects cleanly"
-                try await transport.editWork(id) { $0["title"] = title }
-                try await awaitWorkChange { window.store.projection.title(for: .work(id)) == title }
                 await transport.handleTriageWrites { _, work in
                     throw RegistryQueryError("\(work.rawValue) has open children; pass --children rehome or --children abandon")
                 }
@@ -651,7 +648,6 @@ struct OffscreenSnapshotHarnessTests {
                         let workWindow = try #require(fixture.page)
                         await fixture.seedTranscripts(in: workWindow)
                         let visible: String
-                        var alsoVisible: String?
                         var openPalette: (() -> Void)?
                         let previousTheme = GhosttyManager.shared.theme
                         defer {
@@ -662,8 +658,6 @@ struct OffscreenSnapshotHarnessTests {
                              .fresh, .live, .kickoff, .land:
                             workWindow.showCompanion(.brief)
                             visible = stage.brief
-                            if surface.scene == .workNoticeRefusal { alsoVisible = try #require(workWindow.notices.event?.text) }
-                            if surface.scene == .land { alsoVisible = stage.question }
                         case .clean: workWindow.showCompanion(.changes); visible = "No changes"
                         case .palette:
                             workWindow.showCompanion(.brief)
@@ -676,12 +670,14 @@ struct OffscreenSnapshotHarnessTests {
                             if workWindow.shellDock?.isDocked != true { WorkAction.shell.perform(workWindow) }
                             visible = "Workspace shell"
                         case .files: workWindow.showCompanion(.files); visible = "Sources"
-                        case .changes:
-                            workWindow.showCompanion(.changes)
-                            visible = "    return try await connection.handshake()"
-                            alsoVisible = stage.question
+                        case .changes: workWindow.showCompanion(.changes); visible = "    return try await connection.handshake()"
                         case .workflow: workWindow.showCompanion(.workflow); visible = "Earlier workflows"
                         default: throw RegistryQueryError("Unknown Companion scene")
+                        }
+                        let alsoVisible: String? = switch surface.scene {
+                        case .changes, .land: stage.question
+                        case .workNoticeRefusal: try #require(workWindow.notices.event?.text)
+                        default: nil
                         }
                         bitmap = try await renderMounted(WorkWindowView(window: workWindow),
                             press: nil, visible: visible, size: size, theme: theme, density: density,

@@ -371,16 +371,9 @@ actor WorkFixtureTransport: WorkTransport {
 
     @discardableResult
     func setWorkEnded(_ work: WorkId, ended: Bool) throws -> Revisions {
-        try editWork(work) { fields in
-            fields["ended"] = ended ? ["at": 1_796_000_000, "reason": "completed"] as [String: Any] : NSNull()
-        }
-    }
-
-    @discardableResult
-    func editWork(_ work: WorkId, _ edit: @Sendable (inout [String: Any]) -> Void) throws -> Revisions {
         guard let node = works[work] else { throw FixtureError.missingWork }
         var fields = try Self.fields(node)
-        edit(&fields)
+        fields["ended"] = ended ? ["at": 1_796_000_000, "reason": "completed"] as [String: Any] : NSNull()
         works[work] = try Self.decode(fields) as Work
         workRevisions.domains["planning", default: 0] += 1
         for feed in workFeeds.values {

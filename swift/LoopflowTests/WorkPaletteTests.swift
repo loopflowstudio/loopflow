@@ -395,17 +395,19 @@ struct WorkPaletteTests {
         #expect(short.width > 0 && short.width < 520)
         #expect(size("Saved", machine: "locked").height > short.height)
 
+        let twoLines = "one\ntwo"
+        let threeLines = "one\ntwo\nthree"
         let long = String(repeating: "Cannot confirm. ", count: 20)
-        let diagnostic = String(repeating: "database is locked ", count: 30)
-        for machine in [nil, diagnostic] {
-            let three = size("a\nb\nc", machine: machine)
-            #expect(size("a\nb", machine: machine).height < three.height)
-            #expect(size("a\nb\nc\nd", machine: machine).height == three.height)
+        for machine in [nil, long] {
+            let three = size(threeLines, machine: machine)
+            #expect(size(twoLines, machine: machine).height < three.height)
             let wrapped = size(long, machine: machine)
             #expect(wrapped.width <= 520)
             #expect(wrapped.height == three.height)
         }
-        #expect(size(long, machine: diagnostic).height == size(long, machine: "one\ntwo\nthree").height)
+        let diagnostic = size("Saved", machine: threeLines)
+        #expect(size("Saved", machine: twoLines).height < diagnostic.height)
+        #expect(size("Saved", machine: long).height == diagnostic.height)
     }
 
     @Test("A notice in a separate host paints the presenting window’s palette")

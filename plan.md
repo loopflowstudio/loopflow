@@ -127,24 +127,7 @@ Migration-only pieces: none.
 
 ## Passes
 
-1. **Transport, controller, and live/fixture tests** (highest risk first — validates that `answer` writes without re-previewing, batch `seen` echoes, unmerged PR preview, and `open_children` recovery end-to-end):
-   - Update `WorkTransport`, `LiveWorkTransport`, `WorkStore`, `WorkWindow`, `WorkFixtureTransport`.
-   - Update existing `WorkDesktopNavigationTests`, `LiveWorkTransportTests`, and `WorkReviewTests` for `asking` / `EndingQuestion`.
-   - Add `WorkDesktopNavigationTests`: childless abandon asks first (`triageWrites` empty until answered, then `("abandon", id, nil)`, `canUndoTriage == false`); Cancel keeps selection and writes nothing; parent answered `.rehome` and `.abandon` writes policy with `seen == preview.descendants` and writes selected child before parent; parent with open PR is still previewed and abandoned; `open_children` on write re-asks with `ending == .abandon` and posts no Notice (and posts refusal if recheck finds no parents); Pause/Complete/⌘Z disabled while `asking != nil`; ineligible repository filtered out of `EndingQuestion.works`.
-   - Add `LiveWorkTransportTests` proving real `lf` server childless abandon and parent abandon (`.rehome` and `.abandon`) plus stale-sheet refresh.
-   - Run targeted `scripts/test_desktop.sh --filter 'WorkDesktopNavigationTests|LiveWorkTransportTests'`.
-
-2. **Shared consequence and `EndWorkSheet`**:
-   - Add `WorkEnding.consequence` to `swift/Loopflow/Models/WorkScopes.swift`; adopt it in `swift/LoopflowiOS/WorkListView.swift`.
-   - Replace `CompleteChildrenSheet.swift` with `EndWorkSheet.swift`, bind in `WorkWindowView.swift`.
-   - Update `WorkReviewTests` and add sheet interaction tests covering childless abandon, parent abandon (mixed and `allMerged`), batch abandon, and no `.defaultAction` on abandon.
-   - Run `scripts/test_desktop.sh --filter 'WorkReviewTests|DesignDisciplineTests|DesignRatchetTests'`.
-
-3. **Sidebar triage bar, screenshots, and docs**:
-   - Update `WorkSidebarView.swift` triage bar with `ViewThatFits(in: .horizontal)` + `.fixedSize()` two-row wrap and disable `Clear` while `asking != nil`.
-   - Update `OffscreenSnapshotHarnessTests.swift` with renamed `end-work-complete*` scenes plus `end-work-abandon`, `end-work-abandon-children`, `end-work-abandon-batch`, and `sidebar-triage`.
-   - Render and inspect screenshots across `Loopflow Dark`, `Loopflow Light`, and `Terracotta` (both densities for `sidebar-triage`), fixing any clipping or spacing issues.
-   - Verify `docs/surfaces.md` and `docs/work.md` (drafted in `write-docs`) against final copy/screenshots; run full Swift check list (`WorkDesktopNavigationTests`, `WorkReviewTests`, `LiveWorkTransportTests`, `DesignDisciplineTests`, `DesignRatchetTests`, `ChromaBudgetTests`, `OffscreenSnapshotHarnessTests` snapshot capture) and commit any lowered ratchet baseline.
+Passes 1–3 built together in `c23502c994`. 103 focused tests passed across six suites. Inspected all 42 PNGs of the seven changed scenes in `.lf/scratch/screenshots/` and `.lf/scratch/screenshots-comfortable/`. Grouping sidebar controls preserved their accessibility names. See deferred finding 1 for retained checkouts.
 
 ## Edited docs
 

@@ -1,0 +1,233 @@
+[
+  {
+    "density" : "compact",
+    "file" : "desktop-end-work-complete-sheet-loopflow-dark.png",
+    "group" : "desktop",
+    "height" : 400,
+    "host" : "appkit",
+    "surface" : "desktop-end-work-complete",
+    "theme" : "Loopflow Dark",
+    "view" : "LoopflowMac.EndWorkSheet · Complete",
+    "width" : 960
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-end-work-complete-sheet-loopflow-light.png",
+    "group" : "desktop",
+    "height" : 400,
+    "host" : "appkit",
+    "surface" : "desktop-end-work-complete",
+    "theme" : "Loopflow Light",
+    "view" : "LoopflowMac.EndWorkSheet · Complete",
+    "width" : 960
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-end-work-complete-sheet-terracotta.png",
+    "group" : "desktop",
+    "height" : 400,
+    "host" : "appkit",
+    "surface" : "desktop-end-work-complete",
+    "theme" : "Terracotta",
+    "view" : "LoopflowMac.EndWorkSheet · Complete",
+    "width" : 960
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-end-work-complete-finish-sheet-loopflow-dark.png",
+    "group" : "desktop",
+    "height" : 400,
+    "host" : "appkit",
+    "surface" : "desktop-end-work-complete-finish",
+    "theme" : "Loopflow Dark",
+    "view" : "LoopflowMac.EndWorkSheet · Finish",
+    "width" : 960
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-end-work-complete-finish-sheet-loopflow-light.png",
+    "group" : "desktop",
+    "height" : 400,
+    "host" : "appkit",
+    "surface" : "desktop-end-work-complete-finish",
+    "theme" : "Loopflow Light",
+    "view" : "LoopflowMac.EndWorkSheet · Finish",
+    "width" : 960
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-end-work-complete-finish-sheet-terracotta.png",
+    "group" : "desktop",
+    "height" : 400,
+    "host" : "appkit",
+    "surface" : "desktop-end-work-complete-finish",
+    "theme" : "Terracotta",
+    "view" : "LoopflowMac.EndWorkSheet · Finish",
+    "width" : 960
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-end-work-complete-batch-sheet-loopflow-dark.png",
+    "group" : "desktop",
+    "height" : 640,
+    "host" : "appkit",
+    "surface" : "desktop-end-work-complete-batch",
+    "theme" : "Loopflow Dark",
+    "view" : "LoopflowMac.EndWorkSheet · Complete batch",
+    "width" : 960
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-end-work-complete-batch-sheet-loopflow-light.png",
+    "group" : "desktop",
+    "height" : 640,
+    "host" : "appkit",
+    "surface" : "desktop-end-work-complete-batch",
+    "theme" : "Loopflow Light",
+    "view" : "LoopflowMac.EndWorkSheet · Complete batch",
+    "width" : 960
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-end-work-complete-batch-sheet-terracotta.png",
+    "group" : "desktop",
+    "height" : 640,
+    "host" : "appkit",
+    "surface" : "desktop-end-work-complete-batch",
+    "theme" : "Terracotta",
+    "view" : "LoopflowMac.EndWorkSheet · Complete batch",
+    "width" : 960
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-end-work-abandon-sheet-loopflow-dark.png",
+    "group" : "desktop",
+    "height" : 360,
+    "host" : "appkit",
+    "surface" : "desktop-end-work-abandon",
+    "theme" : "Loopflow Dark",
+    "view" : "LoopflowMac.EndWorkSheet · Abandon",
+    "width" : 960
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-end-work-abandon-sheet-loopflow-light.png",
+    "group" : "desktop",
+    "height" : 360,
+    "host" : "appkit",
+    "surface" : "desktop-end-work-abandon",
+    "theme" : "Loopflow Light",
+    "view" : "LoopflowMac.EndWorkSheet · Abandon",
+    "width" : 960
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-end-work-abandon-sheet-terracotta.png",
+    "group" : "desktop",
+    "height" : 360,
+    "host" : "appkit",
+    "surface" : "desktop-end-work-abandon",
+    "theme" : "Terracotta",
+    "view" : "LoopflowMac.EndWorkSheet · Abandon",
+    "width" : 960
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-end-work-abandon-children-sheet-loopflow-dark.png",
+    "group" : "desktop",
+    "height" : 480,
+    "host" : "appkit",
+    "surface" : "desktop-end-work-abandon-children",
+    "theme" : "Loopflow Dark",
+    "view" : "LoopflowMac.EndWorkSheet · Abandon with children",
+    "width" : 960
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-end-work-abandon-children-sheet-loopflow-light.png",
+    "group" : "desktop",
+    "height" : 480,
+    "host" : "appkit",
+    "surface" : "desktop-end-work-abandon-children",
+    "theme" : "Loopflow Light",
+    "view" : "LoopflowMac.EndWorkSheet · Abandon with children",
+    "width" : 960
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-end-work-abandon-children-sheet-terracotta.png",
+    "group" : "desktop",
+    "height" : 480,
+    "host" : "appkit",
+    "surface" : "desktop-end-work-abandon-children",
+    "theme" : "Terracotta",
+    "view" : "LoopflowMac.EndWorkSheet · Abandon with children",
+    "width" : 960
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-end-work-abandon-batch-sheet-loopflow-dark.png",
+    "group" : "desktop",
+    "height" : 720,
+    "host" : "appkit",
+    "surface" : "desktop-end-work-abandon-batch",
+    "theme" : "Loopflow Dark",
+    "view" : "LoopflowMac.EndWorkSheet · Abandon batch",
+    "width" : 960
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-end-work-abandon-batch-sheet-loopflow-light.png",
+    "group" : "desktop",
+    "height" : 720,
+    "host" : "appkit",
+    "surface" : "desktop-end-work-abandon-batch",
+    "theme" : "Loopflow Light",
+    "view" : "LoopflowMac.EndWorkSheet · Abandon batch",
+    "width" : 960
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-end-work-abandon-batch-sheet-terracotta.png",
+    "group" : "desktop",
+    "height" : 720,
+    "host" : "appkit",
+    "surface" : "desktop-end-work-abandon-batch",
+    "theme" : "Terracotta",
+    "view" : "LoopflowMac.EndWorkSheet · Abandon batch",
+    "width" : 960
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-sidebar-triage-window-loopflow-dark.png",
+    "group" : "desktop",
+    "height" : 1120,
+    "host" : "appkit",
+    "surface" : "desktop-sidebar-triage",
+    "theme" : "Loopflow Dark",
+    "view" : "LoopflowMac.WorkWindowView · Sidebar triage",
+    "width" : 1680
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-sidebar-triage-window-loopflow-light.png",
+    "group" : "desktop",
+    "height" : 1120,
+    "host" : "appkit",
+    "surface" : "desktop-sidebar-triage",
+    "theme" : "Loopflow Light",
+    "view" : "LoopflowMac.WorkWindowView · Sidebar triage",
+    "width" : 1680
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-sidebar-triage-window-terracotta.png",
+    "group" : "desktop",
+    "height" : 1120,
+    "host" : "appkit",
+    "surface" : "desktop-sidebar-triage",
+    "theme" : "Terracotta",
+    "view" : "LoopflowMac.WorkWindowView · Sidebar triage",
+    "width" : 1680
+  }
+]

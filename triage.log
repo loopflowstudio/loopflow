@@ -1,0 +1,212 @@
+warning: ignoring `registry.global-min-publish-age` without `-Zmin-publish-age`
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `loopflow` (bin "lf") generated 1 warning
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.24s
+[0/1] Planning build
+Building for debugging...
+[0/7] Write sources
+[1/7] Write swift-version--58304C5D6DBC2206.txt
+[2/6] Linking LoopflowMac
+[3/6] Applying LoopflowMac
+[5/9] Emitting module LoopflowTests
+/Users/jack/.lf/workspaces/loopflow-306e2db2/261ec0-add-abandon-work/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:1663:24: warning: no calls to throwing functions occur within 'try' expression
+1661 |                 return ["bucket_seconds": hours * 3600, "buckets": buckets, "totals": totals(visible.reduce(0, +))]
+1662 |             }
+1663 |             let last = try #require(hourly.lastIndex { $0 > 0 })
+     |                        `- warning: no calls to throwing functions occur within 'try' expression
+1664 |             let series = ["hours_24": scale(24, 1), "days_7": scale(28, 6), "days_30": scale(30, 24)]
+1665 |             return ["repository_id": id, "series": series, "last_activity_at": end - (hourly.count - last) * 3600]
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/261ec0-add-abandon-work/swift/LoopflowTests/TerminalFeedbackTests.swift:146:13: warning: no calls to throwing functions occur within 'try' expression
+144 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+145 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+146 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+147 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+148 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/261ec0-add-abandon-work/swift/LoopflowTests/TerminalFeedbackTests.swift:151:13: warning: no calls to throwing functions occur within 'try' expression
+149 |         }
+150 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+151 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+152 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+153 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/261ec0-add-abandon-work/swift/LoopflowTests/TerminalFeedbackTests.swift:239:13: warning: no calls to throwing functions occur within 'try' expression
+237 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+238 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+239 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+240 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+241 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/261ec0-add-abandon-work/swift/LoopflowTests/TerminalFeedbackTests.swift:244:13: warning: no calls to throwing functions occur within 'try' expression
+242 |         }
+243 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+244 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+245 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+246 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+[6/9] Compiling LoopflowTests LiveWorkTransportTests.swift
+[7/9] Compiling LoopflowTests WorkDesktopNavigationTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/261ec0-add-abandon-work/swift/LoopflowTests/WorkDesktopNavigationTests.swift:1399:13: warning: call to main actor-isolated parameter 'reply' in a synchronous nonisolated context [#ActorIsolatedCall]
+1396 |         let png = try dropPNG()
+1397 |         let provider = NSItemProvider()
+1398 |         provider.registerDataRepresentation(forTypeIdentifier: UTType.png.identifier, visibility: .all) { reply in
+     |                                                                                                           `- note: calls to parameter 'reply' from outside of its actor context are implicitly asynchronous
+1399 |             reply(png, nil)
+     |             `- warning: call to main actor-isolated parameter 'reply' in a synchronous nonisolated context [#ActorIsolatedCall]
+1400 |             return nil
+1401 |         }
+
+[#ActorIsolatedCall]: <https://docs.swift.org/compiler/documentation/diagnostics/actor-isolated-call>
+[7/9] Write Objects.LinkFileList
+[8/9] Linking LoopflowSwiftPackageTests
+Build complete! (10.10s)
+[0/1] Planning build
+Test Suite 'Selected tests' started at 2026-12-31 09:56:00.000.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-31 09:56:00.001.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-31 09:56:00.001.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-31 09:56:00.001.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite LiveWorkTransportTests started.
+◇ Test sessionAndChatResumeAfterServerReplacement() started.
+✔ Test sessionAndChatResumeAfterServerReplacement() passed after 7.403 seconds.
+◇ Test batchCompleteAndUndoReopenWorkWithACheckout() started.
+✔ Test batchCompleteAndUndoReopenWorkWithACheckout() passed after 3.556 seconds.
+◇ Test abandonLeafRequiresConfirmation() started.
+✔ Test abandonLeafRequiresConfirmation() passed after 2.967 seconds.
+◇ Test endParentWithOpenChild(ending:policy:) started.
+◇ Test case passing 2 arguments ending → .complete, policy → .rehome to endParentWithOpenChild(ending:policy:) started.
+◇ Test case passing 2 arguments ending → .complete, policy → .abandon to endParentWithOpenChild(ending:policy:) started.
+◇ Test case passing 2 arguments ending → .abandon, policy → .rehome to endParentWithOpenChild(ending:policy:) started.
+◇ Test case passing 2 arguments ending → .abandon, policy → .abandon to endParentWithOpenChild(ending:policy:) started.
+✔ Test endParentWithOpenChild(ending:policy:) with 4 test cases passed after 13.412 seconds.
+◇ Test endParentRefreshesAStaleSheetWithoutSettlingAnyChildren(ending:) started.
+◇ Test case passing 1 argument ending → .complete to endParentRefreshesAStaleSheetWithoutSettlingAnyChildren(ending:) started.
+◇ Test case passing 1 argument ending → .abandon to endParentRefreshesAStaleSheetWithoutSettlingAnyChildren(ending:) started.
+✔ Test endParentRefreshesAStaleSheetWithoutSettlingAnyChildren(ending:) with 2 test cases passed after 7.483 seconds.
+◇ Test cachedPaintUpgradesToTheLiveTreeAndFollowsWorkOpen() started.
+✔ Test cachedPaintUpgradesToTheLiveTreeAndFollowsWorkOpen() passed after 3.823 seconds.
+✔ Suite LiveWorkTransportTests passed after 38.647 seconds.
+◇ Suite WorkDesktopNavigationTests started.
+◇ Test needsMeUsesLiveFleetEvidenceAndRollsUpCollapsedBranches() started.
+✔ Test needsMeUsesLiveFleetEvidenceAndRollsUpCollapsedBranches() passed after 0.015 seconds.
+◇ Test workspaceSessionsKeepLocalMembershipAndPreferThePrimaryChat() started.
+✔ Test workspaceSessionsKeepLocalMembershipAndPreferThePrimaryChat() passed after 0.012 seconds.
+◇ Test sessionCheckoutNarrowsLiveWorkspacesAndFallsBackWhenEnded(ended:) started.
+◇ Test case passing 1 argument ended → false to sessionCheckoutNarrowsLiveWorkspacesAndFallsBackWhenEnded(ended:) started.
+◇ Test case passing 1 argument ended → true to sessionCheckoutNarrowsLiveWorkspacesAndFallsBackWhenEnded(ended:) started.
+✔ Test sessionCheckoutNarrowsLiveWorkspacesAndFallsBackWhenEnded(ended:) with 2 test cases passed after 0.026 seconds.
+◇ Test boundChatReviewsAnUnboundWorkspaceFromEveryPlace() started.
+✔ Test boundChatReviewsAnUnboundWorkspaceFromEveryPlace() passed after 1.223 seconds.
+◇ Test chatQueuesPageChoicesWithTheWorkspaceOwner(sessionBound:) started.
+◇ Test case passing 1 argument sessionBound → false to chatQueuesPageChoicesWithTheWorkspaceOwner(sessionBound:) started.
+◇ Test case passing 1 argument sessionBound → true to chatQueuesPageChoicesWithTheWorkspaceOwner(sessionBound:) started.
+✔ Test chatQueuesPageChoicesWithTheWorkspaceOwner(sessionBound:) with 2 test cases passed after 0.908 seconds.
+◇ Test sessionPageLinksOpenTheOwnerUnlessAlreadyInScope(bound:) started.
+◇ Test case passing 1 argument bound → false to sessionPageLinksOpenTheOwnerUnlessAlreadyInScope(bound:) started.
+◇ Test case passing 1 argument bound → true to sessionPageLinksOpenTheOwnerUnlessAlreadyInScope(bound:) started.
+✔ Test sessionPageLinksOpenTheOwnerUnlessAlreadyInScope(bound:) with 2 test cases passed after 0.054 seconds.
+◇ Test unboundPageWithoutAnOwnerLeavesSessionFilesOpen() started.
+✔ Test unboundPageWithoutAnOwnerLeavesSessionFilesOpen() passed after 0.022 seconds.
+◇ Test crossBoundChatOpensTheWorkspaceOwnersPageAndForksOnTheSessionMachine() started.
+✔ Test crossBoundChatOpensTheWorkspaceOwnersPageAndForksOnTheSessionMachine() passed after 0.032 seconds.
+◇ Test runningWorkWithoutAskCountsAsMoving() started.
+✔ Test runningWorkWithoutAskCountsAsMoving() passed after 0.013 seconds.
+◇ Test heldWorkAsksNothing() started.
+✔ Test heldWorkAsksNothing() passed after 0.013 seconds.
+◇ Test "A checkpoint a parent's Session answers is Working" started.
+✔ Test "A checkpoint a parent's Session answers is Working" passed after 0.013 seconds.
+◇ Test "A running Run with a blocked landing is Waiting" started.
+✔ Test "A running Run with a blocked landing is Waiting" passed after 0.013 seconds.
+◇ Test doneLoadsEndedWorkOnDemandAndRestoresSidebarPreferences() started.
+✔ Test doneLoadsEndedWorkOnDemandAndRestoresSidebarPreferences() passed after 0.042 seconds.
+◇ Test legacyPagesAndWindowRatiosSurviveRelaunch() started.
+✔ Test legacyPagesAndWindowRatiosSurviveRelaunch() passed after 0.001 seconds.
+◇ Test reselectingTheCurrentPlaceKeepsTargetAndFocus() started.
+✔ Test reselectingTheCurrentPlaceKeepsTargetAndFocus() passed after 0.031 seconds.
+◇ Test fileLinksSelectTheReportedCheckoutAndUpdateOneHistoryEntry() started.
+✔ Test fileLinksSelectTheReportedCheckoutAndUpdateOneHistoryEntry() passed after 0.032 seconds.
+◇ Test chatAndTerminalPathsOpenTheSameLineOnTheSessionsMachine() started.
+✔ Test chatAndTerminalPathsOpenTheSameLineOnTheSessionsMachine() passed after 0.048 seconds.
+◇ Test terminalLinksProbeTheSessionsMachineAndKeepTheLine() started.
+✔ Test terminalLinksProbeTheSessionsMachineAndKeepTheLine() passed after 0.277 seconds.
+◇ Test fileLinksRevealLocalFoldersAndOutsideFilesWithoutLeavingThePage() started.
+✔ Test fileLinksRevealLocalFoldersAndOutsideFilesWithoutLeavingThePage() passed after 0.010 seconds.
+◇ Test repositoryScopePreservesSavedProjectsSpelling() started.
+✔ Test repositoryScopePreservesSavedProjectsSpelling() passed after 0.001 seconds.
+◇ Test flatPreferencesMigrateToOneWindowWithSharedShellTabs() started.
+✔ Test flatPreferencesMigrateToOneWindowWithSharedShellTabs() passed after 0.001 seconds.
+◇ Test historyRestoresPaneAndScrollAndKeepsRecentsOnANewBranch() started.
+✔ Test historyRestoresPaneAndScrollAndKeepsRecentsOnANewBranch() passed after 0.037 seconds.
+◇ Test historyCapsVisitsAndDeduplicatesRecentTargets() started.
+✔ Test historyCapsVisitsAndDeduplicatesRecentTargets() passed after 0.001 seconds.
+◇ Test modifierReleaseCommitsWithTerminalOrWebFocus(focus:) started.
+◇ Test case passing 1 argument focus → .web to modifierReleaseCommitsWithTerminalOrWebFocus(focus:) started.
+◇ Test case passing 1 argument focus → .terminal to modifierReleaseCommitsWithTerminalOrWebFocus(focus:) started.
+✔ Test modifierReleaseCommitsWithTerminalOrWebFocus(focus:) with 2 test cases passed after 0.104 seconds.
+◇ Test waitingShortcutVisitsCheckpointAndLandingOnSeparateMachines() started.
+✔ Test waitingShortcutVisitsCheckpointAndLandingOnSeparateMachines() passed after 0.132 seconds.
+◇ Test sidebarBatchUnattendAndUndoYieldToTextTerminalAndWebFocus() started.
+✔ Test sidebarBatchUnattendAndUndoYieldToTextTerminalAndWebFocus() passed after 0.048 seconds.
+◇ Test batchLifecycleKeepsOnlySuccessfulCompletionsForUndo() started.
+✔ Test batchLifecycleKeepsOnlySuccessfulCompletionsForUndo() passed after 0.029 seconds.
+◇ Test unmergedParentKeepsSelectionAndShowsTheRefusalWithoutAQuestion() started.
+✔ Test unmergedParentKeepsSelectionAndShowsTheRefusalWithoutAQuestion() passed after 0.004 seconds.
+◇ Test abandonAsksBeforeWritingAndIgnoresCancelledAnswers() started.
+✔ Test abandonAsksBeforeWritingAndIgnoresCancelledAnswers() passed after 0.028 seconds.
+◇ Test abandonIncludesUnmergedParentsAndWritesSelectedChildrenFirst(policy:) started.
+◇ Test case passing 1 argument policy → .rehome to abandonIncludesUnmergedParentsAndWritesSelectedChildrenFirst(policy:) started.
+◇ Test case passing 1 argument policy → .abandon to abandonIncludesUnmergedParentsAndWritesSelectedChildrenFirst(policy:) started.
+✔ Test abandonIncludesUnmergedParentsAndWritesSelectedChildrenFirst(policy:) with 2 test cases passed after 0.010 seconds.
+◇ Test refusedAbandonWithoutRemainingChildrenDoesNotRetry() started.
+✔ Test refusedAbandonWithoutRemainingChildrenDoesNotRetry() passed after 0.026 seconds.
+◇ Test freshlyMergedParentOpensTheChildQuestionOnRecheck() started.
+✔ Test freshlyMergedParentOpensTheChildQuestionOnRecheck() passed after 0.004 seconds.
+◇ Test mixedBatchAsksOnlyAboutTheParentThatCanComplete() started.
+✔ Test mixedBatchAsksOnlyAboutTheParentThatCanComplete() passed after 0.004 seconds.
+◇ Test parentQuestionHoldsWholeSelectionAndOnlyLeavesAreUndoable() started.
+✔ Test parentQuestionHoldsWholeSelectionAndOnlyLeavesAreUndoable() passed after 0.005 seconds.
+◇ Test nestedRehomeUsesTheSameAnswerForBothWrites() started.
+✔ Test nestedRehomeUsesTheSameAnswerForBothWrites() passed after 0.005 seconds.
+◇ Test selectedChildCompletesFirstOrPromptsOnFailure(fail:) started.
+◇ Test case passing 1 argument fail → false to selectedChildCompletesFirstOrPromptsOnFailure(fail:) started.
+◇ Test case passing 1 argument fail → true to selectedChildCompletesFirstOrPromptsOnFailure(fail:) started.
+✔ Test selectedChildCompletesFirstOrPromptsOnFailure(fail:) with 2 test cases passed after 0.009 seconds.
+◇ Test mixedDestinationsShareOneChoiceAndKeepTheFailureNotice() started.
+✔ Test mixedDestinationsShareOneChoiceAndKeepTheFailureNotice() passed after 0.004 seconds.
+◇ Test failedCompletionPreviewKeepsTheSelectionAndWritesNothing(action:) started.
+◇ Test case passing 1 argument action → .complete to failedCompletionPreviewKeepsTheSelectionAndWritesNothing(action:) started.
+◇ Test case passing 1 argument action → .abandon to failedCompletionPreviewKeepsTheSelectionAndWritesNothing(action:) started.
+✔ Test failedCompletionPreviewKeepsTheSelectionAndWritesNothing(action:) with 2 test cases passed after 0.048 seconds.
+◇ Test unseenGrandchildReopensOnlyTheParentAndPreservesUndoPolicy(action:) started.
+◇ Test case passing 1 argument action → .complete to unseenGrandchildReopensOnlyTheParentAndPreservesUndoPolicy(action:) started.
+◇ Test case passing 1 argument action → .abandon to unseenGrandchildReopensOnlyTheParentAndPreservesUndoPolicy(action:) started.
+✔ Test unseenGrandchildReopensOnlyTheParentAndPreservesUndoPolicy(action:) with 2 test cases passed after 0.010 seconds.
+◇ Test rejectedSidebarDropsLeaveNoImageBehind() started.
+✔ Test rejectedSidebarDropsLeaveNoImageBehind() passed after 0.025 seconds.
+◇ Test mixedDropsKeepTheOpenActionAndTheDiagnostic() started.
+✔ Test mixedDropsKeepTheOpenActionAndTheDiagnostic() passed after 0.023 seconds.
+◇ Test sidebarDropsPersistBeforeOpeningTheWork() started.
+✔ Test sidebarDropsPersistBeforeOpeningTheWork() passed after 0.016 seconds.
+◇ Test sidebarDropJoinsSavedDraftWithoutOverwritingUnreadableStorage(damaged:) started.
+◇ Test case passing 1 argument damaged → false to sidebarDropJoinsSavedDraftWithoutOverwritingUnreadableStorage(damaged:) started.
+◇ Test case passing 1 argument damaged → true to sidebarDropJoinsSavedDraftWithoutOverwritingUnreadableStorage(damaged:) started.
+✔ Test sidebarDropJoinsSavedDraftWithoutOverwritingUnreadableStorage(damaged:) with 2 test cases passed after 0.047 seconds.
+◇ Test unopenedStepLeavesItsDropWithTheWork(endsBeforeOpen:) started.
+◇ Test case passing 1 argument endsBeforeOpen → false to unopenedStepLeavesItsDropWithTheWork(endsBeforeOpen:) started.
+◇ Test case passing 1 argument endsBeforeOpen → true to unopenedStepLeavesItsDropWithTheWork(endsBeforeOpen:) started.
+✔ Test unopenedStepLeavesItsDropWithTheWork(endsBeforeOpen:) with 2 test cases passed after 0.048 seconds.
+◇ Test chatWorkLinkOpensTheWorkOrItsExactSession() started.
+✔ Test chatWorkLinkOpensTheWorkOrItsExactSession() passed after 0.014 seconds.
+✔ Suite WorkDesktopNavigationTests passed after 3.494 seconds.
+✔ Test run with 51 tests in 2 suites passed after 42.142 seconds.

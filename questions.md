@@ -33,3 +33,9 @@ Each has an assumed answer the plan builds on. All are reversible.
    abandons the rest." in both endings, since "Abandoning…" inside an abandon
    sheet reads as the parent. Changes the two complete-sheet notes too.
    Alternative: reword only under abandon.
+
+Implementation decisions after rendering
+
+- Kept the two-row text bar at both densities. The selection label originally masked individual buttons from macOS accessibility. Grouping the controls with `.accessibilityElement(children: .contain)` preserves each button’s name.
+- Kept both proceeding buttons destructive and the same consequence text as Mobile. Linked to the retained checkout exception in `docs/surfaces.md`. The served result still cannot report cleanup.
+- Scoped the local screenshot capture to the seven changed scenes in both densities. Restored the full scene list in the test harness after capture.

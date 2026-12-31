@@ -1,0 +1,228 @@
+warning: ignoring `registry.global-min-publish-age` without `-Zmin-publish-age`
+   Compiling loopflow-definitions v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/261ec0-add-abandon-work/rust/loopflow-definitions)
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/261ec0-add-abandon-work/rust/loopflow-execution)
+   Compiling loopflow v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/261ec0-add-abandon-work/rust/loopflow)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `loopflow` (bin "lf") generated 1 warning
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 31.78s
+[0/1] Planning build
+Building for debugging...
+[0/5] Write sources
+[1/5] Write swift-version--58304C5D6DBC2206.txt
+[3/6] Emitting module LoopflowMac
+[4/7] Compiling LoopflowTests OffscreenSnapshotHarnessTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/261ec0-add-abandon-work/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:1168:30: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+1166 |                                alsoVisible: String? = nil,
+1167 |                                capture: (@MainActor (NSView) async throws -> NSBitmapImageRep)? = nil) async throws -> NSBitmapImageRep {
+1168 |         NSApplication.shared.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+     |                              `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+1169 |         // An unseen window runs SwiftUI's view tasks and exposes the actual disclosure buttons.
+1170 |         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/261ec0-add-abandon-work/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:1658:44: warning: '#require(_:_:)' is redundant because 'replies.first' never equals 'nil' (from macro 'require')
+1656 |             return nil
+1657 |         }
+1658 |         store.expandedReply = try #require(replies.first)
+     |                                            `- warning: '#require(_:_:)' is redundant because 'replies.first' never equals 'nil' (from macro 'require')
+1659 |     }
+1660 | 
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[5/7] Emitting module LoopflowTests
+/Users/jack/.lf/workspaces/loopflow-306e2db2/261ec0-add-abandon-work/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:1690:24: warning: no calls to throwing functions occur within 'try' expression
+1688 |                 return ["bucket_seconds": hours * 3600, "buckets": buckets, "totals": totals(visible.reduce(0, +))]
+1689 |             }
+1690 |             let last = try #require(hourly.lastIndex { $0 > 0 })
+     |                        `- warning: no calls to throwing functions occur within 'try' expression
+1691 |             let series = ["hours_24": scale(24, 1), "days_7": scale(28, 6), "days_30": scale(30, 24)]
+1692 |             return ["repository_id": id, "series": series, "last_activity_at": end - (hourly.count - last) * 3600]
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/261ec0-add-abandon-work/swift/LoopflowTests/TerminalFeedbackTests.swift:146:13: warning: no calls to throwing functions occur within 'try' expression
+144 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+145 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+146 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+147 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+148 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/261ec0-add-abandon-work/swift/LoopflowTests/TerminalFeedbackTests.swift:151:13: warning: no calls to throwing functions occur within 'try' expression
+149 |         }
+150 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+151 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+152 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+153 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/261ec0-add-abandon-work/swift/LoopflowTests/TerminalFeedbackTests.swift:239:13: warning: no calls to throwing functions occur within 'try' expression
+237 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+238 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+239 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+240 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+241 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/261ec0-add-abandon-work/swift/LoopflowTests/TerminalFeedbackTests.swift:244:13: warning: no calls to throwing functions occur within 'try' expression
+242 |         }
+243 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+244 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+245 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+246 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+[6/7] Compiling LoopflowTests WorkReviewTests.swift
+[6/8] Write Objects.LinkFileList
+[7/8] Linking LoopflowSwiftPackageTests
+Build complete! (13.27s)
+[0/1] Planning build
+Test Suite 'Selected tests' started at 2026-12-31 10:00:45.868.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-31 10:00:45.868.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-31 10:00:45.868.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-31 10:00:45.868.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite ChromaBudgetTests started.
+◇ Test repositoryHeaderStaysNeutralInEveryTheme() started.
+✔ Test repositoryHeaderStaysNeutralInEveryTheme() passed after 0.305 seconds.
+◇ Test workChromeKeepsColorInsideSemanticMarks(theme:scoped:) started.
+◇ Test case passing 2 arguments name → "Loopflow Dark", scoped → false to workChromeKeepsColorInsideSemanticMarks(theme:scoped:) started.
+◇ Test case passing 2 arguments name → "Loopflow Dark", scoped → true to workChromeKeepsColorInsideSemanticMarks(theme:scoped:) started.
+◇ Test case passing 2 arguments name → "Loopflow Light", scoped → false to workChromeKeepsColorInsideSemanticMarks(theme:scoped:) started.
+◇ Test case passing 2 arguments name → "Loopflow Light", scoped → true to workChromeKeepsColorInsideSemanticMarks(theme:scoped:) started.
+◇ Test case passing 2 arguments name → "Terracotta", scoped → false to workChromeKeepsColorInsideSemanticMarks(theme:scoped:) started.
+◇ Test case passing 2 arguments name → "Terracotta", scoped → true to workChromeKeepsColorInsideSemanticMarks(theme:scoped:) started.
+✔ Test workChromeKeepsColorInsideSemanticMarks(theme:scoped:) with 6 test cases passed after 4.013 seconds.
+✔ Suite ChromaBudgetTests passed after 4.319 seconds.
+◇ Suite "Design discipline" started.
+◇ Test "The design module owns visuals independently of app and renderer modules" started.
+✔ Test "The design module owns visuals independently of app and renderer modules" passed after 0.042 seconds.
+◇ Test "No view draws a leading-edge stripe" started.
+✔ Test "No view draws a leading-edge stripe" passed after 0.615 seconds.
+◇ Test "Shared and app views set every font from the ramp" started.
+✔ Test "Shared and app views set every font from the ramp" passed after 0.554 seconds.
+◇ Test "Failure callouts preserve guidance and diagnostics" started.
+✔ Test "Failure callouts preserve guidance and diagnostics" passed after 1.153 seconds.
+◇ Test "Plain UI strings omit Markdown backticks" started.
+✔ Test "Plain UI strings omit Markdown backticks" passed after 0.153 seconds.
+◇ Test "LoopflowMac draws every empty or failed pane as StateView" started.
+✔ Test "LoopflowMac draws every empty or failed pane as StateView" passed after 0.049 seconds.
+◇ Test "Font sizes, padding, spacing and radii use design tokens" started.
+✔ Test "Font sizes, padding, spacing and radii use design tokens" passed after 0.576 seconds.
+◇ Test "Shared and app views draw buttons from LoopflowButtonStyle" started.
+✔ Test "Shared and app views draw buttons from LoopflowButtonStyle" passed after 0.137 seconds.
+◇ Test "Desktop and Mobile Work views compose strictly from shared Design controls" started.
+✔ Test "Desktop and Mobile Work views compose strictly from shared Design controls" passed after 0.111 seconds.
+◇ Test "InputField owns SwiftUI text input with one external Mobile selection tint caller" started.
+✔ Test "InputField owns SwiftUI text input with one external Mobile selection tint caller" passed after 1.090 seconds.
+◇ Test "Work frame composition uses the scaffold and framed panes" started.
+✔ Test "Work frame composition uses the scaffold and framed panes" passed after 1.136 seconds.
+◇ Test "Serif is reserved for reading pages and repository titles" started.
+✔ Test "Serif is reserved for reading pages and repository titles" passed after 0.137 seconds.
+◇ Test "Ghostty routes terminal focus through GhosttyMetalView.requestFocus" started.
+✔ Test "Ghostty routes terminal focus through GhosttyMetalView.requestFocus" passed after 0.023 seconds.
+◇ Test "Phone views draw buttons, states and spacing from the shared design" started.
+✔ Test "Phone views draw buttons, states and spacing from the shared design" passed after 0.072 seconds.
+✔ Suite "Design discipline" passed after 5.855 seconds.
+◇ Suite DesignRatchetTests started.
+◇ Test countsMatchReviewedBaselines() started.
+✔ Test countsMatchReviewedBaselines() passed after 0.043 seconds.
+✔ Suite DesignRatchetTests passed after 0.043 seconds.
+◇ Suite WorkReviewTests started.
+◇ Test reviewRestoresLegacyPreferencesAndPreciseSelections() started.
+✔ Test reviewRestoresLegacyPreferencesAndPreciseSelections() passed after 0.001 seconds.
+◇ Test waveMergesByWorkWithoutReorderingAndKeepsPagesOnTheirMachine() started.
+✔ Test waveMergesByWorkWithoutReorderingAndKeepsPagesOnTheirMachine() passed after 0.029 seconds.
+◇ Test reviewKeepsEachMachinesPagesUntilItAnswersOrLeaves() started.
+✔ Test reviewKeepsEachMachinesPagesUntilItAnswersOrLeaves() passed after 0.001 seconds.
+◇ Test unnamedAwayPeerKeepsRetryWhenPhoneLinkWouldStayQuiet() started.
+✔ Test unnamedAwayPeerKeepsRetryWhenPhoneLinkWouldStayQuiet() passed after 0.001 seconds.
+◇ Test failedMachineLeavesSyncedLandingsVisibleAndDoesNotMeanEmpty() started.
+✔ Test failedMachineLeavesSyncedLandingsVisibleAndDoesNotMeanEmpty() passed after 0.027 seconds.
+◇ Test sessionCheckpointAddsAnUnwalkedPageWithoutAnnouncingWaiting() started.
+✔ Test sessionCheckpointAddsAnUnwalkedPageWithoutAnnouncingWaiting() passed after 0.272 seconds.
+◇ Test answeringClearsWaitingEvenWhenReviewReloadFails() started.
+✔ Test answeringClearsWaitingEvenWhenReviewReloadFails() passed after 0.208 seconds.
+◇ Test wideReviewReadsTheSelectedMachineAndWorkspaceWhenPathsCollide() started.
+✔ Test wideReviewReadsTheSelectedMachineAndWorkspaceWhenPathsCollide() passed after 0.167 seconds.
+◇ Test countsOnlyNotesForThisPage() started.
+✔ Test countsOnlyNotesForThisPage() passed after 0.001 seconds.
+◇ Test queuedNotesNameTheDestinationWhenKnown() started.
+✔ Test queuedNotesNameTheDestinationWhenKnown() passed after 0.001 seconds.
+◇ Test terminalInsertsOnlyIntoAReadyPrompt() started.
+[GhosttyManager] CoreVideo display link unavailable (-6661); using timer rendering
+✔ Test terminalInsertsOnlyIntoAReadyPrompt() passed after 1.149 seconds.
+◇ Test terminalCountsBothPageAndChangesNotes() started.
+✔ Test terminalCountsBothPageAndChangesNotes() passed after 0.016 seconds.
+◇ Test terminalLineFlattensTheEntireDraftAndLeavesRoomToType() started.
+✔ Test terminalLineFlattensTheEntireDraftAndLeavesRoomToType() passed after 0.001 seconds.
+◇ Test onlyAcceptedInsertionsConsumeNotesAndMarks() started.
+✔ Test onlyAcceptedInsertionsConsumeNotesAndMarks() passed after 0.001 seconds.
+◇ Test reviewTracksThePageQueueWithoutReloading(fromWave:unbound:) started.
+◇ Test case passing 2 arguments fromWave → false, unbound → false to reviewTracksThePageQueueWithoutReloading(fromWave:unbound:) started.
+◇ Test case passing 2 arguments fromWave → true, unbound → false to reviewTracksThePageQueueWithoutReloading(fromWave:unbound:) started.
+◇ Test case passing 2 arguments fromWave → true, unbound → true to reviewTracksThePageQueueWithoutReloading(fromWave:unbound:) started.
+✔ Test reviewTracksThePageQueueWithoutReloading(fromWave:unbound:) with 3 test cases passed after 0.784 seconds.
+◇ Test pageAnnouncesStatusAndMetadataOnce(waiting:machine:value:) started.
+◇ Test case passing 3 arguments waiting → true, machine → "", value → "Waiting" to pageAnnouncesStatusAndMetadataOnce(waiting:machine:value:) started.
+◇ Test case passing 3 arguments waiting → true, machine → "Studio Mac", value → "Waiting · Studio Mac" to pageAnnouncesStatusAndMetadataOnce(waiting:machine:value:) started.
+◇ Test case passing 3 arguments waiting → false, machine → "Studio Mac", value → "Studio Mac" to pageAnnouncesStatusAndMetadataOnce(waiting:machine:value:) started.
+◇ Test case passing 3 arguments waiting → false, machine → "", value → "" to pageAnnouncesStatusAndMetadataOnce(waiting:machine:value:) started.
+✔ Test pageAnnouncesStatusAndMetadataOnce(waiting:machine:value:) with 4 test cases passed after 0.030 seconds.
+◇ Test reviewPageNavigatesToAnchorsAndHandsOffWebLinks() started.
+✔ Test reviewPageNavigatesToAnchorsAndHandsOffWebLinks() passed after 0.243 seconds.
+◇ Test pageArrivesAtFragmentAndChangesItInPlace() started.
+✔ Test pageArrivesAtFragmentAndChangesItInPlace() passed after 0.298 seconds.
+◇ Test rewrittenPageRestoresTheLivePanel() started.
+✔ Test rewrittenPageRestoresTheLivePanel() passed after 1.501 seconds.
+◇ Test repositoryReviewKeepsSiblingPagesAndOpensFilesInTheOwningWork(remote:) started.
+◇ Test case passing 1 argument remote → true to repositoryReviewKeepsSiblingPagesAndOpensFilesInTheOwningWork(remote:) started.
+◇ Test case passing 1 argument remote → false to repositoryReviewKeepsSiblingPagesAndOpensFilesInTheOwningWork(remote:) started.
+✔ Test repositoryReviewKeepsSiblingPagesAndOpensFilesInTheOwningWork(remote:) with 2 test cases passed after 1.733 seconds.
+◇ Test narrowReviewOpensLandedWorkAndReturnsToTheWaveList() started.
+✔ Test narrowReviewOpensLandedWorkAndReturnsToTheWaveList() passed after 0.181 seconds.
+◇ Test confirmedMergesRespectTimeIdTiesAndTheLoadedTail() started.
+✔ Test confirmedMergesRespectTimeIdTiesAndTheLoadedTail() passed after 0.001 seconds.
+◇ Test aCompletedCursorCanReturnAsTheLastLandingOnAnEarlierPage() started.
+✔ Test aCompletedCursorCanReturnAsTheLastLandingOnAnEarlierPage() passed after 0.001 seconds.
+◇ Test inlineCompletionAsksBeforeSettlingOpenChildren(merged:) started.
+◇ Test case passing 1 argument merged → false to inlineCompletionAsksBeforeSettlingOpenChildren(merged:) started.
+◇ Test case passing 1 argument merged → true to inlineCompletionAsksBeforeSettlingOpenChildren(merged:) started.
+✔ Test inlineCompletionAsksBeforeSettlingOpenChildren(merged:) with 2 test cases passed after 0.594 seconds.
+◇ Test sidebarAbandonAsksEvenWithoutChildren(batch:cancel:) started.
+◇ Test case passing 2 arguments batch → false, cancel → false to sidebarAbandonAsksEvenWithoutChildren(batch:cancel:) started.
+◇ Test case passing 2 arguments batch → false, cancel → true to sidebarAbandonAsksEvenWithoutChildren(batch:cancel:) started.
+◇ Test case passing 2 arguments batch → true, cancel → false to sidebarAbandonAsksEvenWithoutChildren(batch:cancel:) started.
+◇ Test case passing 2 arguments batch → true, cancel → true to sidebarAbandonAsksEvenWithoutChildren(batch:cancel:) started.
+✔ Test sidebarAbandonAsksEvenWithoutChildren(batch:cancel:) with 4 test cases passed after 0.689 seconds.
+◇ Test abandonBatchNamesLeavesAndParentsAndOffersChildChoices(merged:) started.
+◇ Test case passing 1 argument merged → false to abandonBatchNamesLeavesAndParentsAndOffersChildChoices(merged:) started.
+◇ Test case passing 1 argument merged → true to abandonBatchNamesLeavesAndParentsAndOffersChildChoices(merged:) started.
+✔ Test abandonBatchNamesLeavesAndParentsAndOffersChildChoices(merged:) with 2 test cases passed after 0.186 seconds.
+◇ Test inlineCompletionKeepsSelectionAndUndoRestoresTheOpenGroup() started.
+✔ Test inlineCompletionKeepsSelectionAndUndoRestoresTheOpenGroup() passed after 0.495 seconds.
+◇ Test reopenedWorkReturnsToOpenMergedAcrossReloadsAndOutsideReopens() started.
+✔ Test reopenedWorkReturnsToOpenMergedAcrossReloadsAndOutsideReopens() passed after 0.645 seconds.
+◇ Test confirmedChangesStandUntilTheWorkListCatchesUp() started.
+✔ Test confirmedChangesStandUntilTheWorkListCatchesUp() passed after 0.661 seconds.
+◇ Test completingTheCursorKeepsDetailAndDoesNotSkipNewerLandings() started.
+✔ Test completingTheCursorKeepsDetailAndDoesNotSkipNewerLandings() passed after 0.315 seconds.
+◇ Test openOnlyPageStillOffersEarlierAndDisablesCompletionOffline() started.
+✔ Test openOnlyPageStillOffersEarlierAndDisablesCompletionOffline() passed after 0.192 seconds.
+◇ Test followUpKeepsTheNoteAndFallsBackToTheRepositoryWithoutStartingARun() started.
+✔ Test followUpKeepsTheNoteAndFallsBackToTheRepositoryWithoutStartingARun() passed after 0.001 seconds.
+◇ Test landedLinksKeepTheHeaderSeparateFromTheSummary(pr:valid:) started.
+◇ Test case passing 2 arguments pr → "https://github.com/team/repo/pull/42", valid → true to landedLinksKeepTheHeaderSeparateFromTheSummary(pr:valid:) started.
+◇ Test case passing 2 arguments pr → "https://user@github.com/team/repo/pull/42", valid → false to landedLinksKeepTheHeaderSeparateFromTheSummary(pr:valid:) started.
+◇ Test case passing 2 arguments pr → "mailto:team@example.com", valid → false to landedLinksKeepTheHeaderSeparateFromTheSummary(pr:valid:) started.
+◇ Test case passing 2 arguments pr → "file:///tmp/test", valid → false to landedLinksKeepTheHeaderSeparateFromTheSummary(pr:valid:) started.
+✔ Test landedLinksKeepTheHeaderSeparateFromTheSummary(pr:valid:) with 4 test cases passed after 0.100 seconds.
+◇ Test olderLandingReadsRemoteProofAndCreatesOnlyAfterConfirmation() started.
+✔ Test olderLandingReadsRemoteProofAndCreatesOnlyAfterConfirmation() passed after 0.513 seconds.
+◇ Test retainedPageReturnsToLandingAndRetrySuppliesRevertCommit() started.
+✔ Test retainedPageReturnsToLandingAndRetrySuppliesRevertCommit() passed after 0.793 seconds.
+✔ Suite WorkReviewTests passed after 11.845 seconds.
+✔ Test run with 52 tests in 4 suites passed after 22.063 seconds.

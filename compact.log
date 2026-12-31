@@ -1,0 +1,38 @@
+[0/1] Planning build
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite "Offscreen UI snapshots" started.
+◇ Test captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "end-work-complete", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $113db679c).Scene.endWorkComplete, viewports: [(name: "sheet", width: 480, height: 200)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "end-work-complete-finish", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $113db679c).Scene.endWorkCompleteFinish, viewports: [(name: "sheet", width: 480, height: 200)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "end-work-complete-batch", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $113db679c).Scene.endWorkCompleteBatch, viewports: [(name: "sheet", width: 480, height: 320)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "end-work-abandon", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $113db679c).Scene.endWorkAbandon, viewports: [(name: "sheet", width: 480, height: 180)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "end-work-abandon-children", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $113db679c).Scene.endWorkAbandonChildren, viewports: [(name: "sheet", width: 480, height: 240)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "end-work-abandon-batch", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $113db679c).Scene.endWorkAbandonBatch, viewports: [(name: "sheet", width: 480, height: 360)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "sidebar-triage", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $113db679c).Scene.sidebarTriage, viewports: [(name: "window", width: 840, height: 560)]) to captureRequestedSnapshots(surface:) started.
+✔ Test captureRequestedSnapshots(surface:) with 7 test cases passed after 1.202 seconds.
+✔ Suite "Offscreen UI snapshots" passed after 1.202 seconds.
+✔ Test run with 1 test in 1 suite passed after 1.202 seconds.
+/Users/jack/.lf/workspaces/loopflow-306e2db2/261ec0-add-abandon-work/.lf/scratch/screenshots/desktop-end-work-abandon-batch-sheet-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/261ec0-add-abandon-work/.lf/scratch/screenshots/desktop-end-work-abandon-batch-sheet-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/261ec0-add-abandon-work/.lf/scratch/screenshots/desktop-end-work-abandon-batch-sheet-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/261ec0-add-abandon-work/.lf/scratch/screenshots/desktop-end-work-abandon-children-sheet-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/261ec0-add-abandon-work/.lf/scratch/screenshots/desktop-end-work-abandon-children-sheet-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/261ec0-add-abandon-work/.lf/scratch/screenshots/desktop-end-work-abandon-children-sheet-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/261ec0-add-abandon-work/.lf/scratch/screenshots/desktop-end-work-abandon-sheet-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/261ec0-add-abandon-work/.lf/scratch/screenshots/desktop-end-work-abandon-sheet-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/261ec0-add-abandon-work/.lf/scratch/screenshots/desktop-end-work-abandon-sheet-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/261ec0-add-abandon-work/.lf/scratch/screenshots/desktop-end-work-complete-batch-sheet-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/261ec0-add-abandon-work/.lf/scratch/screenshots/desktop-end-work-complete-batch-sheet-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/261ec0-add-abandon-work/.lf/scratch/screenshots/desktop-end-work-complete-batch-sheet-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/261ec0-add-abandon-work/.lf/scratch/screenshots/desktop-end-work-complete-finish-sheet-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/261ec0-add-abandon-work/.lf/scratch/screenshots/desktop-end-work-complete-finish-sheet-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/261ec0-add-abandon-work/.lf/scratch/screenshots/desktop-end-work-complete-finish-sheet-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/261ec0-add-abandon-work/.lf/scratch/screenshots/desktop-end-work-complete-sheet-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/261ec0-add-abandon-work/.lf/scratch/screenshots/desktop-end-work-complete-sheet-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/261ec0-add-abandon-work/.lf/scratch/screenshots/desktop-end-work-complete-sheet-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/261ec0-add-abandon-work/.lf/scratch/screenshots/desktop-sidebar-triage-window-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/261ec0-add-abandon-work/.lf/scratch/screenshots/desktop-sidebar-triage-window-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/261ec0-add-abandon-work/.lf/scratch/screenshots/desktop-sidebar-triage-window-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/261ec0-add-abandon-work/.lf/scratch/screenshots/manifest.json

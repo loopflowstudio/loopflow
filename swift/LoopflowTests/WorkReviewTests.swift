@@ -21,8 +21,6 @@ struct WorkReviewTests {
         #expect(try decoder.decode(Target.self, from: legacy) == .page(machineId: "mini", workspace: nil, path: "b.html"))
         let previous = Data(#"{"changes":{"machineId":"mini","turn":{"before":"a","after":"b"}}}"#.utf8)
         #expect(try decoder.decode(Target.self, from: previous) == .changes(turn: .init(before: "a", after: "b")))
-        let flat = Data(#"{"changes":{"machineId":"mini","workspace":"ws_review"}}"#.utf8)
-        #expect(try decoder.decode(Target.self, from: flat) == .changes(checkout: .init(workspace: files, machine: "mini")))
         let targets: [Target] = [
             .page(machineId: "mini", workspace: files, path: "a.html", fragment: "node:work"),
             .retainedPage(machineId: "mini", work: WorkId("merged"), path: ".lf/scratch/qa.html"),

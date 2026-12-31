@@ -104,13 +104,8 @@ public struct ViewAddress: Codable, Hashable, Sendable {
             case .landed: self = .landed(work: try payload.decode(WorkId.self, forKey: .work))
             case .workflow: self = .workflow(machineId: try payload.decodeIfPresent(String.self, forKey: .machineId))
             case .changes:
-                let checkout: WorkspaceAddress?
-                if let id = try payload.decodeIfPresent(WorkspaceId.self, forKey: .workspace) {
-                    checkout = try WorkspaceAddress(workspace: id, machine: payload.decode(String.self, forKey: .machineId))
-                } else {
-                    checkout = try payload.decodeIfPresent(WorkspaceAddress.self, forKey: .checkout)
-                }
-                self = try .changes(checkout: checkout, turn: payload.decodeIfPresent(Turn.self, forKey: .turn))
+                self = try .changes(checkout: payload.decodeIfPresent(WorkspaceAddress.self, forKey: .checkout),
+                                    turn: payload.decodeIfPresent(Turn.self, forKey: .turn))
             case .page:
                 self = try .page(machineId: payload.decode(String.self, forKey: .machineId),
                                  workspace: payload.decodeIfPresent(WorkspaceId.self, forKey: .workspace),

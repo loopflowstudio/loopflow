@@ -550,31 +550,38 @@ lf work reopen LOO-15                  # reopen a done or abandoned Task
 ```
 
 At `end`, a named primary Flow requests Work completion if it includes
-`land` or ends at a checkpoint. Completion waits for any PR to merge.
-Other Flows, including `pursue` and `redesign`, leave the Work open.
-`lf work complete` checks a published PR with GitHub if the merge hasn’t
-been recorded yet. If GitHub is unreachable, the Task stays open. See
+`land` or ends at a checkpoint. Completion waits for any published PR to
+merge; a Task that never published a PR completes directly and keeps its
+checkout so local commits and edits survive. Other Flows, including
+`pursue` and `redesign`, leave the Work open. `lf work complete` checks a
+published PR with GitHub if the merge hasn’t been recorded yet. If GitHub
+is unreachable, the Task stays open. See
 [Pull requests](ops.md#pull-requests) for publishing, submitting, and CI repair.
 
 A Task with open children stays open after its PR merges. It reads
 `Merged · 3 children open`, nothing asks you to complete it, and auto
 leaves it open, so its conversation is still there to conduct them. A Task
-with no PR whose Flow reached `end` stands the same way and reads
+with no published PR whose Flow reached `end` stands the same way and reads
 `Finished · 1 child open`; once nothing under it is open it reads
-`Finished; complete the Task`.
+`Finished; complete the Task`. When a Task is held at `end`, its status
+names any blocking PR instead of suggesting `lf work complete`.
 
-If the parent’s PR blocks completion—unpublished, not yet opened, open, or
-closed without merging—`lf work complete` reports that state before asking
-about open children. It leaves the children in place and queues no completion.
+A PR blocks completion from the moment publication is requested until it
+merges—not yet opened, open, or closed without merging. An unpublished Task
+blocks completion only while another open Task is stacked on its branch;
+detach (`lf sync main`), restack, or end the stacked Task first, or publish
+and merge the parent’s PR. When completion is blocked, `lf work complete`
+reports the blocker before asking about open children, leaves the children
+in place, and queues no completion.
 
 ```text
 $ lf work complete LOO-12
 Error: PR #1979 has not merged; merge it or abandon the Task
 ```
 
-Once the parent’s PR has merged, or if it has no PR, bare `lf work complete`
-lists the open descendant tree and both choices, then exits. The parent
-and its children stay open.
+Once the parent’s PR has merged, or if it never published a PR (and nothing
+is stacked on it), bare `lf work complete` lists the open descendant tree
+and both choices, then exits. The parent and its children stay open.
 
 ```text
 $ lf work complete LOO-12

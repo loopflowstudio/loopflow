@@ -644,30 +644,17 @@ leaves its `creation_id` available for reuse. Replaying a completed
 
 ### Previewing and settling open children
 
-Send the selection and `ending` (`"complete"` or `"abandon"`) to
-[`work.completion`](../rust/loopflow-execution/tests/fixtures/dto/server/work_completion.json),
-then pass the returned `descendants` back as `seen` on `work.complete` or
-`work.abandon`:
-
-```json
-{"type":"request","id":"wc-1","idempotency_key":null,"operation":{"kind":"work.completion","work_ids":["task_00000000000040008000000000000012"],"ending":"abandon"}}
-```
-
-```json
-{"type":"request","id":"wa-1","idempotency_key":"019a0000-0000-7000-8000-000000000004","operation":{"kind":"work.abandon","work_id":"task_00000000000040008000000000000012","children":{"policy":"rehome","seen":["task_00000000000040008000000000000014","task_00000000000040008000000000000017"]}}}
-```
-
+Send `work_ids` and `ending` (`"complete"` or `"abandon"`) to
+[`work.completion`](../rust/loopflow-execution/tests/fixtures/dto/server/work_completion.json).
 The Machine reads one SQLite snapshot without contacting GitHub. It keeps
 the first occurrence of each ID in request order and skips unknown IDs,
 ended Work, repositories and the personal root.
 
-For `ending: "complete"`, the
-[preview](../rust/loopflow-execution/tests/fixtures/dto/server/work_completion_answer.json)
-omits parents whose active PR is recorded as unmerged. For `ending: "abandon"`,
-it keeps them so a parent with an open PR can still preview and settle its
-children. Each remaining parent with open children outside the selection
-appears in `parents` with its `work`, those direct `children` and the nearest
-open ancestor outside the selection as `destination` (`null` for top level).
+The [preview](../rust/loopflow-execution/tests/fixtures/dto/server/work_completion_answer.json)
+skips parents with a recorded unmerged PR only for `"complete"`. Each parent
+with open children outside the selection appears in `parents` with its
+`work`, those direct `children` and the nearest open ancestor outside the
+selection as `destination` (`null` for top level).
 
 - `descendants` lists open descendants of those parents, stopping at selected Work.
 - `all_merged` is true when the list is nonempty and every listed Work has a
@@ -679,29 +666,27 @@ without open children.
 
 Send one [`work.complete`](../rust/loopflow-execution/tests/fixtures/dto/server/work_complete_children.json)
 or [`work.abandon`](../rust/loopflow-execution/tests/fixtures/dto/server/work_abandon_children.json)
-per Work (children first when completing a batch). Send `children: null` for
-no choice. Otherwise send `{ policy, seen }` with the same `descendants` array
-as `seen` on every write. The `rehome` policy moves direct children with their
-subtrees. The `abandon` policy completes merged descendants and abandons the
-rest (recording `"parent Task completed"` under `work.complete` and
-`"parent Task abandoned"` under `work.abandon`). The CLI sends `seen: null` to
-accept whatever is open. A leaf ignores the choice (and for `work.complete`,
-can still queue completion while waiting for a merge).
+per Work, children first. Send `children: null` for no choice. Otherwise
+send `{ policy, seen }` with the preview’s full `descendants` array as `seen`
+on every write. The CLI uses `seen: null` to accept whatever is open.
 
+- `rehome` moves direct children with their subtrees. Only direct children
+  must appear in `seen`.
+- `abandon` completes merged descendants and abandons the rest. Every open
+  descendant must appear in `seen`. If any Work to be abandoned below the
+  parent has live work, the Machine returns `conflict` (`data: null`).
+
+A leaf ignores the choice and can queue completion while waiting for a merge.
 Before checking `children`, `work.complete` refreshes a published unmerged
 PR from GitHub and records the result. If the active PR still blocks
 completion or GitHub is unreachable, a parent with open children returns
 `conflict` (`data: null`). The children stay open and no completion is queued.
-If a descendant that would be abandoned under either write has live work, the
-Machine returns `conflict` (`data: null`) without writing.
 
-Both `work.complete` and `work.abandon` recheck `children` (and `work.complete`
-rechecks the PR) inside the write transaction, settling the parent and its
-children atomically. A missing choice or an affected ID omitted from `seen`
-returns
+The Machine checks the choice inside the transaction that settles the
+parent and its children. Completion also rechecks the PR. A missing choice
+for open children or an affected ID omitted from `seen` returns
 [`conflict` with `data.reason = "open_children"`](../rust/loopflow-execution/tests/fixtures/dto/server/error_open_children.json)
-without writing. Only direct children need to be covered for `rehome`. For
-`abandon`, every open descendant must be covered.
+without settling any of them.
 
 Repeat `work.completion` with the same `ending` only for Works that returned
 `open_children`. For `work.complete`, the updated list can include a parent

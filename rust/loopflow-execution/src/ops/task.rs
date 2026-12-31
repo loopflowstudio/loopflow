@@ -62,6 +62,9 @@ use loopflow_model::contract::{RunAdmitRequest, WorkEnding};
 use loopflow_model::durable::WorkStatus;
 use loopflow_model::id::WorkId;
 use loopflow_storage::child::ChildRef;
+use loopflow_storage::sqlite::children::{
+    ChildChoice, ChildCompletion, ChildPolicy, OpenDescendant,
+};
 use loopflow_storage::sqlite::tracker_actions::ActionOwner;
 use loopflow_storage::sqlite::SqliteStore;
 use loopflow_storage::work::task::{
@@ -2397,7 +2400,7 @@ pub struct TaskCompletion {
     pub task: Task,
     /// The address it had while open; ending frees its name.
     pub label: String,
-    pub children: Vec<loopflow_storage::sqlite::children::ChildCompletion>,
+    pub children: Vec<ChildCompletion>,
     /// Where rehomed children moved; `None` when they became top-level.
     pub rehomed_to: Option<Task>,
 }
@@ -2408,7 +2411,7 @@ pub fn task_complete(
     repo: &Path,
     issue: &str,
     note: Option<&str>,
-    children: Option<&loopflow_storage::sqlite::children::ChildChoice>,
+    children: Option<&ChildChoice>,
 ) -> OpsResult<TaskCompletion> {
     block_on_task(async {
         let (store, mut task) = resolve_saved_task(repo, None, issue).await?;
@@ -2492,23 +2495,25 @@ fn check_child_choice(
     store: &SharedStore,
     task: &Task,
     ending: WorkEnding,
-    children: Option<&loopflow_storage::sqlite::children::ChildChoice>,
+    children: Option<&ChildChoice>,
 ) -> OpsResult<()> {
-    use loopflow_storage::sqlite::children::ChildPolicy;
-
-    let open = store
+    // Moving children needs only the check in the write transaction.
+    if children.is_some_and(|choice| choice.policy == ChildPolicy::Rehome) {
+        return Ok(());
+    }
+    if !store
         .sqlite
         .check_completion_children(&task.id, children)
-        .map_err(completion_error)?;
-    if open && children.is_none() {
-        return Err(open_children_error(open_children_refusal(
-            store, task, ending,
-        )?));
+        .map_err(completion_error)?
+    {
+        return Ok(());
     }
-    if open && children.is_some_and(|choice| choice.policy == ChildPolicy::Abandon) {
-        if let Some(refusal) = live_abandon_refusal(store, task)? {
-            return Err(refused(refusal));
-        }
+    if children.is_none() {
+        let message = open_children_refusal(store, task, ending)?;
+        return Err(open_children_error(message));
+    }
+    if let Some(refusal) = live_abandon_refusal(store, task)? {
+        return Err(refused(refusal));
     }
     Ok(())
 }
@@ -2549,8 +2554,6 @@ fn open_children_refusal(
     task: &Task,
     ending: WorkEnding,
 ) -> OpsResult<String> {
-    use loopflow_storage::sqlite::children::OpenDescendant;
-
     /// One row per descendant: indented identifier, title, standing.
     fn rows(
         store: &SqliteStore,
@@ -2644,8 +2647,6 @@ fn open_children_refusal(
 /// Why `--children abandon` refuses: any descendant it would abandon with live
 /// work. A conversation idle in its held terminal is not live; abandoning closes it.
 fn live_abandon_refusal(store: &SharedStore, task: &Task) -> OpsResult<Option<String>> {
-    use loopflow_storage::sqlite::children::OpenDescendant;
-
     fn walk(
         store: &SharedStore,
         descendants: &[OpenDescendant],
@@ -2716,10 +2717,7 @@ fn live_abandon_refusal(store: &SharedStore, task: &Task) -> OpsResult<Option<St
 
 /// Follow-ups for children a completion settled. Each child is already
 /// settled; a failed follow-up is reported and retried by later passes.
-async fn settle_children(
-    store: &SharedStore,
-    children: &[loopflow_storage::sqlite::children::ChildCompletion],
-) {
+async fn settle_children(store: &SharedStore, children: &[ChildCompletion]) {
     use loopflow_storage::sqlite::children::ChildOutcome;
 
     let mut settled = children.iter().collect::<Vec<_>>();

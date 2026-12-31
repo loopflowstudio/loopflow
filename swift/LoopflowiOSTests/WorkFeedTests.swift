@@ -1444,14 +1444,17 @@ final class WorkFeedTests: XCTestCase {
         XCTAssertEqual(identifiers(feed), ["LOO-1", "LOO-2", "LOO-3"])
     }
 
-    func testASwipedParentStaysUntilAskedWhatHappensToItsChildren() async throws {
-        let machineID = "HOME_\(UUID().uuidString.lowercased())"
-        let server = try HeldServer(machineID: machineID, openChildren: [1: 3])
+    private func endingFixture(openChildren: Int) async throws -> (HeldServer, WorkFeed, MobileWorkRow) {
+        let server = try HeldServer(machineID: "home_\(UUID().uuidString.lowercased())", openChildren: [1: openChildren])
         let feed = WorkFeed(client: server.client())
-        defer { try? feed.forget() }
+        addTeardownBlock { @MainActor in try feed.forget() }
         await feed.start()
-        try await Self.until { identifiers(feed) == ["LOO-1", "LOO-2", "LOO-3"] }
-        let parent = feed.shown(in: WorkId(HeldServer.repository)).rows[1]
+        try await Self.until { feed.loaded }
+        return (server, feed, try XCTUnwrap(feed.row(WorkId(HeldServer.task(2)))))
+    }
+
+    func testASwipedParentStaysUntilAskedWhatHappensToItsChildren() async throws {
+        let (server, feed, parent) = try await endingFixture(openChildren: 3)
         try await server.preview(["Release notes", "Update clients"], grandchild: true, destination: "Release")
         feed.end(parent, .complete)
         try await Self.until { feed.asking != nil }
@@ -1491,13 +1494,8 @@ final class WorkFeedTests: XCTestCase {
     }
 
     func testAbandonMenuAsksAgainForANewChildBeforeSettlingTheTree() async throws {
-        let server = try HeldServer(machineID: "home_\(UUID().uuidString.lowercased())", openChildren: [1: 1])
+        let (server, feed, parent) = try await endingFixture(openChildren: 1)
         try await server.preview(["Release notes"])
-        let feed = WorkFeed(client: server.client())
-        defer { try? feed.forget() }
-        await feed.start()
-        try await Self.until { feed.loaded }
-        let parent = try XCTUnwrap(feed.row(WorkId(HeldServer.task(2))))
         let deck = MobileDeckView(feed: feed, machineMenu: .fixture)
         deck.deck.select(MobileWork(parent))
         try deck.inspect().find(WorkPanelsView.self).find(button: "Abandon Work…").tap()
@@ -1536,13 +1534,9 @@ final class WorkFeedTests: XCTestCase {
 
     func testRefusedLeafAsksAboutChildrenWithoutAPrematureNotice() async throws {
         for ending in [WorkEnding.complete, .abandon] {
-            let server = try HeldServer(machineID: "home_\(UUID().uuidString.lowercased())")
-            let feed = WorkFeed(client: server.client())
-            defer { try? feed.forget() }
-            await feed.start()
-            try await Self.until { feed.loaded }
-            let row = try XCTUnwrap(feed.row(WorkId(HeldServer.task(2))))
-            feed.end(row, ending)
+            let (server, feed, row) = try await endingFixture(openChildren: 0)
+            var shown = false
+            feed.end(row, ending) { shown = true }
             if ending == .abandon {
                 let question = try XCTUnwrap(feed.asking)
                 XCTAssertEqual(question.title, "Abandon LOO-2?")
@@ -1564,6 +1558,8 @@ final class WorkFeedTests: XCTestCase {
             XCTAssertEqual(reads.map { $0["ending"] }, [.string(ending.rawValue)])
             XCTAssertEqual(feed.asking?.ending, ending)
             XCTAssertEqual(feed.asking?.children?.allMerged, true)
+            feed.asking?.show?.perform()
+            XCTAssertTrue(shown)
             XCTAssertEqual(feed.notices.posted, posted)
             XCTAssertNil(feed.notices.current)
             XCTAssertEqual(feed.row(row.id)?.ended, false)
@@ -1571,13 +1567,8 @@ final class WorkFeedTests: XCTestCase {
     }
 
     func testEmptyPreviewConfirmsAbandonButNeverRetriesARefusedWrite() async throws {
-        let server = try HeldServer(machineID: "home_\(UUID().uuidString.lowercased())", openChildren: [1: 1])
+        let (server, feed, row) = try await endingFixture(openChildren: 1)
         try await server.preview([])
-        let feed = WorkFeed(client: server.client())
-        defer { try? feed.forget() }
-        await feed.start()
-        try await Self.until { feed.loaded }
-        let row = try XCTUnwrap(feed.row(WorkId(HeldServer.task(2))))
         feed.end(row, .abandon)
         try await Self.until { feed.asking != nil }
         XCTAssertNil(feed.asking?.children)
@@ -1598,12 +1589,7 @@ final class WorkFeedTests: XCTestCase {
     }
 
     func testFailedPreviewLeavesTheParentInPlace() async throws {
-        let server = try HeldServer(machineID: "home_\(UUID().uuidString.lowercased())", openChildren: [1: 1])
-        let feed = WorkFeed(client: server.client())
-        defer { try? feed.forget() }
-        await feed.start()
-        try await Self.until { feed.loaded }
-        let row = try XCTUnwrap(feed.row(WorkId(HeldServer.task(2))))
+        let (server, feed, row) = try await endingFixture(openChildren: 1)
         feed.end(row, .abandon)
         try await Self.until { feed.notices.current != nil }
         XCTAssertTrue(try XCTUnwrap(feed.notices.current).text.hasPrefix("Couldn’t check open children"))

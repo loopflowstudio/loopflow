@@ -5151,12 +5151,28 @@ echo "{\"number\":$n,\"html_url\":\"https://github.com/loopflowstudio/loopflow/p
         .contains("rate limit"));
 }
 
-#[test]
-fn work_completion_refuses_a_child_filed_after_the_preview() {
-    use loopflow::lf::commands::{read::Read, write::Write};
+fn assert_open_children(write: loopflow::lf::commands::write::Write) -> String {
     use loopflow::server::wire::Operation;
     use loopflow_execution::engine::{Error, ErrorCode};
     use loopflow_execution::machine::client::Connection;
+
+    let error = Connection::open()
+        .unwrap()
+        .request(Operation::Write(write))
+        .unwrap_err()
+        .downcast::<Error>()
+        .unwrap();
+    assert_eq!(error.code, ErrorCode::Conflict);
+    assert_eq!(
+        error.data,
+        Some(serde_json::json!({"reason": "open_children"}))
+    );
+    error.to_string()
+}
+
+#[test]
+fn work_completion_refuses_a_child_filed_after_the_preview() {
+    use loopflow::lf::commands::{read::Read, write::Write};
     use loopflow_model::contract::CompletionPreview;
     use loopflow_model::id::WorkId;
     use loopflow_storage::sqlite::children::{ChildChoice, ChildPolicy};
@@ -5190,30 +5206,16 @@ fn work_completion_refuses_a_child_filed_after_the_preview() {
     let before = preview();
     assert_eq!(before.descendants, std::slice::from_ref(&first));
     let second = file("Announcement", Some(&parent));
-    let complete = |children| {
-        Operation::Write(Write::WorkComplete {
-            work_id: parent.clone(),
-            children,
-        })
+    let complete = |children| Write::WorkComplete {
+        work_id: parent.clone(),
+        children,
     };
-    for children in [
-        None,
-        Some(ChildChoice {
-            policy: ChildPolicy::Abandon,
-            seen: Some(before.descendants),
-        }),
-    ] {
-        let error = Connection::open()
-            .unwrap()
-            .request(complete(children))
-            .unwrap_err()
-            .downcast::<Error>()
-            .unwrap();
-        assert_eq!(error.code, ErrorCode::Conflict);
-        assert_eq!(
-            error.data,
-            Some(serde_json::json!({"reason": "open_children"}))
-        );
+    assert_open_children(complete(None));
+    for policy in [ChildPolicy::Rehome, ChildPolicy::Abandon] {
+        assert_open_children(complete(Some(ChildChoice {
+            policy,
+            seen: Some(before.descendants.clone()),
+        })));
     }
     let refreshed = preview();
     assert_eq!(refreshed.descendants, [first, second]);
@@ -5221,19 +5223,13 @@ fn work_completion_refuses_a_child_filed_after_the_preview() {
         policy: ChildPolicy::Rehome,
         seen: Some(refreshed.descendants),
     };
-    let completed = Connection::open()
-        .unwrap()
-        .request(complete(Some(answer)))
-        .unwrap();
-    assert_eq!(completed.result["children"].as_array().unwrap().len(), 2);
+    let completed = server_write(complete(Some(answer)));
+    assert_eq!(completed["children"].as_array().unwrap().len(), 2);
 }
 
 #[test]
 fn work_completion_previews_abandon_despite_an_open_pr_and_rechecks_the_answer() {
     use loopflow::lf::commands::{read::Read, write::Write};
-    use loopflow::server::wire::Operation;
-    use loopflow_execution::engine::{Error, ErrorCode};
-    use loopflow_execution::machine::client::Connection;
     use loopflow_model::contract::{CompletionPreview, WorkEnding};
     use loopflow_storage::execution::TaskState;
     use loopflow_storage::sqlite::children::{ChildChoice, ChildPolicy};
@@ -5271,39 +5267,22 @@ fn work_completion_previews_abandon_despite_an_open_pr_and_rechecks_the_answer()
         work_id: parent.id.clone(),
         children,
     };
-    for choice in [
-        None,
-        Some(ChildChoice {
-            policy: ChildPolicy::Abandon,
-            seen: Some(before.descendants),
-        }),
-    ] {
-        let missing_choice = choice.is_none();
-        let error = Connection::open()
-            .unwrap()
-            .request(Operation::Write(abandon(choice)))
-            .unwrap_err()
-            .downcast::<Error>()
-            .unwrap();
-        if missing_choice {
-            let label = store.work_label(&parent.id).unwrap();
-            let refusal = error.to_string();
-            for policy in ["rehome", "abandon"] {
-                assert!(
-                    refusal.contains(&format!("lf work abandon {label} --children {policy}")),
-                    "{refusal}"
-                );
-            }
-        }
-        assert_eq!(error.code, ErrorCode::Conflict);
-        assert_eq!(
-            error.data,
-            Some(serde_json::json!({"reason": "open_children"}))
+    let refusal = assert_open_children(abandon(None));
+    let label = store.work_label(&parent.id).unwrap();
+    for policy in ["rehome", "abandon"] {
+        assert!(
+            refusal.contains(&format!("lf work abandon {label} --children {policy}")),
+            "{refusal}"
         );
-        for id in [&parent.id, &first, &second] {
-            assert!(!store.task_state(id).unwrap().is_terminal());
-        }
     }
+    assert_open_children(abandon(Some(ChildChoice {
+        policy: ChildPolicy::Abandon,
+        seen: Some(before.descendants),
+    })));
+    for id in [&parent.id, &first, &second] {
+        assert!(!store.task_state(id).unwrap().is_terminal());
+    }
+
     let refreshed = preview(WorkEnding::Abandon);
     assert_eq!(refreshed.descendants, [first.clone(), second.clone()]);
     server_write(abandon(Some(ChildChoice {

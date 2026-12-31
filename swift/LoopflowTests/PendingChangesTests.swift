@@ -73,7 +73,8 @@ struct PendingChangesTests {
 
     @Test(.timeLimit(.minutes(1)), arguments: [false, true])
     func completeThenUndo(commitBeforeDrop: Bool) async throws {
-        let complete = ServedWrite.workComplete(work: work, children: .init(policy: .rehome, seen: nil))
+        let choice = TaskChildChoice(policy: .rehome, seen: [WorkId("task_22222222222222222222222222222222")])
+        let complete = ServedWrite.workComplete(work: work, children: choice)
         let reopen = ServedWrite.workReopen(work: work)
         var row = MobileWorkRow(id: work, identifier: "LOO-2", title: "Review")
         var saved: [String: Revisions] = [:]
@@ -92,7 +93,7 @@ struct PendingChangesTests {
             return saved[key]
         }
         changes.read("tasks", reading(4))
-        let submit = self.complete(changes, children: .init(policy: .rehome, seen: nil))
+        let submit = self.complete(changes, children: choice)
         await machine.nextSend()
         #expect(changes.apply(to: [row], readAt: at(4))[0].ended)
         let reopenTask = undo(changes)

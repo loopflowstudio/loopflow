@@ -191,20 +191,12 @@ public enum TaskChildPolicy: String, Encodable, Equatable, Sendable {
 
 public struct TaskChildChoice: Encodable, Equatable, Sendable {
     public let policy: TaskChildPolicy
-    /// Nil applies the policy to whatever is open at write time.
-    public let seen: [WorkId]?
+    /// Desktop and Mobile always echo the descendants from the preview.
+    public let seen: [WorkId]
 
-    public init(policy: TaskChildPolicy, seen: [WorkId]?) {
+    public init(policy: TaskChildPolicy, seen: [WorkId]) {
         self.policy = policy
         self.seen = seen
-    }
-
-    private enum CodingKeys: CodingKey { case policy, seen }
-
-    public func encode(to encoder: Encoder) throws {
-        var fields = encoder.container(keyedBy: CodingKeys.self)
-        try fields.encode(policy, forKey: .policy)
-        try fields.encode(seen, forKey: .seen)
     }
 }
 

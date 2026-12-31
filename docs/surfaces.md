@@ -1308,27 +1308,22 @@ children moved or ended. **⌘Z** reopens the other Tasks completed in that
 batch. If a write fails, the Notice shows the failure. Use `lf work reopen`
 for any completed parent.
 
-On Loopflow Mobile, swipe left in the list, choose **Complete Work** in
-`···`, or tap **Complete** in Review’s **Open merged** list. To abandon Work,
-choose **Abandon Work…** in `···`. When the phone shows open children, both
-actions check the Machine first. A failed check posts a Notice and writes
-nothing. A recorded unmerged PR skips the question for completion only.
+On Loopflow Mobile, swipe left and tap **Complete**, choose **Complete Work**
+in `···`, or tap **Complete** in Review’s **Open merged** list. Choose
+**Abandon Work…** in `···` to cancel the Work, close its PRs and delete its
+branches. Mobile always asks before abandoning, even if you move the children
+or the Work has none.
 
-The dialog names up to five direct children (plus “and N more”) and notes
-open grandchildren or merged PRs. Choose **Move Children to …** (the nearest
-open ancestor or **Top Level**), **Finish Children** when every open
-descendant’s PR has merged, or **Abandon Children** otherwise. The row stays
-in place until you choose. Completing a parent this way offers **Reopen**.
-
-Every **Abandon Work…** dialog warns that abandoning cancels the Work, closes
-its PRs, and deletes its branches. Even moving the children abandons the
-parent. If there are no open children, the only action besides **Cancel** is
-**Abandon Work**.
+When the phone shows open children, both actions check the Machine first.
+Only completion skips the question for a recorded unmerged PR. The dialog
+names up to five direct children and offers the same choices as Desktop.
+The row stays in place until you choose. Completing a parent this way
+offers **Reopen**. If the check fails, Mobile posts a Notice and writes nothing.
 
 Completing a leaf skips the check and keeps offline queueing and **Undo**.
-If the Machine refuses either action because a child arrived, Mobile clears
-the completion Notice and checks again. It opens the dialog with the updated
-children. If none remain, Mobile shows the original refusal and stops.
+If a new child blocks either action, Mobile clears any completion Notice
+and asks again with the updated list. If no children remain, Mobile shows
+the original refusal and stops.
 
 On both platforms **Reopen** restores only the parent. Children stay moved,
 done, or abandoned. You can reopen both done and abandoned Work.

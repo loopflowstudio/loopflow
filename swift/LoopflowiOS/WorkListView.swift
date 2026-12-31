@@ -171,42 +171,41 @@ final class WorkFeed {
     var asking: EndingQuestion?
     @ObservationIgnored private var previewTask: Task<Void, Never>?
 
-    func end(_ row: MobileWorkRow, _ ending: WorkEnding, show: (@MainActor () -> Void)? = nil) {
-        let action = show.map { Notice.Action("Show", perform: $0) }
-        if row.openChildren > 0 || (tree?.rows[row.id]?.openChildren ?? 0) > 0 {
-            preview(row, ending, show: action)
-        } else {
-            previewTask?.cancel()
-            present(row, ending, children: nil, show: action)
-        }
-    }
-
-    private func preview(_ row: MobileWorkRow, _ ending: WorkEnding, show: Notice.Action?, refusal: Notice? = nil) {
+    func end(_ row: MobileWorkRow, _ ending: WorkEnding, after refusal: Notice? = nil,
+             show: (@MainActor () -> Void)? = nil) {
         previewTask?.cancel()
         asking = nil
+
+        func present(_ children: CompletionPreview?) {
+            let action = refusal?.action ?? show.map { Notice.Action("Show", perform: $0) }
+            let question = EndingQuestion(row: row, ending: ending, children: children, show: action)
+            if children == nil && ending == .complete {
+                answer(question, with: nil)
+            } else {
+                asking = question
+            }
+        }
+
+        guard refusal != nil || row.openChildren > 0 || (tree?.rows[row.id]?.openChildren ?? 0) > 0 else {
+            present(nil)
+            return
+        }
         previewTask = Task {
             do {
                 let preview = try await client.query.workCompletion([row.id], ending: ending)
                 guard !Task.isCancelled else { return }
-                if preview.parents.isEmpty, let refusal {
+                if !preview.parents.isEmpty {
+                    present(preview)
+                } else if let refusal {
                     // Nothing left to ask. Never retry a refused write on our own.
                     notices.post(refusal)
-                    return
+                } else {
+                    present(nil)
                 }
-                present(row, ending, children: preview.parents.isEmpty ? nil : preview, show: show)
             } catch {
                 guard !Task.isCancelled else { return }
                 notices.post(Notice("Couldn’t check open children", failure: machineConnectionMessage(error)))
             }
-        }
-    }
-
-    private func present(_ row: MobileWorkRow, _ ending: WorkEnding, children: CompletionPreview?, show: Notice.Action?) {
-        let question = EndingQuestion(row: row, ending: ending, children: children, show: show)
-        if children == nil && ending == .complete {
-            answer(question, with: nil)
-        } else {
-            asking = question
         }
     }
 
@@ -232,10 +231,10 @@ final class WorkFeed {
             write = .workAbandon(work: row.id, children: choice)
             verb = "abandoned"
         }
-        change(write, for: row, verb: verb, show: question.show) { [weak self, show = question.show] error, refusal in
+        change(write, for: row, verb: verb, show: question.show) { [weak self] error, refusal in
             guard let self, (error as? ServerError)?.openChildren == true else { return false }
             notices.clear(key: key)
-            preview(row, ending, show: show, refusal: refusal)
+            end(row, ending, after: refusal)
             return true
         }
     }

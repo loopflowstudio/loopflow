@@ -80,30 +80,11 @@ Earlier Notice PRs (`#2476` `noticeName`, `#2479` 3-line iPhone wrap, `#2483` un
 
 ## Passes
 
-### Pass 1 — Unify Notice geometry in `NoticePresentation` and add layout + sheet tests
-1. Capture the base-commit Work deck baseline (`WorkActionsTests` + `testMobileReviewScreens`) into a scratch directory (e.g. `.lf/scratch/screenshots/ios-base/`) using `scripts/test_ios.py --screenshots --output .lf/scratch/screenshots/ios-base` so deck pixel equivalence can be diffed after the edit.
-2. Edit `swift/Loopflow/Services/Notice.swift`, `swift/Loopflow/Services/NoticePresentation.swift`, `swift/LoopflowiOS/MobileDeckView.swift`, `swift/LoopflowiOS/WorkPanelsView.swift`, `swift/LoopflowiOS/MobileReadyView.swift`, and `swift/LoopflowiOSTests/SessionChatTests.swift` as mapped above.
-3. Add two tests in `swift/LoopflowiOSTests/WorkActionsTests.swift`:
-   - **Headless layout test** (`testNoticeViewInsetsAndHugsContentOnPhone`): at `CGSize(width: 390, height: 844)` and `.dynamicTypeSize(.large)`, verify for both a short Notice (`"Saved"`) and a wrapping three-line Notice (with and without `machine` diagnostic) that `NoticeView` fitted width equals `NoticePill` fitted width (measured at `390 - 2 * Spacing.md`) `+ 2 * Spacing.md` (`<= 390`) and fitted height equals `NoticePill` height `+ Spacing.xl` (`< 844`). This catches both a dropped inset (short Notice width shrinks by 24 pt) and a restored fill frame (width jumps to 390 / height to 844).
-   - **Simulator sheet captures** (`testSheetNoticesInsetAcrossThemes`): across `Loopflow Dark`, `Loopflow Light`, and `Terracotta`, post a wrapping three-line Notice with a `machine` diagnostic and capture:
-     - `notice-sheet-<theme>`: real `MobileDeckView` root with a selected Work and `workspace.sheet.present(.headlessSessions)` (waiting for `presentedViewController != nil` and `transitionCoordinator == nil`).
-     - `notice-ready-sheet-<theme>`: real `.sheet(isPresented: .constant(true)) { waiting.detailSheet(entry) }` with a `Waiting` entry (waiting for `presentedViewController != nil` and `transitionCoordinator == nil`).
+- Pass 1 · `4c9b71d1c7` moved the fill frame to Desktop and side inset to iOS in NoticePresentation, migrated all three hosts, corrected docs/view-ontology.md and added the fitted-size test and both sheet captures.
+- Pass 2 · `4c9b71d1c7` passed 16 focused iOS tests, 42 Desktop design and palette tests, Swift boundary and repository checks. All 39 prior iOS PNGs and three Desktop work-notice-refusal PNGs matched `8cc1ba896a` byte for byte. Inspected the six new sheets, long Notices, Review and Desktop in all three themes.
 
-### Pass 2 — Verify pixels, discipline tests, and Desktop parity
-1. Run `scripts/test_ios.py --screenshots` on `WorkActionsTests` and `SessionChatTests/testMobileReviewScreens`.
-2. Diff deck captures against `.lf/scratch/screenshots/ios-base` with `uv run python scripts/diff_screenshots.py` (expect 0 diffs on `notice-*` deck captures and `mobile-review-*`).
-3. Visually inspect every `notice-sheet-*`, `notice-ready-sheet-*`, `notice-long-title-*`, `notice-long-diagnostic-*`, and `mobile-review-*` PNG across Dark, Light, and Terracotta (confirming 12 pt clear sheet ground on both sides and checking flush-under-divider spacing in `notice-sheet-*` and bottom placement in `notice-ready-sheet-*`).
-4. Run Desktop checks:
-   - `scripts/test_desktop.sh --filter 'DesignDisciplineTests|DesignRatchetTests|WorkPaletteTests'`
-   - `uv run python scripts/loopflow-dev.py screenshots` (confirm `work-notice-refusal` is unchanged)
-   - `uv run python scripts/check_swift_multiplatform_boundaries.py` and `uv run python scripts/check_repo_rules.py`.
-5. Decide d1 from the `notice-sheet-*` captures: if the pill's border merges with the header divider, add the air in `NoticeView.inline` (symmetric vertical padding), update the layout test's expected height, and narrow the 0-diff expectation in step 2 to the Work list captures. Otherwise leave it flush.
-6. Clean up temporary baseline screenshot directories before publishing.
+## Review targets
 
-## Deferred findings
-
-From concept-review (plan pass, `.lf/scratch/concept-review.html`). None blocks `implement`.
-
-- **d1 — Top-anchored Notices have no air and enter from below.** Panels and panel sheets sit flush under their header and slide up over content, because gap and entrance in `NoticeView.inline` are bottom-only. Pre-existing; this Task ships the first sheet captures that show it. Fix in the owner if the captures read wrong (Pass 2 step 5); otherwise carry to `ship-review` as a visual question. Alternative weighed and declined: an `edge:` parameter on `NoticeView`.
-- **d2 — One Notice per app, one host per presentation layer.** A pass-through `UIWindow` host would replace all three iPhone hosts (Desktop already uses a child window). Separate outcome, days of work, not filed: no hostless sheet (New Work, Machine connection, model switcher) posts to `feed.notices` while up.
-- **Note —** deck and sheet `NoticeView`s are mounted together on one `NoticeCenter`, so two expiry tasks run; `expire(_:)` is guarded by `posted`. Nothing to do.
+- Compare `.lf/scratch/screenshots/ios/notice-sheet-*.png` and `notice-ready-sheet-*.png` in Dark, Light and Terracotta. Kept the panel Notice flush below the divider because the shadow separates it from the header in each theme. Waiting stays bottom-aligned. Both show three full lines each of message and diagnostic.
+- The Waiting capture presents the production detailSheet(_:) in a real sheet with a fixed selection. It does not exercise the row tap or Close button. Desktop captures are under `.lf/scratch/screenshots/desktop/`.
+- Sheets without an existing Notice host stay out of scope. No current posting path was identified in those sheets.

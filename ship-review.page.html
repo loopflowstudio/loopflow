@@ -1,0 +1,100 @@
+<h1>Ship review: unify iOS test <code>until</code> helpers and remove the 250 ms mount pause</h1>
+<p>PR <a href="https://github.com/loopflowstudio/loopflow/pull/2484">#2484</a> · Task <code>ceae35</code> · HEAD <code>b5e98bda89</code> over base <code>33faabda3e</code> · test harness and QA guide only (<code>swift/LoopflowiOS/</code> untouched).</p>
+
+<h2>What changes for the person</h2>
+<p>Every async wait across <code>swift/LoopflowiOSTests/</code> now uses one throwing <code>Self.until</code> (10 s default, 10 ms poll) or <code>Self.mounted</code> helper instead of four disagreeing private helpers and two inline deadline loops. A timed-out wait fails at the caller's line and stops the test immediately instead of cascading into downstream unwrap failures, and <code>SimulatorCapture.withWindow</code> hands the window to <code>interact</code> right after layout without sleeping 250 ms.</p>
+
+<pre><code>/Users/jack/.../SimulatorCapture.swift:235: error: -[LoopflowiOSTests.UntilProbe testStopsAtCaller] : failed - Condition did not hold within 0.05 seconds
+/Users/jack/.../SimulatorCapture.swift:53: error: -[LoopflowiOSTests.UntilProbe testStopsAtCaller] : failed: caught error: "UntilTimeout()"
+	Executed 1 test, with 2 failures (1 unexpected) in 0.997 (0.998) seconds</code></pre>
+
+<p>To reproduce the focused demo on a disposable Simulator:</p>
+<pre><code>SIM=$(uv run python scripts/test_ios.py --action prepare-simulator) && uv run python scripts/test_ios.py --action build-for-testing && uv run python scripts/test_ios.py --action test-without-building --simulator "$SIM" -test-iterations 5 -run-tests-until-failure -only-testing:LoopflowiOSTests/MachineThemeTests -only-testing:LoopflowiOSTests/SessionChatTests/testReviewLinkDownHidesBannerAndRestoresPeerAway -only-testing:LoopflowiOSTests/SessionChatTests/testWorkScopesAcrossThemes -only-testing:LoopflowiOSTests/SessionChatTests/testModelFilterTakesKeyboardFocus; xcrun simctl shutdown "$SIM"; xcrun simctl delete "$SIM"</code></pre>
+
+<h2>How it works</h2>
+<p>The old 250 ms sleep in <code>withWindow</code> secretly did three jobs: waiting for SwiftUI views to mount, letting text inputs exist for an upfront <code>forEachView</code> keyboard stub, and letting SwiftUI's initial <code>.task</code> finish. Those jobs are now split cleanly:</p>
+
+<lf-component name="before-after">
+  <div slot="before">
+    <p>Slept 250 ms unconditionally, walked the tree once to stub <code>inputView</code> (missing fields mounted later), then called <code>run</code>.</p>
+    <lf-file path="swift/LoopflowiOSTests/SimulatorCapture.swift" lines="112-131" rev="base"></lf-file>
+  </div>
+  <div slot="after">
+    <p>Installs window-scoped focus observers before <code>makeKeyAndVisible()</code>, removes them in <code>defer</code>, lays out once, and runs <code>interact</code> immediately.</p>
+    <lf-file path="swift/LoopflowiOSTests/SimulatorCapture.swift" lines="119-153"></lf-file>
+  </div>
+</lf-component>
+
+<p>One throwing waiter and one view-lookup wrapper replace the private helpers in <code>SessionTerminalTests</code>, <code>WorkFeedTests</code>, and <code>WorkActionsTests</code> plus both inline loops in <code>MobileWorkCreationTests</code>:</p>
+
+<lf-diff path="swift/LoopflowiOSTests/SimulatorCapture.swift" lines="43-76">
+  <lf-note line="53">Records <code>XCTFail</code> at the caller's <code>file:line</code> so <code>xcodebuild</code> and <code>.xcresult</code> attribute the timeout accurately, then throws <code>UntilTimeout()</code> to halt the test.</lf-note>
+  <lf-note line="61">Replaces repeated wait-then-<code>XCTUnwrap(firstView)</code> pairs and accepts any <code>UIView</code> root (window or navigation subtree).</lf-note>
+  <lf-note line="74"><code>reviewPage</code> keeps its 30 s cold-WebContent budget while collapsing onto <code>Self.mounted</code>.</lf-note>
+</lf-diff>
+
+<p>Two call-site patterns carry the remaining weight:</p>
+
+<lf-diff path="swift/LoopflowiOSTests/SessionChatTests.swift" lines="1364-1384">
+  <lf-note line="1368">Mounting <code>.active</code> lets <code>MobileDeckView</code>'s own <code>.task</code> start <code>feed</code> instead of racing a manual <code>await feed.start()</code> against <code>feed.stop()</code>.</lf-note>
+  <lf-note line="1380"><code>UINavigationBar.shows(_:)</code> combines top-item title matching with <code>transitionCoordinator == nil</code> across navigation checks.</lf-note>
+</lf-diff>
+
+<lf-diff path="swift/LoopflowiOSTests/SessionTerminalTests.swift" lines="444-452">
+  <lf-note line="446"><code>HeldTerminal.attach</code> absorbs its own <code>waiting</code> precondition (forwarding caller <code>#line</code>), removing six duplicate waits.</lf-note>
+</lf-diff>
+
+<table>
+  <thead><tr><th>Surface</th><th>Change</th></tr></thead>
+  <tbody>
+    <tr><td><code>SimulatorCapture.swift</code></td><td>Private <code>UntilTimeout</code>, 10 s <code>defaultWait</code>, throwing <code>Self.until</code>, <code>Self.mounted</code>, focus-time keyboard suppression, 250 ms sleep &amp; walk deleted.</td></tr>
+    <tr><td><code>SessionChatTests.swift</code></td><td>Active mount in <code>testWorkScopesAcrossThemes</code>, <code>UINavigationBar.shows(_:)</code>, first-lookup waits via <code>Self.mounted</code>.</td></tr>
+    <tr><td><code>MachineThemeTests.swift</code></td><td><code>selectAll(in:)</code> waits for <code>UITextView || UITextField</code>; <code>field</code>/<code>editor</code> and input lookups use <code>Self.mounted</code>.</td></tr>
+    <tr><td><code>SessionTerminalTests.swift</code></td><td>Deleted private <code>until</code> (32 callers migrated); <code>HeldTerminal.attach(line:)</code> waits internally; <code>GhosttySurfaceView</code> and reply field use <code>Self.mounted</code>.</td></tr>
+    <tr><td><code>WorkFeedTests.swift</code>, <code>WorkActionsTests.swift</code>, <code>MobileWorkCreationTests.swift</code></td><td>Deleted two private <code>until</code> helpers (48 callers) and two inline deadline loops; migrated first-lookup reads to <code>Self.mounted</code>.</td></tr>
+    <tr><td><code>.lf/qa/iphone-simulator.md</code></td><td>Documented immediate <code>interact</code> launch, <code>Self.mounted</code>/<code>Self.until</code>, active/inactive <code>MobileDeckView</code> feed rule, and focus-time keyboard suppression.</td></tr>
+  </tbody>
+</table>
+
+<h2>Trade-offs &amp; security</h2>
+<ul>
+  <li><strong>10 s default over 5 s:</strong> Keeps all 48 <code>WorkFeed</code>/<code>WorkActions</code> callers uniform without tightening any passing wait; a genuinely broken 5 s-era wait now takes 5 s longer to fail.</li>
+  <li><strong>Two failure records per timeout:</strong> <code>XCTFail(file:line:)</code> plus <code>throw UntilTimeout()</code> yields two XCTest failure lines (the caller line with the message, then <code>caught error: "UntilTimeout()"</code>). Throwing an error alone loses <code>File.swift:line:</code> attribution in <code>xcodebuild</code>; not throwing lets downstream assertions cascade.</li>
+  <li><strong>Lifecycle rule over production edit:</strong> Kept <code>MobileDeckView.swift</code> out of this test-harness PR and documented the active/inactive <code>feed.start()</code> rule in <code>.lf/qa/iphone-simulator.md</code> (see Finding 1 below).</li>
+  <li><strong>Verification scope &amp; QA note:</strong> Focused screenshot runs matched <code>0 of 36 differ</code> (repeat and vs base <code>33faabda3e</code>) and <code>0 of 11 differ</code> after compress. During QA while another workspace's <code>xcodebuild</code> contended for the Mac, iteration 2 of <code>testWorkScopesAcrossThemes</code> timed out at <code>SessionChatTests.swift:1372</code> (203 s) and halted cleanly; rerunning alone on a fresh Simulator passed 8/8 (2–8 s each). Full 174-test 5x repetition and full <code>--screenshots</code> diff against base remain deferred to gate/CI.</li>
+  <li><strong>Security &amp; contracts:</strong> Test harness and QA guide only; zero changes to <code>swift/LoopflowiOS/</code>, wire DTOs, storage, auth, or release tooling. Neither <code>lf security-review</code> nor <code>lf tech-review</code> is needed.</li>
+</ul>
+
+<h2>Fixed here</h2>
+<ul>
+  <li>Tightened <code>.lf/qa/iphone-simulator.md</code> from 166 to 150 lines so <code>scripts/check_repo_rules.py</code> and <code>python/tests/test_repo_rules.py</code> pass (fixing the two failing CI checks on PR #2484), committed as <code>b5e98bda89</code> and republished.</li>
+</ul>
+
+<h2>Outside findings</h2>
+
+<lf-component name="decision" id="f1" title="1. Inactive first mount in MobileDeckView stops a feed it never started" recommendation="File Task">
+  <p><code>swift/LoopflowiOS/MobileDeckView.swift:158-160</code> runs <code>.task(id: scenePhase == .active) { if scenePhase == .active { await feed.start() } else { feed.stop() } }</code>, so mounting an inactive deck stops a feed it never started. Harmless on a phone, but it is why the test harness needs a prose rule in <code>.lf/qa/iphone-simulator.md</code> and why <code>SessionChatTests.swift:1418</code> (<code>testLinkBeforeWorkListRestoresAncestorsAndBackUpdatesScope</code>) relies on an RPC round trip outlasting the first <code>.task</code>. Fixing this in production removes the race cleanly (small production change + one unit test).</p>
+  <button data-lf='{"kind":"work.create","title":"Skip feed.stop() on inactive first mount in MobileDeckView"}'>File Task</button>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2. SessionTerminalTests.wait(_:until:) remains a second synchronous waiter" recommendation="Drop">
+  <p><code>swift/LoopflowiOSTests/SessionTerminalTests.swift:39-43</code> keeps a 5 s <code>RunLoop.main</code> spin for 9 synchronous Ghostty tests (<code>sent(_:)</code> and <code>assertProbeSentNothing()</code>). Deliberately excluded from this Task; converting those 9 test signatures to <code>async</code> would remove the last private wait helper in <code>LoopflowiOSTests/</code>.</p>
+</lf-component>
+
+<p><strong>Clear drops:</strong></p>
+<ul>
+  <li><strong>Generic value-returning <code>until&lt;T&gt;</code> / renaming <code>mounted</code>:</strong> A generic overload would silently accept <code>Bool?</code> closures and return on <code>false</code>, and <code>mounted(T.self, in:)</code> reads shorter across ~25 sites; only rename if non-view state predicates spread beyond <code>SessionChatTests.swift:1236</code>.</li>
+  <li><strong>Probing outright deletion of <code>inputView = UIView()</code>:</strong> Focus-time suppression already produces byte-identical screenshots against base, covers late-mounted inputs, and shields captures from Simulator hardware-keyboard state.</li>
+</ul>
+
+<div data-choice="f1" data-label="1. MobileDeckView inactive first mount">
+  <p><strong>1.</strong> How should we handle <code>MobileDeckView</code> calling <code>feed.stop()</code> on an inactive first mount (and the RPC ordering reliance at <code>SessionChatTests.swift:1418</code>)?</p>
+  <button data-value="1a">1a — File a follow-up Task (recommended)</button>
+  <button data-value="1b">1b — Drop and keep the QA guide rule</button>
+</div>
+
+<div data-choice="f2" data-label="2. SessionTerminalTests.wait(_:until:)">
+  <p><strong>2.</strong> Should we convert the 9 synchronous Ghostty tests to <code>async</code> so <code>SessionTerminalTests.wait(_:until:)</code> can be deleted too?</p>
+  <button data-value="2a">2a — Drop (recommended)</button>
+  <button data-value="2b">2b — File a follow-up Task</button>
+</div>

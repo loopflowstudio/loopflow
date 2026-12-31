@@ -1882,10 +1882,9 @@ async fn snapshot_task_detail(
         graph,
         &reads.execution,
     )?;
-    let pending = facts
-        .completion_pending
-        .get(&task.id)
-        .map(|reason| loopflow_execution::ops::task::completion_pending_text(task, reason));
+    let pending = facts.completion_pending.get(&task.id).map(|reason| {
+        loopflow_execution::ops::task::completion_pending_text(task, pr.as_ref(), reason)
+    });
     let ownership = facts.ownership.get(&task.id);
     let owner = ownership.and_then(|ownership| ownership.owner.clone());
     let runs_on = ownership.and_then(|ownership| ownership.runs_on(&shared.local_machine));
@@ -2084,11 +2083,6 @@ async fn snapshot_task_detail(
         pr.as_ref(),
         worktree_blocker.as_ref(),
     );
-    let completion_refusal = if runtime.status != TaskState::Abandoned {
-        loopflow_execution::ops::task::completion_refusal(pr.as_ref(), &task.identifier)
-    } else {
-        None
-    };
     let run_refusal = worktree_blocker
         .as_ref()
         .map(|blocker| blocker.reason.clone());
@@ -2110,7 +2104,6 @@ async fn snapshot_task_detail(
         at_end,
         breakpoint: breakpoint.as_ref().map(|(_, review)| *review),
         open_children,
-        completion_refusal: completion_refusal.as_deref(),
         run_refusal: run_refusal.as_deref(),
         ci: active.and_then(|pr| pr.fresh_ci()),
         predecessor_phase,
@@ -2328,7 +2321,12 @@ fn derive_task_condition(
     // A removed historical checkout does not reopen settled work.
     let unresolved_execution = runtime.is_some_and(|runtime| {
         (runtime.owner.is_some() && !runtime.status.is_terminal())
-            || action_evidence.is_some_and(|evidence| evidence.completion_refusal.is_some())
+            || action_evidence.is_some_and(|evidence| {
+                evidence.status != TaskState::Abandoned
+                    && evidence
+                        .latest_pr_phase
+                        .is_some_and(|phase| phase != PrPhase::Merged)
+            })
             || execution.is_some_and(|execution| {
                 execution.state != TaskExecutionState::Idle
                     && !(runtime.status.is_terminal()
@@ -3487,7 +3485,6 @@ mod tests {
                 },
             ),
             open_children: 0,
-            completion_refusal: None,
             run_refusal: None,
             ci: None,
             predecessor_phase: None,
@@ -3603,7 +3600,6 @@ mod tests {
                         at_end: false,
                         breakpoint: None,
                         open_children: 0,
-                        completion_refusal: None,
                         run_refusal: None,
                         ci: None,
                         predecessor_phase: None,
@@ -3644,7 +3640,6 @@ mod tests {
                 at_end: false,
                 breakpoint: None,
                 open_children: 0,
-                completion_refusal: None,
                 run_refusal: None,
                 ci: None,
                 predecessor_phase: None,
@@ -3711,13 +3706,16 @@ mod tests {
                         Some(&TaskActionEvidence {
                             status: runtime.status,
                             execution: None,
-                            completion_refusal: Some("Pull request has not merged"),
+                            latest_pr_phase: Some(PrPhase::Open),
                             ..actions
                         }),
                         None,
                         OffsetDateTime::now_utc(),
                     );
-                    assert!(pending_delivery.unresolved_execution);
+                    assert_eq!(
+                        pending_delivery.unresolved_execution,
+                        status != TaskState::Abandoned
+                    );
                 }
             }
         }
@@ -3769,7 +3767,6 @@ mod tests {
                     at_end: false,
                     breakpoint: None,
                     open_children: 0,
-                    completion_refusal: None,
                     run_refusal: None,
                     ci: None,
                     predecessor_phase: None,
@@ -3803,7 +3800,6 @@ mod tests {
             at_end: false,
             breakpoint: None,
             open_children: 0,
-            completion_refusal: None,
             run_refusal: None,
             ci: None,
             predecessor_phase: None,

@@ -1057,11 +1057,10 @@ fn task_complete_reports_the_open_pr_before_asking_about_children() {
         .unwrap();
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success());
-    assert!(
-        stderr.contains("cannot complete: its pull request has not merged"),
-        "{stderr}"
+    assert_eq!(
+        stderr.trim(),
+        "Error: PR #912 has not merged; merge it or abandon the Task"
     );
-    assert!(!stderr.contains("--children"), "{stderr}");
     assert!(task
         .store
         .sqlite
@@ -1345,9 +1344,9 @@ fi
     let message = task_complete(repo.path(), "INF-123", Some("done"), None)
         .expect_err("an unmerged published PR must block completion")
         .to_string();
-    assert!(
-        message.contains("cannot complete") && message.contains("not merged"),
-        "{message}"
+    assert_eq!(
+        message,
+        "PR #912 has not merged; merge it or abandon the Task"
     );
 
     // Refusal preserves the checkout and published PR while refreshing observations.

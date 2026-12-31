@@ -1,0 +1,15 @@
+at: 48d2af05d65b1aab38c50d47fcaafb2a161be12c
+first:
+  - path: docs/server.md
+    why: session.turn_file contract
+  - path: rust/loopflow-model/src/contract/session_turn_diffs.rs
+    why: wire DTO
+  - path: rust/loopflow/src/lf/commands/read.rs
+    why: served read implementation
+  - path: swift/LoopflowMac/Work/WorkChangesView.swift
+    why: Whole file now reads via the Session
+hide:
+  - path: tests/fixtures/dto/
+    why: regenerated schema and protocol fixtures
+  - path: rust/loopflow/tests/fixtures/dto/
+    why: protocol revision fixtures

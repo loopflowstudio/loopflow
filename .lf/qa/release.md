@@ -45,9 +45,13 @@ FINAL=0.17.1 RELEASE_REF=origin/main^ uv run --locked python scripts/ci_release.
 
 Set every unset input to empty (`env CANDIDATE= PROMOTE= FINAL= RELEASE_REF= …`),
 as GitHub does. Promotion and direct final planning require non-empty
-`release/vX.Y.Z/NOTES.md` in the dispatch commit. With valid release inputs
-and no landed notes, the planner exits 1 and prints the notes command before
-emitting build outputs. To see `-rc.2` numbering, create a local tag
+`release/vX.Y.Z/NOTES.md` in the dispatch commit. All three paths (`candidate`,
+`promote`, `final`) also require `rust/loopflow-storage/migration-order.txt` at
+the cut commit to list every slug in that commit's first-parent history; when it
+trails, the planner exits 1 and prints
+`uv run python scripts/check_migrations.py --write-package-order`. With valid
+release inputs and no landed notes, the planner exits 1 and prints the notes
+command before emitting build outputs. To see `-rc.2` numbering, create a local tag
 (`git tag v0.17.0-rc.1 origin/main~3`) and delete it after; promote still
 refuses, since only a published GitHub release counts. Zsh does not define a
 shell function and call it in one `&&` chain; put a matrix in a bash script.
@@ -71,7 +75,7 @@ in its own repository root, so copy it beside the probe:
 ```bash
 git clone -q https://github.com/loopflowstudio/actions-settings-probe /tmp/probe
 mkdir -p /tmp/probe/scripts /tmp/art
-cp scripts/{ci_release,bundle_version}.py /tmp/probe/scripts/
+cp scripts/{ci_release,bundle_version,check_migrations}.py /tmp/probe/scripts/
 for f in lf-{aarch64,x86_64}-apple-darwin.tar.gz lf-{x86_64,aarch64}-unknown-linux-gnu.tar.gz Loopflow.dmg install.sh; do head -c 2048 /dev/urandom > /tmp/art/$f; done
 uv run --locked python /tmp/probe/scripts/ci_release.py stage --tag v0.0.1-rc.1 --commit "$(git -C /tmp/probe rev-parse HEAD)" --artifacts /tmp/art
 gh api -X PATCH repos/loopflowstudio/actions-settings-probe/releases/<id> -F draft=false -f make_latest=false
@@ -84,9 +88,11 @@ run. Delete the probe's releases and both refs (`gh api -X DELETE
 ## A stamped build
 
 `LOOPFLOW_BUILD_PROVENANCE=release LOOPFLOW_RELEASE_TAG=v0.17.0-rc.1 cargo build -p loopflow --bin lf`
-needs a clean tree. In a shallow checkout also deepen and pass
-`LOOPFLOW_MIGRATION_ORDER` ([server](server.md)). Use a separate
-`CARGO_TARGET_DIR`; `--version` is all it is for.
+needs a clean tree and zero unmerged migrations. In a shallow checkout whose
+`rust/loopflow-storage/migration-order.txt` trails `origin/main`, run
+`git fetch --unshallow` or pass `LOOPFLOW_MIGRATION_ORDER`
+([installer](installer.md)). Use a separate `CARGO_TARGET_DIR`; `--version`
+is all it is for.
 
 ## The release-run notes checkout, without GitHub
 

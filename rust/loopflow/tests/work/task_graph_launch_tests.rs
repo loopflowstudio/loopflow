@@ -3812,7 +3812,10 @@ fn end_is_retained_while_the_tasks_pr_blocks_completion() {
     task.publish(false);
     // Reaching end requests completion; the unmerged PR refuses it.
     let error = refusal(task.run(&["task", "run", "INF-123"]));
-    assert!(error.to_lowercase().contains("pull request"), "{error}");
+    assert_eq!(
+        error.trim(),
+        "Error: PR #42 has not merged; merge it or abandon the Task"
+    );
     assert_eq!(task.graph()["position"], at("end"));
     // Nothing runs while completion waits on the PR, so the Task reads idle.
     assert_eq!(task.state(), "idle");
@@ -3821,7 +3824,10 @@ fn end_is_retained_while_the_tasks_pr_blocks_completion() {
     let stop = String::from_utf8_lossy(&stop.stdout);
     assert!(stop.contains("INF-123: auto off"), "{stop}");
     let error = refusal(task.run(&["task", "complete", "INF-123"]));
-    assert!(error.to_lowercase().contains("pull request"), "{error}");
+    assert_eq!(
+        error.trim(),
+        "Error: PR #42 has not merged; merge it or abandon the Task"
+    );
     assert_eq!(task.graph()["position"], at("end"));
     // At end, a run points to `--from`.
     let error = refusal(task.run(&["task", "run", "INF-123"]));

@@ -243,6 +243,11 @@ struct SessionChatViewTests {
         }
         let interval = try turnDiffInterval(at: 10, turn: rows[10].key)
         model.apply(.available(ChatTranscript(source: .read, turns: rows.map { turn([$0]) })))
+        // In the short transcript the passage is already visible at the tail.
+        // Start detached with the card in place so a queued jump to Latest
+        // cannot scroll it away while the patch loads.
+        model.apply(turnDiffs: .available([interval]))
+        model.setFollowingLatest(false)
         var patchReads = 0
         var refresh: CheckedContinuation<Void, Never>?
         defer { refresh?.resume() }
@@ -269,7 +274,9 @@ struct SessionChatViewTests {
         let label = ChatTurnDiffCard.summary(interval)
         try await settle(window, "checkout changes below the passage") { element(label, in: window) != nil }
         try press(label, in: window)
-        try await settle(window, "expanded patch below the passage") {
+        try await settle(window, "expanded patch below the passage", showing: {
+            "reads \(patchReads), clip \(scroll.contentView.bounds), visible \(String(describing: model.lastVisibleKey))"
+        }) {
             element("main.swift", in: window) != nil && model.lastVisibleKey == rows[10].key
         }
         func scrollIntoPatch() async throws {

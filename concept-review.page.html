@@ -1,0 +1,87 @@
+<h1>Concept review: failure Notices and unconfirmed writes</h1>
+<p>Area: how Loopflow Desktop and Loopflow Mobile tell someone a write failed or was left unconfirmed, for one laptop and one iPhone talking to an always-on Machine over a link that drops. Task <code>c3c5ce</code>, plan review: no Swift has changed yet, so every excerpt below is the code as it stands and every proposal is marked as proposed.</p>
+<p>The plan had no <code>## Review targets</code>. Three conceptual fixes went straight into <code>.lf/scratch/plan.md</code>; nothing here needs an answer before <code>implement</code> starts.</p>
+
+<h2>Domain against code</h2>
+<table>
+  <thead><tr><th>Domain concept</th><th>Code today</th><th>Verdict</th></tr></thead>
+  <tbody>
+    <tr><td>A failure has recovery words and a verbatim diagnostic</td><td><code>FailureText</code> (<code>sentence</code>, <code>machine</code>)</td><td>Matches. The plan's <code>Notice(_:failure:)</code> carries it to the last 20 call sites.</td></tr>
+    <tr><td>One Notice per window or app, held while someone reads its diagnostic</td><td><code>NoticeCenter.held</code>, set by hover on Desktop only</td><td>Matches after the plan's <code>NoticeHold</code>: one flag, two platform inputs.</td></tr>
+    <tr><td>A write ends confirmed, refused, or unconfirmed</td><td>Two predicates that do not partition, and two callers that read the gap opposite ways</td><td><strong>Mismatch 1.</strong> Fixed in the plan.</td></tr>
+    <tr><td>"This write failed" reads the same wherever it is shown</td><td><code>PendingChanges.make</code> and <code>WorkStore.reportTriageFailure</code> each word it</td><td><strong>Mismatch 2, the biggest.</strong> Fixed in the plan.</td></tr>
+    <tr><td>This app gave up waiting; no Machine said so</td><td>Three hand-built <code>ServerError(code: "outcome_unknown")</code></td><td>Matches after the plan's <code>UnconfirmedWrite</code>. Its stated reason was wrong; corrected below.</td></tr>
+  </tbody>
+</table>
+
+<h2>Biggest mismatch: the same failed write has two sentences</h2>
+<p>Follow one real case. Someone completes <em>Release checklist</em> and the Machine's reply is lost. On iPhone the write goes through <code>PendingChanges.make</code>:</p>
+<lf-file path="swift/Loopflow/Services/PendingChanges.swift" lines="120-128"></lf-file>
+<p>On Desktop the same write goes through <code>WorkWindow.triage</code>, which words it separately:</p>
+<lf-file path="swift/LoopflowMac/Work/WorkStore.swift" lines="317-319"></lf-file>
+<p>The plan kept both owners and proposed a third wording for Desktop's unconfirmed case. Worse, its Desktop lead was the action name alone. With an error that has only a diagnostic, line 1 would not say anything failed.</p>
+<lf-component name="before-after">
+  <div slot="before">
+    <p><strong>Plan as written</strong></p>
+    <pre>iPhone   LOO-2 may not have been completed. Inspect the affected work before retrying.
+         database is locked
+
+Desktop  Complete Release checklist may not have gone through.
+
+Desktop, diagnostic-only error
+         Complete Release checklist
+         The data couldn’t be read because it is missing.</pre>
+  </div>
+  <div slot="after">
+    <p><strong>Plan now (proposed)</strong></p>
+    <pre>iPhone   LOO-2 may not have been completed. Inspect the affected work before retrying.
+         database is locked
+
+Desktop  Release checklist may not have been completed. Inspect the affected work before retrying.
+         database is locked
+
+Desktop, diagnostic-only error
+         Release checklist couldn't be completed
+         The data couldn’t be read because it is missing.</pre>
+  </div>
+</lf-component>
+<p>Proposed owner, in <code>Notice.swift</code>:</p>
+<pre>static func write(_ subject: String, _ verb: String, unconfirmed: Bool, failure: FailureText?,
+                  key: String? = nil, action: Action? = nil) -> Notice</pre>
+<p><code>PendingChanges.make</code> and <code>WorkStore.reportTriageFailure</code> both call it. <code>WorkTriageAction</code> gains a <code>verb</code>; <code>setAttended(failureAction:)</code> is deleted because the verb follows the <code>attended</code> flag. A failed Undo Unattend reads <code>Release checklist couldn't be attended</code>.</p>
+
+<h2>Mismatch 1: an unfamiliar Machine code was refused in two places and unconfirmed in six</h2>
+<lf-file path="swift/Loopflow/Services/ServerProtocol.swift" lines="120-134"></lf-file>
+<p>A <code>ServerError</code> whose code this app does not know is neither <code>mayHaveHappened</code> nor <code>isDefiniteRefusal</code>. The steer composer and <code>CheckpointReply.submit</code> treat it as unconfirmed; <code>WorkDesktopTests</code> already pins that with an <code>unknown_code</code> argument. Attend does the opposite and rolls the change back as if nothing happened:</p>
+<lf-file path="swift/LoopflowMac/Work/WorkStore.swift" lines="471-481"></lf-file>
+<p>The plan's new predicate was <code>UnconfirmedWrite || mayHaveHappened</code>, which would have written that split into a third name. It is now the complement of <code>isDefiniteRefusal</code> for any Machine answer:</p>
+<pre>public var leavesWriteUnconfirmed: Bool {
+    self is UnconfirmedWrite || (self as? ServerError).map { !$0.isDefiniteRefusal } == true
+}</pre>
+<p>Behaviour change: an older app that gets a code it does not know from a newer Machine now says <code>may not have been</code> and rereads, in <code>PendingChanges.make</code> and <code>setAttended</code>.</p>
+
+<h2>Correction: why <code>UnconfirmedWrite</code> earns a type</h2>
+<p>The plan justified it by <code>PendingChanges.deliver</code> no longer calling <code>linkReturned()</code> for a local timeout. No production path does that today:</p>
+<lf-file path="swift/Loopflow/Services/PendingChanges.swift" lines="170-188"></lf-file>
+<p>The expiry at line 175 throws outside the <code>do</code>. <code>LiveWorkTransport.answer</code> does not feed a <code>PendingChanges</code> at all; Desktop's only one sits in <code>WorkMemoryView</code> and sends through <code>RegistryQuery.change</code>. The outcome bullet about a falsely returned link and the test that pinned it are removed from the plan.</p>
+<p>The type survives for a different reason. I tested collapsing it into <code>RegistryQueryError(sentence)</code>, which already carries client-written sentences at 152 sites. That type is also thrown before anything is sent (<code>This write requires a Machine server</code>), so it cannot mean "sent, never answered". Only the three resend loops know that, and <code>UnconfirmedWrite</code> is how they say it.</p>
+
+<h2>Findings</h2>
+<lf-component name="decision" id="f1" title="1. One owner for the failed-write sentence" recommendation="Fix here">
+  <p><em>This work.</em> Applied to the plan (noun inventory, poster table, Pass 3). Reversible copy; recorded as question 5. It replaces five planned Desktop strings with the two iPhone already uses.</p>
+</lf-component>
+<lf-component name="decision" id="f2" title="2. leavesWriteUnconfirmed is the complement of isDefiniteRefusal" recommendation="Fix here">
+  <p><em>This work.</em> Applied to the plan with a <code>FailureTextTests</code> and a <code>PendingChangesTests</code> case. Reversible; recorded as question 12.</p>
+</lf-component>
+<lf-component name="decision" id="f3" title="3. Leads must read as a failure on their own" recommendation="Fix here">
+  <p><em>This work.</em> The two <code>MobileSubmissions</code> leads were full sentences with periods while the other fourteen were not; they become <code>Saved request couldn’t be removed</code> and <code>Refusal couldn’t be saved</code>. The plan now states the punctuation rule once. Recorded as question 13.</p>
+</lf-component>
+<lf-component name="decision" id="f4" title="4. Two defaults remain for an error that is not the Machine's" recommendation="Drop">
+  <p><em>Separate outcome, about a day, only if a real case appears.</em> <code>PendingChanges.make</code> and <code>setAttended</code> count a foreign error as refused; six other consumers count it as unconfirmed. Each default loses less for its caller: a rolled-back toggle against a kept draft. I found no foreign error raised after send apart from the three loops this Task converts. Held open as deferred finding d1.</p>
+</lf-component>
+<lf-component name="decision" id="f5" title="5. Two resend windows: 60 seconds and 24 hours" recommendation="Drop">
+  <p><em>Note.</em> Desktop triage gives up after a minute, Desktop Memory and every iPhone write after a day. The comment at <code>LiveWorkTransport.swift:305</code> says why the short one is short. Deferred finding d2.</p>
+</lf-component>
+
+<h2>Open questions</h2>
+<p>None blocks. Nothing in this Task is irreversible: no wire shape, no stored format, no migration. The new copy in questions 4, 5 and 13 of <code>.lf/scratch/questions.md</code> is worth one read at ship review.</p>

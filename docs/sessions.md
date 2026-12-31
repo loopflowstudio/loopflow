@@ -329,9 +329,14 @@ To adopt a raw conversation into Loopflow, pass its provider ID to `lf resume`:
 lf resume 0199a213-81c0-7800…      # becomes a tracked Session you can rename, bind, and resume
 ```
 
-Filter flags include `--work <selector>` for a Work subtree and `--primary [task|wave|repository]`,
-`--orphan`, `--on claude[:opus]`, `--search <text>`, and `--page --json` /
-`--after <cursor>` for stable pagination.
+For open Sessions, `--work <selector>` lists a Work subtree. It includes the
+selected Repository Work's primary conversation (`lf session resume --repository`)
+even when dormant. `--orphan` lists conversations with [no Work owner](server.md#session-ownership),
+including plain unbound chats, raw conversations outside Task checkouts, and
+repository primaries without a selected Repository Work.
+
+Filter by `--primary [task|wave|repository]`, `--on claude[:opus]`, or
+`--search <text>`. Use `--page --json` and `--after <cursor>` for stable pagination.
 
 Transcripts show whether a turn is running and for how long, when the
 last turn ended or was interrupted, and its model and tokens. Transcripts

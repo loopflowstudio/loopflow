@@ -64,23 +64,24 @@ def test_failed_native_test_removes_only_its_disposable_device(monkeypatch):
     assert devices == {"personal-phone"}
 
 
-@pytest.mark.parametrize("test_status", [0, 65])
+@pytest.mark.parametrize("test_status, destination", [(0, None), (0, "empty"), (65, "missing")])
 def test_screenshots_exports_normalized_pngs_and_cleans_up(
-    monkeypatch, tmp_path, capsys, test_status
+    monkeypatch, tmp_path, capsys, test_status, destination
 ):
-    output_dir = tmp_path / "screenshots"
+    monkeypatch.setattr(test_ios, "ROOT", tmp_path)
+    desktop = tmp_path / ".lf/scratch/screenshots"
+    desktop.mkdir(parents=True)
+    (desktop / "desktop.png").touch()
+    (tmp_path / "empty").mkdir()
+
+    output_dir = desktop / "ios"
+    argv = ["test_ios.py", "--screenshots"]
+    if destination:
+        output_dir = tmp_path / destination
+        argv.extend(["--output", str(output_dir)])
+    argv.append("-only-testing:LoopflowiOSTests/SessionChatTests/testSample")
+    monkeypatch.setattr(sys, "argv", argv)
     bundle_paths: list[Path] = []
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        [
-            "test_ios.py",
-            "--screenshots",
-            "--output",
-            str(output_dir),
-            "-only-testing:LoopflowiOSTests/SessionChatTests/testSample",
-        ],
-    )
     monkeypatch.setattr(test_ios.signal, "signal", lambda *_args: None)
 
     def run(command, **options):
@@ -133,12 +134,14 @@ def test_screenshots_exports_normalized_pngs_and_cleans_up(
 
     monkeypatch.setattr(test_ios.subprocess, "run", run)
     assert test_ios.main() == test_status
-    assert (output_dir / "offline-chat-Loopflow-Light.png").read_bytes() == b"png-light"
-    assert (output_dir / "offline-chat-Loopflow-Light-2.png").read_bytes() == b"png-dup"
-    assert not (output_dir / "notes.txt").exists()
+    first = output_dir / "offline-chat-Loopflow-Light.png"
+    duplicate = output_dir / "offline-chat-Loopflow-Light-2.png"
+    assert first.read_bytes() == b"png-light"
+    assert duplicate.read_bytes() == b"png-dup"
+    assert set(output_dir.iterdir()) == {first, duplicate}
     assert len(bundle_paths) == 1 and not bundle_paths[0].parent.exists()
     printed = capsys.readouterr().out.splitlines()
-    assert str(output_dir / "offline-chat-Loopflow-Light.png") in printed
+    assert printed[-2:] == [str(duplicate), str(first)]
 
 
 def test_screenshots_fails_when_run_produces_no_pngs(monkeypatch, tmp_path, capsys):
@@ -161,6 +164,27 @@ def test_screenshots_fails_when_run_produces_no_pngs(monkeypatch, tmp_path, caps
     monkeypatch.setattr(test_ios.subprocess, "run", run)
     assert test_ios.main() == 1
     assert "no PNG attachments" in capsys.readouterr().err
+    assert not output_dir.exists()
+
+
+@pytest.mark.parametrize("path", ["shots", "shots/stale.png", "missing/../shots"])
+def test_screenshots_rejects_used_output_before_build(monkeypatch, tmp_path, capsys, path):
+    stale = tmp_path / "shots/stale.png"
+    stale.parent.mkdir()
+    stale.write_bytes(b"previous capture")
+    output = tmp_path / path
+    monkeypatch.setattr(sys, "argv", ["test_ios.py", "--screenshots", "--output", str(output)])
+    monkeypatch.setattr(test_ios.signal, "signal", lambda *_args: None)
+
+    def unexpected_run(command, **options):
+        pytest.fail(f"Started {command} with an invalid output path")
+
+    monkeypatch.setattr(test_ios.subprocess, "run", unexpected_run)
+    with pytest.raises(SystemExit) as exc:
+        test_ios.main()
+    assert exc.value.code == 2
+    assert str(output) in capsys.readouterr().err
+    assert stale.read_bytes() == b"previous capture"
 
 
 @pytest.mark.parametrize(

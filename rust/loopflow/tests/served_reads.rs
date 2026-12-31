@@ -4369,7 +4369,20 @@ fn work_review_lists_pages_from_the_repository_session() {
         "--json",
     ]))
     .unwrap();
+    let orphans: Vec<SessionRecord> =
+        serde_json::from_str(&cli(&["session", "ls", "--orphan", "--json"])).unwrap();
+    assert!(orphans.is_empty());
     let repository = repository_work(home.path(), repo.path());
+    let owned: Vec<SessionRecord> = serde_json::from_str(&cli(&[
+        "session",
+        "ls",
+        "--work",
+        repository.as_str(),
+        "--json",
+    ]))
+    .unwrap();
+    assert_eq!(owned.len(), 1);
+    assert_eq!(owned[0].id, session.id);
     let cwd = Path::new(&session.cwd);
     let source = ".lf/scratch/overview.page.html";
     fs::create_dir_all(cwd.join(".lf/scratch")).unwrap();
@@ -4382,6 +4395,17 @@ fn work_review_lists_pages_from_the_repository_session() {
     );
 
     let _server = Server::start(repo.path(), home.path());
+    let inventory = server_read(Read::SessionInventory {
+        work_id: Some(repository.clone()),
+        machine: None,
+        headless: false,
+        finished: false,
+        since: None,
+        after: None,
+        limit: 100,
+    });
+    assert_eq!(inventory["entries"].as_array().unwrap().len(), 1);
+    assert_eq!(inventory["entries"][0]["id"], session.id.as_str());
     let fleet: FleetState = serde_json::from_str(&cli(&["machine", "state", "--json"])).unwrap();
     let machine = fleet.machines[0].reading.held().unwrap();
     assert!(machine.unbound_sessions.is_empty());

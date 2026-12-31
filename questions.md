@@ -14,3 +14,5 @@ Assumptions taken headless; each is reversible.
 10. **The pause's lifecycle job becomes a rule, not a wait.** A test does not start a feed its mounted `.active` view also starts. Alternative: change `MobileDeckView` so an inactive first mount does not call `feed.stop()`; that is production code and outside this Task.
 
 11. The implement step limits local checks to focused tests. Use the five-iteration demo, a selection covering the other migrated callers, and two sets of the same 36 screenshots compared with base. Leave the full suite, full screenshot diff and whole-suite timing for gate or review.
+
+12. Compress keeps the 10 s default and caller-line failure. A view that SwiftUI replaces during mounting can satisfy the wait once it has focus or the expected title and a finished transition. The two agent jump tests still check bar identity. HeldTerminal.attach waits for the receiver internally because all six callers need it.

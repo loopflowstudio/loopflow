@@ -177,3 +177,7 @@ For `ship-review`; none blocks this PR.
 
 - `.lf/qa/iphone-simulator.md` — documented immediate `interact` launch (no mount pause), `Self.mounted` / `Self.until` (10 s default, caller-line failure + `UntilTimeout`), the `MobileDeckView` `.active` / `.inactive` `feed.start()` lifecycle rule, and focus-time software keyboard suppression.
 
+
+## Compress verification
+
+The focused run in `.lf/scratch/compress.sh` passed 9 tests without screenshot export and 3 with export. All 11 captures matched base `33faabda3e`. The run deleted its disposable Simulator. Logs are in `.lf/scratch/compress*.log`.

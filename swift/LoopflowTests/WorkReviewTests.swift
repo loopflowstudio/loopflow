@@ -774,10 +774,8 @@ struct WorkReviewTests {
             try await eventually("Ask before completing the merged parent") { window.completing != nil }
             #expect(await transport.triageWrites.isEmpty)
             let question = try #require(window.completing)
-            let sheet = CompleteChildrenSheet(question: question, cancel: window.cancelCompleting) { policy in
-                Task { await window.answerCompleting(policy) }
-            }
-            let (panel, content) = CompanionFixture.mount(sheet, width: 480, height: 300)
+            let sheet = CompleteChildrenSheet(window: window, question: question)
+            let (panel, content) = CompanionFixture.mount(sheet, width: SheetSurface.formWidth, height: 300)
             defer { panel.contentView = nil }
             try await content.waitForAX("Complete Pair a second Mac? 1 child is open")
             try await content.waitForAX("Retain queued drafts")

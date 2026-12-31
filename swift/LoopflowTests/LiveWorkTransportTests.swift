@@ -44,9 +44,55 @@ struct LiveWorkTransportTests {
         let fixture = try WorkCLIFixture()
         defer { try? FileManager.default.removeItem(at: fixture.root) }
         try await fixture.prepare()
-        let created = try await fixture.json(["work", "create", "--title", "Triaged Work", "--json"])
-        let work = WorkId(try #require((created["task"] as? [String: Any])?["id"] as? String))
+        let work = try await fixture.createWork("Triaged Work")
         _ = try await fixture.run(["work", "checkout", work.rawValue, "--json"])
+        try await withLiveWindow(fixture, showing: work) { window in
+            window.setScope(window.store.projection.scopeParent(of: work))
+            window.reveal(work)
+            window.selectSidebarWork(work, ordered: window.sidebarEntries.map(\.id), extending: false, toggling: true)
+            await window.triage(.complete, works: window.sidebarSelection)
+            try #require(window.canUndoTriage, "\(window.notices.current?.text ?? "Complete has no receipt")")
+            #expect(try await window.store.detail(for: work).work.ended?.reason == .completed)
+            await window.undoTriage()
+            #expect(try await window.store.detail(for: work).work.ended == nil)
+            #expect(!window.canUndoTriage)
+        }
+    }
+
+    @Test(.timeLimit(.minutes(1)), arguments: [TaskChildPolicy.rehome, .abandon])
+    func completeParentWithOpenChild(policy: TaskChildPolicy) async throws {
+        let fixture = try WorkCLIFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        try await fixture.prepare()
+        let ancestor = try await fixture.createWork("Platform")
+        let parent = try await fixture.createWork("Retry budget", under: ancestor)
+        let child = try await fixture.createWork("Track attempts", under: parent)
+        try await withLiveWindow(fixture, showing: child) { window in
+            await window.triage(.complete, works: [parent])
+            let question = try #require(window.completing)
+            #expect(question.moveButtonTitle == "Move Children to Platform")
+            #expect(question.shown == [child])
+            await window.answer(question, with: policy)
+            let reopen = try #require(window.notices.current?.action, "\(window.notices.current?.text ?? "No notice")")
+            #expect(reopen.title == "Reopen")
+            #expect(!window.canUndoTriage)
+            #expect(try await window.store.detail(for: parent).work.ended?.reason == .completed)
+            let result = try await window.store.detail(for: child).work
+            if policy == .rehome {
+                #expect(result.ended == nil)
+                #expect(result.parentId == ancestor)
+            } else {
+                #expect(result.ended?.reason == .abandoned)
+            }
+            reopen.perform()
+            try await awaitWorkChange { window.store.ended(parent) == false }
+            #expect(try await window.store.detail(for: parent).work.ended == nil)
+            #expect(try await window.store.detail(for: child).work == result)
+        }
+    }
+
+    private func withLiveWindow(_ fixture: WorkCLIFixture, showing work: WorkId,
+                                _ test: @MainActor (WorkWindow) async throws -> Void) async throws {
         let server = LocalServerFixture(fixture.lf)
         let store = WorkStore(transport: LiveWorkTransport(location: server.location()), directory: fixture.root)
         do {
@@ -56,67 +102,7 @@ struct LiveWorkTransportTests {
                 try await awaitWorkChange {
                     store.projection.work(work) != nil && store.localMachineId.map(store.isLive) == true
                 }
-                let window = store.window()
-                window.setScope(store.projection.scopeParent(of: work))
-                window.reveal(work)
-                window.selectSidebarWork(work, ordered: window.sidebarEntries.map(\.id), extending: false, toggling: true)
-                await window.triage(.complete, works: window.sidebarSelection)
-                try #require(window.canUndoTriage, "\(window.notices.current?.text ?? "Complete has no receipt")")
-                #expect(try await store.detail(for: work).work.ended?.reason == .completed)
-                await window.undoTriage()
-                #expect(try await store.detail(for: work).work.ended == nil)
-                #expect(!window.canUndoTriage)
-            }
-        } catch {
-            await server.stop()
-            throw error
-        }
-        await server.stop()
-    }
-
-    @Test(.timeLimit(.minutes(1)), arguments: [TaskChildPolicy.rehome, .abandon])
-    func completeParentWithOpenChild(policy: TaskChildPolicy) async throws {
-        let fixture = try WorkCLIFixture()
-        defer { try? FileManager.default.removeItem(at: fixture.root) }
-        try await fixture.prepare()
-        @MainActor func create(_ title: String, under parent: WorkId? = nil) async throws -> WorkId {
-            let args = ["work", "create", "--title", title, "--json"] + (parent.map { ["--parent", $0.rawValue] } ?? [])
-            let result = try await fixture.json(args)
-            return WorkId(try #require((result["task"] as? [String: Any])?["id"] as? String))
-        }
-        let ancestor = try await create("Platform")
-        let parent = try await create("Retry budget", under: ancestor)
-        let child = try await create("Track attempts", under: parent)
-        let server = LocalServerFixture(fixture.lf)
-        let store = WorkStore(transport: LiveWorkTransport(location: server.location()), directory: fixture.root)
-        do {
-            try await withThrowingTaskGroup(of: Void.self) { group in
-                group.addTask { await store.observe() }
-                defer { group.cancelAll() }
-                try await awaitWorkChange {
-                    store.projection.work(child) != nil && store.localMachineId.map(store.isLive) == true
-                }
-                let window = store.window()
-                await window.triage(.complete, works: [parent])
-                let question = try #require(window.completing)
-                #expect(question.moveButtonTitle == "Move Children to Platform")
-                #expect(question.shown == [child])
-                await window.answerCompleting(policy)
-                let reopen = try #require(window.notices.current?.action, "\(window.notices.current?.text ?? "No notice")")
-                #expect(reopen.title == "Reopen")
-                #expect(!window.canUndoTriage)
-                #expect(try await store.detail(for: parent).work.ended?.reason == .completed)
-                let result = try await store.detail(for: child).work
-                if policy == .rehome {
-                    #expect(result.ended == nil)
-                    #expect(result.parentId == ancestor)
-                } else {
-                    #expect(result.ended?.reason == .abandoned)
-                }
-                reopen.perform()
-                try await awaitWorkChange { store.ended(parent) == false }
-                #expect(try await store.detail(for: parent).work.ended == nil)
-                #expect(try await store.detail(for: child).work == result)
+                try await test(store.window())
             }
         } catch {
             await server.stop()
@@ -130,8 +116,7 @@ struct LiveWorkTransportTests {
         let fixture = try WorkCLIFixture()
         defer { try? FileManager.default.removeItem(at: fixture.root) }
         try await fixture.prepare()
-        let initial = try await fixture.json(["work", "create", "--title", "Live Work", "--json"])
-        let work = WorkId(try #require((initial["task"] as? [String: Any])?["id"] as? String))
+        let work = try await fixture.createWork("Live Work")
         let server = LocalServerFixture(fixture.lf)
         let location = server.location()
         let spawns = SpawnCounter()
@@ -157,8 +142,7 @@ struct LiveWorkTransportTests {
                 #expect(store.projection.catalog.count < 250)
                 #expect(try await store.detail(for: work).work.id == work)
 
-                let new = try await fixture.json(["work", "create", "--title", "Created while observing", "--json"])
-                let created = WorkId(try #require((new["task"] as? [String: Any])?["id"] as? String))
+                let created = try await fixture.createWork("Created while observing")
                 try await awaitWorkChange { store.projection.work(created)?.title == "Created while observing" }
 
                 let opening = try #require(store.setAttended(true, for: work, notices: NoticeCenter()))
@@ -192,6 +176,14 @@ struct LiveWorkTransportTests {
             throw error
         }
         await server.stop()
+    }
+}
+
+private extension WorkCLIFixture {
+    @MainActor func createWork(_ title: String, under parent: WorkId? = nil) async throws -> WorkId {
+        let args = ["work", "create", "--title", title, "--json"] + (parent.map { ["--parent", $0.rawValue] } ?? [])
+        let result = try await json(args)
+        return WorkId(try #require((result["task"] as? [String: Any])?["id"] as? String))
     }
 }
 

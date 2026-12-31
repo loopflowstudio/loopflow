@@ -1270,9 +1270,8 @@ func withLiveFixture(
             group.addTask { await workWindow.store.observe() }
             defer { group.cancelAll() }
             try await awaitWorkChange {
-                workWindow.store.machines.count == 2 && workWindow.store.machines.keys.allSatisfy { id in
-                    workWindow.store.isLive(id)
-                }
+                workWindow.store.localMachineId != nil && workWindow.store.machines.count == 2
+                    && workWindow.store.machines.keys.allSatisfy(workWindow.store.isLive)
             }
             try await test(workWindow, fixture)
         }

@@ -106,27 +106,20 @@ final class WorkWindow {
     }
 
     struct ChildQuestion: Identifiable {
-        struct Parent: Identifiable {
-            let id: WorkId
-            let title: String
-            let children: [Child]
-        }
-
-        struct Child: Identifiable {
-            let id: WorkId
-            let title: String
+        struct Parent {
+            let work: Work
+            let children: [Work]
         }
 
         let id = UUID()
         let works: [WorkId]
         let parents: [Parent]
+        let shown: Set<WorkId>
         let moveButtonTitle: String
         let endsGrandchildren: Bool
-
-        var shown: Set<WorkId> { Set(parents.flatMap(\.children).map(\.id)) }
     }
 
-    private(set) var completing: ChildQuestion?
+    var completing: ChildQuestion?
 
     func canTriage(_ action: WorkTriageAction, selection: [WorkId]) -> Bool {
         !triaging && completing == nil && selection.contains { store.canApply(action, to: $0) }
@@ -136,34 +129,29 @@ final class WorkWindow {
 
     private func childQuestion(for works: [WorkId], completed: Set<WorkId> = []) -> ChildQuestion? {
         let tree = store.projection
-        let selected = Set(works.filter { store.canApply(.complete, to: $0) })
-        let excluded = selected.union(completed)
-        var parents: [ChildQuestion.Parent] = []
-        var destinations: Set<WorkId?> = []
-        var endsGrandchildren = false
-        for id in works where selected.contains(id) {
-            let children = tree.openChildren(of: id).filter { !excluded.contains($0) }
-            guard !children.isEmpty else { continue }
-            parents.append(.init(id: id, title: tree.title(for: .work(id)), children: children.map {
-                .init(id: $0, title: tree.title(for: .work($0)))
-            }))
-            destinations.insert(tree.rehomeDestination(of: id, excluding: excluded))
-            if children.contains(where: tree.hasOpenChildren) { endsGrandchildren = true }
+        let selected = works.filter { store.canApply(.complete, to: $0) }
+        let excluded = completed.union(selected)
+        let parents = selected.compactMap { id -> ChildQuestion.Parent? in
+            let children = tree.openChildren(of: id, excluding: excluded)
+            guard !children.isEmpty, let work = tree.work(id) else { return nil }
+            return .init(work: work, children: children)
         }
         guard !parents.isEmpty else { return nil }
+        let shown = Set(parents.flatMap(\.children).map(\.id))
+        let destinations = Set(parents.map { tree.rehomeDestination(of: $0.work.id, excluding: excluded) })
         let move: String
         if destinations.count == 1, let destination = destinations.first {
-            move = destination.map { "Move Children to \(tree.title(for: .work($0)))" } ?? "Move Children to Top Level"
+            let name = destination.map { tree.title(for: .work($0)) } ?? "Top Level"
+            move = "Move Children to \(name)"
         } else {
             move = "Move Children Up"
         }
-        return ChildQuestion(works: works, parents: parents, moveButtonTitle: move, endsGrandchildren: endsGrandchildren)
+        return ChildQuestion(works: works, parents: parents, shown: shown, moveButtonTitle: move,
+                             endsGrandchildren: shown.contains(where: tree.hasOpenChildren))
     }
 
-    func cancelCompleting() { completing = nil }
-
-    func answerCompleting(_ policy: TaskChildPolicy) async {
-        guard let question = completing else { return }
+    func answer(_ question: ChildQuestion, with policy: TaskChildPolicy) async {
+        guard completing?.id == question.id else { return }
         completing = nil
         await applyTriage(.complete, works: question.works, answer: (policy, question.shown))
     }
@@ -184,17 +172,13 @@ final class WorkWindow {
         var undoable: [WorkId] = []
         var completed: Set<WorkId> = []
         var rehomedInto: Set<WorkId> = []
-        var parents: [(id: WorkId, title: String)] = []
+        var parents: [Work] = []
         var unanswered: [WorkId] = []
         var failed = false
         // The sidebar is in preorder. Resolve selected children before their parent.
         for id in works.reversed() {
-            guard store.canApply(action, to: id) else {
-                notices.post(store.triageFailure(action.verb, for: id, error: Self.triageUnavailable))
-                failed = true
-                continue
-            }
             do {
+                guard store.canApply(action, to: id) else { throw Self.triageUnavailable }
                 switch action {
                 case .unattend:
                     guard let write = store.setAttended(false, for: id, notices: notices), await write.value else { continue }
@@ -203,24 +187,25 @@ final class WorkWindow {
                     guard let run = store.currentRun(of: id) else { continue }
                     try await store.transport.pauseWork(id, run: run)
                 case .complete:
-                    let remaining = store.projection.openChildren(of: id).filter { !completed.contains($0) }
+                    let tree = store.projection
+                    let remaining = tree.openChildren(of: id, excluding: completed)
                     var policy: TaskChildPolicy?
                     if !remaining.isEmpty || rehomedInto.contains(id) {
                         // An inherited child was shown under its original parent. A new or failed child wasn't.
-                        guard let answer, answer.shown.isSuperset(of: remaining) else {
+                        guard let answer, answer.shown.isSuperset(of: remaining.map(\.id)) else {
                             unanswered.append(id)
                             continue
                         }
                         policy = answer.policy
                     }
                     // The open-only feed can drop the parent before the write returns.
-                    let title = store.projection.title(for: .work(id))
-                    let destination = policy == .rehome ? store.projection.rehomeDestination(of: id) : nil
+                    let parent = policy == nil ? nil : tree.work(id)
+                    let destination = policy == .rehome ? tree.rehomeDestination(of: id) : nil
                     let revisions = try await store.transport.completeWork(id, children: policy)
                     store.confirm(id, ended: true, at: revisions)
                     completed.insert(id)
-                    if policy != nil {
-                        parents.append((id, title))
+                    if let parent {
+                        parents.append(parent)
                         if let destination { rehomedInto.insert(destination) }
                     } else {
                         undoable.append(id)
@@ -237,11 +222,11 @@ final class WorkWindow {
             if undoBatches.count > 20 { undoBatches.removeFirst() }
         }
         if !failed, let first = parents.first {
-            let text = parents.count == 1 ? first.title : "\(parents.count) parents"
+            let text = parents.count == 1 ? first.displayName : "\(parents.count) parents"
             let key = parents.count == 1 ? "complete-\(first.id.rawValue)" : "complete-batch"
             let ids = parents.map(\.id)
             notices.post(Notice("Completed \(text)", key: key, action: .init("Reopen") { [weak self] in
-                Task { await self?.reopen(ids) }
+                Task { await self?.undo(.complete, works: ids) }
             }))
         }
         if !unanswered.isEmpty {
@@ -251,30 +236,19 @@ final class WorkWindow {
 
     var canUndoTriage: Bool { !triaging && completing == nil && !undoBatches.isEmpty }
 
-    @discardableResult
-    private func reopen(_ works: [WorkId]) async -> [WorkId] {
-        var remaining: [WorkId] = []
-        for id in works.reversed() {
-            do {
-                let revisions = try await store.transport.reopenWork(id)
-                store.confirm(id, ended: false, at: revisions)
-            } catch {
-                notices.post(store.triageFailure("reopened", for: id, error: error))
-                remaining.append(id)
-            }
-        }
-        return remaining.reversed()
-    }
-
     func undoTriage() async {
         guard canUndoTriage, let batch = undoBatches.popLast() else { return }
         triaging = true
         defer { triaging = false }
+        let remaining = await undo(batch.action, works: batch.works)
+        if !remaining.isEmpty { undoBatches.append((batch.action, remaining)) }
+    }
+
+    @discardableResult
+    private func undo(_ action: WorkTriageAction, works: [WorkId]) async -> [WorkId] {
         var remaining: [WorkId] = []
-        if batch.action == .complete {
-            remaining = await reopen(batch.works)
-        } else {
-            for id in batch.works.reversed() {
+        for id in works.reversed() {
+            if action == .unattend {
                 guard !store.isAttended(id) else { continue }
                 guard store.canSetAttended(id), let write = store.setAttended(true, for: id, notices: notices) else {
                     notices.post(store.triageFailure("attended", for: id, error: Self.triageUnavailable))
@@ -282,10 +256,17 @@ final class WorkWindow {
                     continue
                 }
                 if !(await write.value) { remaining.append(id) }
+            } else {
+                do {
+                    let revisions = try await store.transport.reopenWork(id)
+                    store.confirm(id, ended: false, at: revisions)
+                } catch {
+                    notices.post(store.triageFailure("reopened", for: id, error: error))
+                    remaining.append(id)
+                }
             }
-            remaining.reverse()
         }
-        if !remaining.isEmpty { undoBatches.append((batch.action, remaining)) }
+        return remaining.reversed()
     }
 
     func moveHorizontally(in rows: [WorkTreeProjection.PortfolioRow], from index: Int, right: Bool) -> Int? {

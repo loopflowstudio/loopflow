@@ -189,7 +189,7 @@ struct OffscreenSnapshotHarnessTests {
         var stage: WorkflowStage? {
             switch scene {
             case .fresh: .fresh
-            case .work, .workNoticeRefusal, .themeBanner, .indexAll, .repoScope, .workScope, .nestedScope, .collapsedScope, .workArea,
+            case .work, .completeChildren, .completeChildrenBatch, .workNoticeRefusal, .themeBanner, .indexAll, .repoScope, .workScope, .nestedScope, .collapsedScope, .workArea,
                  .live, .files, .palette, .shell, .staleShell, .endedShell, .staleTUI, .disconnectedTUI,
                  .disconnectedEndTUI, .replacedTUI, .endedTUI: .live
             case .kickoff, .clean: .kickoff
@@ -432,15 +432,24 @@ struct OffscreenSnapshotHarnessTests {
                 fixture.page?.navigate(to: .init(place: .portfolio))
             case .changes, .queuedTUI, .queuedCheckpointTUI:
                 try await fixture.seedNotes(surface.scene)
-            case .workNoticeRefusal:
+            case .completeChildren, .completeChildrenBatch, .workNoticeRefusal:
                 let window = try #require(fixture.page)
-                let transport = try #require(window.store.transport as? WorkFixtureTransport)
-                let id = try #require(window.store.projection.workID(for: window.canvas))
-                await transport.handleTriageWrites { _, _ in
-                    throw RegistryQueryError("LOO-14 is still running; stop with `lf work interrupt LOO-14` or use --children rehome:\n  LOO-14 is running: retry the handshake")
+                let tree = window.store.projection
+                let task = try #require(tree.workID(for: window.canvas))
+                if surface.scene == .completeChildrenBatch {
+                    let connections = try #require(tree.scopeParent(of: task))
+                    let history = try #require(tree.catalog.first { $0.work.shortName == "run-history" }?.id)
+                    await window.triage(.complete, works: [connections, history])
+                } else {
+                    await window.triage(.complete, works: [task])
                 }
-                await window.triage(.complete, works: [id])
-                await window.answerCompleting(.abandon)
+                if surface.scene == .workNoticeRefusal {
+                    let transport = try #require(window.store.transport as? WorkFixtureTransport)
+                    await transport.handleTriageWrites { _, _ in
+                        throw RegistryQueryError("LOO-14 is still running; stop with `lf work interrupt LOO-14` or use --children rehome:\n  LOO-14 is running: retry the handshake")
+                    }
+                    await window.answer(try #require(window.completing), with: .abandon)
+                }
             case .shellCloseFailure:
                 let window = try #require(fixture.page)
                 let transport = try #require(window.store.transport as? WorkFixtureTransport)
@@ -545,7 +554,8 @@ struct OffscreenSnapshotHarnessTests {
                 for theme in themes {
                     let bitmap: NSBitmapImageRep
                     if surface.scene == .completeChildren || surface.scene == .completeChildrenBatch {
-                        let sheet = completionSheet(batch: surface.scene == .completeChildrenBatch)
+                        let window = try #require(fixture.page)
+                        let sheet = CompleteChildrenSheet(window: window, question: try #require(window.completing))
                         bitmap = try await renderMounted(sheet, press: nil, visible: sheet.question.moveButtonTitle,
                                                          size: size, theme: theme, density: density, alsoVisible: "Abandon Children")
                     } else if surface.scene == .sessionTerminalFailure {
@@ -703,25 +713,6 @@ struct OffscreenSnapshotHarnessTests {
             }
         }
         try OffscreenSnapshot.writeManifest(snapshots, in: directory)
-    }
-
-    private func completionSheet(batch: Bool) -> CompleteChildrenSheet {
-        var parents: [WorkWindow.ChildQuestion.Parent] = [
-            .init(id: WorkId("budget"), title: "Retry budget", children: [
-                .init(id: WorkId("attempts"), title: "Count attempts across reconnects"),
-                .init(id: WorkId("backoff"), title: "Cap the retry delay"),
-                .init(id: WorkId("reset"), title: "Reset the budget after a successful sync"),
-            ]),
-        ]
-        if batch {
-            parents.append(.init(id: WorkId("history"), title: "Sync history", children: [
-                .init(id: WorkId("time"), title: "Show the last successful sync"),
-                .init(id: WorkId("errors"), title: "Keep failed attempts in history"),
-            ]))
-        }
-        let question = WorkWindow.ChildQuestion(works: parents.map(\.id), parents: parents,
-            moveButtonTitle: batch ? "Move Children Up" : "Move Children to Platform", endsGrandchildren: batch)
-        return CompleteChildrenSheet(question: question, cancel: {}, answer: { _ in })
     }
 
     fileprivate struct CardFixture {

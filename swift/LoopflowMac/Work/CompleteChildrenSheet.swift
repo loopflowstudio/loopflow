@@ -3,15 +3,14 @@ import LoopflowDesign
 import SwiftUI
 
 struct CompleteChildrenSheet: View {
+    let window: WorkWindow
     let question: WorkWindow.ChildQuestion
-    let cancel: () -> Void
-    let answer: (TaskChildPolicy) -> Void
     @Environment(\.interfaceDensity) private var density
 
     var body: some View {
         let listHeight = density.rowHeight * 8
         let parents = question.parents
-        let issue = parents.count == 1 ? parents[0].title : "\(parents.count) parents"
+        let issue = parents.count == 1 ? parents[0].work.displayName : "\(parents.count) parents"
         VStack(alignment: .leading, spacing: Spacing.md) {
             Text(TaskChildPolicy.question(issue: issue, openChildren: question.shown.count))
                 .font(Typography.lede)
@@ -30,7 +29,7 @@ struct CompleteChildrenSheet: View {
             }
             HStack(spacing: Spacing.sm) {
                 Spacer(minLength: 0)
-                Button("Cancel", action: cancel)
+                Button("Cancel") { window.completing = nil }
                     .buttonStyle(LoopflowButtonStyle())
                     .fixedSize()
                     .keyboardShortcut(.cancelAction)
@@ -48,14 +47,18 @@ struct CompleteChildrenSheet: View {
         .modifier(SheetSurface())
     }
 
+    private func answer(_ policy: TaskChildPolicy) {
+        Task { await window.answer(question, with: policy) }
+    }
+
     private var children: some View {
         VStack(alignment: .leading, spacing: Spacing.md) {
-            ForEach(question.parents) { parent in
+            ForEach(question.parents, id: \.work.id) { parent in
                 VStack(alignment: .leading, spacing: Spacing.xs) {
                     if question.parents.count > 1 {
-                        Text(parent.title).font(Typography.textStrong)
+                        Text(parent.work.displayName).font(Typography.textStrong)
                     }
-                    ForEach(parent.children) { Text($0.title).font(Typography.text) }
+                    ForEach(parent.children, id: \.id) { Text($0.displayName).font(Typography.text) }
                 }
             }
         }

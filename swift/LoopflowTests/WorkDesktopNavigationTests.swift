@@ -998,14 +998,7 @@ struct WorkDesktopNavigationTests {
 
     @Test(.timeLimit(.minutes(1)))
     func batchLifecycleKeepsOnlySuccessfulCompletionsForUndo() async throws {
-        let fixture = try WorkFixtureTransport()
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let workWindow = WorkStore(transport: fixture, directory: directory).window()
-        try await withThrowingTaskGroup(of: Void.self) { group in
-            group.addTask { await workWindow.store.observe() }
-            defer { group.cancelAll() }
-            try await awaitWorkChange { workWindow.store.localMachineId.map(workWindow.store.isLive) == true && workWindow.store.projection.catalog.count == 250 }
+        try await withLiveFixture { workWindow, fixture in
             let first = try #require(workWindow.store.projection.catalog.first { $0.work.shortName == "fixture-4" }?.id)
             let second = try #require(workWindow.store.projection.catalog.first { $0.work.shortName == "fixture-5" }?.id)
             try await awaitWorkChange { workWindow.store.projection.status(for: first)?.status == .working }
@@ -1039,7 +1032,6 @@ struct WorkDesktopNavigationTests {
     @Test(.timeLimit(.minutes(1)))
     func parentQuestionHoldsWholeSelectionAndOnlyLeavesAreUndoable() async throws {
         try await withLiveFixture(WorkFixtureTransport(workCount: 10, branchSize: 2)) { window, fixture in
-            try await awaitWorkChange { window.store.localMachineId != nil }
             let tree = window.store.projection
             let parent = try #require(tree.catalog.first { $0.work.shortName == "fixture-4" }?.id)
             let leaf = try #require(tree.catalog.first { $0.work.shortName == "fixture-7" }?.id)
@@ -1049,16 +1041,18 @@ struct WorkDesktopNavigationTests {
             }
             await window.triage(.complete, works: window.sidebarSelection)
             let question = try #require(window.completing)
-            #expect(question.parents.map(\.title) == ["fixture-4"])
-            #expect(question.parents.first?.children.map(\.title) == ["fixture-5", "fixture-6"])
+            #expect(question.parents.map(\.work.displayName) == ["fixture-4"])
+            #expect(question.parents.first?.children.map(\.displayName) == ["fixture-5", "fixture-6"])
             #expect(question.moveButtonTitle == "Move Children to delivery")
             #expect(!window.canTriage(.pause, selection: [parent]))
-            window.cancelCompleting()
+            window.completing = nil
             #expect(window.sidebarSelection == [parent, leaf])
             #expect(await fixture.triageWrites.isEmpty)
 
             await window.triage(.complete, works: window.sidebarSelection)
-            await window.answerCompleting(.abandon)
+            await window.answer(question, with: .abandon) // A delayed click from the cancelled sheet.
+            #expect(await fixture.triageWrites.isEmpty)
+            await window.answer(try #require(window.completing), with: .abandon)
             #expect(window.completing == nil)
             #expect(window.sidebarSelection.isEmpty)
             #expect(window.notices.current?.text == "Completed fixture-4")
@@ -1074,11 +1068,10 @@ struct WorkDesktopNavigationTests {
     @Test(.timeLimit(.minutes(1)), arguments: [false, true])
     func nestedRehomeFollowsChildrenAcrossFeedUpdates(refresh: Bool) async throws {
         try await withLiveFixture(WorkFixtureTransport(workCount: 10, nestedTail: true)) { window, fixture in
-            try await awaitWorkChange { window.store.localMachineId != nil }
             let tree = window.store.projection
             let parent = try #require(tree.catalog.first { $0.work.shortName == "fixture-6" }?.id)
-            let child = try #require(tree.openChildren(of: parent).first)
-            let grandchild = try #require(tree.openChildren(of: child).first)
+            let child = try #require(tree.openChildren(of: parent).first?.id)
+            let grandchild = try #require(tree.openChildren(of: child).first?.id)
             await window.triage(.complete, works: [parent, child])
             let question = try #require(window.completing)
             #expect(question.shown == [grandchild])
@@ -1089,10 +1082,10 @@ struct WorkDesktopNavigationTests {
                     guard action == "complete", id == child, let fixture else { return }
                     try await fixture.moveWork(grandchild, to: parent)
                     try await fixture.setWorkEnded(child, ended: true)
-                    try await awaitWorkChange { window.store.projection.openChildren(of: parent) == [grandchild] }
+                    try await awaitWorkChange { window.store.projection.openChildren(of: parent).map(\.id) == [grandchild] }
                 }
             }
-            await window.answerCompleting(.rehome)
+            await window.answer(question, with: .rehome)
             #expect(window.completing == nil)
             #expect(!window.canUndoTriage)
             #expect(window.notices.current?.text == "Completed 2 parents")
@@ -1107,10 +1100,9 @@ struct WorkDesktopNavigationTests {
     @Test(.timeLimit(.minutes(1)), arguments: [false, true])
     func selectedChildCompletesFirstOrPromptsOnFailure(fail: Bool) async throws {
         try await withLiveFixture(WorkFixtureTransport(workCount: 7, branchSize: 1)) { window, fixture in
-            try await awaitWorkChange { window.store.localMachineId != nil }
             let tree = window.store.projection
             let parent = try #require(tree.catalog.first { $0.work.shortName == "fixture-4" }?.id)
-            let child = try #require(tree.openChildren(of: parent).first)
+            let child = try #require(tree.openChildren(of: parent).first?.id)
             await fixture.handleTriageWrites { _, id in
                 if fail && id == child { throw RegistryQueryError("The pull request has not merged.") }
             }
@@ -1132,7 +1124,6 @@ struct WorkDesktopNavigationTests {
     @Test(.timeLimit(.minutes(1)))
     func mixedDestinationsShareOneChoiceAndKeepTheFailureNotice() async throws {
         try await withLiveFixture(WorkFixtureTransport(workCount: 10, nestedTail: true, branchSize: 1)) { window, fixture in
-            try await awaitWorkChange { window.store.localMachineId != nil }
             let tree = window.store.projection
             let first = try #require(tree.catalog.first { $0.work.shortName == "fixture-4" }?.id)
             let second = try #require(tree.catalog.first { $0.work.shortName == "fixture-6" }?.id)
@@ -1141,14 +1132,14 @@ struct WorkDesktopNavigationTests {
             try await awaitWorkChange { window.store.projection.work(second)?.parentId == repository.id }
             await window.triage(.complete, works: [second])
             #expect(window.completing?.moveButtonTitle == "Move Children to Top Level")
-            window.cancelCompleting()
+            window.completing = nil
             await window.triage(.complete, works: [first, second])
-            #expect(window.completing?.parents.map(\.id) == [first, second])
+            #expect(window.completing?.parents.map(\.work.id) == [first, second])
             #expect(window.completing?.moveButtonTitle == "Move Children Up")
             await fixture.handleTriageWrites { _, work in
                 if work == second { throw RegistryQueryError("Child is still running.") }
             }
-            await window.answerCompleting(.abandon)
+            await window.answer(try #require(window.completing), with: .abandon)
             #expect(await fixture.triageWrites.map(\.work) == [first])
             #expect(window.notices.current?.text == "fixture-6 couldn't be completed: Child is still running.")
         }
@@ -1157,18 +1148,18 @@ struct WorkDesktopNavigationTests {
     @Test(.timeLimit(.minutes(1)))
     func abandonNeedsANewAnswerForAnUnseenChild() async throws {
         try await withLiveFixture(WorkFixtureTransport(workCount: 7, branchSize: 2)) { window, fixture in
-            try await awaitWorkChange { window.store.localMachineId != nil }
             let tree = window.store.projection
             let parent = try #require(tree.catalog.first { $0.work.shortName == "fixture-4" }?.id)
-            let children = tree.openChildren(of: parent)
+            let children = tree.openChildren(of: parent).map(\.id)
             let arriving = try #require(children.last)
             try await fixture.setWorkEnded(arriving, ended: true)
             try await awaitWorkChange { window.store.projection.work(arriving) == nil }
             await window.triage(.complete, works: [parent])
-            #expect(window.completing?.shown.count == 1)
+            let original = try #require(window.completing)
+            #expect(original.shown.count == 1)
             try await fixture.setWorkEnded(arriving, ended: false)
             try await awaitWorkChange { window.store.projection.work(arriving) != nil }
-            await window.answerCompleting(.abandon)
+            await window.answer(original, with: .abandon)
             #expect(await fixture.triageWrites.isEmpty)
             #expect(window.completing?.shown == Set(children))
         }

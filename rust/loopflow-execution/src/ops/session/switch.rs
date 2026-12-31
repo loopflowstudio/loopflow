@@ -192,6 +192,9 @@ pub(crate) fn project_pending_agent(
         }
         summary.provider = Some(harness.to_owned());
         summary.model = target.model;
+        // A queued switch was requested explicitly. Its launch has no route yet.
+        summary.routed_agent = None;
+        summary.fallback_reason = None;
     }
     Ok(())
 }

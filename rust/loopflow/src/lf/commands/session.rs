@@ -53,7 +53,7 @@ pub fn run(
 }
 
 fn show(id: &str, json: bool) -> anyhow::Result<()> {
-    let card = super::screens::session_card(id)?;
+    let (card, fallback) = super::screens::session_card(id)?;
     if json {
         println!(
             "{}",
@@ -69,6 +69,13 @@ fn show(id: &str, json: bool) -> anyhow::Result<()> {
             Some(model) => println!("agent: {provider}:{model}"),
             None => println!("agent: {provider}"),
         }
+    }
+    if let Some(fallback) = fallback {
+        let reason = fallback
+            .reason
+            .map(|reason| format!(" ({reason})"))
+            .unwrap_or_default();
+        println!("fallback: from {}{reason}", fallback.from);
     }
     if let Some(work) = &session.work {
         println!(

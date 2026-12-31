@@ -282,7 +282,7 @@ text = 'Fable 5 is currently unavailable. Switch to another model.' if failed el
                 .unwrap()
                 .unwrap();
             assert_eq!(view.routed_agent.as_deref(), Some("claude:fable"));
-            assert_eq!(view.actual_agent.as_deref(), Some("claude"));
+            assert_eq!(view.actual_agent.as_deref(), Some("claude:opus"));
             assert_eq!(
                 view.fallback_reason.as_deref(),
                 Some("provider_model_unavailable")

@@ -978,15 +978,48 @@ fn graph_occurrence(
 /// One conversation as `list` reads it: the Session with this ID, else the
 /// open raw conversation whose provider ID it is. `None` once it is gone.
 pub fn listed(store: &SharedStore, id: &str) -> Result<Option<SessionRecord>> {
+    Ok(listed_with_fallback(store, id)?.map(|(record, _)| record))
+}
+
+#[derive(Debug)]
+pub struct SessionFallback {
+    pub from: String,
+    pub reason: Option<String>,
+}
+
+pub fn listed_with_fallback(
+    store: &SharedStore,
+    id: &str,
+) -> Result<Option<(SessionRecord, Option<SessionFallback>)>> {
     let now = time::OffsetDateTime::now_utc().unix_timestamp();
     let Some(mut summary) = session_projection::session_summary(&store.sqlite, id, now)? else {
         return Ok(turns::raw(&store.sqlite, None)?
             .into_iter()
-            .find(|raw| raw.id.as_str() == id));
+            .find(|raw| raw.id.as_str() == id)
+            .map(|record| (record, None)));
     };
     switch::project_pending_agent(&store.sqlite, &mut summary)?;
     let session = summary_surface(&summary, ending_here(&store.sqlite, &summary, now));
-    finish_card(&store.sqlite, session, &summary).map(Some)
+    let record = finish_card(&store.sqlite, session, &summary)?;
+    let fallback = summary
+        .routed_agent
+        .filter(|from| {
+            summary.fallback_reason.is_some()
+                || (record.provider.is_some() && *from != record.detail)
+        })
+        .map(|from| SessionFallback {
+            from,
+            reason: summary.fallback_reason,
+        });
+    Ok(Some((record, fallback)))
+}
+
+fn actual_agent(summary: &crate::session::SessionSummary) -> Option<String> {
+    let provider = summary.provider.as_ref()?;
+    Some(match &summary.model {
+        Some(model) => format!("{provider}:{model}"),
+        None => provider.clone(),
+    })
 }
 
 fn finish_card(
@@ -1066,7 +1099,6 @@ fn summary_surface(
             (None, Vec::new())
         }
     };
-    let provider = session.provider.clone().unwrap_or_default();
     SessionRecord {
         transition: session.transition.clone(),
         preview: session.preview.clone(),
@@ -1088,10 +1120,7 @@ fn summary_surface(
             crate::session::TitleSource::Generated => SessionTitleSource::Generated,
         },
         graph_membership,
-        detail: session
-            .model
-            .as_ref()
-            .map_or(provider.clone(), |model| format!("{provider}:{model}")),
+        detail: actual_agent(session).unwrap_or_default(),
         provider: session.provider.clone(),
         account: session.account.clone(),
         model: session.model.clone(),
@@ -1988,8 +2017,8 @@ pub fn session_get(
         ended_at: recorded_end(&summary).map(loopflow_model::contract::UnixSeconds),
         interactive: summary.interactive,
         agent_session_id: store.session_thread(&summary.id)?,
+        actual_agent: actual_agent(&summary),
         routed_agent: summary.routed_agent,
-        actual_agent: summary.provider,
         fallback_reason: summary.fallback_reason,
         viewers,
         usage: store.session_usage(&summary.id)?,

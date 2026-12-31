@@ -10,6 +10,12 @@ import XCTest
 @testable import LoopflowiOS
 @testable import LoopflowMobile
 
+private extension UIScrollView {
+    var atBottom: Bool {
+        abs(bounds.maxY - contentSize.height - adjustedContentInset.bottom) < 1
+    }
+}
+
 private extension UINavigationBar {
     func shows(_ title: String) -> Bool {
         guard let navigation = delegate as? UINavigationController else { return false }
@@ -77,6 +83,12 @@ final class SessionChatTests: XCTestCase {
         }
     }
 
+    private static func transcriptScroll(in window: UIWindow, line: UInt = #line) async throws -> UIScrollView {
+        try await mounted(UIScrollView.self, in: window, line: line) {
+            $0.contentSize.height > $0.bounds.height
+        }
+    }
+
     func testFindEarlierHistoryAndFollowAHandoffInLongChat() async throws {
         let terracotta = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
         for theme in [ThemeDefinition.light, .dark, terracotta] {
@@ -106,13 +118,8 @@ final class SessionChatTests: XCTestCase {
                 .environment(\.theme, theme).environment(\.colorScheme, theme.colorScheme)
                 .environment(\.palette, theme.palette)
             try await capture(chat, name: "chat-history-\(theme.name)") { window in
-                let scroll = try await Self.mounted(UIScrollView.self, in: window) {
-                    $0.contentSize.height > $0.bounds.height
-                }
-                @MainActor func atBottom() -> Bool {
-                    abs(scroll.bounds.maxY - scroll.contentSize.height - scroll.adjustedContentInset.bottom) < 1
-                }
-                try await Self.until { atBottom() && model.lastVisibleKey == messages[99].key }
+                let scroll = try await Self.transcriptScroll(in: window)
+                try await Self.until { scroll.atBottom && model.lastVisibleKey == messages[99].key }
 
                 let key = try JSONSerialization.jsonObject(with: JSONEncoder().encode(messages[48].key))
                 let data = try JSONSerialization.data(withJSONObject: [
@@ -120,14 +127,14 @@ final class SessionChatTests: XCTestCase {
                 ])
                 model.applyReadingHandoff(try JSONDecoder().decode(SessionReadingHandoff.self, from: data), follow: true)
                 try await Self.until {
-                    !atBottom() && model.lastSeenKey == messages[48].key && model.lastVisibleKey == messages[49].key
+                    !scroll.atBottom && model.lastSeenKey == messages[48].key && model.lastVisibleKey == messages[49].key
                 }
                 XCTAssertFalse(model.isFollowingLatest)
 
                 model.jumpToLatest()
-                try await Self.until { atBottom() }
+                try await Self.until { scroll.atBottom }
                 show(20...100)
-                try await Self.until { atBottom() && model.lastVisibleKey == messages[100].key }
+                try await Self.until { scroll.atBottom && model.lastVisibleKey == messages[100].key }
                 XCTAssertTrue(model.isFollowingLatest)
 
                 try chat.inspect().find(button: "Load earlier").tap()
@@ -146,6 +153,50 @@ final class SessionChatTests: XCTestCase {
                 }
                 XCTAssertFalse(model.isFollowingLatest)
             }
+        }
+    }
+
+    func testRemountRestoresDetachedChatAtTheBottomOfThePane() async throws {
+        let turns = (1...76).map { number in
+            let message = ChatItem(key: .init(sourceGen: "test", recordLocator: String(number), partOrdinal: 0),
+                                   content: .message(body: ChatText("Reading passage \(number)")))
+            return ChatTurn(key: message.key, conversation: .init(harness: "codex", agentSessionID: "chat"),
+                            state: .ended, items: [message])
+        }
+        let actions = SessionChatActions(steer: { _, _, _ in throw CancellationError() },
+            loadEarlier: {}, loadMore: { _ in }, retry: {}, openPullRequest: { _ in }, openLink: { _ in })
+        let terracotta = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
+        for theme in [ThemeDefinition.light, .dark, terracotta] {
+            let model = SessionChatModel()
+            var reported: [ChatItemKey?] = []
+            model.restoreReadingPlace(nil, savedAt: .distantPast) { reported.append($0) }
+            model.apply(.available(ChatTranscript(source: .read, turns: Array(turns.dropLast()))))
+            let chat = SessionChatView(model: model, actions: actions).ground(.surface).scene(theme)
+            try await capture(chat, name: "chat-detached-\(theme.name)") { window in
+                let scroll = try await Self.transcriptScroll(in: window)
+                try await Self.until { scroll.atBottom && model.lastVisibleKey == model.latestKey }
+                // Keep the passage within the initial tail layout on the next mount.
+                model.setFollowingLatest(false)
+                scroll.contentOffset.y -= scroll.bounds.height / 2
+                try await Self.until { model.lastVisibleKey != nil && model.lastVisibleKey != model.latestKey }
+            }
+            let place = try XCTUnwrap(model.lastVisibleKey)
+            reported.removeAll()
+            try await capture(chat, name: "chat-remounted-\(theme.name)") { window in
+                let scroll = try await Self.transcriptScroll(in: window)
+                try await Self.until {
+                    !scroll.atBottom && model.lastSeenKey == place && model.lastVisibleKey == place
+                }
+                let height = scroll.contentSize.height
+                model.apply(.available(ChatTranscript(source: .read, turns: turns)))
+                try await Self.until { scroll.contentSize.height > height }
+                XCTAssertFalse(scroll.atBottom)
+            }
+            XCTAssertFalse(model.isFollowingLatest)
+            XCTAssertEqual(model.lastVisibleKey, place)
+            XCTAssertEqual(model.lastSeenKey, place)
+            XCTAssertEqual(reported.last, place)
+            XCTAssertTrue(reported.allSatisfy { $0 == place })
         }
     }
 

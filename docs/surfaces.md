@@ -746,11 +746,12 @@ pointer or scrolling dismisses the hint immediately.
   checkout diff, when you hide a pane, switch Sessions, use **Open beside**,
   or switch Work via the sidebar, **⌘K**, or rapid **⌘[** / **⌘]** presses.
   If the row or snapshot disappears, Chat returns to the last message you saw.
-  Close the Work window with **⌘W** and reopen it from the Dock (or open the
-  Work again), and Chat lands on that message at the bottom of the pane,
-  stays detached with **Latest** offered instead of jumping to new replies,
-  and keeps that saved place if you quit and relaunch Desktop without
-  scrolling. If you were following the latest reply, Chat keeps following it.
+  Chat remembers your place when you close the Work window with **⌘W**.
+  Reopen it from the Dock or open the Work again. If you had scrolled up,
+  Chat puts the message you were reading at the bottom of the pane and keeps
+  auto-follow paused. Quit and relaunch Desktop without scrolling and the
+  same message stays in view. Choose **Latest** to resume. If you were
+  following the latest reply, Chat keeps following it.
 - Press **⌘⇧G** and **TUI** looks for the nearby passage in recent scrollback.
   Press **⌘⇧G** again without scrolling to return to the same spot in Chat.
   Scroll elsewhere in TUI to open the matching turn in Chat, or scroll to
@@ -764,8 +765,7 @@ pointer or scrolling dismisses the hint immediately.
   still move every window showing that Session.
 - After a quit or crash, Desktop restores each Session’s saved message,
   unsent draft, local attachments, and unconfirmed or failed steers.
-  Exact line offsets survive in-window switches, not closing a window or
-  quitting Desktop.
+  Exact line offsets survive only while the window stays open.
   A newer Mac–iPhone handoff takes precedence. If the saved message is outside
   the loaded history, Chat opens detached with **Latest**. Primary windows and
   headless Sessions open in **Chat**. Repository windows restore the saved
@@ -1748,15 +1748,16 @@ steering and switching Work preserve the terminal grid on your Machine.
   **Essential** in the Chat `···` menu (or **⌘⇧D** with a hardware keyboard). Scroll
   up or start a text selection to pause auto-follow. **Answering** shows the prompt for the
   reply you’re reading. Tap **Latest** to resume following and see new output.
-  Switch to another Work or Session—or close and reopen a headless Session
-  sheet—and Chat lands on the message you were reading at the bottom of the
-  pane, still detached with **Latest** instead of jumping to new replies. Drag
-  down to dismiss the keyboard. Tap a long reply or tool output to expand it.
+  With auto-follow paused, switch to another Work or Session and back.
+  Chat brings the message you were reading back to the bottom of the pane
+  and keeps **Latest** available. The same applies when you close and reopen
+  a headless Session sheet in Work. Drag down to dismiss the keyboard.
+  Tap a long reply or tool output to expand it.
   **Load earlier** reads older pages across provider threads. Chat keeps up to
-  eight earlier pages until you leave the Session or background the app; if
-  the message you were reading was on an earlier page, Chat returns detached
-  at the tail with **Latest**. For
-  further interactive Session history, open the terminal. Toggle **Live tail**
+  eight earlier pages until you leave the Session or background the app.
+  If the message is outside the loaded history when you return, Chat opens
+  at the newest reply with auto-follow still paused. For further interactive
+  Session history, open the terminal. Toggle **Live tail**
   in the Chat `···` menu or choose **Toggle live tail** in **⌘K** with a hardware
   keyboard. The phone caches only committed transcript rows.
   [Chat activity modes and live tail](#chat-and-tui-in-a-session-pane).

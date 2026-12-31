@@ -153,7 +153,8 @@ final class WorkFeed {
             self?.change(.workReopen(work: work), for: row, verb: "reopened")
         }
         notices.post(Notice("Completed \(row.noticeName)", key: "complete-\(work.rawValue)", action: action))
-        change(.workComplete(work: work, children: children), for: row, verb: "completed",
+        let choice = children.map { TaskChildChoice(policy: $0, seen: nil) }
+        change(.workComplete(work: work, children: choice), for: row, verb: "completed",
                show: show.map { Notice.Action("Show", perform: $0) })
     }
 

@@ -199,6 +199,34 @@ struct ServerProtocolTests {
                 == value("work_review_pr"))
     }
 
+    @Test func completionEchoesThePreviewedDescendantsAndRecognizesOnlyTypedRefusals() throws {
+        let parent = WorkId("task_00000000000040008000000000000012")
+        let read = ServedRead.workCompletion(works: [parent])
+        #expect(try encoded(.request(id: "wc-1", operation: .read(read), idempotencyKey: nil))
+                == value("work_completion"))
+        guard case .response("wc-1", _, let body, _) = try message("work_completion_answer"),
+              case .error("wcmp-1", let refusal) = try message("error_open_children") else {
+            Issue.record("Missing completion preview or refusal")
+            return
+        }
+        let preview = try body.decode(CompletionPreview.self)
+        #expect(try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(preview))
+                == value("work_completion_answer")["result"])
+        #expect(preview.parents.map(\.work.id) == [parent])
+        #expect(preview.openGrandchildren && !preview.allMerged)
+        let choice = TaskChildChoice(policy: .abandon, seen: preview.descendants)
+        let write = ServedWrite.workComplete(work: parent, children: choice)
+        #expect(try encoded(.request(id: "wcmp-1", operation: .command(write),
+                                     idempotencyKey: "019a0000-0000-7000-8000-000000000003"))
+                == value("work_complete_children"))
+        let mobile = ServedWrite.workComplete(work: parent, children: .init(policy: .rehome, seen: nil))
+        let frame = try encoded(.request(id: "mobile", operation: .command(mobile), idempotencyKey: "mobile"))
+        #expect(frame["operation"]["children"] == .object(["policy": .string("rehome"), "seen": .null]))
+        #expect(refusal.openChildren)
+        #expect(!ServerError(code: "invalid", failure: refusal.failure, data: refusal.data).openChildren)
+        #expect(!ServerError(code: "conflict", failure: refusal.failure, data: .null).openChildren)
+    }
+
     @Test func workProofRequestsAndPartialReceiptsMatchTheWire() throws {
         let read = ServedRead.workProof(work: WorkId("task_00000000000040008000000000000001"), machine: nil)
         #expect(try encoded(.request(id: "proof-1", operation: .read(read), idempotencyKey: nil))

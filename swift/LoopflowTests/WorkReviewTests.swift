@@ -758,7 +758,8 @@ struct WorkReviewTests {
         }
     }
 
-    @Test func inlineCompletionAsksBeforeMovingOpenChildren() async throws {
+    @Test(arguments: [false, true])
+    func inlineCompletionAsksBeforeSettlingOpenChildren(merged: Bool) async throws {
         try await WorkWindowSnapshotFixture.use(stage: .review) { fixture in
             let window = try #require(fixture.page)
             let transport = try #require(window.store.transport as? WorkFixtureTransport)
@@ -766,6 +767,7 @@ struct WorkReviewTests {
             let item = try #require(sample.landed.first)
             let wave = try #require(item.parentId)
             let child = try #require(window.store.projection.catalog.first { $0.work.title == "Retain queued drafts" }?.id)
+            if merged { await transport.setMerged([child]) }
             try await transport.moveWork(child, to: item.workId)
             try await awaitWorkChange { window.store.projection.hasOpenChildren(item.workId) }
             await transport.onReview { _, _, _ in sample }
@@ -781,10 +783,20 @@ struct WorkReviewTests {
             defer { panel.contentView = nil }
             try await content.waitForAX("Complete Pair a second Mac? 1 child is open")
             try await content.waitForAX("Retain queued drafts")
-            try await content.pressAX("Move Children to connections")
+            try await content.waitForAX("Move Children to connections")
+            if merged {
+                try await content.waitForAX("Every open child’s PR has merged. Finishing marks them done.")
+                #expect(content.axElement("Abandon Children") == nil)
+                try await content.pressAX("Finish Children")
+            } else {
+                try await content.waitForAX("Abandon Children")
+                #expect(content.axElement("Finish Children") == nil)
+                try await content.pressAX("Move Children to connections")
+            }
             try await host.waitForAX("Landed")
-            try await eventually("Finish moving the children") { window.notices.current?.action?.title == "Reopen" }
-            #expect(await transport.triageWrites.map(\.children) == [.rehome])
+            try await eventually("Parent completed") { window.notices.current?.action?.title == "Reopen" }
+            let choice = TaskChildChoice(policy: merged ? .abandon : .rehome, seen: [child])
+            #expect(await transport.triageWrites.map(\.children) == [choice])
             #expect(!window.canUndoTriage)
         }
     }

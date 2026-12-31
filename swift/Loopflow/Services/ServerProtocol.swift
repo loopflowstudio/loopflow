@@ -4,9 +4,9 @@ import Foundation
 /// and requests multiplexed by id. Mirrors `rust/loopflow-execution/src/machine/wire.rs`;
 /// carriers add no Work authority.
 public enum ServerProtocol {
-    /// Revision 66 addresses changes and patches by Workspace.
-    public static let revision = 66
-    public static let minRevision = 66
+    /// Revision 67 checks completion choices against the previewed descendants.
+    public static let revision = 67
+    public static let minRevision = 67
     static func compatibleRevision(_ revision: Int, minimum: Int) throws -> Int {
         let selected = min(Self.revision, revision)
         guard selected >= minRevision, selected >= minimum else {
@@ -134,6 +134,10 @@ extension ServerError {
 
     public var cursorExpired: Bool {
         code == .invalid && data["reason"] == .string("cursor_expired")
+    }
+
+    public var openChildren: Bool {
+        code == .conflict && data["reason"] == .string("open_children")
     }
 
     public var draftAlreadySent: Bool {

@@ -80,8 +80,6 @@ actor HeldServer: ServerCarrier {
     private(set) var readingHandoffs: [JSONValue] = []
     private(set) var subscriptions: [String] = []
     private(set) var transcriptSubscriptions: [JSONValue] = []
-    /// Each write's `children`, `"null"` when it sent none.
-    private(set) var children: [String] = []
     private var refusal: (sentence: String, code: String, machine: String?)?
     private var missingCheckout: String?
     private var unconfirmed: UUID?
@@ -548,7 +546,6 @@ actor HeldServer: ServerCarrier {
         case "request" where json["idempotency_key"] is String:
             writes.append(try XCTUnwrap(json["idempotency_key"] as? String))
             commands.append(try JSONDecoder().decode(JSONValue.self, from: message)["operation"])
-            children.append(operation?["children"] as? String ?? "null")
             if refuseMissingCheckout(id) { return }
             if let refusal {
                 deliver(["type": "error", "id": id as Any, "code": refusal.code, "machine": refusal.machine as Any,
@@ -1418,8 +1415,8 @@ final class WorkFeedTests: XCTestCase {
         XCTAssertEqual(feed.notices.current?.action?.title, "Reopen", "Reopening the parent leaves the children where they moved")
         XCTAssertEqual(identifiers(feed), ["LOO-1", "LOO-3"])
         try await Self.until { await server.writes.count == 1 }
-        let sent = await server.children
-        XCTAssertEqual(sent, ["rehome"])
+        let commands = await server.commands
+        XCTAssertEqual(commands.first?["children"], .object(["policy": .string("rehome"), "seen": .null]))
     }
 
     func testASwipedLeafSendsNoChildren() async throws {
@@ -1437,8 +1434,7 @@ final class WorkFeedTests: XCTestCase {
         try await Self.until { await server.writes.count == 1 }
         let commands = await server.commands
         XCTAssertEqual(commands.first?["work_id"], .string(leaf.id.rawValue))
-        let sent = await server.children
-        XCTAssertEqual(sent, ["null"])
+        XCTAssertEqual(commands.first?["children"], .null)
     }
 
     func testARefusedCompleteReturnsTheRowAndItsNoticeShowsTheTask() async throws {

@@ -121,6 +121,7 @@ struct OffscreenSnapshotHarnessTests {
         case fileAccess = "LoopflowMac.SettingsWindow · Machines"
         case files = "LoopflowMac.WorkWindowView · Files"
         case completeChildren = "LoopflowMac.CompleteChildrenSheet"
+        case completeChildrenFinish = "LoopflowMac.CompleteChildrenSheet · Finish"
         case completeChildrenBatch = "LoopflowMac.CompleteChildrenSheet · Batch"
         case workNoticeRefusal = "LoopflowMac.WorkWindowView · Refused completion"
         case memorySave = "LoopflowMac.WorkMemoryView · Unconfirmed save"
@@ -192,7 +193,7 @@ struct OffscreenSnapshotHarnessTests {
         var stage: WorkflowStage? {
             switch scene {
             case .fresh: .fresh
-            case .work, .completeChildren, .completeChildrenBatch, .workNoticeRefusal, .themeBanner, .indexAll, .repoScope, .workScope, .nestedScope, .collapsedScope, .workArea,
+            case .work, .completeChildren, .completeChildrenFinish, .completeChildrenBatch, .workNoticeRefusal, .themeBanner, .indexAll, .repoScope, .workScope, .nestedScope, .collapsedScope, .workArea,
                  .live, .files, .palette, .shell, .staleShell, .endedShell, .staleTUI, .disconnectedTUI,
                  .disconnectedEndTUI, .replacedTUI, .endedTUI: .live
             case .kickoff, .clean: .kickoff
@@ -316,6 +317,7 @@ struct OffscreenSnapshotHarnessTests {
         static let all = detailed + [
             workArea,
             Surface(group: "desktop", name: "complete-children", scene: .completeChildren, viewports: [("sheet", 480, 200)]),
+            Surface(group: "desktop", name: "complete-children-finish", scene: .completeChildrenFinish, viewports: [("sheet", 480, 200)]),
             Surface(group: "desktop", name: "complete-children-batch", scene: .completeChildrenBatch, viewports: [("sheet", 480, 320)]),
             Surface(group: "desktop", name: "work-notice-refusal", scene: .workNoticeRefusal, viewports: [("narrow", 840, 560)]),
             Surface(group: "desktop", name: "routing-failure", scene: .routingFailure, viewports: [("pane", 440, 380)]),
@@ -443,10 +445,14 @@ struct OffscreenSnapshotHarnessTests {
                 fixture.page?.navigate(to: .init(place: .portfolio))
             case .changes, .queuedTUI, .queuedCheckpointTUI:
                 try await fixture.seedNotes(surface.scene)
-            case .completeChildren, .completeChildrenBatch, .workNoticeRefusal:
+            case .completeChildren, .completeChildrenFinish, .completeChildrenBatch, .workNoticeRefusal:
                 let window = try #require(fixture.page)
                 let tree = window.store.projection
                 let task = try #require(tree.workID(for: window.canvas))
+                if surface.scene == .completeChildrenFinish {
+                    let transport = try #require(window.store.transport as? WorkFixtureTransport)
+                    await transport.setMerged(tree.children(of: task).map(\.id))
+                }
                 if surface.scene == .completeChildrenBatch {
                     let connections = try #require(tree.scopeParent(of: task))
                     let history = try #require(tree.catalog.first { $0.work.shortName == "run-history" }?.id)
@@ -565,11 +571,12 @@ struct OffscreenSnapshotHarnessTests {
                 }
                 for theme in themes {
                     let bitmap: NSBitmapImageRep
-                    if surface.scene == .completeChildren || surface.scene == .completeChildrenBatch {
+                    if [.completeChildren, .completeChildrenFinish, .completeChildrenBatch].contains(surface.scene) {
                         let window = try #require(fixture.page)
                         let sheet = CompleteChildrenSheet(window: window, question: try #require(window.completing))
                         bitmap = try await renderMounted(sheet, press: nil, visible: sheet.question.moveButtonTitle,
-                                                         size: size, theme: theme, density: density, alsoVisible: "Abandon Children")
+                                                         size: size, theme: theme, density: density,
+                                                         alsoVisible: surface.scene == .completeChildrenFinish ? "Finish Children" : "Abandon Children")
                     } else if surface.scene == .sessionTerminalFailure {
                         let window = try #require(fixture.page)
                         let transport = try #require(window.store.transport as? WorkFixtureTransport)

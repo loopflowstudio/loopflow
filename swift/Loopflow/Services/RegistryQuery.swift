@@ -35,6 +35,7 @@ public enum ServedRead: Equatable, Sendable, Encodable {
     case workReviewPage(work: WorkId, path: String, machine: String?)
     case workReviewPr(work: WorkId, machine: String?)
     case workReview(work: WorkId, limit: Int?, after: WorkId?, machine: String?)
+    case workCompletion(works: [WorkId])
     case workProof(work: WorkId, machine: String?)
     case sessionContinuity(session: String, task: WorkId?, machine: String? = nil)
     case sessionLiveTail(session: String, task: WorkId?, machine: String? = nil)
@@ -99,6 +100,7 @@ public enum ServedRead: Equatable, Sendable, Encodable {
             TaggedFields("work.review.pr", ["work_id": work, "machine": machine])
         case .workReview(let work, let limit, let after, let machine):
             TaggedFields("work.review", ["work_id": work, "landed_limit": limit, "landed_after": after, "machine": machine])
+        case .workCompletion(let works): TaggedFields("work.completion", ["work_ids": works])
         case .workProof(let work, let machine): TaggedFields("work.proof", ["work_id": work, "machine": machine])
         case .sessionContinuity(let session, let task, let machine):
             TaggedFields("session.continuity", ["session_id": session, "work_id": task, "machine": machine])
@@ -171,7 +173,7 @@ public enum ServedRead: Equatable, Sendable, Encodable {
 }
 
 /// What completing a parent does with its open children, as Rust's `ChildPolicy`.
-public enum TaskChildPolicy: String, Equatable, Sendable {
+public enum TaskChildPolicy: String, Encodable, Equatable, Sendable {
     /// Direct open children move up to the nearest open ancestor, or to the top level.
     case rehome
     /// Merged descendants are done; the rest are abandoned.
@@ -185,6 +187,25 @@ public enum TaskChildPolicy: String, Equatable, Sendable {
     }
 }
 
+public struct TaskChildChoice: Encodable, Equatable, Sendable {
+    public let policy: TaskChildPolicy
+    /// Nil applies the policy to whatever is open at write time.
+    public let seen: [WorkId]?
+
+    public init(policy: TaskChildPolicy, seen: [WorkId]?) {
+        self.policy = policy
+        self.seen = seen
+    }
+
+    private enum CodingKeys: CodingKey { case policy, seen }
+
+    public func encode(to encoder: Encoder) throws {
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        try fields.encode(policy, forKey: .policy)
+        try fields.encode(seen, forKey: .seen)
+    }
+}
+
 /// Server writes sent by Desktop or iOS, encoded as Rust's `Write`.
 public enum ServedWrite: Equatable, Sendable, Encodable {
     case memoryAdd(repository: WorkId, workId: WorkId, body: String)
@@ -194,7 +215,7 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
     case memoryRetire(repository: WorkId, id: String)
     /// File Work under `parent`, a repository's Work for top-level; `run` also starts it.
     case workCreate(creationID: String, parent: WorkId, title: String?, request: String?, flow: String?, session: String?, run: Bool, follows: WorkFollows?)
-    case workComplete(work: WorkId, children: TaskChildPolicy?)
+    case workComplete(work: WorkId, children: TaskChildChoice?)
     case workReopen(work: WorkId)
     case workAbandon(work: WorkId)
     case workClaim(work: WorkId)
@@ -266,7 +287,7 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
             TaggedFields("work.create", ["creation_id": creationID, "parent_id": parent, "title": title,
                 "request": request, "flow": flow, "session_id": session, "run": run, "follows": follows])
         case .workComplete(let work, let children):
-            TaggedFields("work.complete", ["work_id": work, "children": children?.rawValue])
+            TaggedFields("work.complete", ["work_id": work, "children": children])
         case .workReopen(let work):
             TaggedFields("work.reopen", ["work_id": work])
         case .workAbandon(let work):

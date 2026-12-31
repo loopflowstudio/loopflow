@@ -1,0 +1,184 @@
+<h1>Ship review: Add Abandon Work to Loopflow Desktop</h1>
+
+<p>Task <code>261ec0</code> · PR <a href="https://github.com/loopflowstudio/loopflow/pull/2512">#2512</a> · HEAD <code>232b3cdfb4</code> · Tour: <code>.lf/scratch/tour.yaml</code></p>
+
+<p>Loopflow Desktop’s sidebar triage bar now includes <strong>Abandon…</strong> alongside <strong>Unattend</strong>, <strong>Pause</strong>, and <strong>Complete</strong>, sharing one confirmation sheet (<code>EndWorkSheet</code>) with Complete and one consequence sentence (<code>WorkEnding.consequence</code>) with Loopflow Mobile. No Rust, SQLite, or wire changes ship here; Desktop calls protocol 70’s existing <code>work.completion { ending }</code> and <code>work.abandon { children }</code>.</p>
+
+<section data-region="what-changes">
+<h2>What changes for the person</h2>
+
+<ul>
+<li><strong>Sidebar triage bar.</strong> Toggle rows with ⌘-click, ⇧-click, or Space. The bottom bar splits into two fixed rows—<strong>Unattend · Pause · Complete</strong> over <strong>Abandon…</strong> (left) and <strong>Clear</strong> (right)—so nothing truncates at either Compact (244 pt) or Comfortable (268 pt) sidebar width, and <strong>Abandon…</strong> stays separated from <strong>Complete</strong>.</li>
+<li><strong>Always confirms before abandoning.</strong> Clicking <strong>Abandon…</strong> previews open children via <code>work.completion { ending: "abandon" }</code> (including parents with unmerged PRs) and always opens <code>EndWorkSheet</code>, even for a single childless Work. Esc cancels without writing and keeps the selection; Return never confirms a destructive abandon.</li>
+<li><strong>Atomic open-children settlement.</strong> With open children, the sheet lists every selected Work and its open children, shows the consequence line, and offers <strong>Abandon Children</strong> / <strong>Finish Children</strong> (when all open descendants’ PRs merged) or <strong>Move Children to …</strong>. Both proceeding buttons use <code>.destructive</code> styling because both end the selected parent(s).</li>
+<li><strong>No Undo or Reopen Notice for abandon.</strong> Confirming settles selected children before parents and never enters ⌘Z or posts a Reopen Notice, because <code>work.reopen</code> restores planning state only—never closed PRs or deleted branches. If a new child arrives concurrently, the Machine’s <code>open_children</code> refusal re-previews and reopens the sheet for the refused parents without settling anything.</li>
+</ul>
+
+<p>Verify locally against both fixtures and a live <code>lf</code> server:</p>
+
+<pre><code>env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') \
+  scripts/test_desktop.sh --filter 'WorkDesktopNavigationTests|WorkReviewTests|LiveWorkTransportTests' &lt; /dev/null</code></pre>
+
+<p><strong>Visual verification (42 PNGs across 7 scenes, 3 themes, 2 densities).</strong> Inspected rendered captures from <code>.lf/scratch/screenshots/</code> (Compact) and <code>.lf/scratch/screenshots-comfortable/</code> (Comfortable), byte-identical to post-compress renders, across <strong>Loopflow Dark</strong>, <strong>Loopflow Light</strong>, and <strong>Terracotta</strong>:</p>
+<ul>
+<li><strong>Pane alignment:</strong> Hairline divider (<code>Mark.hairline</code>) separates the Work tree from the two-row triage bar above the Settings footer; all five labels stay untruncated at both 244 pt Compact and 268 pt Comfortable widths; sheets hold <code>SheetSurface.formWidth</code> (480 pt) with right-aligned buttons.</li>
+<li><strong>Control styling from <code>Design/</code>:</strong> Triage bar buttons stay <code>LoopflowButtonStyle(.quiet)</code> so the sidebar remains calm; modal sheets use <code>SheetSurface</code>, <code>MetaText</code>, and <code>LoopflowButtonStyle(.destructive)</code> on every proceeding abandon button (no <code>.accent</code> fill on abandon; Complete retains <code>.accent</code> on its non-destructive default).</li>
+<li><strong>Hierarchy &amp; copy hygiene:</strong> <code>Typography.lede</code> headline leads over <code>textStrong</code> parent headings, <code>text</code> child rows, and <code>MetaText</code> consequences/notes. Zero leaked Work IDs, Machine IDs, or raw paths appear in any capture.</li>
+</ul>
+
+<p><em>Note on PR copy &amp; CI:</em> The earlier PR #2512 description still carries a stale “Not yet checked” note claiming the app wasn’t built or inspected; all 42 captures above were built and visually checked, and the live-server + UI suites passed locally (<code>.lf/scratch/compress-test.log</code>). CI on <code>232b3cdfb4</code> has <code>architecture-check</code>, <code>migration-check</code>, <code>macos-inputs</code>, and <code>website-test</code> green, with <code>macos / swift-test</code> and <code>macos / loopflow-ui-tests</code> still running.</p>
+
+<figure>
+<img src="screenshots/desktop-sidebar-triage-window-loopflow-dark.png" alt="Loopflow Dark Compact sidebar with two rows selected and the two-row triage bar: Unattend, Pause, Complete over Abandon… and Clear">
+<figcaption>Sidebar triage bar — Compact (244 pt), Loopflow Dark</figcaption>
+</figure>
+
+<figure>
+<img src="screenshots/desktop-sidebar-triage-window-loopflow-light.png" alt="Loopflow Light Compact sidebar triage bar with two rows selected">
+<figcaption>Sidebar triage bar — Compact (244 pt), Loopflow Light</figcaption>
+</figure>
+
+<figure>
+<img src="screenshots/desktop-sidebar-triage-window-terracotta.png" alt="Terracotta Compact sidebar triage bar with two rows selected">
+<figcaption>Sidebar triage bar — Compact (244 pt), Terracotta</figcaption>
+</figure>
+
+<figure>
+<img src="screenshots-comfortable/desktop-sidebar-triage-window-loopflow-dark.png" alt="Loopflow Dark Comfortable (268 pt) sidebar triage bar with two rows selected">
+<figcaption>Sidebar triage bar — Comfortable (268 pt), Loopflow Dark</figcaption>
+</figure>
+
+<figure>
+<img src="screenshots/desktop-end-work-abandon-sheet-terracotta.png" alt="Childless abandon sheet in Terracotta: Abandon Retain queued drafts? with consequence note, Cancel, and destructive Abandon Work">
+<figcaption>Childless abandon confirmation — Terracotta</figcaption>
+</figure>
+
+<figure>
+<img src="screenshots/desktop-end-work-abandon-children-sheet-loopflow-dark.png" alt="Single-parent abandon sheet in Loopflow Dark listing two open children, consequence and button-named child note, Cancel, Abandon Children, and Move Children to connections">
+<figcaption>Single parent with open children — Loopflow Dark</figcaption>
+</figure>
+
+<figure>
+<img src="screenshots/desktop-end-work-abandon-batch-sheet-loopflow-light.png" alt="Multi-Work abandon sheet in Loopflow Light: Abandon 2 selected Work? 2 children are open, grouping children under Resume after sleep and listing childless Retain queued drafts">
+<figcaption>Batch abandon (parent + leaf) — Loopflow Light</figcaption>
+</figure>
+
+<figure>
+<img src="screenshots/desktop-end-work-complete-finish-sheet-loopflow-light.png" alt="Complete sheet in Loopflow Light with all-merged children showing neutral Move Children and accent Finish Children">
+<figcaption>Complete sheet (all children merged) — Loopflow Light, accent default preserved</figcaption>
+</figure>
+</section>
+
+<section data-region="how-it-works">
+<h2>How it works</h2>
+
+<div class="lf-split">
+<div class="lf-sticky">
+<lf-map group="flow">
+  <lf-node key="sidebar" title="WorkSidebarView" kicker="UI" diff="changed">Two-row triage bar with Abandon… and accessible grouping</lf-node>
+  <lf-node key="window" title="WorkWindow" kicker="Controller" diff="changed">Splits ask (triage) from write (answer → write) and handles open_children recheck</lf-node>
+  <lf-node key="sheet" title="EndWorkSheet" kicker="Modal" diff="added">Unified Complete + Abandon sheet replacing CompleteChildrenSheet</lf-node>
+  <lf-node key="transport" title="WorkTransport &amp; WorkScopes" kicker="Model / Wire" diff="changed">Threads WorkEnding onto completionPreview, adds abandonWork, shares WorkEnding.consequence with Mobile</lf-node>
+  <lf-tier label="Trigger">sidebar</lf-tier>
+  <lf-tier label="Flow">window sheet</lf-tier>
+  <lf-tier label="Shared">transport</lf-tier>
+  <lf-edge from="sidebar" to="window" diff="changed"/>
+  <lf-edge from="window" to="sheet" diff="changed"/>
+  <lf-edge from="window" to="transport" diff="changed"/>
+</lf-map>
+</div>
+
+<div>
+<section data-panel="flow:sidebar">
+<h3>Sidebar triage bar</h3>
+<p><code>WorkTriageAction</code> folds Complete and Abandon into one <code>.end(WorkEnding)</code> case with <code>.complete</code> / <code>.abandon</code> aliases, and the sidebar renders the two fixed rows directly with <code>.accessibilityElement(children: .contain)</code> so macOS accessibility keeps every button’s name.</p>
+<lf-diff path="swift/LoopflowMac/Work/WorkStore.swift" lines="7-23">
+  <lf-note line="10">One case carries both endings, so asking vs. writing is a pattern match instead of a parallel boolean.</lf-note>
+</lf-diff>
+<lf-diff path="swift/LoopflowMac/Work/WorkSidebarView.swift" lines="79-105">
+  <lf-note line="98">Grouping with <code>.contain</code> preserves each button’s accessibility name while announcing the selected count.</lf-note>
+</lf-diff>
+</section>
+
+<section data-panel="flow:window">
+<h3>Ask vs. write split &amp; stale-child recheck</h3>
+<p><code>triage</code> previews with <code>ending</code> and sets <code>asking</code> (always for <code>.abandon</code>; only when open children exist for <code>.complete</code>). <code>answer</code> clears <code>asking</code> and calls <code>write</code> directly without re-previewing, so childless abandons never loop back into the sheet. Any <code>open_children</code> refusal re-previews only the refused parents and either reopens the sheet or reports once without auto-retrying.</p>
+<lf-diff path="swift/LoopflowMac/Work/WorkWindow.swift" lines="111-158">
+  <lf-note line="141">Single gate for asking: Abandon always opens the sheet; Complete skips when no open children exist.</lf-note>
+  <lf-note line="154">Nil policy stays nil for childless Abandon Work confirmation.</lf-note>
+</lf-diff>
+<lf-diff path="swift/LoopflowMac/Work/WorkWindow.swift" lines="173-221">
+  <lf-note line="176">Abandon appends to neither <code>undoable</code> nor <code>parents</code>, keeping ⌘Z and Reopen Notices strictly on Complete.</lf-note>
+  <lf-note line="212">Refused parents re-preview under the same ending; if children cleared concurrently, Desktop posts the refusal and stops.</lf-note>
+</lf-diff>
+</section>
+
+<section data-panel="flow:sheet">
+<h3>Unified confirmation sheet</h3>
+<p><code>EndWorkSheet</code> replaces <code>CompleteChildrenSheet</code>. Under Abandon, every button that proceeds uses <code>.destructive</code> and suppresses <code>.defaultAction</code> so Return can never trigger cancellation. Child notes explicitly name <strong>Abandon Children</strong> in both endings so the warning never reads as applying to <strong>Move Children</strong>.</p>
+<lf-file path="swift/LoopflowMac/Work/EndWorkSheet.swift" lines="1-64"></lf-file>
+</section>
+
+<section data-panel="flow:transport">
+<h3>Shared consequence &amp; protocol 70 transport</h3>
+<p>No wire shape or SQLite table changes. Desktop threads <code>ending</code> onto <code>completionPreview</code>, calls <code>ServedWrite.workAbandon</code> via <code>LiveWorkTransport.abandonWork</code>, and shares <code>WorkEnding.consequence</code> with Mobile’s <code>WorkListView</code>.</p>
+<lf-diff path="swift/Loopflow/Models/WorkScopes.swift" lines="10-20"></lf-diff>
+<lf-diff path="swift/LoopflowMac/Work/LiveWorkTransport.swift" lines="60-87"></lf-diff>
+<lf-diff path="swift/LoopflowiOS/WorkListView.swift" lines="151-157"></lf-diff>
+</section>
+</div>
+</div>
+</section>
+
+<section data-region="tradeoffs">
+<h2>Trade-offs &amp; security</h2>
+
+<ul>
+<li><strong>Always confirm childless abandon.</strong> Unlike Complete, one click on Abandon closes a PR and deletes a branch. Skipping the sheet for leaves would make a sidebar misclick destructive, so Desktop matches Mobile and always asks.</li>
+<li><strong>No Undo or Reopen Notice for abandon.</strong> <code>work.reopen</code> restores planning state only; closed PRs stay closed and deleted branches stay gone. Leaving abandon out of ⌘Z avoids promising a full undo that does not exist.</li>
+<li><strong>Both child buttons red under abandon (no Return default).</strong> Both <strong>Abandon Children</strong> and <strong>Move Children</strong> (or <strong>Finish Children</strong>) still cancel the parent Work, so both carry <code>.destructive</code> ink and no <code>.defaultAction</code>, matching Mobile. Open judgment 3 below lets you flip <strong>Move Children</strong> to neutral if you prefer.</li>
+<li><strong>Two fixed text rows in the sidebar triage bar.</strong> Five <code>.quiet</code> buttons (~294 pt) wrap at both supported widths (244 pt Compact and 268 pt Comfortable), and four lifecycle verbs lack unambiguous icons. Rendering the two rows directly avoids dead <code>ViewThatFits</code> branches and puts <strong>Abandon…</strong> on its own line away from <strong>Complete</strong>.</li>
+<li><strong>Retained dirty checkouts stay invisible on the wire.</strong> When a dirty worktree or live Run blocks cleanup, the Machine still commits the cancellation and records <code>cleaned: false</code> for CLI output, but served <code>work.abandon</code> returns only the label string. <code>docs/surfaces.md</code> now states this limit plainly; surfacing it requires a protocol bump (Finding 1 below).</li>
+<li><strong>Security &amp; contracts.</strong> No auth, secrets, credential forwarding, outbound data, or schema/wire contracts change in this PR; neither <code>lf security-review</code> nor <code>lf tech-review</code> is needed.</li>
+</ul>
+</section>
+
+<section data-region="outside-findings">
+<h2>Outside findings &amp; open questions</h2>
+
+<lf-component name="decision" id="d1" title="1. Report retained checkout and PR on work.abandon to Desktop and Mobile" recommendation="File Task">
+<p>When a dirty worktree or live Run blocks cleanup, <code>abandon_task_now</code> commits cancellation and returns <code>cleaned: false</code>, which the CLI prints as <code>canceled; checkout and branches retained</code>:</p>
+<lf-file path="rust/loopflow-execution/src/ops/task/lifecycle.rs" lines="126-136"></lf-file>
+<p>The served write keeps only <code>.label</code>, so both Desktop and Mobile confirm “closes its PRs and deletes its branches” and never warn when the PR and branch stay open:</p>
+<lf-file path="rust/loopflow/src/lf/commands/write.rs" lines="434-443"></lf-file>
+<p><strong>Follow-up scope:</strong> change <code>work.abandon</code>’s wire result from <code>String</code> to <code>{ label, cleaned }</code> (protocol bump, DTO fixture, Swift mirror, and a retained-checkout Notice on Desktop and Mobile). If filed, run <code>lf tech-review</code> on the wire change.</p>
+<button data-lf='{"kind":"work.create","title":"Report retained checkout and PR on work.abandon to Desktop and Mobile"}'>File Task</button>
+</lf-component>
+
+<lf-component name="decision" id="d2" title="2. Add single-Work Abandon without multi-selecting first" recommendation="File Task">
+<p>In Desktop, the triage bar only appears after ⌘-click, ⇧-click, or Space. Neither a sidebar row’s context menu (<code>WorkWindow.windowActions</code>) nor the Work page header offers lifecycle actions, whereas Mobile exposes <strong>Abandon Work…</strong> directly in <code>···</code>.</p>
+<p><strong>Follow-up scope:</strong> add a single-Work <strong>Abandon Work…</strong> entry point (sidebar row context menu and/or Work page menu) calling the existing <code>window.triage(.abandon, works: [id])</code>.</p>
+<button data-lf='{"kind":"work.create","title":"Add single-Work Abandon to Desktop row context menu and Work page"}'>File Task</button>
+</lf-component>
+
+<h3>Dropped</h3>
+<ul>
+<li><strong>Duplicate child notes &amp; Mobile’s “Abandoning also ends…” wording:</strong> Desktop now names the button (<code>Abandon Children also ends…</code>) while Mobile keeps its existing string (asserted in <code>WorkFeedTests.swift</code>); small copy drift, not worth expanding this Desktop PR or filing a Task.</li>
+<li><strong>Icon button for Clear in the triage bar:</strong> Both densities look calm and untruncated in screenshots; swap <strong>Clear</strong> for an <code>xmark</code> icon only if two rows feel heavy in use.</li>
+<li><strong>Ineligible row in mixed Complete vs. Abandon selection:</strong> Childless Complete posts a failure Notice for an ineligible row while sheet-bearing Complete and Abandon filter to eligible rows; pre-existing behavior, not worth churning here.</li>
+<li><strong><code>undo(_:works:)</code> <code>else</code> branch:</strong> Reopens for any action other than <code>.unattend</code>; only <code>.complete</code> ever enters <code>undoBatches</code>, so nothing misbehaves.</li>
+</ul>
+
+<h3>Open judgment calls</h3>
+<p>Both are reversible and already built as the <code>a</code> option (shown in the screenshots above):</p>
+
+<div data-choice="q3" data-label="3. Move Children button style under Abandon">
+  <button data-value="3a">3a: Keep both proceeding buttons red, matching Mobile (built)</button>
+  <button data-value="3b">3b: Make Move Children neutral; only Abandon Children red</button>
+</div>
+
+<div data-choice="q4" data-label="4. Multi-Work abandon sheet headline">
+  <button data-value="4a">4a: Keep “Abandon 2 selected Work?” (built)</button>
+  <button data-value="4b">4b: Use “2 Tasks” when every selected row is a Task</button>
+</div>
+</section>

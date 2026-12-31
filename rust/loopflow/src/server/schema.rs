@@ -197,6 +197,9 @@ pub(super) const REQUESTS: &[&str] = &[
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_abandon.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_claim.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_complete.json"),
+    include_str!(
+        "../../../loopflow-execution/tests/fixtures/dto/server/work_complete_children.json"
+    ),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_create.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_move.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_reopen.json"),
@@ -238,6 +241,7 @@ pub(super) const REQUESTS: &[&str] = &[
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_review.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_review_page.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_review_pr.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_completion.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_proof.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_image_save.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_draft_set.json"),
@@ -293,6 +297,11 @@ const RESPONSES: &[(&str, &str, &str)] = &[
         "work_review_page_answer",
         "work.review.page",
         include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_review_page_answer.json"),
+    ),
+    (
+        "work_completion_answer",
+        "work.completion",
+        include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_completion_answer.json"),
     ),
     (
         "work_proof_answer",
@@ -938,6 +947,48 @@ mod tests {
         let mut missing = fixture["result"][1].clone();
         missing.as_object_mut().unwrap().remove("after_oid");
         assert!(serde_json::from_value::<SessionTurnDiff>(missing).is_err());
+    }
+
+    #[test]
+    fn work_complete_requires_seen_even_for_an_unrestricted_choice() {
+        use crate::server::wire::ClientMessage;
+
+        let mut request = fixtures().remove("work_complete_children").unwrap();
+        for seen in [
+            request["operation"]["children"]["seen"].clone(),
+            Value::Null,
+        ] {
+            request["operation"]["children"]["seen"] = seen;
+            let message: ClientMessage = serde_json::from_value(request.clone()).unwrap();
+            assert_eq!(serde_json::to_value(message).unwrap(), request);
+        }
+        request["operation"]["children"]
+            .as_object_mut()
+            .unwrap()
+            .remove("seen");
+        assert!(serde_json::from_value::<ClientMessage>(request).is_err());
+    }
+
+    #[test]
+    fn work_completion_round_trips_and_requires_a_destination_even_at_top_level() {
+        use crate::server::wire::ClientMessage;
+        use loopflow_model::contract::CompletionPreview;
+
+        let examples = fixtures();
+        let request: ClientMessage =
+            serde_json::from_value(examples["work_completion"].clone()).unwrap();
+        assert_eq!(
+            serde_json::to_value(request).unwrap(),
+            examples["work_completion"]
+        );
+        let mut result = examples["work_completion_answer"]["result"].clone();
+        let preview: CompletionPreview = serde_json::from_value(result.clone()).unwrap();
+        assert_eq!(serde_json::to_value(preview).unwrap(), result);
+        result["parents"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("destination");
+        assert!(serde_json::from_value::<CompletionPreview>(result).is_err());
     }
 
     #[test]

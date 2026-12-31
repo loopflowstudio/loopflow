@@ -168,6 +168,10 @@ pub enum Read {
         #[serde(deserialize_with = "Option::deserialize")]
         machine: Option<MachineId>,
     },
+    /// Open descendants and destinations for one completion selection.
+    #[serde(rename = "work.completion")]
+    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::CompletionPreview>()))]
+    WorkCompletion { work_ids: Vec<WorkId> },
     /// Recent verification receipts recorded on the Work's Machine.
     #[serde(rename = "work.proof")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::WorkProof>()))]
@@ -637,6 +641,7 @@ impl Read {
             | Self::UsageReport { .. }
             | Self::SessionContinuity { .. }
             | Self::SessionTurnDiffs { .. }
+            | Self::WorkCompletion { .. }
             | Self::WorkProof { .. }
             | Self::WorkLinkList { .. }
             | Self::SkillList { .. }
@@ -1003,6 +1008,9 @@ impl Read {
             Self::WorkReviewPr { work_id, .. } => {
                 value(&super::work::review_pr(None, work_id.as_str())?)
             }
+            Self::WorkCompletion { work_ids } => value(
+                &loopflow_execution::ops::work::completion_preview(work_ids)?,
+            ),
             Self::WorkProof { work_id: work, .. } => {
                 use loopflow_execution::{store, transcript::proof};
                 let missing = || {
@@ -1361,6 +1369,7 @@ impl Read {
             | Self::WorkReview { .. }
             | Self::WorkReviewPage { .. }
             | Self::WorkReviewPr { .. }
+            | Self::WorkCompletion { .. }
             | Self::WorkProof { .. }
             | Self::WorkspaceDiff { .. }
             | Self::WorkspaceChanges { .. }

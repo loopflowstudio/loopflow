@@ -5,7 +5,7 @@ import Loopflow
 /// The scenario is made from the strict contract fixtures, with a second
 /// Machine and enough sibling Work to exercise the cached first paint.
 actor WorkFixtureTransport: WorkTransport {
-    enum Read { case routing, usage, run, shell }
+    enum Read { case completion, routing, usage, run, shell }
     private var failures: [Read: RegistryQueryError] = [:]
 
     func fail(_ read: Read, with error: RegistryQueryError?) { failures[read] = error }
@@ -38,7 +38,7 @@ actor WorkFixtureTransport: WorkTransport {
     private var feeds: [UUID: AsyncThrowingStream<Reading<FleetState>, any Error>.Continuation] = [:]
     private var attendWrite: (@Sendable (WorkId, Bool, String) async throws -> AttendReceipt)?
     private var triageWrite: (@Sendable (String, WorkId) async throws -> Void)?
-    private(set) var triageWrites: [(action: String, work: WorkId, children: TaskChildPolicy?)] = []
+    private(set) var triageWrites: [(action: String, work: WorkId, children: TaskChildChoice?)] = []
     private(set) var sessionFeedOpens: [WorkTreeProjection.SessionAddress: Int] = [:]
     private var sessionFeeds: [String: [String: [UUID: AsyncThrowingStream<Session, any Error>.Continuation]]] = [:]
     private(set) var closedShells: [String] = []
@@ -359,9 +359,40 @@ actor WorkFixtureTransport: WorkTransport {
 
     func pauseWork(_ work: WorkId, run: RunId) async throws { try await recordTriage("pause", work) }
 
-    func completeWork(_ work: WorkId, children: TaskChildPolicy?) async throws -> Revisions? {
+    private var merged: Set<WorkId> = []
+
+    func setMerged(_ ids: [WorkId]) { merged = Set(ids) }
+
+    func completionPreview(_ selection: [WorkId]) throws -> CompletionPreview {
+        if let error = failures[.completion] { throw error }
+        let tree = WorkScopes(works: workList(includeEnded: true).works)
+        let selected = Set(selection)
+        var descendants: [WorkId] = []
+        func children(_ id: WorkId) -> [Work] {
+            tree.children[id, default: []].compactMap { tree.works[$0] }
+                .filter { $0.isOpen && !selected.contains($0.id) }
+        }
+        func visit(_ work: Work) {
+            descendants.append(work.id)
+            children(work.id).forEach(visit)
+        }
+        let parents = selection.compactMap { id -> CompletionParent? in
+            let direct = children(id)
+            guard let parent = tree.works[id], parent.isOpen, !direct.isEmpty else { return nil }
+            direct.forEach(visit)
+            let destination = tree.ancestors(of: id).first { !$0.isRepository && $0.isOpen && !selected.contains($0.id) }
+            return CompletionParent(work: parent, children: direct, destination: destination)
+        }
+        return CompletionPreview(parents: parents, descendants: descendants,
+                                 allMerged: !descendants.isEmpty && merged.isSuperset(of: descendants),
+                                 openGrandchildren: descendants.count > parents.flatMap(\.children).count)
+    }
+
+    func completeWork(_ work: WorkId, children: TaskChildChoice?) async throws
+        -> (revisions: Revisions?, settledChildren: Bool) {
+        let hadChildren = works.values.contains { $0.parentId == work && $0.isOpen }
         try await recordTriage("complete", work, children: children)
-        return try setWorkEnded(work, ended: true)
+        return (try setWorkEnded(work, ended: true), hadChildren)
     }
 
     func reopenWork(_ work: WorkId) async throws -> Revisions? {
@@ -394,7 +425,7 @@ actor WorkFixtureTransport: WorkTransport {
         }
     }
 
-    private func recordTriage(_ action: String, _ work: WorkId, children: TaskChildPolicy? = nil) async throws {
+    private func recordTriage(_ action: String, _ work: WorkId, children: TaskChildChoice? = nil) async throws {
         try await triageWrite?(action, work)
         triageWrites.append((action, work, children))
     }

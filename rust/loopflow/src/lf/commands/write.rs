@@ -422,9 +422,9 @@ writes! {
         work_id: WorkId,
         /// What happens to open children; `null` refuses while any are open.
         #[serde(deserialize_with = "Option::deserialize")]
-        children: Option<loopflow_storage::sqlite::children::ChildPolicy>,
+        children: Option<loopflow_storage::sqlite::children::ChildChoice>,
     } => super::waves::TaskCompleted;
-    { work_id, children } => complete(&work_repository(work_id)?, work_id.as_str(), *children)?,
+    { work_id, children } => complete(&work_repository(work_id)?, work_id.as_str(), children.as_ref())?,
 
     /// `lf work reopen`.
     #[serde(rename = "work.reopen")]
@@ -1352,7 +1352,7 @@ fn work_repository(work: &WorkId) -> anyhow::Result<PathBuf> {
 fn complete(
     repository: &Path,
     issue: &str,
-    children: Option<loopflow_storage::sqlite::children::ChildPolicy>,
+    children: Option<&loopflow_storage::sqlite::children::ChildChoice>,
 ) -> anyhow::Result<super::waves::TaskCompleted> {
     super::waves::task_completed(loopflow_execution::ops::task::task_complete(
         repository, issue, None, children,

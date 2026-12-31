@@ -1,0 +1,49 @@
+{
+  "type": "response",
+  "id": "wc-1",
+  "trace_id": "4b0e1f2a-9c3d-4e5f-8a6b-7c8d9e0f1a2b",
+  "result": {
+    "parents": [
+      {
+        "work": {
+          "kind": "task",
+          "id": "task_00000000000040008000000000000012",
+          "parent_id": "repo_00000000000000000000000000000002",
+          "short_name": null,
+          "title": "Release",
+          "repository": null,
+          "tracker": null,
+          "doc": null,
+          "chat": null,
+          "ended": null,
+          "rank": 0,
+          "owner": null
+        },
+        "children": [
+          {
+            "kind": "task",
+            "id": "task_00000000000040008000000000000014",
+            "parent_id": "task_00000000000040008000000000000012",
+            "short_name": null,
+            "title": "Publish release notes",
+            "repository": null,
+            "tracker": null,
+            "doc": null,
+            "chat": null,
+            "ended": null,
+            "rank": 0,
+            "owner": null
+          }
+        ],
+        "destination": null
+      }
+    ],
+    "descendants": [
+      "task_00000000000040008000000000000014",
+      "task_00000000000040008000000000000017"
+    ],
+    "all_merged": false,
+    "open_grandchildren": true
+  },
+  "revisions": null
+}

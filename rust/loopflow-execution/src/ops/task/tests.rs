@@ -3058,6 +3058,30 @@ async fn breakpoint_edges_cover_launch_failure_terminal_auto_race_and_named_rest
 }
 
 #[test]
+fn a_child_choice_on_an_unmerged_leaf_still_requests_completion() {
+    use loopflow_storage::sqlite::children::{ChildChoice, ChildPolicy};
+    let ledger = crate::journal::TestLedgerGuard::new();
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let repo = loopflow_test_support::TestRepo::new();
+    let fixture = runtime.block_on(task_fixture_at("WORK-1", repo.path().to_owned()));
+    std::env::set_var("LF_HOME", fixture._database.path());
+    ledger.set_db_path(fixture.database_path.clone());
+    let id = &fixture.task.id;
+    let choice = ChildChoice {
+        policy: ChildPolicy::Rehome,
+        seen: Some(vec![]),
+    };
+    let error = super::task_complete(repo.path(), id.as_str(), None, Some(&choice)).unwrap_err();
+    assert!(error.to_string().contains("not merged"), "{error}");
+    assert!(fixture
+        .store
+        .sqlite
+        .task_completion_pending(id)
+        .unwrap()
+        .is_some());
+}
+
+#[test]
 fn abandoning_children_waits_for_live_work_but_not_an_idle_conversation() {
     let ledger = crate::journal::TestLedgerGuard::new();
     let runtime = tokio::runtime::Runtime::new().unwrap();
@@ -3083,7 +3107,8 @@ fn abandoning_children_waits_for_live_work_but_not_an_idle_conversation() {
     )
     .unwrap();
     let complete = |policy| super::task_complete(repo.path(), parent.id.as_str(), None, policy);
-    let abandon = Some(loopflow_storage::sqlite::children::ChildPolicy::Abandon);
+    use loopflow_storage::sqlite::children::{ChildChoice, ChildPolicy};
+    let abandon = Some(&ChildChoice::any(ChildPolicy::Abandon));
     let refusal = |policy| {
         let error = crate::engine::Error::written(&complete(policy).unwrap_err().into());
         assert_eq!(error.code, crate::engine::ErrorCode::Conflict);
@@ -3093,8 +3118,19 @@ fn abandoning_children_waits_for_live_work_but_not_an_idle_conversation() {
             .task_completion_pending(&parent.id)
             .unwrap()
             .is_none());
+        if policy.is_none() || policy.is_some_and(|c| c.seen.is_some()) {
+            assert_eq!(
+                error.data,
+                Some(serde_json::json!({"reason": "open_children"}))
+            );
+        }
         error.to_string()
     };
+    let stale = ChildChoice {
+        policy: ChildPolicy::Abandon,
+        seen: Some(vec![]),
+    };
+    assert!(refusal(Some(&stale)).contains("not shown"));
     let worktree = fixture.task.worktree.as_ref().unwrap().to_string_lossy();
     let live = store
         .sqlite

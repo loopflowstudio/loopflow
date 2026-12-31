@@ -704,6 +704,29 @@
         }
       ]
     },
+    "ChildChoice": {
+      "additionalProperties": false,
+      "properties": {
+        "policy": {
+          "$ref": "#/$defs/ChildPolicy"
+        },
+        "seen": {
+          "description": "Descendants shown before choosing. Null accepts whatever is open.",
+          "items": {
+            "$ref": "#/$defs/WorkId"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "policy",
+        "seen"
+      ],
+      "type": "object"
+    },
     "ChildOutcome": {
       "description": "What completing a parent did with one child, in the order they are reported.",
       "oneOf": [
@@ -1603,6 +1626,69 @@
         "task",
         "outcome",
         "children"
+      ],
+      "type": "object"
+    },
+    "CompletionParent": {
+      "additionalProperties": false,
+      "properties": {
+        "children": {
+          "items": {
+            "$ref": "#/$defs/Work"
+          },
+          "type": "array"
+        },
+        "destination": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Work"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Nearest open ancestor outside the selection, or null for top level."
+        },
+        "work": {
+          "$ref": "#/$defs/Work"
+        }
+      },
+      "required": [
+        "work",
+        "children",
+        "destination"
+      ],
+      "type": "object"
+    },
+    "CompletionPreview": {
+      "additionalProperties": false,
+      "properties": {
+        "all_merged": {
+          "type": "boolean"
+        },
+        "descendants": {
+          "description": "Unselected open descendants to echo in the completion choice.",
+          "items": {
+            "$ref": "#/$defs/WorkId"
+          },
+          "type": "array"
+        },
+        "open_grandchildren": {
+          "type": "boolean"
+        },
+        "parents": {
+          "description": "Selected parents with unselected open children, in request order.",
+          "items": {
+            "$ref": "#/$defs/CompletionParent"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "parents",
+        "descendants",
+        "all_merged",
+        "open_grandchildren"
       ],
       "type": "object"
     },
@@ -6718,6 +6804,89 @@
             "title": "Keep run history"
           },
           "x-runs": "on_machine",
+          "x-subscribable": false
+        },
+        {
+          "additionalProperties": false,
+          "description": "Open descendants and destinations for one completion selection.",
+          "examples": [
+            {
+              "kind": "work.completion",
+              "work_ids": [
+                "task_00000000000040008000000000000012"
+              ]
+            }
+          ],
+          "properties": {
+            "kind": {
+              "const": "work.completion",
+              "type": "string"
+            },
+            "work_ids": {
+              "items": {
+                "$ref": "#/$defs/WorkId"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "work_ids"
+          ],
+          "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
+          "x-result": {
+            "$ref": "#/$defs/CompletionPreview"
+          },
+          "x-result-example": {
+            "all_merged": false,
+            "descendants": [
+              "task_00000000000040008000000000000014",
+              "task_00000000000040008000000000000017"
+            ],
+            "open_grandchildren": true,
+            "parents": [
+              {
+                "children": [
+                  {
+                    "chat": null,
+                    "doc": null,
+                    "ended": null,
+                    "id": "task_00000000000040008000000000000014",
+                    "kind": "task",
+                    "owner": null,
+                    "parent_id": "task_00000000000040008000000000000012",
+                    "rank": 0,
+                    "repository": null,
+                    "short_name": null,
+                    "title": "Publish release notes",
+                    "tracker": null
+                  }
+                ],
+                "destination": null,
+                "work": {
+                  "chat": null,
+                  "doc": null,
+                  "ended": null,
+                  "id": "task_00000000000040008000000000000012",
+                  "kind": "task",
+                  "owner": null,
+                  "parent_id": "repo_00000000000000000000000000000002",
+                  "rank": 0,
+                  "repository": null,
+                  "short_name": null,
+                  "title": "Release",
+                  "tracker": null
+                }
+              }
+            ]
+          },
+          "x-runs": "here",
           "x-subscribable": false
         },
         {
@@ -20378,13 +20547,24 @@
               "children": null,
               "kind": "work.complete",
               "work_id": "task_00000000000040008000000000000001"
+            },
+            {
+              "children": {
+                "policy": "abandon",
+                "seen": [
+                  "task_00000000000040008000000000000014",
+                  "task_00000000000040008000000000000017"
+                ]
+              },
+              "kind": "work.complete",
+              "work_id": "task_00000000000040008000000000000012"
             }
           ],
           "properties": {
             "children": {
               "anyOf": [
                 {
-                  "$ref": "#/$defs/ChildPolicy"
+                  "$ref": "#/$defs/ChildChoice"
                 },
                 {
                   "type": "null"
@@ -22327,8 +22507,8 @@
     }
   ],
   "title": "Loopflow server protocol",
-  "x-min-revision": 66,
-  "x-revision": 66,
+  "x-min-revision": 67,
+  "x-revision": 67,
   "x-terminal-close": {
     "payload": {
       "$ref": "#/$defs/Close"

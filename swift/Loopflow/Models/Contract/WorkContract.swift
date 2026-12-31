@@ -18,6 +18,64 @@ public struct WorkList: Codable, Equatable, Sendable {
     }
 }
 
+public struct CompletionPreview: Codable, Equatable, Sendable {
+    public let parents: [CompletionParent]
+    public let descendants: [WorkId]
+    public let allMerged: Bool
+    public let openGrandchildren: Bool
+
+    private enum CodingKeys: String, CodingKey, CaseIterable {
+        case parents, descendants
+        case allMerged = "all_merged"
+        case openGrandchildren = "open_grandchildren"
+    }
+
+    public init(parents: [CompletionParent], descendants: [WorkId], allMerged: Bool, openGrandchildren: Bool) {
+        self.parents = parents
+        self.descendants = descendants
+        self.allMerged = allMerged
+        self.openGrandchildren = openGrandchildren
+    }
+
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.contractFields(CodingKeys.self)
+        parents = try fields.decode([CompletionParent].self, forKey: .parents)
+        descendants = try fields.decode([WorkId].self, forKey: .descendants)
+        allMerged = try fields.decode(Bool.self, forKey: .allMerged)
+        openGrandchildren = try fields.decode(Bool.self, forKey: .openGrandchildren)
+    }
+}
+
+public struct CompletionParent: Codable, Equatable, Sendable {
+    public let work: Work
+    public let children: [Work]
+    public let destination: Work?
+
+    private enum CodingKeys: String, CodingKey, CaseIterable {
+        case work, children, destination
+    }
+
+    public init(work: Work, children: [Work], destination: Work?) {
+        self.work = work
+        self.children = children
+        self.destination = destination
+    }
+
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.contractFields(CodingKeys.self)
+        work = try fields.decode(Work.self, forKey: .work)
+        children = try fields.decode([Work].self, forKey: .children)
+        destination = try fields.decode(Work?.self, forKey: .destination)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        try fields.encode(work, forKey: .work)
+        try fields.encode(children, forKey: .children)
+        try fields.encode(destination, forKey: .destination)
+    }
+}
+
 public enum WorkKind: String, Codable, Sendable {
     case personalRoot = "personal_root"
     case repository

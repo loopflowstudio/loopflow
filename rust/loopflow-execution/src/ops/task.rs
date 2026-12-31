@@ -2411,7 +2411,7 @@ pub fn task_complete(
     repo: &Path,
     issue: &str,
     note: Option<&str>,
-    children: Option<loopflow_storage::sqlite::children::ChildPolicy>,
+    children: Option<&loopflow_storage::sqlite::children::ChildChoice>,
 ) -> OpsResult<TaskCompletion> {
     use loopflow_storage::sqlite::children::ChildPolicy;
 
@@ -2435,10 +2435,10 @@ pub fn task_complete(
         }
         let open = store
             .sqlite
-            .open_task_child_count(&task.id)
-            .map_err(task_error)?;
-        if open > 0 && children.is_none() {
-            return Err(refused(open_children_refusal(&store, &task)?));
+            .check_completion_children(&task.id, children)
+            .map_err(completion_error)?;
+        if open && children.is_none() {
+            return Err(open_children_error(open_children_refusal(&store, &task)?));
         }
         // A manual merge may have landed since the last status read.
         let mut pr = store.active_task_pr(&task.id).await.map_err(task_error)?;
@@ -2458,7 +2458,7 @@ pub fn task_complete(
             }
         }
         if let Some(refusal) = refusal.or_else(|| completion_refusal(pr.as_ref(), &label)) {
-            if open > 0 || children.is_some() {
+            if open {
                 return Err(refused(refusal));
             }
             // A leaf waits for its merge, as a Graph's `end` does.
@@ -2474,7 +2474,7 @@ pub fn task_complete(
             }
             return Err(task_error(refusal));
         }
-        if open > 0 && children == Some(ChildPolicy::Abandon) {
+        if open && children.is_some_and(|choice| choice.policy == ChildPolicy::Abandon) {
             if let Some(refusal) = live_abandon_refusal(&store, &task)? {
                 return Err(refused(refusal));
             }
@@ -2512,9 +2512,18 @@ fn refused(message: impl Into<String>) -> OpsError {
     OpsError::Refused(crate::engine::Error::conflict(message))
 }
 
+fn open_children_error(message: String) -> OpsError {
+    OpsError::Refused(
+        crate::engine::Error::conflict(message).with(serde_json::json!({
+            "reason": "open_children"
+        })),
+    )
+}
+
 fn completion_error(error: loopflow_storage::StoreError) -> OpsError {
     use loopflow_storage::StoreError;
     match error {
+        StoreError::OpenChildren(reason) => open_children_error(reason),
         StoreError::InvalidData(reason) | StoreError::InvalidAuthority(reason) => refused(reason),
         other => task_error(other),
     }
@@ -2621,11 +2630,7 @@ fn live_abandon_refusal(store: &SharedStore, task: &Task) -> OpsResult<Option<St
         into: &mut Vec<(String, String)>,
     ) -> OpsResult<()> {
         for descendant in descendants {
-            let merged = descendant
-                .pr
-                .as_ref()
-                .is_some_and(|pr| pr.phase() == PrPhase::Merged);
-            if !merged {
+            if !descendant.merged() {
                 let work = store
                     .sqlite
                     .task_open_work(&descendant.task.id)

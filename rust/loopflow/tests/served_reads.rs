@@ -3323,6 +3323,7 @@ fn server_operations_match_their_lf_commands() {
             unreachable!("ephemeral Session state is exercised over the wire")
         }
         Read::WorkReviewPage { .. } | Read::WorkReviewPr { .. } => unreachable!("compared after pruning a landed checkout"),
+        Read::WorkCompletion { .. } => unreachable!("completion previews have no CLI equivalent"),
         Read::WorkProof { .. } => unreachable!("proof receipts are read from the checkout over the wire"),
         Read::HarnessCatalog { .. } => unreachable!("the Machine fixture reads the catalog over the wire"),
         Read::SkillList { .. } => {
@@ -4891,4 +4892,80 @@ echo "{\"number\":$n,\"html_url\":\"https://github.com/loopflowstudio/loopflow/p
         .as_str()
         .unwrap()
         .contains("rate limit"));
+}
+
+#[test]
+fn work_completion_refuses_a_child_filed_after_the_preview() {
+    use loopflow::lf::commands::{read::Read, write::Write};
+    use loopflow::server::wire::Operation;
+    use loopflow_execution::engine::{Error, ErrorCode};
+    use loopflow_execution::machine::client::Connection;
+    use loopflow_model::contract::CompletionPreview;
+    use loopflow_model::id::WorkId;
+    use loopflow_storage::sqlite::children::{ChildChoice, ChildPolicy};
+
+    let home = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
+    let _env = EnvGuard::with_home(&[], Some(home.path()));
+    std::env::set_var("LF_HOME", home.path());
+    let repo = TestRepo::new();
+    repo.create_file(".lf/config.yaml", "default_agent: codex\n");
+    repo.stage_all();
+    repo.commit("Completion preview");
+    let _server = Server::start(repo.path(), home.path());
+    let file = |title: &str, parent: Option<&WorkId>| {
+        let mut args = vec!["work", "create", title, "--json"];
+        if let Some(id) = parent {
+            args.extend(["--parent", id.as_str()]);
+        }
+        let created: Value =
+            serde_json::from_str(&read(repo.path(), home.path(), &args, None)).unwrap();
+        WorkId::parse(created["task"]["id"].as_str().unwrap()).unwrap()
+    };
+    let parent = file("Release", None);
+    let first = file("Notes", Some(&parent));
+    let preview = || -> CompletionPreview {
+        serde_json::from_value(server_read(Read::WorkCompletion {
+            work_ids: vec![parent.clone()],
+        }))
+        .unwrap()
+    };
+    let before = preview();
+    assert_eq!(before.descendants, std::slice::from_ref(&first));
+    let second = file("Announcement", Some(&parent));
+    let complete = |children| {
+        Operation::Write(Write::WorkComplete {
+            work_id: parent.clone(),
+            children,
+        })
+    };
+    for children in [
+        None,
+        Some(ChildChoice {
+            policy: ChildPolicy::Abandon,
+            seen: Some(before.descendants),
+        }),
+    ] {
+        let error = Connection::open()
+            .unwrap()
+            .request(complete(children))
+            .unwrap_err()
+            .downcast::<Error>()
+            .unwrap();
+        assert_eq!(error.code, ErrorCode::Conflict);
+        assert_eq!(
+            error.data,
+            Some(serde_json::json!({"reason": "open_children"}))
+        );
+    }
+    let refreshed = preview();
+    assert_eq!(refreshed.descendants, [first, second]);
+    let answer = ChildChoice {
+        policy: ChildPolicy::Rehome,
+        seen: Some(refreshed.descendants),
+    };
+    let completed = Connection::open()
+        .unwrap()
+        .request(complete(Some(answer)))
+        .unwrap();
+    assert_eq!(completed.result["children"].as_array().unwrap().len(), 2);
 }

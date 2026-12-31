@@ -61,7 +61,7 @@ struct PendingChangesTests {
 
     @discardableResult
     private func complete(_ changes: PendingChanges, _ issue: String = "LOO-2",
-                          children: TaskChildPolicy? = nil, show: Notice.Action? = nil,
+                          children: TaskChildChoice? = nil, show: Notice.Action? = nil,
                           answered: @escaping @MainActor () async -> Void = {}) -> Task<Void, Never> {
         changes.make(.workComplete(work: work, children: children), subject: issue, verb: "completed",
                      notices: notices, show: show, answered: answered)
@@ -73,7 +73,7 @@ struct PendingChangesTests {
 
     @Test(.timeLimit(.minutes(1)), arguments: [false, true])
     func completeThenUndo(commitBeforeDrop: Bool) async throws {
-        let complete = ServedWrite.workComplete(work: work, children: .rehome)
+        let complete = ServedWrite.workComplete(work: work, children: .init(policy: .rehome, seen: nil))
         let reopen = ServedWrite.workReopen(work: work)
         var row = MobileWorkRow(id: work, identifier: "LOO-2", title: "Review")
         var saved: [String: Revisions] = [:]
@@ -92,7 +92,7 @@ struct PendingChangesTests {
             return saved[key]
         }
         changes.read("tasks", reading(4))
-        let submit = self.complete(changes, children: .rehome)
+        let submit = self.complete(changes, children: .init(policy: .rehome, seen: nil))
         await machine.nextSend()
         #expect(changes.apply(to: [row], readAt: at(4))[0].ended)
         let reopenTask = undo(changes)

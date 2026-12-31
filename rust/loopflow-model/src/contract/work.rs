@@ -49,6 +49,27 @@ pub struct Work {
     pub owner: Option<WorkOwner>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CompletionPreview {
+    /// Selected parents with unselected open children, in request order.
+    pub parents: Vec<CompletionParent>,
+    /// Unselected open descendants to echo in the completion choice.
+    pub descendants: Vec<WorkId>,
+    pub all_merged: bool,
+    pub open_grandchildren: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CompletionParent {
+    pub work: Work,
+    pub children: Vec<Work>,
+    /// Nearest open ancestor outside the selection, or null for top level.
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub destination: Option<Work>,
+}
+
 impl Work {
     pub fn is_repository(&self) -> bool {
         self.kind == WorkKind::Repository

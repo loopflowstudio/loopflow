@@ -106,17 +106,17 @@ final class WorkWindow {
     }
 
     struct ChildQuestion: Identifiable {
-        struct Parent {
-            let work: Work
-            let children: [Work]
-        }
-
         let id = UUID()
         let works: [WorkId]
-        let parents: [Parent]
-        let shown: Set<WorkId>
-        let moveButtonTitle: String
-        let endsGrandchildren: Bool
+        let preview: CompletionPreview
+
+        var moveButtonTitle: String {
+            let destination = preview.parents.first?.destination
+            guard preview.parents.allSatisfy({ $0.destination?.id == destination?.id }) else {
+                return "Move Children Up"
+            }
+            return "Move Children to \(destination?.displayName ?? "Top Level")"
+        }
     }
 
     var completing: ChildQuestion?
@@ -127,53 +127,39 @@ final class WorkWindow {
 
     private static let triageUnavailable = RegistryQueryError("Work is unavailable for this action.")
 
-    private func childQuestion(for works: [WorkId], completed: Set<WorkId> = []) -> ChildQuestion? {
-        let tree = store.projection
-        let selected = works.filter { store.canApply(.complete, to: $0) }
-        let excluded = completed.union(selected)
-        let parents = selected.compactMap { id -> ChildQuestion.Parent? in
-            let children = tree.openChildren(of: id, excluding: excluded)
-            guard !children.isEmpty, let work = tree.work(id) else { return nil }
-            return .init(work: work, children: children)
+    private func canCompleteWithoutAsking(_ works: [WorkId]) async -> Bool {
+        do {
+            let preview = try await store.transport.completionPreview(works)
+            if preview.parents.isEmpty { return true }
+            completing = ChildQuestion(works: works, preview: preview)
+        } catch {
+            notices.post(Notice("Couldn’t check open children", failure: FailureText(error)))
         }
-        guard !parents.isEmpty else { return nil }
-        let shown = Set(parents.flatMap(\.children).map(\.id))
-        let destinations = Set(parents.map { tree.rehomeDestination(of: $0.work.id, excluding: excluded) })
-        let move: String
-        if destinations.count == 1, let destination = destinations.first {
-            let name = destination.map { tree.title(for: .work($0)) } ?? "Top Level"
-            move = "Move Children to \(name)"
-        } else {
-            move = "Move Children Up"
-        }
-        return ChildQuestion(works: works, parents: parents, shown: shown, moveButtonTitle: move,
-                             endsGrandchildren: shown.contains(where: tree.hasOpenChildren))
+        return false
     }
 
     func answer(_ question: ChildQuestion, with policy: TaskChildPolicy) async {
         guard completing?.id == question.id else { return }
         completing = nil
-        await applyTriage(.complete, works: question.works, answer: (policy, question.shown))
+        let choice = TaskChildChoice(policy: policy, seen: question.preview.descendants)
+        await applyTriage(.complete, works: question.works, answer: choice)
     }
 
     func triage(_ action: WorkTriageAction, works: [WorkId]) async {
         guard canTriage(action, selection: works) else { return }
-        if action == .complete, let question = childQuestion(for: works) {
-            completing = question
-            return
-        }
         await applyTriage(action, works: works, answer: nil)
     }
 
-    private func applyTriage(_ action: WorkTriageAction, works: [WorkId],
-                             answer: (policy: TaskChildPolicy, shown: Set<WorkId>)?) async {
+    private func applyTriage(_ action: WorkTriageAction, works: [WorkId], answer: TaskChildChoice?) async {
         triaging = true
         defer { triaging = false }
+        if action == .complete, answer == nil {
+            let eligible = works.filter { store.canApply(action, to: $0) }
+            guard await canCompleteWithoutAsking(eligible) else { return }
+        }
         var undoable: [WorkId] = []
-        var completed: Set<WorkId> = []
-        var rehomedInto: Set<WorkId> = []
         var parents: [Work] = []
-        var unanswered: [WorkId] = []
+        var unanswered: [(id: WorkId, error: ServerError)] = []
         var failed = false
         // The sidebar is in preorder. Resolve selected children before their parent.
         for id in works.reversed() {
@@ -187,31 +173,19 @@ final class WorkWindow {
                     guard let run = store.currentRun(of: id) else { continue }
                     try await store.transport.pauseWork(id, run: run)
                 case .complete:
-                    let tree = store.projection
-                    let remaining = tree.openChildren(of: id, excluding: completed)
-                    var policy: TaskChildPolicy?
-                    if !remaining.isEmpty || rehomedInto.contains(id) {
-                        // An inherited child was shown under its original parent. A new or failed child wasn't.
-                        guard let answer, answer.shown.isSuperset(of: remaining.map(\.id)) else {
-                            unanswered.append(id)
-                            continue
-                        }
-                        policy = answer.policy
-                    }
                     // The open-only feed can drop the parent before the write returns.
-                    let parent = policy == nil ? nil : tree.work(id)
-                    let destination = policy == .rehome ? tree.rehomeDestination(of: id) : nil
-                    let revisions = try await store.transport.completeWork(id, children: policy)
-                    store.confirm(id, ended: true, at: revisions)
-                    completed.insert(id)
-                    if let parent {
-                        parents.append(parent)
-                        if let destination { rehomedInto.insert(destination) }
+                    guard let work = store.projection.work(id) else { throw Self.triageUnavailable }
+                    let receipt = try await store.transport.completeWork(id, children: answer)
+                    store.confirm(id, ended: true, at: receipt.revisions)
+                    if receipt.settledChildren {
+                        parents.append(work)
                     } else {
                         undoable.append(id)
                     }
                 }
                 selectedWorkIDs.remove(id)
+            } catch let error as ServerError where action == .complete && error.openChildren {
+                unanswered.append((id, error))
             } catch {
                 failed = true
                 notices.post(store.triageFailure(action.verb, for: id, error: error))
@@ -229,8 +203,9 @@ final class WorkWindow {
                 Task { await self?.undo(.complete, works: ids) }
             }))
         }
-        if !unanswered.isEmpty {
-            completing = childQuestion(for: unanswered.reversed(), completed: completed)
+        // Recheck only refused parents so a failed selected child now appears.
+        if let refusal = unanswered.first, await canCompleteWithoutAsking(unanswered.reversed().map(\.id)) {
+            notices.post(store.triageFailure(action.verb, for: refusal.id, error: refusal.error))
         }
     }
 

@@ -97,7 +97,7 @@ fn new_wave_saves_spend_one_deadline_and_admission_skips_delivery() {
 #[test]
 fn completing_with_children_spends_one_deadline() {
     use crate::ops::task::{task_complete, task_create};
-    use loopflow_storage::sqlite::children::ChildPolicy;
+    use loopflow_storage::sqlite::children::{ChildChoice, ChildPolicy};
 
     with_planning_task(|runtime, fixture, repo, task, state| {
         runtime.block_on(state.lock()).export_mode = true;
@@ -116,7 +116,12 @@ fn completing_with_children_spends_one_deadline() {
         }
         runtime.block_on(state.lock()).response_delay = Some(std::time::Duration::from_secs(60));
         let (completion, _) = pending_save("Linear", || {
-            task_complete(repo, &task.identifier, None, Some(ChildPolicy::Abandon))
+            task_complete(
+                repo,
+                &task.identifier,
+                None,
+                Some(&ChildChoice::any(ChildPolicy::Abandon)),
+            )
         });
         assert_eq!(completion.children.len(), 2);
         // The drain sends these owners concurrently in the same pass.

@@ -209,6 +209,7 @@ pub(crate) const CATALOG: &[OperationSpec] = &[
     answer("work.review").runs(OnMachine),
     answer("work.review.page").runs(OnMachine),
     answer("work.review.pr").runs(OnMachine),
+    answer("work.completion"),
     read("work.proof").runs(OnWork),
     read("session.continuity").runs(OnMachineOrWork),
     read("session.live_tail").runs(OnMachineOrWork),

@@ -1261,27 +1261,31 @@ If automatic retries stop or the process exits, see
 Actions in Desktop (Complete, Abandon, Reopen, Claim, Unassign, Pause, Move, Rename)
 update the UI on the click, including for remote Machines and the phone. If the
 Machine refuses, the row returns and a Notice explains why for six seconds.
-To reopen a Task completed without a child choice, press **⌘Z** on Desktop
-or choose **Undo** on iOS.
+Use **⌘Z** on Desktop or **Undo** on iOS to reopen a Task completed without
+settling children.
 
-In the Desktop sidebar or Review’s **Open merged** list, **Complete** asks
-what to do with open children before writing. One sheet lists them by parent.
-Your choice applies to the whole selection.
+In the Desktop sidebar or Review’s **Open merged** list, **Complete** checks
+the Machine for open children. If the check fails, Desktop posts a Notice,
+keeps the selection and writes nothing. If there are children outside the
+selection, one sheet lists them by parent. Your choice applies to the batch.
 
-- The default action moves children and their subtrees to the nearest open
-  ancestor and keeps them open. The button names the destination, such as
-  **Move Children to Platform** or **Move Children to Top Level**. For
-  multiple destinations it reads **Move Children Up**.
-- **Abandon Children** marks descendants with merged PRs done and abandons
-  the rest, including open grandchildren. The Machine refuses to complete a
-  parent if any descendant it would abandon has live work.
+- **Move Children** keeps children and their subtrees open. The button names
+  the nearest open ancestor outside the selection, **Top Level** if there
+  is none, or **Move Children Up** for multiple destinations.
+- **Finish Children** is the default when every open descendant in the
+  preview has a merged PR. It marks them done.
+- Otherwise, **Move Children** is the default. **Abandon Children** marks
+  merged descendants done and abandons the rest, including open grandchildren.
+  The Machine refuses if any descendant it would abandon has live work.
 - **Cancel** keeps the selection and writes nothing.
 
-Desktop completes selected children first. If one fails or Desktop sees a new
-child, it asks about the remaining children before completing the parent.
+Desktop completes selected children first. If a child fails to complete or
+a new child arrives, the Machine can refuse the affected parent. Desktop
+checks those parents again and reopens the sheet with the updated list.
+Earlier completions stand.
 
-After a successful batch, the Notice offers **Reopen** for parents that
-needed a child choice. **⌘Z** still reopens other Tasks completed in that
+After a successful batch, the Notice offers **Reopen** for parents whose
+children moved or ended. **⌘Z** reopens the other Tasks completed in that
 batch. If a write fails, the Notice shows the failure. Use `lf work reopen`
 for any completed parent.
 

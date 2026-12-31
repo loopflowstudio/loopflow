@@ -71,7 +71,7 @@ struct LiveWorkTransportTests {
             await window.triage(.complete, works: [parent])
             let question = try #require(window.completing)
             #expect(question.moveButtonTitle == "Move Children to Platform")
-            #expect(question.shown == [child])
+            #expect(question.preview.descendants == [child])
             await window.answer(question, with: policy)
             let reopen = try #require(window.notices.current?.action, "\(window.notices.current?.text ?? "No notice")")
             #expect(reopen.title == "Reopen")
@@ -88,6 +88,40 @@ struct LiveWorkTransportTests {
             try await awaitWorkChange { window.store.ended(parent) == false }
             #expect(try await window.store.detail(for: parent).work.ended == nil)
             #expect(try await window.store.detail(for: child).work == result)
+        }
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func completeParentRefreshesAStaleSheetWithoutSettlingAnyChildren() async throws {
+        let fixture = try WorkCLIFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        try await fixture.prepare()
+        let ancestor = try await fixture.createWork("Platform")
+        let parent = try await fixture.createWork("Retry budget", under: ancestor)
+        let first = try await fixture.createWork("Track attempts", under: parent)
+        try await withLiveWindow(fixture, showing: first) { live in
+            // Freeze one live reading so neither CLI addition reaches the window's tree.
+            let transport = live.store.transport
+            var feed = await transport.observeWorkTree(includeEnded: false).makeAsyncIterator()
+            let list = try #require(try await feed.next()?.current)
+            let snapshot = DesktopSnapshotCache.Snapshot(work: list, machines: live.store.machines)
+            let store = WorkStore(transport: transport, directory: fixture.root.appending(path: "stale"),
+                                  snapshot: snapshot, localMachineId: live.store.localMachineId)
+            let window = store.window()
+            let second = try await fixture.createWork("Limit retries", under: parent)
+            #expect(store.projection.work(second) == nil)
+            await window.triage(.complete, works: [parent])
+            let original = try #require(window.completing)
+            #expect(Set(original.preview.parents.flatMap(\.children).map(\.id)) == [first, second])
+            let third = try await fixture.createWork("Report exhaustion", under: parent)
+            await window.answer(original, with: .abandon)
+            let refreshed = try #require(window.completing, "\(window.notices.current?.text ?? "No question")")
+            #expect(refreshed.id != original.id)
+            #expect(Set(refreshed.preview.parents.flatMap(\.children).map(\.id)) == [first, second, third])
+            #expect(window.notices.current == nil)
+            for id in [parent, first, second, third] {
+                #expect(try await store.detail(for: id).work.ended == nil)
+            }
         }
     }
 

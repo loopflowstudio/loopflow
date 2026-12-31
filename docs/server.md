@@ -16,8 +16,8 @@ running build (`executable_sha256`) and [Work readiness](#server-readiness-and-s
 Older servers that answer only the legacy probe report `unknown`.
 
 Update Loopflow Desktop, Loopflow Mobile, the CLI, and all connected Machine
-servers together. Protocol revision 66 requires an exact match
-(`x-revision: 66`, `x-min-revision: 66`). Older clients receive `incompatible`.
+servers together. Protocol revision 67 requires an exact match
+(`x-revision: 67`, `x-min-revision: 67`). Older clients receive `incompatible`.
 
 Run `lf server describe --json` to see the request and response schemas.
 Each operation lists its permitted callers (`x-callers`), visibility
@@ -287,7 +287,8 @@ before touching storage:
 | `work.review.page` | Takes `{ work_id, path, machine }` and returns `RetainedReviewPage` (`{ work_id, path, html, modified_at }`) from `<lf_home>/review/<work_id>/<path>` unchanged (up to 8 MiB; returns `not_found` when missing or expired). |
 | `work.review.pr` | Takes `{ work_id, machine }` and returns `LandedPr` (`{ title, merge_commit, merged_at, body }`), taking `merged_at` from the synced PR when known, checking local `pull_requests` first, and falling back on demand to cached `gh api` reads for `github.com` PR URLs. [`body.state`](../tests/fixtures/dto/contract_work_review_pr.json) is `available` with `body.text`, `empty`, or `unavailable` with `body.reason`. |
 | `work.create` | Takes `creation_id` and `follows` in the body. Send `null` for ordinary Work or `{ work_id, kind }` to link the new Work to landed Work in the same repository (synced across Machines through the hub). The kind is `follow_up` or `revert`. Returns `task`, `graph`, `session_id`, `milestone`, `session`, `parent`, `worktree`, `branch`, and `launch_error`. Every field on the answer and its Tasks must be present, including nulls. Checks the [checkout](#missing-or-removed-checkout) before filing. See [creation recovery](#recover-a-submitted-creation). |
-| `work.{update,complete,abandon,reopen,claim,unassign,move}` | ID-only Work planning mutations. `work.move` takes `{ work_id, machine }`. |
+| `work.completion` | [Preview open children](#previewing-and-settling-open-children) for `{ work_ids }` once on this Machine. |
+| `work.{update,complete,abandon,reopen,claim,unassign,move}` | ID-only Work planning mutations. `work.complete` takes [`{ work_id, children }`](#previewing-and-settling-open-children). `work.move` takes `{ work_id, machine }`. |
 | `work.link.{ls,add,rm,sync,resolve}` | Lists, attaches, removes, and syncs external tracker links on a `work_id`, or resolves a `loopflow://` address (`work.link.resolve`) through the same Rust resolver as `lf open --link --json` (including `?path=<file>&line=<n>`). Every [link target](../tests/fixtures/dto/work_links.json) field must be present, including nulls. `repo_id` and `task_id` each hold a `WorkId` or `null`. |
 | `work.proof` | Takes `{ work_id, machine }` and returns up to 64 recent verification receipts across up to 24 Sessions (at most 500 tool items or 16 transcript pages per Session), with `outcome` (`passed`, `failed`, `running`, or `unknown`), `stale_after_edits`, and `truncated`. |
 | `workspace.*` | `workspace.ls` lists Workspaces for `{ work_id, machine }`. `workspace.{commit,sync}` commit and sync branch changes. `workspace.shell.{start,attach,close}` manage shells by `(workspace_id, shell_id)`. |
@@ -640,6 +641,44 @@ names the holder and gives the claim command. Clients can identify this case by
 Call `work.claim` to take over ownership, then retry. A refused admission
 leaves its `creation_id` available for reuse. Replaying a completed
 `run.admit` returns the recorded result without starting another Run.
+
+### Previewing and settling open children
+
+Send the selection to [`work.completion`](../rust/loopflow-execution/tests/fixtures/dto/server/work_completion.json).
+The Machine reads one SQLite snapshot without contacting GitHub. It keeps
+the first occurrence of each ID in request order and skips unknown IDs,
+ended Work, repositories and the personal root.
+
+The [preview](../rust/loopflow-execution/tests/fixtures/dto/server/work_completion_answer.json)
+groups open direct children under their selected `parents`. Each group includes
+the parent `work`, its `children` and the nearest open ancestor outside the
+selection as `destination` (`null` for top level). Selected children are handled
+separately. Parents without unselected open children are omitted.
+
+- `descendants` lists all open descendants reached from those parents, stopping
+  at selected Work.
+- `all_merged` is true when the list is nonempty and every listed Work has a
+  recorded merged PR.
+- `open_grandchildren` is true when the list extends beyond direct children.
+
+An absent registry gives the same empty lists and false flags as a selection
+without open children.
+
+Send one [`work.complete`](../rust/loopflow-execution/tests/fixtures/dto/server/work_complete_children.json)
+per Work, children first. Send `children: null` for no choice. Otherwise send
+`{ policy, seen }` with the same `descendants` array as `seen` on every write.
+The `rehome` policy moves direct children with their subtrees. The `abandon`
+policy completes merged descendants and abandons the rest. The CLI and iOS
+send `seen: null` to accept whatever is open. A leaf ignores the choice and
+can still queue completion while waiting for a merge.
+
+The Machine checks the choice before PR reconciliation and again inside the
+write transaction. Missing a choice or omitting an affected ID from `seen`
+returns [`conflict` with `data.reason = "open_children"`](../rust/loopflow-execution/tests/fixtures/dto/server/error_open_children.json)
+without settling that Work. Only direct children need to be covered for
+`rehome`. For `abandon`, every open descendant must be covered. Preview just
+the refused Works again so a failed selected child can appear under its parent.
+`work.abandon` returns the same conflict for unhandled open children.
 
 ### Machine routing
 

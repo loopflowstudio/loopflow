@@ -9490,9 +9490,10 @@ fn protocol_v2_gateway_runs_work_by_id() {
         work_id: work.clone(),
     }));
     assert_eq!(claimed["log"][0]["task_id"], work.as_str(), "{claimed}");
+    use loopflow_storage::sqlite::children::{ChildChoice, ChildPolicy};
     phone.request(Operation::Write(Write::WorkComplete {
         work_id: work.clone(),
-        children: Some(loopflow_storage::sqlite::children::ChildPolicy::Rehome),
+        children: Some(ChildChoice::any(ChildPolicy::Rehome)),
     }));
     let reopened = phone.request(Operation::Write(Write::WorkReopen {
         work_id: work.clone(),

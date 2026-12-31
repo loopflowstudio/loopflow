@@ -17,6 +17,8 @@ pub enum StoreError {
     /// A compare-and-swap named a revision that is no longer current.
     #[error("{0}")]
     Stale(String),
+    #[error("{0}")]
+    OpenChildren(String),
     #[error("invalid data: {0}")]
     InvalidData(String),
     #[error("invalid data: this Loopflow database requires a build that knows migration `{floor}` {detail}")]

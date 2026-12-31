@@ -6,9 +6,9 @@ use std::path::Path;
 use crate::engine::{Error, ErrorCode};
 use loopflow_model::comment::TaskComment;
 use loopflow_model::contract::{
-    LandedPr, PrBody, RetainedPageRow, RetainedReviewPage, ReviewPageRow, SyncStatus, UnixSeconds,
-    WorkAttendance, WorkDetail, WorkExecution, WorkExecutionStatus, WorkList, WorkReview,
-    WorkSpend,
+    CompletionPreview, LandedPr, PrBody, RetainedPageRow, RetainedReviewPage, ReviewPageRow,
+    SyncStatus, UnixSeconds, WorkAttendance, WorkDetail, WorkExecution, WorkExecutionStatus,
+    WorkList, WorkReview, WorkSpend,
 };
 use loopflow_model::durable::{MemoryId, RepositoryId};
 use loopflow_model::id::WorkId;
@@ -242,6 +242,18 @@ fn open_existing_validated() -> anyhow::Result<Option<SqliteStore>> {
     Ok(Some(crate::store::opening::open_read_only_validated(
         &path,
     )?))
+}
+
+pub fn completion_preview(work_ids: &[WorkId]) -> anyhow::Result<CompletionPreview> {
+    match open_existing_validated()? {
+        Some(store) => Ok(store.completion_preview(work_ids)?),
+        None => Ok(CompletionPreview {
+            parents: Vec::new(),
+            descendants: Vec::new(),
+            all_merged: false,
+            open_grandchildren: false,
+        }),
+    }
 }
 
 pub fn tree(

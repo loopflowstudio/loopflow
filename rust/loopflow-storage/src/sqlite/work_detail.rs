@@ -311,6 +311,25 @@ fn project_work(entity: WorkEntity, links: Vec<WorkLink>, owner: Option<TaskOwne
     work
 }
 
+pub(super) fn works_by_ids(
+    conn: &Connection,
+    ids: &std::collections::HashSet<WorkId>,
+) -> StoreResult<HashMap<WorkId, Work>> {
+    let mut query = conn.prepare_cached(&format!(
+        "SELECT {WORK_COLUMNS},{kind},{WORK_FACETS},NULL
+         FROM json_each(?1) selected CROSS JOIN tasks w ON w.id=selected.value",
+        kind = work_kind_sql("w"),
+    ))?;
+    let ids = super::children::ids_json(ids.iter().map(WorkId::as_str));
+    let entities = query
+        .query_and_then([ids], |row| WorkEntity::read(conn, row))?
+        .collect::<Result<_, _>>()?;
+    Ok(project_works(conn, entities)?
+        .into_iter()
+        .map(|w| (w.id.clone(), w))
+        .collect())
+}
+
 fn project_works(conn: &Connection, entities: Vec<WorkEntity>) -> StoreResult<Vec<Work>> {
     if entities.is_empty() {
         return Ok(Vec::new());

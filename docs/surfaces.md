@@ -541,7 +541,9 @@ workflow alongside it.
     open its Workspace. A local unbound Session offers **Bind to Work…**.
   - **Changes (⌥⌘2)** compares any live Workspace—bound or unbound—to its base.
     **Open in Changes** from Chat pins the comparison to that turn’s snapshots
-    in that Workspace, and **Workspace changes** returns to the full comparison.
+    in that Workspace, excluding `.lf/` paths so its file list matches the turn
+    card, and **Workspace changes** returns to the full comparison (which
+    includes tracked `.lf/` edits).
     Unknown line counts stay blank. Use `j`/`k` for files and `n`/`p` for hunks.
     Line notes go to the Workspace’s Work. If the Workspace is unbound,
     they go to the Work you opened or the Session’s Work. With neither,

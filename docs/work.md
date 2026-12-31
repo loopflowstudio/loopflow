@@ -437,9 +437,20 @@ copies before retirement or pruning removes the checkout.
 Retained copies of pages built with `lf page build` open read-only in
 Loopflow Desktop, Loopflow Mobile, and a browser. You can still switch panels,
 explore maps, follow hash links, and toggle diff notes. Reply tools and
-shortcuts disappear. Choices, questions, and action buttons stay visible
-but disabled.
-Older pages carry their original scripts and may still offer to reply or rebuild.
+shortcuts disappear, and action buttons stay visible but disabled.
+
+When you answer a page's controls before the checkout is pruned—for example,
+picking **File Task** on a choice card or answering a question and sending it
+from the browser dock, Desktop **Chat** or **Steer**, or Mobile **Chat**—the
+retained copy shows the latest recorded answer read-only. Picked choice and
+multi-select buttons appear filled with the page accent while unpicked options
+stay muted, all disabled; a question shows its answer as plain text beneath its
+label in place of the input box. Only answers sent from the page's controls are
+kept. A decision written as a prose comment, or pasted into a terminal with
+**Insert**, leaves the card unanswered—visible and disabled, with nothing
+selected. Retracted replies are ignored, and two controls on the same page that
+share a label stay unanswered. Older pages carry their original scripts and may
+omit recorded answers or still offer to reply or rebuild.
 
 Loopflow embeds PNG and JPEG captures as `data:` URIs. Each must be a regular
 file under `.lf/scratch/` whose format, dimensions, and SHA-256 match the
@@ -454,9 +465,10 @@ load, Desktop and Mobile show **Files beside this page were not kept.**
 
 Loopflow retains up to 64 MiB per Work and 8 MiB per page (about 6 MiB of raw
 captures before base64 encoding). It skips pages whose HTML alone exceeds
-either limit. If the HTML fits but leaves too little room in `#lf-page` for
-the read-only marker and possible skip reasons, Loopflow keeps the original
-HTML unchanged.
+either limit. If adding recorded answers to `#lf-page` would exceed the page
+limit, Loopflow drops the answers and still retains the read-only page. If the
+HTML leaves too little room for the read-only marker and possible skip reasons,
+Loopflow keeps the original HTML unchanged.
 
 [History retention](config.md#loopflow-history-retention) expires the page
 and its images together based on the page’s original modification time.

@@ -1,0 +1,13 @@
+at: 3ba18d51168573d3b7c811d3415d5b32aef4b665
+first:
+  - path: swift/Loopflow/Services/NoticePresentation.swift
+    why: Owns iPhone side inset and Desktop frame
+  - path: swift/Loopflow/Services/Notice.swift
+    why: Shared NoticeView body loses host boilerplate
+  - path: swift/LoopflowiOS/MobileReadyView.swift
+    why: Waiting detail sheet extracted for capture
+  - path: swift/LoopflowiOS/WorkPanelsView.swift
+  - path: swift/LoopflowiOS/MobileDeckView.swift
+  - path: swift/LoopflowiOSTests/WorkActionsTests.swift
+    why: Sheet Notice capture tests
+  - path: docs/view-ontology.md

@@ -263,7 +263,7 @@ struct WorkPanelsView: View {
 
     private func sessionsFailed(_ error: any Error) {
         guard !ServerLink.lostLink(error) else { return }
-        feed.notices.post(Notice("Sessions couldn’t be read: \(machineConnectionMessage(error).line)",
+        feed.notices.post(Notice("Sessions couldn’t be read", failure: machineConnectionMessage(error),
                                  key: "task-sessions-\(work.id.rawValue)"))
     }
 

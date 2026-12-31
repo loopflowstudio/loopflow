@@ -128,7 +128,7 @@ struct ScopedSettings: View {
         do {
             let url = try file.prepareForOpening()
             if !NSWorkspace.shared.open(url) { throw RegistryQueryError("Could not open \(url.path)") }
-        } catch { notices.post(Notice(error.localizedDescription)) }
+        } catch { notices.post(Notice("Settings file couldn’t be opened", failure: FailureText(error))) }
     }
 
     @ViewBuilder

@@ -9,16 +9,16 @@ extension TerminalHyperlink.File {
             || host.caseInsensitiveCompare(hostName) == .orderedSame
     }
 
-    enum OpenError: LocalizedError {
+    enum OpenError: StructuredError {
         case anotherMachine
         case missing
         case unsafe
 
-        var errorDescription: String? {
+        var failure: FailureText {
             switch self {
-            case .anotherMachine: "File is on another Machine."
-            case .missing: "File is missing or unreadable."
-            case .unsafe: "Links cannot open apps, scripts, or executable files."
+            case .anotherMachine: .sentence("File is on another Machine.")
+            case .missing: .sentence("File is missing or unreadable.")
+            case .unsafe: .sentence("Links cannot open apps, scripts, or executable files.")
             }
         }
     }

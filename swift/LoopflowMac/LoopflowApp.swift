@@ -251,7 +251,7 @@ struct LoopflowApp: App {
         } catch is CancellationError {
             return
         } catch {
-            workWindow.notices.post(Notice(error.localizedDescription))
+            workWindow.notices.post(Notice("Repository couldn’t be opened", failure: FailureText(error)))
         }
     }
 

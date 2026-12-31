@@ -117,13 +117,14 @@ final class WorkWindow {
         // The sidebar is in preorder. Resolve selected children before their parent.
         for id in works.reversed() {
             guard store.canApply(action, to: id) else {
-                store.reportTriageFailure(action.rawValue, work: id, detail: "Work is unavailable for this action.", notices: notices)
+                store.reportTriageFailure(action.verb, work: id, failure: .sentence("Work is unavailable for this action."),
+                                          unconfirmed: false, notices: notices)
                 continue
             }
             do {
                 switch action {
                 case .unattend:
-                    guard let write = store.setAttended(false, for: id, notices: notices, failureAction: "Unattend"), await write.value else { continue }
+                    guard let write = store.setAttended(false, for: id, notices: notices), await write.value else { continue }
                 case .pause:
                     guard let run = store.currentRun(of: id) else { continue }
                     try await store.transport.pauseWork(id, run: run)
@@ -134,7 +135,8 @@ final class WorkWindow {
                 selectedWorkIDs.remove(id)
                 if action != .pause { undoable.append(id) }
             } catch {
-                store.reportTriageFailure(action.rawValue, work: id, detail: error.localizedDescription, notices: notices)
+                store.reportTriageFailure(action.verb, work: id, failure: FailureText(error),
+                                          unconfirmed: error.leavesWriteUnconfirmed, notices: notices)
             }
         }
         if !undoable.isEmpty {
@@ -153,8 +155,9 @@ final class WorkWindow {
         for id in batch.works.reversed() {
             if batch.action == .unattend {
                 guard !store.isAttended(id) else { continue }
-                guard store.canSetAttended(id), let write = store.setAttended(true, for: id, notices: notices, failureAction: "Undo Unattend") else {
-                    store.reportTriageFailure("Undo Unattend", work: id, detail: "Work is unavailable for this action.", notices: notices)
+                guard store.canSetAttended(id), let write = store.setAttended(true, for: id, notices: notices) else {
+                    store.reportTriageFailure("attended", work: id, failure: .sentence("Work is unavailable for this action."),
+                                              unconfirmed: false, notices: notices)
                     remaining.append(id)
                     continue
                 }
@@ -164,7 +167,8 @@ final class WorkWindow {
                     let revisions = try await store.transport.reopenWork(id)
                     store.confirm(id, ended: false, at: revisions)
                 } catch {
-                    store.reportTriageFailure("Undo Complete", work: id, detail: error.localizedDescription, notices: notices)
+                    store.reportTriageFailure("reopened", work: id, failure: FailureText(error),
+                                              unconfirmed: error.leavesWriteUnconfirmed, notices: notices)
                     remaining.append(id)
                 }
             }
@@ -380,7 +384,7 @@ final class WorkWindow {
                 try openFileLink(file, in: place, machine: machine, checkout: checkout) {
                     NSWorkspace.shared.activateFileViewerSelecting([$0])
                 }
-            } catch { notices.post(Notice(error.localizedDescription)) }
+            } catch { notices.post(Notice("File couldn’t be shown", failure: FailureText(error))) }
         case (.refused(let reason), _):
             notices.post(Notice(reason))
         }
@@ -390,7 +394,7 @@ final class WorkWindow {
         Task {
             do { try await openChatLink(url, using: query) }
             catch is CancellationError {}
-            catch { notices.post(Notice(error.localizedDescription)) }
+            catch { notices.post(Notice("Link couldn’t be opened", failure: FailureText(error))) }
         }
     }
 
@@ -442,8 +446,25 @@ final class WorkWindow {
                 if path != reference.path, try revealFolder(path) { return }
                 try open(path)
             } catch {
-                if navigationGeneration == generation { notices.post(Notice(error.localizedDescription)) }
+                if navigationGeneration == generation { notices.post(Notice("File couldn’t be shown", failure: FailureText(error))) }
             }
+        }
+    }
+
+    func stageDrops(_ drops: [Task<WorkDrop, any Error>], onto id: WorkId) async {
+        var failure: FailureText?
+        var confirmation: Notice?
+        for drop in drops {
+            do {
+                try await stageDrop(try await drop.value, onto: id)
+                confirmation = notices.event
+            } catch {
+                failure = FailureText(error)
+            }
+        }
+        if let failure {
+            let lead = confirmation.map { "\($0.text). Another item couldn’t be staged" } ?? "Drop couldn’t be staged"
+            notices.post(Notice(lead, failure: failure, action: confirmation?.action))
         }
     }
 

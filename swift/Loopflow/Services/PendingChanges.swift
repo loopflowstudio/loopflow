@@ -50,7 +50,7 @@ public final class PendingChanges {
     public var acceptsChanges: Bool { !invalidated && link != .away }
 
     @ObservationIgnored private let send: Send
-    @ObservationIgnored private let describe: ((any Error) -> String)?
+    @ObservationIgnored private let describe: (any Error) -> FailureText
     @ObservationIgnored private let transportReportsLink: Bool
     /// Each live subscription's last `read_at`; nil when it had no store.
     @ObservationIgnored private var readings: [String: Revisions?] = [:]
@@ -61,8 +61,8 @@ public final class PendingChanges {
     @ObservationIgnored private var deliveries: [String: Task<Void, Never>] = [:]
     private var invalidated = false
 
-    /// `describe` words a failure that is not the Machine's; by default its description.
-    public init(send: @escaping Send, describe: ((any Error) -> String)? = nil, transportReportsLink: Bool = false) {
+    public init(send: @escaping Send, describe: @escaping (any Error) -> FailureText = FailureText.init,
+                transportReportsLink: Bool = false) {
         self.send = send
         self.describe = describe
         self.transportReportsLink = transportReportsLink
@@ -120,12 +120,8 @@ public final class PendingChanges {
                 let unconfirmed = error.leavesWriteUnconfirmed || cancelled
                 let shownInline = write.launchWork.flatMap { refusals?.take(error, for: $0) }
                 if shownInline != true {
-                    let detail = cancelled ? nil : failureText(for: error)
-                    var text = unconfirmed ? "\(subject) may not have been \(verb)" : "\(subject) couldn't be \(verb)"
-                    if let sentence = detail?.sentence {
-                        text += (unconfirmed ? ". " : ": ") + sentence
-                    }
-                    notices.post(Notice(text, machine: detail?.machine, key: requestID, action: show))
+                    notices.post(.write(subject, verb, unconfirmed: unconfirmed,
+                                        failure: cancelled ? nil : describe(error), key: requestID, action: show))
                 }
                 refused()
                 recordAnswer(server?.revisions, for: requestID)
@@ -159,10 +155,6 @@ public final class PendingChanges {
         deliveries.removeAll()
         tails.removeAll()
         changes.removeAll()
-    }
-
-    private func failureText(for error: any Error) -> FailureText {
-        (error as? any StructuredError)?.failure ?? .sentence(describe?(error) ?? error.localizedDescription)
     }
 
     /// The server remembers keyed answers for one day from execution.

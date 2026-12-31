@@ -35,6 +35,17 @@ public struct Notice: Identifiable {
         self.action = action
         self.kind = kind
     }
+
+    public init(_ lead: String, failure: FailureText, key: String? = nil, action: Action? = nil) {
+        self.init(failure.led(by: lead), machine: failure.machine, key: key, action: action)
+    }
+
+    public static func write(_ subject: String, _ verb: String, unconfirmed: Bool, failure: FailureText?,
+                             key: String? = nil, action: Action? = nil) -> Notice {
+        let lead = unconfirmed ? "\(subject) may not have been \(verb)." : "\(subject) couldn't be \(verb)"
+        guard let failure else { return Notice(lead, key: key, action: action) }
+        return Notice(lead, failure: failure, key: key, action: action)
+    }
 }
 
 /// One window's (Desktop) or app's (phone) Notice: at most one event over the
@@ -84,7 +95,7 @@ public final class NoticeCenter {
     /// failure posts one event keyed by its part, and its return clears it. A lost
     /// link posts nothing: the away condition says it once. A part whose failure
     /// was held back then posts its first failing reading once the link is back.
-    public func read(_ part: String, _ what: String, from previous: String?, to next: String?,
+    public func read(_ part: String, _ what: String, from previous: FailureText?, to next: FailureText?,
                      link: PendingChanges.Link, action: Notice.Action? = nil) {
         let key = "read-\(part)"
         guard let reason = next else {
@@ -98,7 +109,7 @@ public final class NoticeCenter {
             return
         }
         heldFailures.remove(part)
-        post(Notice("\(what) couldn't be read: \(reason)", key: key, action: action))
+        post(Notice("\(what) couldn't be read", failure: reason, key: key, action: action))
     }
 
     /// Read failures held back while the Machine was away or explaining a refused write.

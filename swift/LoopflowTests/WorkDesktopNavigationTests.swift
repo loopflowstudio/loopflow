@@ -607,15 +607,15 @@ struct WorkDesktopNavigationTests {
             workWindow.openLink(.init(target: foreign),
                                 files: .workspace(place: workWindow.canvas, machine: local.machine,
                                                   workspace: local.value.id, asking: nil))
-            #expect(workWindow.notices.current?.text == "File is on another Machine.")
+            #expect(workWindow.notices.current?.text == "File couldn’t be shown: File is on another Machine.")
             workWindow.openLink(.init(target: "/outside/file"),
                                 files: .workspace(place: workWindow.canvas, machine: remote.machine,
                                                   workspace: remote.value.id, asking: nil))
-            #expect(workWindow.notices.current?.text == "This file is on \(workWindow.store.machineName(remote.machine)).")
+            #expect(workWindow.notices.current?.text == "File couldn’t be shown: This file is on \(workWindow.store.machineName(remote.machine)).")
             workWindow.openLink(.init(target: "./AGENTS.md:12"),
                                 files: .workspace(place: workWindow.canvas, machine: local.machine,
                                                   workspace: nil, asking: nil))
-            #expect(workWindow.notices.current?.text == "This file needs an active Workspace on \(workWindow.store.machineName(local.machine)).")
+            #expect(workWindow.notices.current?.text == "File couldn’t be shown: This file needs an active Workspace on \(workWindow.store.machineName(local.machine)).")
             #expect(workWindow.navigationGeneration == generation)
         }
     }
@@ -669,10 +669,10 @@ struct WorkDesktopNavigationTests {
             }
             let generation = window.navigationGeneration
             click("../../outside.txt")
-            #expect(window.notices.current?.text == "This link does not name a file inside the Workspace.")
+            #expect(window.notices.current?.text == "File couldn’t be shown: This link does not name a file inside the Workspace.")
             #expect(window.navigationGeneration == generation)
             click("./offline.txt")
-            try await eventually { window.notices.current?.text == "Machine unavailable" }
+            try await eventually { window.notices.current?.text == "File couldn’t be shown: Machine unavailable" }
             #expect(window.navigationGeneration == generation)
         }
     }
@@ -1028,7 +1028,7 @@ struct WorkDesktopNavigationTests {
             selectBoth()
             await workWindow.triage(.complete, works: workWindow.sidebarSelection)
             #expect(workWindow.sidebarSelection == [second])
-            #expect(workWindow.notices.current?.text == "Complete fixture-5 · There are open children.")
+            #expect(workWindow.notices.current?.text == "fixture-5 couldn't be completed: There are open children.")
             await workWindow.undoTriage()
             #expect(await fixture.triageWrites.filter { $0.action == "reopen" }.map(\.work) == [first])
             #expect(!workWindow.canUndoTriage)
@@ -1061,6 +1061,18 @@ struct WorkDesktopNavigationTests {
             }
             let images = try FileManager.default.contentsOfDirectory(atPath: savedImage.deletingLastPathComponent().path)
             #expect(images == [savedImage.lastPathComponent])
+        }
+    }
+
+    @Test func mixedDropsKeepTheOpenActionAndTheDiagnostic() async throws {
+        try await withLiveFixture { window, _ in
+            let work = try #require(window.store.projection.catalog.first { $0.work.shortName == "fixture-5" }?.id)
+            await window.stageDrops([Task { .text("Keep this") }, Task { throw RegistryQueryError(machine: "read: EIO") }],
+                                    onto: work)
+            let notice = try #require(window.notices.current)
+            #expect(notice.text == "Staged in fixture-5 draft. Another item couldn’t be staged")
+            #expect(notice.machine == "read: EIO")
+            #expect(notice.action?.title == "Open")
         }
     }
 

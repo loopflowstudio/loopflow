@@ -30,6 +30,16 @@ struct FailureTextTests {
         #expect(watch.localizedDescription == registry.localizedDescription)
     }
 
+    @Test func noticeKeepsTheLeadAndVerbatimDiagnosticSeparate() {
+        let diagnostic = "rpc: EOF\n  while committing"
+        let notice = Notice("File couldn’t be shown", failure: .machine(diagnostic))
+        #expect(notice.text == "File couldn’t be shown")
+        #expect(notice.machine == diagnostic)
+        let failure = FailureText.sentence("Try again.", machine: diagnostic)
+        #expect(failure.led(by: "File couldn’t be shown") == "File couldn’t be shown: Try again.")
+        #expect(failure.led(by: "File missing?") == "File missing? Try again.")
+    }
+
     @Test func singleLinePresentationKeepsTheDiagnosticVerbatim() {
         let diagnostic = "rpc: EOF\n  while committing"
         for guidance in ["Retry.", "Retry!", "Retry?"] {

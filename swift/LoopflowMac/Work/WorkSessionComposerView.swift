@@ -124,7 +124,7 @@ final class WorkComposer {
                     return true
                 }
             } catch {
-                window.notices.post(Notice(error.localizedDescription))
+                window.notices.post(Notice("Review notes couldn’t be staged", failure: FailureText(error)))
                 return
             }
         }
@@ -143,7 +143,7 @@ final class WorkComposer {
             comments?.forget(requestID)
             if let error = error as? ServerError, error.isDefiniteRefusal {
                 receipt = previous
-                window.notices.post(Notice(error.localizedDescription))
+                window.notices.post(Notice("Steer couldn’t be sent", failure: FailureText(error)))
                 return
             }
             forgetReview = nil
@@ -166,7 +166,7 @@ final class WorkComposer {
                 receipt = .steer(update)
             }
         } catch {
-            if !Task.isCancelled { window.notices.post(Notice(error.localizedDescription)) }
+            if !Task.isCancelled { window.notices.post(Notice("Steer couldn’t be followed", failure: FailureText(error))) }
         }
     }
 
@@ -179,7 +179,7 @@ final class WorkComposer {
                 window.notices.post(Notice("A Session already read this steer."))
             }
         } catch {
-            window.notices.post(Notice(error.localizedDescription))
+            window.notices.post(Notice("Steer couldn’t be retracted", failure: FailureText(error)))
         }
     }
 }

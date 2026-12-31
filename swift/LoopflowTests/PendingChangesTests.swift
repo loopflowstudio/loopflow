@@ -378,7 +378,7 @@ struct PendingChangesTests {
         #expect(events == ["restore", "reread"])
         #expect(changes.changes.isEmpty)
         #expect(machine.sent.count == 1)
-        #expect(notices.current?.text == (cancelled ? "Note may not have been saved" : "Note may not have been saved. \(guidance)"))
+        #expect(notices.current?.text == (cancelled ? "Note may not have been saved." : "Note may not have been saved. \(guidance)"))
         #expect(notices.current?.machine == (cancelled ? nil : diagnostic))
     }
 
@@ -656,28 +656,33 @@ struct PendingChangesTests {
 
     @Test func aReadPostsOnlyWhenItTurnsIntoAFailureOverALiveLink() {
         let center = NoticeCenter()
-        center.read("sessions", "Sessions", from: nil, to: "offline", link: .blip)
+        let offline = FailureText.sentence("offline", machine: "socket: EOF")
+        let stillOffline = FailureText.sentence("still offline")
+        center.read("sessions", "Sessions", from: nil, to: offline, link: .blip)
         #expect(center.current == nil)
-        center.read("sessions", "Sessions", from: nil, to: "offline", link: .connected)
+        center.read("sessions", "Sessions", from: nil, to: offline, link: .connected)
         #expect(center.current?.text == "Sessions couldn't be read: offline")
+        #expect(center.current?.machine == "socket: EOF")
         let posted = center.posted
-        center.read("sessions", "Sessions", from: "offline", to: "still offline", link: .connected)
+        center.read("sessions", "Sessions", from: offline, to: stillOffline, link: .connected)
         #expect(center.posted == posted)
-        center.read("sessions", "Sessions", from: "still offline", to: nil, link: .connected)
+        center.read("sessions", "Sessions", from: stillOffline, to: nil, link: .connected)
         #expect(center.current == nil)
     }
 
     @Test func aFailureThatOutlastsALostLinkPostsOnceItReturns() {
         let center = NoticeCenter()
-        center.read("sessions", "Sessions", from: nil, to: "offline", link: .away)
-        center.read("sessions", "Sessions", from: "offline", to: "offline", link: .away)
+        let offline = FailureText.sentence("offline", machine: "socket: EOF")
+        let stillOffline = FailureText.sentence("still offline")
+        center.read("sessions", "Sessions", from: nil, to: offline, link: .away)
+        center.read("sessions", "Sessions", from: offline, to: offline, link: .away)
         #expect(center.current == nil)
-        center.read("sessions", "Sessions", from: "offline", to: "still offline", link: .connected)
+        center.read("sessions", "Sessions", from: offline, to: stillOffline, link: .connected)
         #expect(center.current?.text == "Sessions couldn't be read: still offline")
         let posted = center.posted
-        center.read("sessions", "Sessions", from: "still offline", to: "still offline", link: .connected)
+        center.read("sessions", "Sessions", from: stillOffline, to: stillOffline, link: .connected)
         #expect(center.posted == posted)
-        center.read("sessions", "Sessions", from: "still offline", to: nil, link: .connected)
+        center.read("sessions", "Sessions", from: stillOffline, to: nil, link: .connected)
         #expect(center.current == nil)
         center.read("sessions", "Sessions", from: nil, to: nil, link: .connected)
         #expect(center.posted == posted)

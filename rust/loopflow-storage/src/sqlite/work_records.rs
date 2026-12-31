@@ -1291,11 +1291,6 @@ pub(super) fn read_project(
     Ok(())
 }
 
-/// The released Project handle for readers that still use projects.id.
-pub(super) fn project_handle(work: &str) -> String {
-    format!("(SELECT p.id FROM projects p WHERE p.wave_id={work})")
-}
-
 pub(super) fn inherited_project_in(
     conn: &Connection,
     task: &str,

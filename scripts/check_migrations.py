@@ -523,11 +523,6 @@ def _check_staging(local: dict[str, bytes], catalog: Catalog, unmerged: list[str
                 _fail(f"{name} keeps {mark.member}, which no earlier migration marks leaving")
         _apply_marks(active, name, marks)
         drops, breaks, tightened = _compare(before, after)
-        if tightened and not EXPAND_MARKER.search(sql):
-            breaks.extend(
-                f"unique index {index} on {table}; an older writer may violate it"
-                for index, table in tightened.items()
-            )
         if breaks:
             _fail(
                 f"{name} is not additive: {'; '.join(breaks)}. Stage it: add the new shape now"
@@ -545,10 +540,17 @@ def _check_contract(
     catalog: Catalog,
     active: ActiveMarks,
 ) -> None:
-    """A contract names an aged expand step, exports, and drops only what that step superseded."""
     dropped = ", ".join(drops)
     expand = EXPAND_MARKER.search(sql)
     if not expand:
+        if tightened:
+            indexes = ", ".join(
+                f"unique index {index} on {table}" for index, table in tightened.items()
+            )
+            _fail(
+                f"{name} is not additive: {indexes}; an older writer may violate it."
+                " Name the migration that stopped duplicate writes with `-- expand: <migration>`"
+            )
         _fail(
             f"{name} drops {dropped} without naming its expand step. Destructive change is"
             f" staged: expand (merge the new shape), wait {STAGING_DAYS} days for older lf to"

@@ -40,16 +40,15 @@ FROM one_project_dropped d WHERE a.task_id IS NOT NULL AND a.subject='task_proje
     AND a.phase='conflicted' AND d.external IS NOT NULL
     AND json_extract(a.conflict_json,'$.value.value')=d.id;
 
-UPDATE tasks SET project_id=(SELECT d.kept FROM one_project_dropped d WHERE d.id=tasks.project_id)
-WHERE project_id IN (SELECT id FROM one_project_dropped);
-UPDATE task_creation_intents SET project_id=(SELECT d.kept FROM one_project_dropped d
-    WHERE d.id=task_creation_intents.project_id)
-WHERE project_id IN (SELECT id FROM one_project_dropped);
-UPDATE steers SET project_id=(SELECT d.kept FROM one_project_dropped d WHERE d.id=steers.project_id)
-WHERE project_id IN (SELECT id FROM one_project_dropped);
-UPDATE waves SET current_project_id=(SELECT d.kept FROM one_project_dropped d
-    WHERE d.id=waves.current_project_id)
-WHERE current_project_id IN (SELECT id FROM one_project_dropped);
+UPDATE tasks SET project_id=d.kept
+FROM one_project_dropped d WHERE tasks.project_id=d.id;
+UPDATE task_creation_intents SET project_id=d.kept
+FROM one_project_dropped d WHERE task_creation_intents.project_id=d.id;
+UPDATE steers SET project_id=d.kept
+FROM one_project_dropped d WHERE steers.project_id=d.id;
+UPDATE waves SET current_project_id=d.kept
+FROM one_project_dropped d WHERE waves.current_project_id=d.id;
+
 -- A lost reply still belongs to the Work and its original tracker destination.
 -- Never send a queued edit of a discarded chapter to the surviving Project.
 UPDATE tracker_actions AS a SET project_id=NULL,

@@ -690,10 +690,10 @@ fn accept_project(
             edits,
         )
     };
-    let handle = super::work_records::project_handle("?1");
     let id: Option<String> = tx
-        .prepare_cached(&format!("SELECT {handle}"))?
-        .query_row([&work], |row| row.get(0))?;
+        .prepare_cached(super::children::PROJECT_BY_WAVE)?
+        .query_row([&work], |row| row.get(0))
+        .optional()?;
     let retired = tracker_actions::reconcile_in(
         tx,
         &tracker_actions::ActionOwner::Project(work.clone()),
@@ -793,8 +793,7 @@ fn apply_items(
         })?
         .collect::<Result<Vec<_>, _>>()?;
     drop(query);
-    let handle = super::work_records::project_handle("?1");
-    let mut project_handle = tx.prepare_cached(&format!("SELECT {handle}"))?;
+    let mut project_handle = tx.prepare_cached(super::children::PROJECT_BY_WAVE)?;
     let state_history = match &read {
         IssueRead::StateHistory(id, history) => Some((id.as_str(), *history)),
         _ => None,
@@ -820,7 +819,9 @@ fn apply_items(
         let Some(Edit::TaskProject(project)) = edits.last_mut() else {
             unreachable!("membership reconciliation preserves the field");
         };
-        *project = project_handle.query_row([project.as_ref()], |row| row.get(0))?;
+        *project = project_handle
+            .query_row([project.as_ref()], |row| row.get(0))
+            .optional()?;
         if updating {
             edits.retain(|edit| !matches!(edit, Edit::TaskRank(_)));
         }

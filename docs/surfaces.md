@@ -1271,7 +1271,7 @@ If automatic retries stop or the process exits, see
 
 ### Changes show at once
 
-Actions in Desktop (Complete, Abandon, Reopen, Claim, Unassign, Pause, Move, Rename)
+Actions in Desktop (Complete, Reopen, Claim, Unassign, Pause, Move, Rename)
 update the UI on the click, including for remote Machines and the phone. If the
 Machine refuses, the row returns and a Notice explains why for six seconds.
 Use **⌘Z** on Desktop or **Undo** on iOS to reopen a Task completed without
@@ -1305,9 +1305,27 @@ children moved or ended. **⌘Z** reopens the other Tasks completed in that
 batch. If a write fails, the Notice shows the failure. Use `lf work reopen`
 for any completed parent.
 
-On iOS, swipe a parent left and tap **Complete** to choose **Move Children
-Up** or **Abandon Children**. The row stays in place until you choose.
-The Notice then offers **Reopen**.
+On Loopflow Mobile, completing a parent (by swiping left in the list, choosing
+**Complete Work** in `···`, or tapping **Complete** in Review’s **Open merged**
+list) or tapping **Abandon Work…** in `···` checks the Machine for open
+children first. If the check fails, Mobile posts a Notice and writes nothing.
+
+When open children exist (and, for completion, the parent’s PR is not recorded
+unmerged), a confirmation dialog names up to five direct children (plus “and N
+more”), notes open grandchildren or that every open child’s PR has merged, and
+offers **Move Children to …** (naming the destination or **Top Level**)
+alongside **Finish Children** (when every open descendant’s PR has merged) or
+**Abandon Children**. For **Abandon Work…**, the dialog warns that abandoning
+cancels the Work, closes its PRs, and deletes its branches, and every action
+button is destructive; abandoning a leaf (or a parent whose children already
+closed) asks that same confirmation with a single **Abandon Work** button. The
+row stays in place until you choose, and completing a parent posts a Notice
+offering **Reopen**.
+
+Leaf completes still go straight out so they keep offline queueing and
+**Undo**. If a new child arrives before a leaf or parent write reaches the
+Machine, Mobile clears any optimistic Notice, rereads the open children, and
+opens or reopens the dialog without showing a refusal Notice.
 
 On both platforms **Reopen** restores only the parent. Children stay moved,
 done, or abandoned. You can reopen both done and abandoned Work.
@@ -1633,7 +1651,8 @@ steering and switching Work preserve the terminal grid on your Machine.
   to close any raw terminal and jump to the composer. On a descendant page,
   tap **Open** to go to the owning Work’s **Chat**.
   Under **Open merged**, tap **Complete** to move a row into **Landed**.
-  If children are open, choose **Move Children Up** or **Abandon Children**.
+  If children are open, Mobile checks the Machine and lets you move them
+  up, finish them (when merged), or abandon them.
   Reopening the Work returns it to **Open merged** without reloading Review.
   Tap a merged PR to read its summary, read-only retained pages and receipts,
   or choose **File follow-up** or **Revert…**. **Show earlier** loads older
@@ -1725,11 +1744,13 @@ steering and switching Work preserve the terminal grid on your Machine.
 - **Work actions.** Open the header’s `···` menu for
   **Run**, **Continue**, **Pause**, **Interrupt step**, **Review checkpoint**,
   **Turn Auto on/off**, **Attend** or **Unattend**, **Complete Work**,
-  **Start from…**, and **Abandon Work** (along with any refusal reason)
+  **Start from…**, and **Abandon Work…** (along with any refusal reason)
   alongside Chat activity, **Live tail**, and Session switching. **Auto** runs
   through checkpoints and merges without waiting. **Attend** routes checkpoints
-  to you. Repository Work omits **Complete Work** and **Abandon Work** (and has
-  no **Complete** swipe in the list).
+  to you. Repository Work omits **Complete Work** and **Abandon Work…** (and has
+  no **Complete** swipe in the list). On a parent with open children, both
+  **Complete Work** and **Abandon Work…**
+  [check the Machine for open children](#changes-show-at-once) before settling.
 
   Tap **Pause** and the Work row and **Agents** tile show **Pausing…** without
   a dot. Run controls stay disabled while the request is pending. The Work

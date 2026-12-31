@@ -41,8 +41,9 @@ Open a Task in Loopflow Desktop → expand **Settings & Routing** → `implement
 | `Inspection.config` | **deleted** | `#[serde(skip)]` field read solely by `lf config` `render`; replaced by `Inspection.agent_order`. |
 | `Config::agent_order` | **survives** (new meaning) | Sole computation of `AgentOrder` from `Config::resolve_agents()` and `self.agent.is_some()`. Lives on `Config` because both inputs do. |
 | `Config::agent_order` (today: authored entries before the model ladder) | **renamed** `agent_entries` | Two `agent_order`s one field access apart with different meanings is the overloaded name this plan would otherwise add. Called only by `resolve_agents` and tests in `config.rs` / `settings.rs`. |
-| `ResolvedSettings::agent_source` | **survives** | `settings["agent"].selected()` through `candidate_layer_source` (extracted from `explain`); read only by `engine::config::routes`. |
-| `engine::config::routes(&Destination)` / `config.routes { destination }` | **survives** | The one route table: `BTreeMap<String, SkillRoute>` for every catalog Skill at a `Destination` — the same "where" `config.explain`, `config.set` and `config.prefer` take. Desktop sends `{kind: work}`; `lf config` sends its scope's destination. Replaces `skill.ls` + N× `config.explain` (68 reads → 1) and avoiding N× `config.show` (~2.1 MB for 67 Skills). |
+| `ResolvedSettings::skill_route` | **survives** | Pairs `Config::agent_order()` with the selected `agent` candidate through `candidate_layer_source` (shared with `explain`); the only builder of `SkillRoute`, read only by `engine::config::routes`. Replaced the planned `agent_source`. |
+| `engine::config::routes(&Destination)` / `config.routes { destination }` | **survives** | The one route table for every catalog Skill at a `Destination` — the same "where" `config.explain`, `config.set` and `config.prefer` take. Desktop sends `{kind: work}`; `lf config` sends its scope's destination (`Destination::Work` for a selected Work). Replaced `skill.ls` + N× `config.explain`. |
+| `engine::config::Routes` | **survives** | The table plus `ignored_private_file`, so the terminal keeps its notice without loading layers twice. Only `.routes` goes over `config.routes`. |
 | `config.prefer` (served write) | **survives** | Serves `SettingEdit::SkillPreference` (`{ destination, skill, agent }`), atomically setting/clearing `skills.<skill>.default_agent` and clearing `skills.<skill>.agent` with Rust-side validation and YAML quoting. |
 | `ConfigExplain` & `config.explain` | **survives** | Continues to serve general setting provenance (`RepositorySettings`) and the per-layer breakdown (`WorkRoutingLayers`) inside the routing edit sheet. |
 | `ConfigExplain.winningLayer` (Swift) | **survives** (moved) | Still read by `RepositorySettings` and `RepositorySetup` for general settings (`agent`, `machine.tasks`). Moved out of `WorkRoutingMatrixView.swift` into `RepositorySettings.swift`; removed from routing table rows where it misattributes pins under preferences. |
@@ -191,9 +192,16 @@ Updated in place for this change:
 - `docs/server.md` (protocol revision 74 with `x-min-revision: 73`, `config.*` summary, and `config.routes` / `config.prefer` request & response reference)
 - `docs/surfaces.md` (Desktop **Brief → Settings & Routing** columns, `Pinned` / fallback display, and **Save Preference** / pin-warning edit sheet behavior)
 
+## Review targets
+
+None open. Built concept review at `b16af5792d` found the domain and code concepts aligned; the headless demo reads (`config show --json` `agent_order`, `lf config --work --json` `.routes`, 67 Skills in one read) hold on the branch build.
+
 ## Deferred findings
 
 For `ship-review`; none blocks the outcome.
+
+- **A bare-harness pin hides its model ladder in Desktop.** `pinned` means an `agent` key decided; `agent: claude` still resolves `claude, claude:opus, claude:sonnet, claude:haiku`. `routingCells` prints `Pinned` in **Then** instead of the rest, and the sheet says `Pinned to claude by …`, so a nonzero **Fallbacks** count on that row has no explanation in Desktop (the terminal's `x` detail shows all four). True of the harness, so not a blocker. If it bites: list the rest in **Then** and leave `Pinned` to the sheet sentence. Cost: one Swift function, one test, three PNGs.
+- **Source labels exist in both clients.** `layer_label` (Rust) and `routingSource` (Swift) map `ConfigLayerSource` to words; Desktop says `<repo> personal` where the terminal prints the Work title. Predates this work.
 
 - **Pin-here predicate lives in Swift.** The sheet decides "Saving replaces the pin here" from `source == .workSetting(scope)` (plus the My Work case) — knowledge of which store `config.prefer` clears. `lf config`'s `p`/Enter prompt has no such notice. If the terminal grows one, the predicate moves to Rust (a `replaces_pin` fact on the route for a destination) rather than being written twice. Cost: one wire field + fixture.
 - **`lf config` reads and writes the repository scope in different stores.** `Scope::destination` (used for `x` explain and now `routes`) is `PersonalRepository` (a file); `Scope::edit` writes the repository Work's synced settings via `work_declaration(repo, None, …)`. Existing behavior, untouched here; both resolve into the same launch, so the table stays right. Separate outcome if it ever misreports.

@@ -1,0 +1,11 @@
+<h1>QA: resolved agent order and routing writes</h1>
+<h2>Walked</h2>
+<ul>
+<li>Isolated Home, debug <code>lf</code>: <code>lf config set skill.implement.agent pi --work</code> then <code>lf config --work &lt;id&gt; --json</code> gives <code>{"order":["pi"],"pinned":true}</code> with source <code>work_setting</code>; <code>lf config show --skill implement --work --json</code> carries the same <code>agent_order</code>.</li>
+<li><code>integration config_tests::</code> (25) and <code>served_reads config_routes_match_the_matrix_after_replacing_and_clearing_a_work_pin</code> pass against a real served Machine: <code>config.prefer</code> on a Work replaces the pin with <code>default_agent</code>; routes agree with the matrix.</li>
+<li>Rendered Desktop PNGs (routing table, edit sheet) in Dark/Light/Terracotta inspected: no leaked IDs or paths, no stock controls.</li>
+</ul>
+<h2>Not reached</h2>
+<ul><li>Live Desktop bundle click-through (no display in this headless run); the offscreen render harness stands in.</li>
+<li>A fresh Home has no logged-in harness, so <code>agent_order</code> is null there; ordering with fallbacks is covered by the served test.</li></ul>
+<h2>Fixes</h2><p>None needed. A Work-destination test I drafted duplicated existing coverage and was dropped.</p>

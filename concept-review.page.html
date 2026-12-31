@@ -7,169 +7,133 @@
   Tasks with their own Work settings, a shared <code>.lf/config.yaml</code>.
 </p>
 <p>
-  This is a plan review. <code>HEAD</code> is the base commit; no code exists yet. Every excerpt below is
-  existing code; anything labelled <em>proposed</em> is in <code>.lf/scratch/plan.md</code>, which now
-  carries the fixes from findings 1–4.
+  Built review at <code>b16af5792d</code>. The plan review's four fixes (one route table, <code>source</code> on
+  the route, the <code>agent_entries</code> rename, no Skill-name validator) are all in the code.
+  Decision: <strong>advance</strong>. Nothing found blocks the outcome; four notes wait for
+  <code>ship-review</code>.
 </p>
 
 <h2>Domain vs code concepts</h2>
 
 <table>
-  <thead><tr><th>Domain concept</th><th>In code today</th><th>Verdict</th></tr></thead>
+  <thead><tr><th>Domain concept</th><th>In code at HEAD</th><th>Verdict</th></tr></thead>
   <tbody>
     <tr>
-      <td><strong>Agent order</strong> — who launches first, who follows, whether fallback is allowed</td>
-      <td><code>Config::resolve_agents()</code> + <code>config.agent.is_some()</code>, assembled in the CLI renderer through a <code>#[serde(skip)]</code> field</td>
-      <td>Plan matches the domain: one wire value <code>AgentOrder { order, pinned }</code>. Mismatch was in where it lives and what it's called (findings 2, 3).</td>
+      <td><strong>Agent order</strong> — who launches first, who follows, whether an <code>agent</code> key decided</td>
+      <td><code>Config::agent_order()</code> → wire <code>AgentOrder { order, pinned }</code>; authored entries are <code>agent_entries()</code></td>
+      <td>Aligned. One computation; <code>lf config show</code>, <code>lf config</code> and <code>config.routes</code> all read it.</td>
     </tr>
     <tr>
       <td><strong>Route table</strong> — every Skill's order at one place</td>
-      <td><code>Matrix::read</code> in the CLI crate; Desktop rebuilds it from <code>skill.ls</code> + N× <code>config.explain</code></td>
-      <td>The plan as written added a third computation beside the first. Biggest mismatch (finding 1).</td>
+      <td><code>engine::config::routes(&amp;Destination)</code>; the CLI's private <code>Route</code> and Desktop's N× <code>config.explain</code> loop are gone</td>
+      <td>Aligned. Was the biggest mismatch; see below.</td>
     </tr>
     <tr>
       <td><strong>Where</strong> — the place a setting is read or written</td>
-      <td><code>Destination</code>, taken by <code>config.explain</code>, <code>config.set</code>, <code>config.unset</code></td>
-      <td>Plan read with <code>work_id</code> and wrote with <code>destination</code>. Now both take <code>Destination</code>.</td>
+      <td><code>Destination</code> on <code>config.routes</code>, <code>config.prefer</code>, <code>config.explain</code>; the terminal's Work scope now sends <code>Destination::Work</code> like Desktop</td>
+      <td>Aligned for Work and My Work. The terminal's repository scope still reads a file destination and writes Work settings (note 3).</td>
     </tr>
     <tr>
-      <td><strong>Preference vs pin</strong> — “try this first” vs “only this”</td>
-      <td><code>default_agent</code> vs <code>agent</code>; <code>SettingEdit::SkillPreference</code> swaps a pin for a preference</td>
-      <td>Matches. <code>config.prefer</code> serves the existing edit; it is not a new concept. One gap: the file path doesn't clear the pin (already in the plan).</td>
+      <td><strong>Preference vs pin</strong> — “try this first” vs “only this harness”</td>
+      <td><code>SettingEdit::SkillPreference</code> + <code>pin_to_clear</code>, shared by stored and file destinations; served as <code>config.prefer</code></td>
+      <td>Aligned. One edit means the same thing at every editable destination.</td>
     </tr>
     <tr>
       <td><strong>Deciding source</strong> — which layer set the route</td>
-      <td>Two vocabularies: <code>SettingCandidate</code> (file/scope/locator, checkout-native) and <code>ConfigLayerSource</code> (Work lineage)</td>
-      <td>Both survive, one per read: candidates on <code>Inspection</code>, <code>ConfigLayerSource</code> on <code>SkillRoute</code>. The plan had put the second inside the first (finding 2).</td>
+      <td><code>ResolvedSettings::skill_route()</code> pairs the order with <code>candidate_layer_source</code>, the lookup <code>explain</code> also uses</td>
+      <td>Aligned. <code>null</code> on a checkout the store has never registered (note 4).</td>
+    </tr>
+    <tr>
+      <td><strong>Pinned</strong> — as a person reads it</td>
+      <td><code>pinned = config.agent.is_some()</code>. A bare <code>agent: claude</code> pin still walks Claude's model ladder</td>
+      <td>Small mismatch in Desktop only: <strong>Then</strong> says <code>Pinned</code> and drops the ladder (note 1).</td>
     </tr>
   </tbody>
 </table>
 
 <h2>Review targets</h2>
 <p>
-  <code>plan.md</code> had no <code>## Review targets</code>. None are added: before code exists, the fixes went
-  straight into the plan. Below-bar items are under <code>## Deferred findings</code>.
+  <code>plan.md</code> carried no <code>## Review targets</code>; the plan review applied its fixes directly. Checked
+  against the plan's headless demo with the branch build (<code>target/debug/lf</code>, read-only):
 </p>
+<pre><code>$ lf config show --skill implement --json | jq -c '.[0].agent_order'
+{"order":["codex:gpt-6.3-astra","claude:sonnet","claude:opus"],"pinned":false}
 
-<h2>Biggest mismatch: the route table would exist twice</h2>
+$ lf config --work b1d56c --json | jq -c '.routes.implement'
+{"kind":"resolved","agent_order":{"order":["codex:gpt-6.3-astra","claude:sonnet","claude:opus"],"pinned":false},"source":{"kind":"personal_root"}}
 
+$ lf config --work b1d56c --json | jq '.routes | length'
+67        # all resolved, one read</code></pre>
 <p>
-  <code>lf config</code> already prints a per-Skill route table for a scope and already offers
-  <em>Enter prefer / p pin</em>. Its table shows only the first choice and cannot say which of the two is
-  in force — the same defect this Task fixes in Desktop. The plan built
-  <code>engine::config::routes</code> for Desktop and listed folding the terminal matrix as an exclusion
-  because it “would change <code>config_matrix.json</code>”. A fixture is not a direction.
+  The pin → <code>config.prefer</code> → inherit round trip is pinned by <code>served_reads.rs</code> and
+  <code>config_tests.rs</code>; it was not re-run against the live store here because it writes.
 </p>
+
+<h2>Biggest mismatch, now closed: the route table existed twice</h2>
 
 <lf-component name="before-after">
   <div slot="before">
-    <p><strong>Existing — the CLI crate owns a private route type and resolve loop</strong></p>
-    <lf-file path="rust/loopflow/src/lf/commands/config/matrix.rs" lines="171-176"></lf-file>
-    <lf-file path="rust/loopflow/src/lf/commands/config/matrix.rs" lines="194-218"></lf-file>
-    <p>
-      <code>agent</code> is <code>config.agent()</code>: first choice, no fallbacks, no pin flag.
-      <code>source</code> is an <code>origin()</code> string such as <code>Shared project</code>.
-      Desktop cannot call any of it.
-    </p>
+    <p><strong>Base — the CLI crate owned a private route type and resolve loop</strong></p>
+    <lf-file path="rust/loopflow/src/lf/commands/config/matrix.rs" lines="171-176" rev="base"></lf-file>
+    <lf-file path="rust/loopflow/src/lf/commands/config/matrix.rs" lines="194-218" rev="base"></lf-file>
+    <p>First choice only, no pin flag, <code>origin()</code> strings for source. Desktop rebuilt its own
+    table from <code>skill.ls</code> and one <code>config.explain</code> per Skill.</p>
   </div>
   <div slot="after">
-    <p><strong>Proposed — one table in the engine, read by both</strong></p>
-    <pre><code>// engine/config.rs
-pub fn routes(destination: &amp;Destination)
-    -&gt; Result&lt;BTreeMap&lt;String, SkillRoute&gt;&gt;
-
-// commands/config/matrix.rs  (struct Route deleted)
-routes: engine::config::routes(&amp;scope.destination(repo))?,
-
-// read.rs
-#[serde(rename = "config.routes")]
-ConfigRoutes { destination: Destination },</code></pre>
-    <p>
-      <code>lf config --work &lt;id&gt; --json | jq .routes.implement</code> and served
-      <code>config.routes</code> return the same <code>SkillRoute</code>. The terminal's Agent cell gains
-      <code>(pinned)</code>; <code>x</code> shows the full order with the formatter
-      <code>lf config show</code> uses.
-    </p>
+    <p><strong>HEAD — one table in the engine, read by both</strong></p>
+    <lf-file path="rust/loopflow-execution/src/engine/config.rs" lines="126-173"></lf-file>
+    <lf-file path="rust/loopflow/src/lf/commands/config/matrix.rs" lines="171-177"></lf-file>
   </div>
 </lf-component>
 
-<p>
-  What a person sees change in the terminal: the <strong>Source</strong> column switches from
-  <code>Shared project</code> / <code>Personal Wave</code> to the labels <code>lf config explain</code> already
-  prints (<code>.lf/config.yaml</code>, a Work's title, <code>My Work</code>).
-</p>
-
-<p><strong>Tension left open.</strong> <code>ConfigLayerSource</code> has no value for a shared file in a checkout the store has never registered:</p>
-<lf-file path="rust/loopflow-execution/src/config/settings.rs" lines="122-138"></lf-file>
-<p>
-  On such a checkout the Source cell may print <code>—</code> where today it says <code>Shared project</code>.
-  <code>lf config explain</code> already drops that layer, so the table would become consistent with it rather
-  than newly wrong — but it is a visible loss at first contact. Pass 2 checks the row and records what it
-  shows; the plan forbids covering it with a second source vocabulary on <code>SkillRoute</code>.
-</p>
+<p>What Desktop shows from that one read, and the sheet over a shared pin:</p>
+<img src="screenshots/desktop-routing-pane-loopflow-light.png" alt="Settings and Routing table with Agent, Then and Set by columns">
+<img src="screenshots/desktop-routing-edit-sheet-loopflow-light.png" alt="Route design sheet: pinned by .lf/config.yaml, a preference here waits behind that pin">
 
 <h2>Findings</h2>
 
-<lf-component name="decision" id="f1" title="1. Fold the terminal matrix into engine::config::routes(&amp;Destination)" recommendation="Fix here">
-  <p><em>This work.</em> Applied to <code>plan.md</code> (pass 2, noun inventory, demo step 3).
-  Cost: about 40 lines in <code>matrix.rs</code>, a regenerated <code>config_matrix.json</code>, one test updated.
-  Reversible: <code>lf config --json</code> <code>.routes</code> has no reader in Swift or scripts.
-  Recorded as decision 6 in <code>questions.md</code> with the passed-over alternative.</p>
+<lf-component name="decision" id="n1" title="1. A bare-harness pin hides its model ladder in Desktop" recommendation="File Task">
+  <p><em>Note, separate outcome.</em> <code>pinned</code> means an <code>agent</code> key decided, not “one entry”:</p>
+  <lf-file path="rust/loopflow-execution/src/config.rs" lines="442-456"></lf-file>
+  <p><code>agent: claude</code> resolves to <code>claude, claude:opus, claude:sonnet, claude:haiku</code> with
+  <code>pinned: true</code>. The terminal's <code>x</code> detail prints all four with <code>(pinned)</code>. Desktop
+  swaps the list for the word:</p>
+  <lf-file path="swift/LoopflowMac/Work/WorkRoutingMatrixView.swift" lines="307-316"></lf-file>
+  <p>A person sees <code>claude · Pinned</code>, which is true of the harness, and can later see a nonzero
+  <strong>Fallbacks</strong> count on that row with nothing explaining it. Not a blocker: the pin statement is
+  correct and exact-model pins (the Desktop fixture case) lose nothing. Cheapest fix if it bites: show the
+  rest of the order in <strong>Then</strong> and move <code>Pinned</code> to the sheet sentence the route already
+  has. Cost: one Swift function, one test, three re-rendered PNGs.</p>
 </lf-component>
 
-<lf-component name="decision" id="f2" title="2. source belongs to the route, not the order" recommendation="Fix here">
-  <p><em>This work.</em> The brief asks for <code>(order, pinned)</code>. The plan added
-  <code>source: Option&lt;ConfigLayerSource&gt;</code> inside <code>AgentOrder</code> for Desktop's “Set by”.
-  On <code>Inspection</code> that field would have no reader — the renderer keeps using the candidates it
-  already has — and would be <code>null</code> on unregistered checkouts where the candidate is known:</p>
-  <lf-file path="rust/loopflow/src/lf/commands/config.rs" lines="222-241"></lf-file>
-  <p>Now: <code>AgentOrder { order, pinned }</code>;
-  <code>SkillRoute::Resolved { agent_order, source }</code>. Desktop's column is unchanged.</p>
+<lf-component name="decision" id="n2" title="2. Source labels and the “pin here” predicate are written in both clients" recommendation="Drop">
+  <p><em>Note, deferred.</em> <code>layer_label</code> (Rust CLI) and <code>routingSource</code> (Swift) both map
+  <code>ConfigLayerSource</code> to words, and differ on purpose in one place: Desktop says
+  <code>Studio personal</code> for a repository Work, the terminal says its title. The sheet's
+  “Saving replaces the pin here” test also lives only in Swift:</p>
+  <lf-file path="swift/LoopflowMac/Work/WorkRoutingMatrixView.swift" lines="212-222"></lf-file>
+  <p>Both predate or stay within one reader. If the terminal prompt grows the same notice, it becomes a
+  wire fact on the route rather than a second copy.</p>
 </lf-component>
 
-<lf-component name="decision" id="f3" title="3. agent_order already names something else" recommendation="Fix here">
-  <p><em>This work.</em> <code>Config::agent_order()</code> exists and returns the authored entries before the
-  model ladder:</p>
-  <lf-file path="rust/loopflow-execution/src/config.rs" lines="435-451"></lf-file>
-  <p>The plan added <code>ResolvedSettings::agent_order()</code> returning the laddered wire value, so
-  <code>resolved.config.agent_order()</code> and <code>resolved.agent_order()</code> would differ by
-  <code>claude</code> vs <code>claude:fable, claude:opus, …</code>. With <code>source</code> gone both inputs
-  live on <code>Config</code>, so the new method goes there and the old one becomes
-  <code>agent_entries</code> (called by <code>resolve_agents</code> and tests only).</p>
+<lf-component name="decision" id="n3" title="3. lf config's repository scope reads one store and writes another" recommendation="File Task">
+  <p><em>Separate outcome, only if it misreports.</em> Unchanged by this work:</p>
+  <lf-file path="rust/loopflow/src/lf/commands/config/matrix.rs" lines="131-159"></lf-file>
+  <p><code>destination</code> is the personal repository file; <code>edit</code> writes the repository Work's synced
+  settings. Both feed the same launch, so the table is right after an edit. The Work scope had the same split
+  and lost it here by moving to <code>Destination::Work</code>; the repository scope could follow the same way.</p>
 </lf-component>
 
-<lf-component name="decision" id="f4" title="4. Drop the Skill-name validator in config.prefer" recommendation="Fix here">
-  <p><em>This work.</em> The plan filtered <code>.</code>, <code>/</code>, whitespace and control characters
-  “preventing key-path injection”. A served client can already <code>config.set</code> any key, so the filter
-  protects nothing, and the existing edit rejects dotted names on its own:</p>
-  <lf-file path="rust/loopflow-execution/src/engine/config.rs" lines="620-627"></lf-file>
-  <p><code>file_declaration</code> reuses that destructure when it learns to clear the pin. Rust-side quoting
-  of <code>agent</code> stays.</p>
-</lf-component>
-
-<lf-component name="decision" id="f5" title="5. The “pin here” predicate is written in Swift" recommendation="Drop">
-  <p><em>Note, deferred.</em> The sheet decides “Saving replaces the pin here” from
-  <code>source == .workSetting(scope)</code>. That is knowledge of which store <code>config.prefer</code>
-  clears. Only Desktop shows the notice today, so it stays in Swift; if the terminal prompt grows one, it
-  becomes a wire fact. Cost then: one field and a fixture.</p>
-</lf-component>
-
-<lf-component name="decision" id="f6" title="6. The Then column holds a list or the word Pinned" recommendation="Drop">
-  <p><em>Note, deferred.</em> Judge on the rendered PNGs. If <code>claude:fable · Pinned</code> reads as
-  “then Pinned”, move <code>Pinned</code> into <strong>Set by</strong> and leave <strong>Then</strong> blank.</p>
-</lf-component>
-
-<lf-component name="decision" id="f7" title="7. lf config reads and writes the repository scope in different stores" recommendation="File Task">
-  <p><em>Separate outcome, only if it misreports.</em> <code>Scope::destination</code> is the personal
-  repository file; <code>Scope::edit</code> writes the repository Work's synced settings:</p>
-  <lf-file path="rust/loopflow/src/lf/commands/config/matrix.rs" lines="137-168"></lf-file>
-  <p>Both feed the same launch, so the table stays right after an edit. Existing behavior; this Task reads
-  through <code>destination</code> exactly as <code>x explain</code> does now.</p>
+<lf-component name="decision" id="n4" title="4. Unregistered checkout: Source prints —" recommendation="Drop">
+  <p><em>Note, confirmed in pass 2.</em> A fresh Git checkout whose shared file sets the agent shows
+  <code>implement  claude  —</code> and <code>source: null</code>, where the old table said
+  <code>Shared project</code>. <code>lf config explain</code> already drops that layer, so the two now agree.
+  Registered repositories show <code>.lf/config.yaml</code>.</p>
 </lf-component>
 
 <h2>Open questions</h2>
 <p>
-  None that cannot be undone. Wire revision 73 → 74 with <code>MIN_REVISION</code> at 73, the
-  <code>config_matrix.json</code> shape, and the rename are all reversible and recorded in
-  <code>.lf/scratch/questions.md</code> (decisions 3, 6, 7, 8).
+  None that cannot be undone. Wire revision 74 with <code>MIN_REVISION</code> 73, the
+  <code>lf config --json</code> <code>.routes</code> shape, and Desktop not creating pins are all reversible and
+  recorded in <code>.lf/scratch/questions.md</code>.
 </p>

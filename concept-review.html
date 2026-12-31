@@ -1171,382 +1171,337 @@ button.lf-mark-number {
   Tasks with their own Work settings, a shared <code>.lf/config.yaml</code>.
 </p>
 <p>
-  This is a plan review. <code>HEAD</code> is the base commit; no code exists yet. Every excerpt below is
-  existing code; anything labelled <em>proposed</em> is in <code>.lf/scratch/plan.md</code>, which now
-  carries the fixes from findings 1–4.
+  Built review at <code>b16af5792d</code>. The plan review's four fixes (one route table, <code>source</code> on
+  the route, the <code>agent_entries</code> rename, no Skill-name validator) are all in the code.
+  Decision: <strong>advance</strong>. Nothing found blocks the outcome; four notes wait for
+  <code>ship-review</code>.
 </p>
 
 <h2>Domain vs code concepts</h2>
 
 <table>
-  <thead><tr><th>Domain concept</th><th>In code today</th><th>Verdict</th></tr></thead>
+  <thead><tr><th>Domain concept</th><th>In code at HEAD</th><th>Verdict</th></tr></thead>
   <tbody>
     <tr>
-      <td><strong>Agent order</strong> — who launches first, who follows, whether fallback is allowed</td>
-      <td><code>Config::resolve_agents()</code> + <code>config.agent.is_some()</code>, assembled in the CLI renderer through a <code>#[serde(skip)]</code> field</td>
-      <td>Plan matches the domain: one wire value <code>AgentOrder { order, pinned }</code>. Mismatch was in where it lives and what it's called (findings 2, 3).</td>
+      <td><strong>Agent order</strong> — who launches first, who follows, whether an <code>agent</code> key decided</td>
+      <td><code>Config::agent_order()</code> → wire <code>AgentOrder { order, pinned }</code>; authored entries are <code>agent_entries()</code></td>
+      <td>Aligned. One computation; <code>lf config show</code>, <code>lf config</code> and <code>config.routes</code> all read it.</td>
     </tr>
     <tr>
       <td><strong>Route table</strong> — every Skill's order at one place</td>
-      <td><code>Matrix::read</code> in the CLI crate; Desktop rebuilds it from <code>skill.ls</code> + N× <code>config.explain</code></td>
-      <td>The plan as written added a third computation beside the first. Biggest mismatch (finding 1).</td>
+      <td><code>engine::config::routes(&amp;Destination)</code>; the CLI's private <code>Route</code> and Desktop's N× <code>config.explain</code> loop are gone</td>
+      <td>Aligned. Was the biggest mismatch; see below.</td>
     </tr>
     <tr>
       <td><strong>Where</strong> — the place a setting is read or written</td>
-      <td><code>Destination</code>, taken by <code>config.explain</code>, <code>config.set</code>, <code>config.unset</code></td>
-      <td>Plan read with <code>work_id</code> and wrote with <code>destination</code>. Now both take <code>Destination</code>.</td>
+      <td><code>Destination</code> on <code>config.routes</code>, <code>config.prefer</code>, <code>config.explain</code>; the terminal's Work scope now sends <code>Destination::Work</code> like Desktop</td>
+      <td>Aligned for Work and My Work. The terminal's repository scope still reads a file destination and writes Work settings (note 3).</td>
     </tr>
     <tr>
-      <td><strong>Preference vs pin</strong> — “try this first” vs “only this”</td>
-      <td><code>default_agent</code> vs <code>agent</code>; <code>SettingEdit::SkillPreference</code> swaps a pin for a preference</td>
-      <td>Matches. <code>config.prefer</code> serves the existing edit; it is not a new concept. One gap: the file path doesn't clear the pin (already in the plan).</td>
+      <td><strong>Preference vs pin</strong> — “try this first” vs “only this harness”</td>
+      <td><code>SettingEdit::SkillPreference</code> + <code>pin_to_clear</code>, shared by stored and file destinations; served as <code>config.prefer</code></td>
+      <td>Aligned. One edit means the same thing at every editable destination.</td>
     </tr>
     <tr>
       <td><strong>Deciding source</strong> — which layer set the route</td>
-      <td>Two vocabularies: <code>SettingCandidate</code> (file/scope/locator, checkout-native) and <code>ConfigLayerSource</code> (Work lineage)</td>
-      <td>Both survive, one per read: candidates on <code>Inspection</code>, <code>ConfigLayerSource</code> on <code>SkillRoute</code>. The plan had put the second inside the first (finding 2).</td>
+      <td><code>ResolvedSettings::skill_route()</code> pairs the order with <code>candidate_layer_source</code>, the lookup <code>explain</code> also uses</td>
+      <td>Aligned. <code>null</code> on a checkout the store has never registered (note 4).</td>
+    </tr>
+    <tr>
+      <td><strong>Pinned</strong> — as a person reads it</td>
+      <td><code>pinned = config.agent.is_some()</code>. A bare <code>agent: claude</code> pin still walks Claude's model ladder</td>
+      <td>Small mismatch in Desktop only: <strong>Then</strong> says <code>Pinned</code> and drops the ladder (note 1).</td>
     </tr>
   </tbody>
 </table>
 
 <h2>Review targets</h2>
 <p>
-  <code>plan.md</code> had no <code>## Review targets</code>. None are added: before code exists, the fixes went
-  straight into the plan. Below-bar items are under <code>## Deferred findings</code>.
+  <code>plan.md</code> carried no <code>## Review targets</code>; the plan review applied its fixes directly. Checked
+  against the plan's headless demo with the branch build (<code>target/debug/lf</code>, read-only):
 </p>
+<pre><code>$ lf config show --skill implement --json | jq -c '.[0].agent_order'
+{"order":["codex:gpt-6.3-astra","claude:sonnet","claude:opus"],"pinned":false}
 
-<h2>Biggest mismatch: the route table would exist twice</h2>
+$ lf config --work b1d56c --json | jq -c '.routes.implement'
+{"kind":"resolved","agent_order":{"order":["codex:gpt-6.3-astra","claude:sonnet","claude:opus"],"pinned":false},"source":{"kind":"personal_root"}}
 
+$ lf config --work b1d56c --json | jq '.routes | length'
+67        # all resolved, one read</code></pre>
 <p>
-  <code>lf config</code> already prints a per-Skill route table for a scope and already offers
-  <em>Enter prefer / p pin</em>. Its table shows only the first choice and cannot say which of the two is
-  in force — the same defect this Task fixes in Desktop. The plan built
-  <code>engine::config::routes</code> for Desktop and listed folding the terminal matrix as an exclusion
-  because it “would change <code>config_matrix.json</code>”. A fixture is not a direction.
+  The pin → <code>config.prefer</code> → inherit round trip is pinned by <code>served_reads.rs</code> and
+  <code>config_tests.rs</code>; it was not re-run against the live store here because it writes.
 </p>
+
+<h2>Biggest mismatch, now closed: the route table existed twice</h2>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-    <p><strong>Existing — the CLI crate owns a private route type and resolve loop</strong></p>
-    <div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/config/matrix.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/config/matrix.rs</span><span class="lf-codeblock-range">:171-176</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="171"><td class="lf-ln lf-ln-single">171</td><td>struct Route {</td></tr>
-<tr class="lf-code-row" data-line="172"><td class="lf-ln lf-ln-single">172</td><td>    agent: Option&lt;String&gt;,</td></tr>
-<tr class="lf-code-row" data-line="173"><td class="lf-ln lf-ln-single">173</td><td>    source: Option&lt;String&gt;,</td></tr>
-<tr class="lf-code-row" data-line="174"><td class="lf-ln lf-ln-single">174</td><td>    #[serde(skip_serializing_if = &quot;Option::is_none&quot;)]</td></tr>
-<tr class="lf-code-row" data-line="175"><td class="lf-ln lf-ln-single">175</td><td>    error: Option&lt;String&gt;,</td></tr>
-<tr class="lf-code-row" data-line="176"><td class="lf-ln lf-ln-single">176</td><td>}</td></tr>
+    <p><strong>Base — the CLI crate owned a private route type and resolve loop</strong></p>
+    <div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/config/matrix.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/config/matrix.rs</span><span class="lf-codeblock-range">:171-176 at base</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="171"><td class="lf-ln lf-ln-single">171</td><td>struct Route {</td></tr>
+<tr class="lf-code-row" data-old-line="172"><td class="lf-ln lf-ln-single">172</td><td>    agent: Option&lt;String&gt;,</td></tr>
+<tr class="lf-code-row" data-old-line="173"><td class="lf-ln lf-ln-single">173</td><td>    source: Option&lt;String&gt;,</td></tr>
+<tr class="lf-code-row" data-old-line="174"><td class="lf-ln lf-ln-single">174</td><td>    #[serde(skip_serializing_if = &quot;Option::is_none&quot;)]</td></tr>
+<tr class="lf-code-row" data-old-line="175"><td class="lf-ln lf-ln-single">175</td><td>    error: Option&lt;String&gt;,</td></tr>
+<tr class="lf-code-row" data-old-line="176"><td class="lf-ln lf-ln-single">176</td><td>}</td></tr>
 </tbody></table></div></div>
-    <div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/config/matrix.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/config/matrix.rs</span><span class="lf-codeblock-range">:194-218</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="194"><td class="lf-ln lf-ln-single">194</td><td>        let catalog = SkillCatalog::discover(checkout)?;</td></tr>
-<tr class="lf-code-row" data-line="195"><td class="lf-ln lf-ln-single">195</td><td>        let general = resolved(checkout, work)?;</td></tr>
-<tr class="lf-code-row" data-line="196"><td class="lf-ln lf-ln-single">196</td><td>        let mut routes = BTreeMap::new();</td></tr>
-<tr class="lf-code-row" data-line="197"><td class="lf-ln lf-ln-single">197</td><td>        for skill in catalog.entries() {</td></tr>
-<tr class="lf-code-row" data-line="198"><td class="lf-ln lf-ln-single">198</td><td>            let route = match catalog</td></tr>
-<tr class="lf-code-row" data-line="199"><td class="lf-ln lf-ln-single">199</td><td>                .load_source(skill)</td></tr>
-<tr class="lf-code-row" data-line="200"><td class="lf-ln lf-ln-single">200</td><td>                .and_then(|skill| settings::resolve(&amp;general.config, Some(&amp;skill)))</td></tr>
-<tr class="lf-code-row" data-line="201"><td class="lf-ln lf-ln-single">201</td><td>            {</td></tr>
-<tr class="lf-code-row" data-line="202"><td class="lf-ln lf-ln-single">202</td><td>                Ok(resolved) =&gt; {</td></tr>
-<tr class="lf-code-row" data-line="203"><td class="lf-ln lf-ln-single">203</td><td>                    let source = resolved</td></tr>
-<tr class="lf-code-row" data-line="204"><td class="lf-ln lf-ln-single">204</td><td>                        .settings</td></tr>
-<tr class="lf-code-row" data-line="205"><td class="lf-ln lf-ln-single">205</td><td>                        .get(&quot;agent&quot;)</td></tr>
-<tr class="lf-code-row" data-line="206"><td class="lf-ln lf-ln-single">206</td><td>                        .and_then(|agent| agent.selected());</td></tr>
-<tr class="lf-code-row" data-line="207"><td class="lf-ln lf-ln-single">207</td><td>                    Route {</td></tr>
-<tr class="lf-code-row" data-line="208"><td class="lf-ln lf-ln-single">208</td><td>                        agent: resolved.config.agent().ok().map(str::to_owned),</td></tr>
-<tr class="lf-code-row" data-line="209"><td class="lf-ln lf-ln-single">209</td><td>                        source: source.map(super::source),</td></tr>
-<tr class="lf-code-row" data-line="210"><td class="lf-ln lf-ln-single">210</td><td>                        error: None,</td></tr>
-<tr class="lf-code-row" data-line="211"><td class="lf-ln lf-ln-single">211</td><td>                    }</td></tr>
-<tr class="lf-code-row" data-line="212"><td class="lf-ln lf-ln-single">212</td><td>                }</td></tr>
-<tr class="lf-code-row" data-line="213"><td class="lf-ln lf-ln-single">213</td><td>                Err(error) =&gt; Route {</td></tr>
-<tr class="lf-code-row" data-line="214"><td class="lf-ln lf-ln-single">214</td><td>                    agent: None,</td></tr>
-<tr class="lf-code-row" data-line="215"><td class="lf-ln lf-ln-single">215</td><td>                    source: None,</td></tr>
-<tr class="lf-code-row" data-line="216"><td class="lf-ln lf-ln-single">216</td><td>                    error: Some(error.to_string()),</td></tr>
-<tr class="lf-code-row" data-line="217"><td class="lf-ln lf-ln-single">217</td><td>                },</td></tr>
-<tr class="lf-code-row" data-line="218"><td class="lf-ln lf-ln-single">218</td><td>            };</td></tr>
+    <div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/config/matrix.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/config/matrix.rs</span><span class="lf-codeblock-range">:194-218 at base</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="194"><td class="lf-ln lf-ln-single">194</td><td>        let catalog = SkillCatalog::discover(checkout)?;</td></tr>
+<tr class="lf-code-row" data-old-line="195"><td class="lf-ln lf-ln-single">195</td><td>        let general = resolved(checkout, work)?;</td></tr>
+<tr class="lf-code-row" data-old-line="196"><td class="lf-ln lf-ln-single">196</td><td>        let mut routes = BTreeMap::new();</td></tr>
+<tr class="lf-code-row" data-old-line="197"><td class="lf-ln lf-ln-single">197</td><td>        for skill in catalog.entries() {</td></tr>
+<tr class="lf-code-row" data-old-line="198"><td class="lf-ln lf-ln-single">198</td><td>            let route = match catalog</td></tr>
+<tr class="lf-code-row" data-old-line="199"><td class="lf-ln lf-ln-single">199</td><td>                .load_source(skill)</td></tr>
+<tr class="lf-code-row" data-old-line="200"><td class="lf-ln lf-ln-single">200</td><td>                .and_then(|skill| settings::resolve(&amp;general.config, Some(&amp;skill)))</td></tr>
+<tr class="lf-code-row" data-old-line="201"><td class="lf-ln lf-ln-single">201</td><td>            {</td></tr>
+<tr class="lf-code-row" data-old-line="202"><td class="lf-ln lf-ln-single">202</td><td>                Ok(resolved) =&gt; {</td></tr>
+<tr class="lf-code-row" data-old-line="203"><td class="lf-ln lf-ln-single">203</td><td>                    let source = resolved</td></tr>
+<tr class="lf-code-row" data-old-line="204"><td class="lf-ln lf-ln-single">204</td><td>                        .settings</td></tr>
+<tr class="lf-code-row" data-old-line="205"><td class="lf-ln lf-ln-single">205</td><td>                        .get(&quot;agent&quot;)</td></tr>
+<tr class="lf-code-row" data-old-line="206"><td class="lf-ln lf-ln-single">206</td><td>                        .and_then(|agent| agent.selected());</td></tr>
+<tr class="lf-code-row" data-old-line="207"><td class="lf-ln lf-ln-single">207</td><td>                    Route {</td></tr>
+<tr class="lf-code-row" data-old-line="208"><td class="lf-ln lf-ln-single">208</td><td>                        agent: resolved.config.agent().ok().map(str::to_owned),</td></tr>
+<tr class="lf-code-row" data-old-line="209"><td class="lf-ln lf-ln-single">209</td><td>                        source: source.map(super::source),</td></tr>
+<tr class="lf-code-row" data-old-line="210"><td class="lf-ln lf-ln-single">210</td><td>                        error: None,</td></tr>
+<tr class="lf-code-row" data-old-line="211"><td class="lf-ln lf-ln-single">211</td><td>                    }</td></tr>
+<tr class="lf-code-row" data-old-line="212"><td class="lf-ln lf-ln-single">212</td><td>                }</td></tr>
+<tr class="lf-code-row" data-old-line="213"><td class="lf-ln lf-ln-single">213</td><td>                Err(error) =&gt; Route {</td></tr>
+<tr class="lf-code-row" data-old-line="214"><td class="lf-ln lf-ln-single">214</td><td>                    agent: None,</td></tr>
+<tr class="lf-code-row" data-old-line="215"><td class="lf-ln lf-ln-single">215</td><td>                    source: None,</td></tr>
+<tr class="lf-code-row" data-old-line="216"><td class="lf-ln lf-ln-single">216</td><td>                    error: Some(error.to_string()),</td></tr>
+<tr class="lf-code-row" data-old-line="217"><td class="lf-ln lf-ln-single">217</td><td>                },</td></tr>
+<tr class="lf-code-row" data-old-line="218"><td class="lf-ln lf-ln-single">218</td><td>            };</td></tr>
 </tbody></table></div></div>
-    <p>
-      <code>agent</code> is <code>config.agent()</code>: first choice, no fallbacks, no pin flag.
-      <code>source</code> is an <code>origin()</code> string such as <code>Shared project</code>.
-      Desktop cannot call any of it.
-    </p>
+    <p>First choice only, no pin flag, <code>origin()</code> strings for source. Desktop rebuilt its own
+    table from <code>skill.ls</code> and one <code>config.explain</code> per Skill.</p>
   
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-    <p><strong>Proposed — one table in the engine, read by both</strong></p>
-    <pre><code>// engine/config.rs
-pub fn routes(destination: &amp;Destination)
-    -&gt; Result&lt;BTreeMap&lt;String, SkillRoute&gt;&gt;
-
-// commands/config/matrix.rs  (struct Route deleted)
-routes: engine::config::routes(&amp;scope.destination(repo))?,
-
-// read.rs
-#[serde(rename = "config.routes")]
-ConfigRoutes { destination: Destination },</code></pre>
-    <p>
-      <code>lf config --work &lt;id&gt; --json | jq .routes.implement</code> and served
-      <code>config.routes</code> return the same <code>SkillRoute</code>. The terminal's Agent cell gains
-      <code>(pinned)</code>; <code>x</code> shows the full order with the formatter
-      <code>lf config show</code> uses.
-    </p>
+    <p><strong>HEAD — one table in the engine, read by both</strong></p>
+    <div class="lf-codeblock" data-path="rust/loopflow-execution/src/engine/config.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/engine/config.rs</span><span class="lf-codeblock-range">:126-173</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="126"><td class="lf-ln lf-ln-single">126</td><td>/// The terminal also reports any private file ignored while resolving the table.</td></tr>
+<tr class="lf-code-row" data-line="127"><td class="lf-ln lf-ln-single">127</td><td>#[derive(Debug)]</td></tr>
+<tr class="lf-code-row" data-line="128"><td class="lf-ln lf-ln-single">128</td><td>pub struct Routes {</td></tr>
+<tr class="lf-code-row" data-line="129"><td class="lf-ln lf-ln-single">129</td><td>    pub routes: BTreeMap&lt;String, SkillRoute&gt;,</td></tr>
+<tr class="lf-code-row" data-line="130"><td class="lf-ln lf-ln-single">130</td><td>    pub ignored_private_file: Option&lt;IgnoredPrivateFile&gt;,</td></tr>
+<tr class="lf-code-row" data-line="131"><td class="lf-ln lf-ln-single">131</td><td>}</td></tr>
+<tr class="lf-code-row" data-line="132"><td class="lf-ln lf-ln-single">132</td><td></td></tr>
+<tr class="lf-code-row" data-line="133"><td class="lf-ln lf-ln-single">133</td><td>pub fn routes(destination: &amp;Destination) -&gt; Result&lt;Routes&gt; {</td></tr>
+<tr class="lf-code-row" data-line="134"><td class="lf-ln lf-ln-single">134</td><td>    use crate::config::{settings, FileLayers};</td></tr>
+<tr class="lf-code-row" data-line="135"><td class="lf-ln lf-ln-single">135</td><td>    use crate::skills::catalog::SkillCatalog;</td></tr>
+<tr class="lf-code-row" data-line="136"><td class="lf-ln lf-ln-single">136</td><td></td></tr>
+<tr class="lf-code-row" data-line="137"><td class="lf-ln lf-ln-single">137</td><td>    let outside = settings::outside()?;</td></tr>
+<tr class="lf-code-row" data-line="138"><td class="lf-ln lf-ln-single">138</td><td>    let (checkout, layers) = if let Destination::Work { work_id } = destination {</td></tr>
+<tr class="lf-code-row" data-line="139"><td class="lf-ln lf-ln-single">139</td><td>        let work = SelectedWork::load(Path::new(&quot;/&quot;), work_id.as_str(), false)?;</td></tr>
+<tr class="lf-code-row" data-line="140"><td class="lf-ln lf-ln-single">140</td><td>        let layers = FileLayers::for_work(</td></tr>
+<tr class="lf-code-row" data-line="141"><td class="lf-ln lf-ln-single">141</td><td>            work.checkout.as_deref(),</td></tr>
+<tr class="lf-code-row" data-line="142"><td class="lf-ln lf-ln-single">142</td><td>            work.repository.as_deref(),</td></tr>
+<tr class="lf-code-row" data-line="143"><td class="lf-ln lf-ln-single">143</td><td>            &amp;work.lineage,</td></tr>
+<tr class="lf-code-row" data-line="144"><td class="lf-ln lf-ln-single">144</td><td>            &amp;outside,</td></tr>
+<tr class="lf-code-row" data-line="145"><td class="lf-ln lf-ln-single">145</td><td>        )?;</td></tr>
+<tr class="lf-code-row" data-line="146"><td class="lf-ln lf-ln-single">146</td><td>        (work.checkout, layers)</td></tr>
+<tr class="lf-code-row" data-line="147"><td class="lf-ln lf-ln-single">147</td><td>    } else {</td></tr>
+<tr class="lf-code-row" data-line="148"><td class="lf-ln lf-ln-single">148</td><td>        let repo = destination_checkout(destination);</td></tr>
+<tr class="lf-code-row" data-line="149"><td class="lf-ln lf-ln-single">149</td><td>        let layers = FileLayers::for_checkout(</td></tr>
+<tr class="lf-code-row" data-line="150"><td class="lf-ln lf-ln-single">150</td><td>            repo.as_deref(),</td></tr>
+<tr class="lf-code-row" data-line="151"><td class="lf-ln lf-ln-single">151</td><td>            repo.as_deref(),</td></tr>
+<tr class="lf-code-row" data-line="152"><td class="lf-ln lf-ln-single">152</td><td>            destination.wave(),</td></tr>
+<tr class="lf-code-row" data-line="153"><td class="lf-ln lf-ln-single">153</td><td>            &amp;outside,</td></tr>
+<tr class="lf-code-row" data-line="154"><td class="lf-ln lf-ln-single">154</td><td>        )?;</td></tr>
+<tr class="lf-code-row" data-line="155"><td class="lf-ln lf-ln-single">155</td><td>        (repo, layers)</td></tr>
+<tr class="lf-code-row" data-line="156"><td class="lf-ln lf-ln-single">156</td><td>    };</td></tr>
+<tr class="lf-code-row" data-line="157"><td class="lf-ln lf-ln-single">157</td><td>    let catalog = SkillCatalog::discover(checkout.as_deref())?;</td></tr>
+<tr class="lf-code-row" data-line="158"><td class="lf-ln lf-ln-single">158</td><td>    let mut routes = BTreeMap::new();</td></tr>
+<tr class="lf-code-row" data-line="159"><td class="lf-ln lf-ln-single">159</td><td>    for entry in catalog.entries() {</td></tr>
+<tr class="lf-code-row" data-line="160"><td class="lf-ln lf-ln-single">160</td><td>        let route = catalog</td></tr>
+<tr class="lf-code-row" data-line="161"><td class="lf-ln lf-ln-single">161</td><td>            .load_source(entry)</td></tr>
+<tr class="lf-code-row" data-line="162"><td class="lf-ln lf-ln-single">162</td><td>            .and_then(|skill| settings::resolve_with(&amp;layers.declarations, Some(&amp;skill), &amp;outside))</td></tr>
+<tr class="lf-code-row" data-line="163"><td class="lf-ln lf-ln-single">163</td><td>            .and_then(|resolved| resolved.skill_route())</td></tr>
+<tr class="lf-code-row" data-line="164"><td class="lf-ln lf-ln-single">164</td><td>            .unwrap_or_else(|error| SkillRoute::Invalid {</td></tr>
+<tr class="lf-code-row" data-line="165"><td class="lf-ln lf-ln-single">165</td><td>                error: error.to_string(),</td></tr>
+<tr class="lf-code-row" data-line="166"><td class="lf-ln lf-ln-single">166</td><td>            });</td></tr>
+<tr class="lf-code-row" data-line="167"><td class="lf-ln lf-ln-single">167</td><td>        routes.insert(entry.name.clone(), route);</td></tr>
+<tr class="lf-code-row" data-line="168"><td class="lf-ln lf-ln-single">168</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="169"><td class="lf-ln lf-ln-single">169</td><td>    Ok(Routes {</td></tr>
+<tr class="lf-code-row" data-line="170"><td class="lf-ln lf-ln-single">170</td><td>        routes,</td></tr>
+<tr class="lf-code-row" data-line="171"><td class="lf-ln lf-ln-single">171</td><td>        ignored_private_file: layers.ignored_private_file,</td></tr>
+<tr class="lf-code-row" data-line="172"><td class="lf-ln lf-ln-single">172</td><td>    })</td></tr>
+<tr class="lf-code-row" data-line="173"><td class="lf-ln lf-ln-single">173</td><td>}</td></tr>
+</tbody></table></div></div>
+    <div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/config/matrix.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/config/matrix.rs</span><span class="lf-codeblock-range">:171-177</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="171"><td class="lf-ln lf-ln-single">171</td><td>impl Matrix {</td></tr>
+<tr class="lf-code-row" data-line="172"><td class="lf-ln lf-ln-single">172</td><td>    fn read(repo: Option&lt;&amp;Path&gt;, scope: &amp;Scope, window: Window) -&gt; Result&lt;Self&gt; {</td></tr>
+<tr class="lf-code-row" data-line="173"><td class="lf-ln lf-ln-single">173</td><td>        let config::Routes {</td></tr>
+<tr class="lf-code-row" data-line="174"><td class="lf-ln lf-ln-single">174</td><td>            routes,</td></tr>
+<tr class="lf-code-row" data-line="175"><td class="lf-ln lf-ln-single">175</td><td>            ignored_private_file,</td></tr>
+<tr class="lf-code-row" data-line="176"><td class="lf-ln lf-ln-single">176</td><td>        } = config::routes(&amp;scope.destination(repo))?;</td></tr>
+<tr class="lf-code-row" data-line="177"><td class="lf-ln lf-ln-single">177</td><td>        let (from, before) = window.days(OffsetDateTime::now_utc().date());</td></tr>
+</tbody></table></div></div>
   
   </div>
 </div>
 
 
-<p>
-  What a person sees change in the terminal: the <strong>Source</strong> column switches from
-  <code>Shared project</code> / <code>Personal Wave</code> to the labels <code>lf config explain</code> already
-  prints (<code>.lf/config.yaml</code>, a Work's title, <code>My Work</code>).
-</p>
-
-<p><strong>Tension left open.</strong> <code>ConfigLayerSource</code> has no value for a shared file in a checkout the store has never registered:</p>
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/config/settings.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/config/settings.rs</span><span class="lf-codeblock-range">:122-138</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="122"><td class="lf-ln lf-ln-single">122</td><td>    fn layer_source(&amp;self) -&gt; Option&lt;ConfigLayerSource&gt; {</td></tr>
-<tr class="lf-code-row" data-line="123"><td class="lf-ln lf-ln-single">123</td><td>        Some(match self {</td></tr>
-<tr class="lf-code-row" data-line="124"><td class="lf-ln lf-ln-single">124</td><td>            Self::Builtin =&gt; ConfigLayerSource::Builtin,</td></tr>
-<tr class="lf-code-row" data-line="125"><td class="lf-ln lf-ln-single">125</td><td>            Self::PersonalGlobal =&gt; ConfigLayerSource::PersonalRoot,</td></tr>
-<tr class="lf-code-row" data-line="126"><td class="lf-ln lf-ln-single">126</td><td>            Self::OrgArea(_, id) | Self::Work(_, Some(id)) =&gt; ConfigLayerSource::WorkSetting {</td></tr>
-<tr class="lf-code-row" data-line="127"><td class="lf-ln lf-ln-single">127</td><td>                work_id: id.clone(),</td></tr>
-<tr class="lf-code-row" data-line="128"><td class="lf-ln lf-ln-single">128</td><td>            },</td></tr>
-<tr class="lf-code-row" data-line="129"><td class="lf-ln lf-ln-single">129</td><td>            Self::LocalWork(_, id) =&gt; ConfigLayerSource::LocalWorkSetting {</td></tr>
-<tr class="lf-code-row" data-line="130"><td class="lf-ln lf-ln-single">130</td><td>                work_id: id.clone(),</td></tr>
-<tr class="lf-code-row" data-line="131"><td class="lf-ln lf-ln-single">131</td><td>            },</td></tr>
-<tr class="lf-code-row" data-line="132"><td class="lf-ln lf-ln-single">132</td><td>            Self::RepoGit(_, Some(id)) =&gt; ConfigLayerSource::RepoFile {</td></tr>
-<tr class="lf-code-row" data-line="133"><td class="lf-ln lf-ln-single">133</td><td>                work_id: WorkId::from(id),</td></tr>
-<tr class="lf-code-row" data-line="134"><td class="lf-ln lf-ln-single">134</td><td>            },</td></tr>
-<tr class="lf-code-row" data-line="135"><td class="lf-ln lf-ln-single">135</td><td>            Self::Invocation =&gt; ConfigLayerSource::Invocation,</td></tr>
-<tr class="lf-code-row" data-line="136"><td class="lf-ln lf-ln-single">136</td><td>            Self::RepoGit(_, None) | Self::Work(_, None) =&gt; return None,</td></tr>
-<tr class="lf-code-row" data-line="137"><td class="lf-ln lf-ln-single">137</td><td>        })</td></tr>
-<tr class="lf-code-row" data-line="138"><td class="lf-ln lf-ln-single">138</td><td>    }</td></tr>
-</tbody></table></div></div>
-<p>
-  On such a checkout the Source cell may print <code>—</code> where today it says <code>Shared project</code>.
-  <code>lf config explain</code> already drops that layer, so the table would become consistent with it rather
-  than newly wrong — but it is a visible loss at first contact. Pass 2 checks the row and records what it
-  shows; the plan forbids covering it with a second source vocabulary on <code>SkillRoute</code>.
-</p>
+<p>What Desktop shows from that one read, and the sheet over a shared pin:</p>
+<img width="1520" height="880" data-lf-src="screenshots/desktop-routing-pane-loopflow-light.png"  alt="Settings and Routing table with Agent, Then and Set by columns">
+<img width="960" height="760" data-lf-src="screenshots/desktop-routing-edit-sheet-loopflow-light.png"  alt="Route design sheet: pinned by .lf/config.yaml, a preference here waits behind that pin">
 
 <h2>Findings</h2>
 
-<div class="lf-decision" data-decision-id="f1">
+<div class="lf-decision" data-decision-id="n1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">1. Fold the terminal matrix into engine::config::routes(&amp;Destination)</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-  <p><em>This work.</em> Applied to <code>plan.md</code> (pass 2, noun inventory, demo step 3).
-  Cost: about 40 lines in <code>matrix.rs</code>, a regenerated <code>config_matrix.json</code>, one test updated.
-  Reversible: <code>lf config --json</code> <code>.routes</code> has no reader in Swift or scripts.
-  Recorded as decision 6 in <code>questions.md</code> with the passed-over alternative.</p>
-</div>
-  <div data-choice="f1" data-label="1. Fold the terminal matrix into engine::config::routes(&amp;Destination)">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f2">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">2. source belongs to the route, not the order</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-  <p><em>This work.</em> The brief asks for <code>(order, pinned)</code>. The plan added
-  <code>source: Option&lt;ConfigLayerSource&gt;</code> inside <code>AgentOrder</code> for Desktop's “Set by”.
-  On <code>Inspection</code> that field would have no reader — the renderer keeps using the candidates it
-  already has — and would be <code>null</code> on unregistered checkouts where the candidate is known:</p>
-  <div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/config.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/config.rs</span><span class="lf-codeblock-range">:222-241</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="222"><td class="lf-ln lf-ln-single">222</td><td>}</td></tr>
-<tr class="lf-code-row" data-line="223"><td class="lf-ln lf-ln-single">223</td><td></td></tr>
-<tr class="lf-code-row" data-line="224"><td class="lf-ln lf-ln-single">224</td><td>fn contributes(candidate: &amp;SettingCandidate) -&gt; bool {</td></tr>
-<tr class="lf-code-row" data-line="225"><td class="lf-ln lf-ln-single">225</td><td>    matches!(</td></tr>
-<tr class="lf-code-row" data-line="226"><td class="lf-ln lf-ln-single">226</td><td>        candidate.reason.as_str(),</td></tr>
-<tr class="lf-code-row" data-line="227"><td class="lf-ln lf-ln-single">227</td><td>        &quot;selected&quot; | &quot;contributes&quot; | &quot;clears earlier contributions&quot;</td></tr>
-<tr class="lf-code-row" data-line="228"><td class="lf-ln lf-ln-single">228</td><td>    )</td></tr>
-<tr class="lf-code-row" data-line="229"><td class="lf-ln lf-ln-single">229</td><td>}</td></tr>
-<tr class="lf-code-row" data-line="230"><td class="lf-ln lf-ln-single">230</td><td></td></tr>
-<tr class="lf-code-row" data-line="231"><td class="lf-ln lf-ln-single">231</td><td>fn effective_source(candidates: &amp;[SettingCandidate]) -&gt; String {</td></tr>
-<tr class="lf-code-row" data-line="232"><td class="lf-ln lf-ln-single">232</td><td>    let mut sources = Vec::new();</td></tr>
-<tr class="lf-code-row" data-line="233"><td class="lf-ln lf-ln-single">233</td><td>    for candidate in candidates.iter().filter(|c| contributes(c)) {</td></tr>
-<tr class="lf-code-row" data-line="234"><td class="lf-ln lf-ln-single">234</td><td>        let label = source(candidate);</td></tr>
-<tr class="lf-code-row" data-line="235"><td class="lf-ln lf-ln-single">235</td><td>        if !sources.contains(&amp;label) {</td></tr>
-<tr class="lf-code-row" data-line="236"><td class="lf-ln lf-ln-single">236</td><td>            sources.push(label);</td></tr>
-<tr class="lf-code-row" data-line="237"><td class="lf-ln lf-ln-single">237</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="238"><td class="lf-ln lf-ln-single">238</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="239"><td class="lf-ln lf-ln-single">239</td><td>    if sources.is_empty() {</td></tr>
-<tr class="lf-code-row" data-line="240"><td class="lf-ln lf-ln-single">240</td><td>        if candidates.iter().any(|c| c.reason.starts_with(&quot;inactive:&quot;)) {</td></tr>
-<tr class="lf-code-row" data-line="241"><td class="lf-ln lf-ln-single">241</td><td>            &quot;Inactive&quot;.into()</td></tr>
-</tbody></table></div></div>
-  <p>Now: <code>AgentOrder { order, pinned }</code>;
-  <code>SkillRoute::Resolved { agent_order, source }</code>. Desktop's column is unchanged.</p>
-</div>
-  <div data-choice="f2" data-label="2. source belongs to the route, not the order">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f3">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">3. agent_order already names something else</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-  <p><em>This work.</em> <code>Config::agent_order()</code> exists and returns the authored entries before the
-  model ladder:</p>
-  <div class="lf-codeblock" data-path="rust/loopflow-execution/src/config.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/config.rs</span><span class="lf-codeblock-range">:435-451</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="435"><td class="lf-ln lf-ln-single">435</td><td>    /// `default_agent` followed by the rest of `agents`. A `default_agent`</td></tr>
-<tr class="lf-code-row" data-line="436"><td class="lf-ln lf-ln-single">436</td><td>    /// the list lacks is added in front for this context only. Entries are</td></tr>
-<tr class="lf-code-row" data-line="437"><td class="lf-ln lf-ln-single">437</td><td>    /// `harness[:model]` as written; a bare harness is its own entry.</td></tr>
-<tr class="lf-code-row" data-line="438"><td class="lf-ln lf-ln-single">438</td><td>    pub fn agent_order(&amp;self) -&gt; Vec&lt;String&gt; {</td></tr>
-<tr class="lf-code-row" data-line="439"><td class="lf-ln lf-ln-single">439</td><td>        if let Some(agent) = &amp;self.agent {</td></tr>
-<tr class="lf-code-row" data-line="440"><td class="lf-ln lf-ln-single">440</td><td>            return vec![agent.clone()];</td></tr>
-<tr class="lf-code-row" data-line="441"><td class="lf-ln lf-ln-single">441</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="442"><td class="lf-ln lf-ln-single">442</td><td>        self.default_agent</td></tr>
-<tr class="lf-code-row" data-line="443"><td class="lf-ln lf-ln-single">443</td><td>            .iter()</td></tr>
-<tr class="lf-code-row" data-line="444"><td class="lf-ln lf-ln-single">444</td><td>            .chain(</td></tr>
-<tr class="lf-code-row" data-line="445"><td class="lf-ln lf-ln-single">445</td><td>                self.agents</td></tr>
-<tr class="lf-code-row" data-line="446"><td class="lf-ln lf-ln-single">446</td><td>                    .iter()</td></tr>
-<tr class="lf-code-row" data-line="447"><td class="lf-ln lf-ln-single">447</td><td>                    .filter(|entry| Some(*entry) != self.default_agent.as_ref()),</td></tr>
-<tr class="lf-code-row" data-line="448"><td class="lf-ln lf-ln-single">448</td><td>            )</td></tr>
-<tr class="lf-code-row" data-line="449"><td class="lf-ln lf-ln-single">449</td><td>            .cloned()</td></tr>
-<tr class="lf-code-row" data-line="450"><td class="lf-ln lf-ln-single">450</td><td>            .collect()</td></tr>
-<tr class="lf-code-row" data-line="451"><td class="lf-ln lf-ln-single">451</td><td>    }</td></tr>
-</tbody></table></div></div>
-  <p>The plan added <code>ResolvedSettings::agent_order()</code> returning the laddered wire value, so
-  <code>resolved.config.agent_order()</code> and <code>resolved.agent_order()</code> would differ by
-  <code>claude</code> vs <code>claude:fable, claude:opus, …</code>. With <code>source</code> gone both inputs
-  live on <code>Config</code>, so the new method goes there and the old one becomes
-  <code>agent_entries</code> (called by <code>resolve_agents</code> and tests only).</p>
-</div>
-  <div data-choice="f3" data-label="3. agent_order already names something else">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f4">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">4. Drop the Skill-name validator in config.prefer</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-  <p><em>This work.</em> The plan filtered <code>.</code>, <code>/</code>, whitespace and control characters
-  “preventing key-path injection”. A served client can already <code>config.set</code> any key, so the filter
-  protects nothing, and the existing edit rejects dotted names on its own:</p>
-  <div class="lf-codeblock" data-path="rust/loopflow-execution/src/engine/config.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/engine/config.rs</span><span class="lf-codeblock-range">:620-627</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="620"><td class="lf-ln lf-ln-single">620</td><td>    let (path, mut document) = if edit.is_write() {</td></tr>
-<tr class="lf-code-row" data-line="621"><td class="lf-ln lf-ln-single">621</td><td>        let pin = if matches!(edit, SettingEdit::SkillPreference(_)) {</td></tr>
-<tr class="lf-code-row" data-line="622"><td class="lf-ln lf-ln-single">622</td><td>            let [&quot;skills&quot;, skill, &quot;default_agent&quot;] = parts.as_slice() else {</td></tr>
-<tr class="lf-code-row" data-line="623"><td class="lf-ln lf-ln-single">623</td><td>                anyhow::bail!(&quot;expected a Skill preference&quot;);</td></tr>
-<tr class="lf-code-row" data-line="624"><td class="lf-ln lf-ln-single">624</td><td>            };</td></tr>
-<tr class="lf-code-row" data-line="625"><td class="lf-ln lf-ln-single">625</td><td>            Some(format!(&quot;skills.{skill}.agent&quot;))</td></tr>
-<tr class="lf-code-row" data-line="626"><td class="lf-ln lf-ln-single">626</td><td>        } else {</td></tr>
-<tr class="lf-code-row" data-line="627"><td class="lf-ln lf-ln-single">627</td><td>            None</td></tr>
-</tbody></table></div></div>
-  <p><code>file_declaration</code> reuses that destructure when it learns to clear the pin. Rust-side quoting
-  of <code>agent</code> stays.</p>
-</div>
-  <div data-choice="f4" data-label="4. Drop the Skill-name validator in config.prefer">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f5">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">5. The “pin here” predicate is written in Swift</span>
-    <span class="lf-decision-rec">Recommended: Drop</span>
-  </div>
-  <div class="lf-decision-body">
-  <p><em>Note, deferred.</em> The sheet decides “Saving replaces the pin here” from
-  <code>source == .workSetting(scope)</code>. That is knowledge of which store <code>config.prefer</code>
-  clears. Only Desktop shows the notice today, so it stays in Swift; if the terminal prompt grows one, it
-  becomes a wire fact. Cost then: one field and a fixture.</p>
-</div>
-  <div data-choice="f5" data-label="5. The “pin here” predicate is written in Swift">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f6">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">6. The Then column holds a list or the word Pinned</span>
-    <span class="lf-decision-rec">Recommended: Drop</span>
-  </div>
-  <div class="lf-decision-body">
-  <p><em>Note, deferred.</em> Judge on the rendered PNGs. If <code>claude:fable · Pinned</code> reads as
-  “then Pinned”, move <code>Pinned</code> into <strong>Set by</strong> and leave <strong>Then</strong> blank.</p>
-</div>
-  <div data-choice="f6" data-label="6. The Then column holds a list or the word Pinned">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f7">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">7. lf config reads and writes the repository scope in different stores</span>
+    <span class="lf-decision-title">1. A bare-harness pin hides its model ladder in Desktop</span>
     <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-  <p><em>Separate outcome, only if it misreports.</em> <code>Scope::destination</code> is the personal
-  repository file; <code>Scope::edit</code> writes the repository Work's synced settings:</p>
-  <div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/config/matrix.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/config/matrix.rs</span><span class="lf-codeblock-range">:137-168</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="137"><td class="lf-ln lf-ln-single">137</td><td>            Self::Global =&gt; Destination::PersonalGlobal {},</td></tr>
-<tr class="lf-code-row" data-line="138"><td class="lf-ln lf-ln-single">138</td><td>            Self::Repository =&gt; Destination::PersonalRepository {</td></tr>
-<tr class="lf-code-row" data-line="139"><td class="lf-ln lf-ln-single">139</td><td>                repository: repo.expect(&quot;repository scope needs a checkout&quot;).to_owned(),</td></tr>
-<tr class="lf-code-row" data-line="140"><td class="lf-ln lf-ln-single">140</td><td>            },</td></tr>
-<tr class="lf-code-row" data-line="141"><td class="lf-ln lf-ln-single">141</td><td>            Self::Work { id, .. } =&gt; Destination::PersonalWave {</td></tr>
-<tr class="lf-code-row" data-line="142"><td class="lf-ln lf-ln-single">142</td><td>                repository: repo.expect(&quot;Work scope needs a checkout&quot;).to_owned(),</td></tr>
-<tr class="lf-code-row" data-line="143"><td class="lf-ln lf-ln-single">143</td><td>                wave: id.to_string(),</td></tr>
-<tr class="lf-code-row" data-line="144"><td class="lf-ln lf-ln-single">144</td><td>            },</td></tr>
-<tr class="lf-code-row" data-line="145"><td class="lf-ln lf-ln-single">145</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="146"><td class="lf-ln lf-ln-single">146</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="147"><td class="lf-ln lf-ln-single">147</td><td></td></tr>
-<tr class="lf-code-row" data-line="148"><td class="lf-ln lf-ln-single">148</td><td>    fn edit(&amp;self, repo: Option&lt;&amp;Path&gt;, key: &amp;str, edit: SettingEdit&lt;&#39;_&gt;) -&gt; Result&lt;()&gt; {</td></tr>
-<tr class="lf-code-row" data-line="149"><td class="lf-ln lf-ln-single">149</td><td>        match self {</td></tr>
-<tr class="lf-code-row" data-line="150"><td class="lf-ln lf-ln-single">150</td><td>            Self::Global =&gt; config::destination_declaration(&amp;self.destination(repo), key, edit)?,</td></tr>
-<tr class="lf-code-row" data-line="151"><td class="lf-ln lf-ln-single">151</td><td>            Self::Repository =&gt; config::work_declaration(</td></tr>
-<tr class="lf-code-row" data-line="152"><td class="lf-ln lf-ln-single">152</td><td>                repo.expect(&quot;repository scope needs a checkout&quot;),</td></tr>
-<tr class="lf-code-row" data-line="153"><td class="lf-ln lf-ln-single">153</td><td>                None,</td></tr>
-<tr class="lf-code-row" data-line="154"><td class="lf-ln lf-ln-single">154</td><td>                false,</td></tr>
-<tr class="lf-code-row" data-line="155"><td class="lf-ln lf-ln-single">155</td><td>                key,</td></tr>
-<tr class="lf-code-row" data-line="156"><td class="lf-ln lf-ln-single">156</td><td>                edit,</td></tr>
-<tr class="lf-code-row" data-line="157"><td class="lf-ln lf-ln-single">157</td><td>            )?,</td></tr>
-<tr class="lf-code-row" data-line="158"><td class="lf-ln lf-ln-single">158</td><td>            Self::Work { id, .. } =&gt; config::work_declaration(</td></tr>
-<tr class="lf-code-row" data-line="159"><td class="lf-ln lf-ln-single">159</td><td>                repo.expect(&quot;Work scope needs a checkout&quot;),</td></tr>
-<tr class="lf-code-row" data-line="160"><td class="lf-ln lf-ln-single">160</td><td>                Some(id.as_str()),</td></tr>
-<tr class="lf-code-row" data-line="161"><td class="lf-ln lf-ln-single">161</td><td>                false,</td></tr>
-<tr class="lf-code-row" data-line="162"><td class="lf-ln lf-ln-single">162</td><td>                key,</td></tr>
-<tr class="lf-code-row" data-line="163"><td class="lf-ln lf-ln-single">163</td><td>                edit,</td></tr>
-<tr class="lf-code-row" data-line="164"><td class="lf-ln lf-ln-single">164</td><td>            )?,</td></tr>
-<tr class="lf-code-row" data-line="165"><td class="lf-ln lf-ln-single">165</td><td>        };</td></tr>
-<tr class="lf-code-row" data-line="166"><td class="lf-ln lf-ln-single">166</td><td>        Ok(())</td></tr>
-<tr class="lf-code-row" data-line="167"><td class="lf-ln lf-ln-single">167</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="168"><td class="lf-ln lf-ln-single">168</td><td>}</td></tr>
+  <p><em>Note, separate outcome.</em> <code>pinned</code> means an <code>agent</code> key decided, not “one entry”:</p>
+  <div class="lf-codeblock" data-path="rust/loopflow-execution/src/config.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/config.rs</span><span class="lf-codeblock-range">:442-456</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="442"><td class="lf-ln lf-ln-single">442</td><td>    /// Inspect the launch order without treating an unselected harness as invalid config.</td></tr>
+<tr class="lf-code-row" data-line="443"><td class="lf-ln lf-ln-single">443</td><td>    pub fn agent_order(&amp;self) -&gt; Result&lt;Option&lt;AgentOrder&gt;, LoadError&gt; {</td></tr>
+<tr class="lf-code-row" data-line="444"><td class="lf-ln lf-ln-single">444</td><td>        let (first, rest) = match self.resolve_agents() {</td></tr>
+<tr class="lf-code-row" data-line="445"><td class="lf-ln lf-ln-single">445</td><td>            Ok(agents) =&gt; agents,</td></tr>
+<tr class="lf-code-row" data-line="446"><td class="lf-ln lf-ln-single">446</td><td>            Err(LoadError::AgentSelection) =&gt; return Ok(None),</td></tr>
+<tr class="lf-code-row" data-line="447"><td class="lf-ln lf-ln-single">447</td><td>            Err(error) =&gt; return Err(error),</td></tr>
+<tr class="lf-code-row" data-line="448"><td class="lf-ln lf-ln-single">448</td><td>        };</td></tr>
+<tr class="lf-code-row" data-line="449"><td class="lf-ln lf-ln-single">449</td><td>        Ok(Some(AgentOrder {</td></tr>
+<tr class="lf-code-row" data-line="450"><td class="lf-ln lf-ln-single">450</td><td>            order: std::iter::once(first)</td></tr>
+<tr class="lf-code-row" data-line="451"><td class="lf-ln lf-ln-single">451</td><td>                .chain(rest)</td></tr>
+<tr class="lf-code-row" data-line="452"><td class="lf-ln lf-ln-single">452</td><td>                .map(|agent| agent.to_string())</td></tr>
+<tr class="lf-code-row" data-line="453"><td class="lf-ln lf-ln-single">453</td><td>                .collect(),</td></tr>
+<tr class="lf-code-row" data-line="454"><td class="lf-ln lf-ln-single">454</td><td>            pinned: self.agent.is_some(),</td></tr>
+<tr class="lf-code-row" data-line="455"><td class="lf-ln lf-ln-single">455</td><td>        }))</td></tr>
+<tr class="lf-code-row" data-line="456"><td class="lf-ln lf-ln-single">456</td><td>    }</td></tr>
 </tbody></table></div></div>
-  <p>Both feed the same launch, so the table stays right after an edit. Existing behavior; this Task reads
-  through <code>destination</code> exactly as <code>x explain</code> does now.</p>
+  <p><code>agent: claude</code> resolves to <code>claude, claude:opus, claude:sonnet, claude:haiku</code> with
+  <code>pinned: true</code>. The terminal's <code>x</code> detail prints all four with <code>(pinned)</code>. Desktop
+  swaps the list for the word:</p>
+  <div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkRoutingMatrixView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkRoutingMatrixView.swift</span><span class="lf-codeblock-range">:307-316</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="307"><td class="lf-ln lf-ln-single">307</td><td>private extension WorkStore {</td></tr>
+<tr class="lf-code-row" data-line="308"><td class="lf-ln lf-ln-single">308</td><td>    func routingCells(_ route: SkillRoute) -&gt; (agent: String, then: String, source: String) {</td></tr>
+<tr class="lf-code-row" data-line="309"><td class="lf-ln lf-ln-single">309</td><td>        switch route {</td></tr>
+<tr class="lf-code-row" data-line="310"><td class="lf-ln lf-ln-single">310</td><td>        case let .resolved(agents, source):</td></tr>
+<tr class="lf-code-row" data-line="311"><td class="lf-ln lf-ln-single">311</td><td>            (agents.order[0], agents.pinned ? &quot;Pinned&quot; : agents.order.dropFirst().joined(separator: &quot;, &quot;),</td></tr>
+<tr class="lf-code-row" data-line="312"><td class="lf-ln lf-ln-single">312</td><td>             source.map(routingSource) ?? &quot;&quot;)</td></tr>
+<tr class="lf-code-row" data-line="313"><td class="lf-ln lf-ln-single">313</td><td>        case .unselected: (&quot;Not selected&quot;, &quot;&quot;, &quot;&quot;)</td></tr>
+<tr class="lf-code-row" data-line="314"><td class="lf-ln lf-ln-single">314</td><td>        case .invalid(let error): (&quot;Invalid&quot;, error, &quot;&quot;)</td></tr>
+<tr class="lf-code-row" data-line="315"><td class="lf-ln lf-ln-single">315</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="316"><td class="lf-ln lf-ln-single">316</td><td>    }</td></tr>
+</tbody></table></div></div>
+  <p>A person sees <code>claude · Pinned</code>, which is true of the harness, and can later see a nonzero
+  <strong>Fallbacks</strong> count on that row with nothing explaining it. Not a blocker: the pin statement is
+  correct and exact-model pins (the Desktop fixture case) lose nothing. Cheapest fix if it bites: show the
+  rest of the order in <strong>Then</strong> and move <code>Pinned</code> to the sheet sentence the route already
+  has. Cost: one Swift function, one test, three re-rendered PNGs.</p>
 </div>
-  <div data-choice="f7" data-label="7. lf config reads and writes the repository scope in different stores">
+  <div data-choice="n1" data-label="1. A bare-harness pin hides its model ladder in Desktop">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+
+<div class="lf-decision" data-decision-id="n2">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">2. Source labels and the “pin here” predicate are written in both clients</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
+  </div>
+  <div class="lf-decision-body">
+  <p><em>Note, deferred.</em> <code>layer_label</code> (Rust CLI) and <code>routingSource</code> (Swift) both map
+  <code>ConfigLayerSource</code> to words, and differ on purpose in one place: Desktop says
+  <code>Studio personal</code> for a repository Work, the terminal says its title. The sheet's
+  “Saving replaces the pin here” test also lives only in Swift:</p>
+  <div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkRoutingMatrixView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkRoutingMatrixView.swift</span><span class="lf-codeblock-range">:212-222</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="212"><td class="lf-ln lf-ln-single">212</td><td>            switch route {</td></tr>
+<tr class="lf-code-row" data-line="213"><td class="lf-ln lf-ln-single">213</td><td>            case let .resolved(agents, source):</td></tr>
+<tr class="lf-code-row" data-line="214"><td class="lf-ln lf-ln-single">214</td><td>                if agents.pinned {</td></tr>
+<tr class="lf-code-row" data-line="215"><td class="lf-ln lf-ln-single">215</td><td>                    let by = source.map { &quot; by \(window.store.routingSource($0))&quot; } ?? &quot;&quot;</td></tr>
+<tr class="lf-code-row" data-line="216"><td class="lf-ln lf-ln-single">216</td><td>                    Text(&quot;Pinned to \(agents.order[0])\(by).&quot;)</td></tr>
+<tr class="lf-code-row" data-line="217"><td class="lf-ln lf-ln-single">217</td><td>                    let here = source == .workSetting(workId: scope)</td></tr>
+<tr class="lf-code-row" data-line="218"><td class="lf-ln lf-ln-single">218</td><td>                        || (source == .personalRoot &amp;&amp; window.store.projection.work(scope)?.kind == .personalRoot)</td></tr>
+<tr class="lf-code-row" data-line="219"><td class="lf-ln lf-ln-single">219</td><td>                    Text(here ? &quot;Saving replaces the pin here with a preference.&quot; : &quot;A preference here waits behind that pin.&quot;)</td></tr>
+<tr class="lf-code-row" data-line="220"><td class="lf-ln lf-ln-single">220</td><td>                        .foregroundStyle(palette.textSecondary)</td></tr>
+<tr class="lf-code-row" data-line="221"><td class="lf-ln lf-ln-single">221</td><td>                } else {</td></tr>
+<tr class="lf-code-row" data-line="222"><td class="lf-ln lf-ln-single">222</td><td>                    Text(&quot;Runs \(agents.order.joined(separator: &quot;, then &quot;)).&quot;)</td></tr>
+</tbody></table></div></div>
+  <p>Both predate or stay within one reader. If the terminal prompt grows the same notice, it becomes a
+  wire fact on the route rather than a second copy.</p>
+</div>
+  <div data-choice="n2" data-label="2. Source labels and the “pin here” predicate are written in both clients">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+
+<div class="lf-decision" data-decision-id="n3">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">3. lf config&#39;s repository scope reads one store and writes another</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
+  </div>
+  <div class="lf-decision-body">
+  <p><em>Separate outcome, only if it misreports.</em> Unchanged by this work:</p>
+  <div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/config/matrix.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/config/matrix.rs</span><span class="lf-codeblock-range">:131-159</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="131"><td class="lf-ln lf-ln-single">131</td><td>    fn destination(&amp;self, repo: Option&lt;&amp;Path&gt;) -&gt; Destination {</td></tr>
+<tr class="lf-code-row" data-line="132"><td class="lf-ln lf-ln-single">132</td><td>        match self {</td></tr>
+<tr class="lf-code-row" data-line="133"><td class="lf-ln lf-ln-single">133</td><td>            Self::Global =&gt; Destination::PersonalGlobal {},</td></tr>
+<tr class="lf-code-row" data-line="134"><td class="lf-ln lf-ln-single">134</td><td>            Self::Repository =&gt; Destination::PersonalRepository {</td></tr>
+<tr class="lf-code-row" data-line="135"><td class="lf-ln lf-ln-single">135</td><td>                repository: repo.expect(&quot;repository scope needs a checkout&quot;).to_owned(),</td></tr>
+<tr class="lf-code-row" data-line="136"><td class="lf-ln lf-ln-single">136</td><td>            },</td></tr>
+<tr class="lf-code-row" data-line="137"><td class="lf-ln lf-ln-single">137</td><td>            Self::Work { id, .. } =&gt; Destination::Work {</td></tr>
+<tr class="lf-code-row" data-line="138"><td class="lf-ln lf-ln-single">138</td><td>                work_id: id.clone(),</td></tr>
+<tr class="lf-code-row" data-line="139"><td class="lf-ln lf-ln-single">139</td><td>            },</td></tr>
+<tr class="lf-code-row" data-line="140"><td class="lf-ln lf-ln-single">140</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="141"><td class="lf-ln lf-ln-single">141</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="142"><td class="lf-ln lf-ln-single">142</td><td></td></tr>
+<tr class="lf-code-row" data-line="143"><td class="lf-ln lf-ln-single">143</td><td>    fn edit(&amp;self, repo: Option&lt;&amp;Path&gt;, key: &amp;str, edit: SettingEdit&lt;&#39;_&gt;) -&gt; Result&lt;()&gt; {</td></tr>
+<tr class="lf-code-row" data-line="144"><td class="lf-ln lf-ln-single">144</td><td>        let work = |address| {</td></tr>
+<tr class="lf-code-row" data-line="145"><td class="lf-ln lf-ln-single">145</td><td>            config::work_declaration(</td></tr>
+<tr class="lf-code-row" data-line="146"><td class="lf-ln lf-ln-single">146</td><td>                repo.expect(&quot;Work scope needs a checkout&quot;),</td></tr>
+<tr class="lf-code-row" data-line="147"><td class="lf-ln lf-ln-single">147</td><td>                address,</td></tr>
+<tr class="lf-code-row" data-line="148"><td class="lf-ln lf-ln-single">148</td><td>                false,</td></tr>
+<tr class="lf-code-row" data-line="149"><td class="lf-ln lf-ln-single">149</td><td>                key,</td></tr>
+<tr class="lf-code-row" data-line="150"><td class="lf-ln lf-ln-single">150</td><td>                edit,</td></tr>
+<tr class="lf-code-row" data-line="151"><td class="lf-ln lf-ln-single">151</td><td>            )</td></tr>
+<tr class="lf-code-row" data-line="152"><td class="lf-ln lf-ln-single">152</td><td>        };</td></tr>
+<tr class="lf-code-row" data-line="153"><td class="lf-ln lf-ln-single">153</td><td>        match self {</td></tr>
+<tr class="lf-code-row" data-line="154"><td class="lf-ln lf-ln-single">154</td><td>            Self::Global =&gt; config::destination_declaration(&amp;self.destination(repo), key, edit)?,</td></tr>
+<tr class="lf-code-row" data-line="155"><td class="lf-ln lf-ln-single">155</td><td>            Self::Repository =&gt; work(None)?,</td></tr>
+<tr class="lf-code-row" data-line="156"><td class="lf-ln lf-ln-single">156</td><td>            Self::Work { id, .. } =&gt; work(Some(id.as_str()))?,</td></tr>
+<tr class="lf-code-row" data-line="157"><td class="lf-ln lf-ln-single">157</td><td>        };</td></tr>
+<tr class="lf-code-row" data-line="158"><td class="lf-ln lf-ln-single">158</td><td>        Ok(())</td></tr>
+<tr class="lf-code-row" data-line="159"><td class="lf-ln lf-ln-single">159</td><td>    }</td></tr>
+</tbody></table></div></div>
+  <p><code>destination</code> is the personal repository file; <code>edit</code> writes the repository Work's synced
+  settings. Both feed the same launch, so the table is right after an edit. The Work scope had the same split
+  and lost it here by moving to <code>Destination::Work</code>; the repository scope could follow the same way.</p>
+</div>
+  <div data-choice="n3" data-label="3. lf config&#39;s repository scope reads one store and writes another">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+
+<div class="lf-decision" data-decision-id="n4">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">4. Unregistered checkout: Source prints —</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
+  </div>
+  <div class="lf-decision-body">
+  <p><em>Note, confirmed in pass 2.</em> A fresh Git checkout whose shared file sets the agent shows
+  <code>implement  claude  —</code> and <code>source: null</code>, where the old table said
+  <code>Shared project</code>. <code>lf config explain</code> already drops that layer, so the two now agree.
+  Registered repositories show <code>.lf/config.yaml</code>.</p>
+</div>
+  <div data-choice="n4" data-label="4. Unregistered checkout: Source prints —">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1556,12 +1511,12 @@ ConfigRoutes { destination: Destination },</code></pre>
 
 <h2>Open questions</h2>
 <p>
-  None that cannot be undone. Wire revision 73 → 74 with <code>MIN_REVISION</code> at 73, the
-  <code>config_matrix.json</code> shape, and the rename are all reversible and recorded in
-  <code>.lf/scratch/questions.md</code> (decisions 3, 6, 7, 8).
+  None that cannot be undone. Wire revision 74 with <code>MIN_REVISION</code> 73, the
+  <code>lf config --json</code> <code>.routes</code> shape, and Desktop not creating pins are all reversible and
+  recorded in <code>.lf/scratch/questions.md</code>.
 </p>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"b1d56c"},"steer":{"kind":"work","work_id":"b1d56cae-c56e-83ce-8c8e-b1dc6c667700"},"operations":[],"images":[],"base":"b35b777628e1656a95f932de8e92432a502c4d8c","head":"b35b777628","path":".lf/scratch/concept-review.html","build_id":"f9058af07cd8baf9","controls":[{"kind":"choice","id":"f1","label":"1. Fold the terminal matrix into engine::config::routes(&Destination)","reference":"`.lf/scratch/concept-review.html` § 1. Fold the terminal matrix into engine::config::routes(&Destination): ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"2. source belongs to the route, not the order","reference":"`.lf/scratch/concept-review.html` § 2. source belongs to the route, not the order: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"3. agent_order already names something else","reference":"`.lf/scratch/concept-review.html` § 3. agent_order already names something else: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"4. Drop the Skill-name validator in config.prefer","reference":"`.lf/scratch/concept-review.html` § 4. Drop the Skill-name validator in config.prefer: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f5","label":"5. The “pin here” predicate is written in Swift","reference":"`.lf/scratch/concept-review.html` § 5. The “pin here” predicate is written in Swift: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f6","label":"6. The Then column holds a list or the word Pinned","reference":"`.lf/scratch/concept-review.html` § 6. The Then column holds a list or the word Pinned: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f7","label":"7. lf config reads and writes the repository scope in different stores","reference":"`.lf/scratch/concept-review.html` § 7. lf config reads and writes the repository scope in different stores: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":72,"min_revision":72}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"b1d56c"},"steer":{"kind":"work","work_id":"b1d56cae-c56e-83ce-8c8e-b1dc6c667700"},"operations":[],"images":[{"src":"screenshots/desktop-routing-edit-sheet-loopflow-light.png","path":".lf/scratch/screenshots/desktop-routing-edit-sheet-loopflow-light.png","sha256":"a55ab3a11adda85730b8921232249c73bddbd42d6ef6b4f26427db98ef45521c","width":960,"height":760,"mime":"image/png"},{"src":"screenshots/desktop-routing-pane-loopflow-light.png","path":".lf/scratch/screenshots/desktop-routing-pane-loopflow-light.png","sha256":"386aff169007b5844fb3fe22eadb17d9ae6b8c1b5518bfb0e0adac4c9e263f11","width":1520,"height":880,"mime":"image/png"}],"base":"705c444a16b978ec6a01739d4ee4f713dde68b51","head":"b16af5792d","path":".lf/scratch/concept-review.html","build_id":"ea466ff1e4778303","controls":[{"kind":"choice","id":"n1","label":"1. A bare-harness pin hides its model ladder in Desktop","reference":"`.lf/scratch/concept-review.html` § 1. A bare-harness pin hides its model ladder in Desktop: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"n2","label":"2. Source labels and the “pin here” predicate are written in both clients","reference":"`.lf/scratch/concept-review.html` § 2. Source labels and the “pin here” predicate are written in both clients: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"n3","label":"3. lf config's repository scope reads one store and writes another","reference":"`.lf/scratch/concept-review.html` § 3. lf config's repository scope reads one store and writes another: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"n4","label":"4. Unregistered checkout: Source prints —","reference":"`.lf/scratch/concept-review.html` § 4. Unregistered checkout: Source prints —: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":73,"min_revision":73}}</script>
 <script>
 (function () {
   "use strict";

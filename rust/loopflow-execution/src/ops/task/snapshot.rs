@@ -6,9 +6,10 @@ use super::{
     task_store, task_worktree_blocker, ChangedLines, TaskChangedFile, TaskChangesSnapshot,
     TaskCommit, TaskComparison, TaskDiffSnapshot, TaskSnapshot,
 };
-use crate::ops::util::{git_output, git_output_bytes};
+use crate::ops::util::{git_output, git_output_bytes, git_paths};
 use crate::ops::workspace::files::{
-    resolve_file_base, validate_workspace_relative_path, MAX_FILE_BYTES,
+    resolve_file_base, validate_workspace_relative_path, CheckoutComparison, CheckoutDiff,
+    MAX_FILE_BYTES,
 };
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -264,57 +265,58 @@ pub fn task_changes(issue: &str, base: &str, head: Option<&str>) -> OpsResult<Ta
 }
 
 pub(super) fn changes_snapshot(comparison: TaskComparison<'_>) -> OpsResult<TaskChangesSnapshot> {
+    let checkout = comparison.checkout;
     let mut files = BTreeMap::<String, TaskChangedFile>::new();
     record_changed_paths(
-        comparison.worktree,
+        checkout.worktree,
         &[
             "diff",
             "--name-only",
             "-z",
             &format!(
                 "{}..{}",
-                comparison.base_commit,
-                comparison.head_commit.unwrap_or("HEAD")
+                checkout.base_commit,
+                checkout.head_commit.unwrap_or("HEAD")
             ),
         ],
         &mut files,
         |file| file.committed = true,
     )?;
-    if comparison.head_commit.is_none() {
+    if checkout.head_commit.is_none() {
         record_changed_paths(
-            comparison.worktree,
+            checkout.worktree,
             &["diff", "--cached", "--name-only", "-z"],
             &mut files,
             |file| file.staged = true,
         )?;
         record_changed_paths(
-            comparison.worktree,
+            checkout.worktree,
             &["diff", "--name-only", "-z"],
             &mut files,
             |file| file.unstaged = true,
         )?;
         record_changed_paths(
-            comparison.worktree,
+            checkout.worktree,
             &["ls-files", "--others", "--exclude-standard", "-z"],
             &mut files,
             |file| file.untracked = true,
         )?;
     }
     let head_commit = git_output(
-        comparison.worktree,
-        &["rev-parse", comparison.head_commit.unwrap_or("HEAD")],
+        checkout.worktree,
+        &["rev-parse", checkout.head_commit.unwrap_or("HEAD")],
     )?
     .trim()
     .to_string();
     let commits = git_output(
-        comparison.worktree,
+        checkout.worktree,
         &[
             "log",
             "--reverse",
             "--first-parent",
             "--no-merges",
             "--format=%H%x1f%P%x1f%s",
-            &format!("{}..{head_commit}", comparison.base_commit),
+            &format!("{}..{head_commit}", checkout.base_commit),
         ],
     )?
     .lines()
@@ -327,28 +329,28 @@ pub(super) fn changes_snapshot(comparison: TaskComparison<'_>) -> OpsResult<Task
         })
     })
     .collect();
-    let net = net_changed_paths(comparison)?;
-    let counts = change_counts(comparison)?;
+    let net = checkout.net_changed_paths()?;
+    let counts = change_counts(checkout)?;
     files.retain(|path, file| {
         file.old_path = net.get(path).cloned().flatten();
         let counts = match counts.get(path) {
             Some(count) => *count,
-            None if file.untracked => untracked_changes(&comparison.worktree.join(path)),
+            None if file.untracked => untracked_changes(&checkout.worktree.join(path)),
             None => PatchCount::empty(),
         };
         file.changes = counts.stops;
         file.lines = counts.lines;
         net.contains_key(path) || file.untracked
     });
-    let (scratch, scratch_truncated) = if comparison.head_commit.is_none() {
-        crate::git::scratch::paths(comparison.worktree)?
+    let (scratch, scratch_truncated) = if checkout.head_commit.is_none() {
+        crate::git::scratch::paths(checkout.worktree)?
     } else {
         (Vec::new(), false)
     };
     Ok(TaskChangesSnapshot {
         identifier: comparison.issue_identifier.to_string(),
         work_id: comparison.task_id.clone(),
-        base_commit: comparison.base_commit.to_string(),
+        base_commit: checkout.base_commit.to_string(),
         head_commit,
         commits,
         files: files.into_values().collect(),
@@ -378,32 +380,11 @@ impl PatchCount {
 /// Each tracked file's runs of changed lines, from the patch the Diff reads:
 /// with its usual context, since Git aligns some changes differently without.
 /// A file with no hunks (binary, a pure rename) is absent.
-fn change_counts(comparison: TaskComparison<'_>) -> OpsResult<BTreeMap<String, PatchCount>> {
+fn change_counts(checkout: CheckoutComparison<'_>) -> OpsResult<BTreeMap<String, PatchCount>> {
     Ok(count_changes(&git_output_bytes(
-        comparison.worktree,
-        &comparison_diff_args(comparison),
+        checkout.worktree,
+        &checkout.diff_args(),
     )?))
-}
-
-/// Patch flags pinned against Machine configuration (`color.diff`, external
-/// drivers, `diff.noprefix`, `diff.mnemonicPrefix`), so the counts and the Diff
-/// read the same patch.
-const PINNED_PATCH_FLAGS: [&str; 4] = [
-    "--no-color",
-    "--no-ext-diff",
-    "--src-prefix=a/",
-    "--dst-prefix=b/",
-];
-
-/// `git diff` over the comparison, renames found whatever `diff.renames` says.
-/// Pathspecs follow.
-fn comparison_diff_args<'a>(comparison: TaskComparison<'a>) -> Vec<&'a str> {
-    let mut args = vec!["diff", "--find-renames"];
-    args.extend(PINNED_PATCH_FLAGS);
-    args.push(comparison.base_commit);
-    args.extend(comparison.head_commit);
-    args.push("--");
-    args
 }
 
 pub(super) fn count_changes(patch: &[u8]) -> BTreeMap<String, PatchCount> {
@@ -570,70 +551,13 @@ pub fn task_diff(
     }
 }
 
-/// Diff one checkout-relative file path against `base_commit`, reusing
-/// Loopflow's rename detection and untracked-file `--no-index` logic.
-pub fn checkout_file_diff(
-    worktree: &Path,
-    base_commit: &str,
-    path: &str,
-) -> OpsResult<TaskDiffSnapshot> {
-    let task_id = loopflow_model::id::WorkId::new();
-    let comparison = TaskComparison {
-        issue_identifier: "",
-        task_id: &task_id,
-        worktree,
-        base_commit,
-        head_commit: None,
-    };
-    diff_snapshot(comparison, Some(path))
-}
-
 pub(super) fn diff_snapshot(
     comparison: TaskComparison<'_>,
     path: Option<&str>,
 ) -> OpsResult<TaskDiffSnapshot> {
     let relative = path.map(validate_workspace_relative_path).transpose()?;
-    let old_path = match &relative {
-        Some(path) => net_changed_paths(comparison)?.remove(path).flatten(),
-        None => None,
-    };
-    let mut args = comparison_diff_args(comparison);
-    // Both sides of a rename are needed for Git to preserve its identity.
-    if let Some(old) = &old_path {
-        args.push(old);
-    }
-    if let Some(path) = &relative {
-        args.push(path);
-    }
-    let mut patch = git_output_bytes(comparison.worktree, &args)?;
-    let untracked = if comparison.head_commit.is_none() {
-        untracked_paths(comparison.worktree)?
-    } else {
-        Vec::new()
-    };
-    let include_untracked = untracked
-        .into_iter()
-        .filter(|candidate| relative.as_ref().is_none_or(|path| path == candidate));
-    for path in include_untracked {
-        let output = crate::observe::git(
-            comparison.worktree,
-            &[
-                &["diff", "--no-index"][..],
-                &PINNED_PATCH_FLAGS,
-                &["--", "/dev/null", &path],
-            ]
-            .concat(),
-        )
-        .map_err(|error| task_error(format!("failed to diff untracked file {path}: {error}")))?;
-        if !output.status.success() && output.status.code() != Some(1) {
-            return Err(task_error(format!(
-                "failed to diff untracked file {path}: {}",
-                String::from_utf8_lossy(&output.stderr).trim()
-            )));
-        }
-        patch.extend_from_slice(&output.stdout);
-    }
-    patch_snapshot(comparison, relative, &patch)
+    let diff = comparison.checkout.diff(relative.as_deref())?;
+    Ok(comparison.snapshot(relative, diff))
 }
 
 pub fn task_workspace_context(task: &Task) -> OpsResult<String> {
@@ -685,60 +609,19 @@ pub fn task_workspace_context(task: &Task) -> OpsResult<String> {
     ))
 }
 
-fn net_changed_paths(
-    comparison: TaskComparison<'_>,
-) -> OpsResult<BTreeMap<String, Option<String>>> {
-    let mut args = vec![
-        "diff",
-        "--name-status",
-        "--no-ext-diff",
-        "--find-renames",
-        "-z",
-        comparison.base_commit,
-    ];
-    args.extend(comparison.head_commit);
-    args.push("--");
-    let output = git_output_bytes(comparison.worktree, &args)?;
-    let entries = nul_paths(&output);
-    let mut entries = entries.into_iter();
-    let mut paths = BTreeMap::new();
-    while let Some(status) = entries.next() {
-        let source = entries
-            .next()
-            .ok_or_else(|| task_error("Missing Git path"))?;
-        if status.starts_with('R') || status.starts_with('C') {
-            let destination = entries
-                .next()
-                .ok_or_else(|| task_error("Missing Git rename destination"))?;
-            paths.insert(destination, Some(source));
-        } else {
-            paths.insert(source, None);
+impl TaskComparison<'_> {
+    fn snapshot(self, path: Option<String>, diff: CheckoutDiff) -> TaskDiffSnapshot {
+        TaskDiffSnapshot {
+            identifier: self.issue_identifier.to_string(),
+            work_id: self.task_id.clone(),
+            base_commit: self.checkout.base_commit.to_string(),
+            head_commit: self.checkout.head_commit.map(str::to_owned),
+            path,
+            patch: diff.patch,
+            binary: diff.binary,
+            truncated: diff.truncated,
         }
     }
-    Ok(paths)
-}
-
-fn patch_snapshot(
-    comparison: TaskComparison<'_>,
-    path: Option<String>,
-    bytes: &[u8],
-) -> OpsResult<TaskDiffSnapshot> {
-    let truncated = bytes.len() > MAX_FILE_BYTES;
-    let patch = String::from_utf8_lossy(&bytes[..bytes.len().min(MAX_FILE_BYTES)]).into_owned();
-    // Git's binary markers start a line; patch content is always prefixed.
-    let binary = patch
-        .lines()
-        .any(|line| line.starts_with("Binary files ") || line == "GIT binary patch");
-    Ok(TaskDiffSnapshot {
-        identifier: comparison.issue_identifier.to_string(),
-        work_id: comparison.task_id.clone(),
-        base_commit: comparison.base_commit.to_string(),
-        head_commit: comparison.head_commit.map(str::to_owned),
-        path,
-        patch,
-        binary,
-        truncated,
-    })
 }
 
 pub(super) fn draft_snapshot(
@@ -750,19 +633,20 @@ pub(super) fn draft_snapshot(
         return Err(task_error("Draft exceeds 1 MB"));
     }
     let path = validate_workspace_relative_path(path)?;
-    let changes = net_changed_paths(comparison)?;
+    let checkout = comparison.checkout;
+    let changes = checkout.net_changed_paths()?;
     let old_path = changes
         .get(&path)
         .and_then(Option::as_deref)
         .unwrap_or(&path);
-    let spec = format!("{}:{old_path}", comparison.base_commit);
+    let spec = format!("{}:{old_path}", checkout.base_commit);
     let exists = !git_output_bytes(
-        comparison.worktree,
-        &["ls-tree", "-z", comparison.base_commit, "--", old_path],
+        checkout.worktree,
+        &["ls-tree", "-z", checkout.base_commit, "--", old_path],
     )?
     .is_empty();
     let original = if exists {
-        git_output_bytes(comparison.worktree, &["show", &spec])?
+        git_output_bytes(checkout.worktree, &["show", &spec])?
     } else {
         Vec::new()
     };
@@ -792,7 +676,7 @@ pub(super) fn draft_snapshot(
     if !output.status.success() && output.status.code() != Some(1) {
         return Err(task_error(String::from_utf8_lossy(&output.stderr)));
     }
-    patch_snapshot(comparison, Some(path), &output.stdout)
+    Ok(comparison.snapshot(Some(path), CheckoutDiff::from_bytes(&output.stdout)))
 }
 
 fn record_changed_paths(
@@ -801,7 +685,7 @@ fn record_changed_paths(
     files: &mut BTreeMap<String, TaskChangedFile>,
     mark: impl Fn(&mut TaskChangedFile),
 ) -> OpsResult<()> {
-    for path in nul_paths(&git_output_bytes(worktree, args)?) {
+    for path in git_paths(worktree, args)? {
         let file = files
             .entry(path)
             .or_insert_with_key(|path| TaskChangedFile {
@@ -817,19 +701,4 @@ fn record_changed_paths(
         mark(file);
     }
     Ok(())
-}
-
-fn untracked_paths(worktree: &Path) -> OpsResult<Vec<String>> {
-    Ok(nul_paths(&git_output_bytes(
-        worktree,
-        &["ls-files", "--others", "--exclude-standard", "-z"],
-    )?))
-}
-
-fn nul_paths(output: &[u8]) -> Vec<String> {
-    output
-        .split(|byte| *byte == 0)
-        .filter(|path| !path.is_empty())
-        .map(|path| String::from_utf8_lossy(path).into_owned())
-        .collect()
 }

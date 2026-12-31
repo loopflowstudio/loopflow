@@ -35,7 +35,7 @@ pub use delivery::{
 pub(super) mod snapshot;
 use snapshot::read_task_snapshot;
 pub use snapshot::task_workspace_context;
-pub use snapshot::{checkout_file_diff, task_changes, task_diff, task_snapshot};
+pub use snapshot::{task_changes, task_diff, task_snapshot};
 pub mod auto;
 pub mod pause;
 pub mod run_recovery;
@@ -46,7 +46,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use super::util::git_output;
-use super::workspace::files::resolve_file_base;
+use super::workspace::files::{resolve_file_base, CheckoutComparison};
 #[cfg(test)]
 use super::workspace::prepare_task_placement;
 use super::workspace::{
@@ -327,9 +327,7 @@ pub struct TaskDiffSnapshot {
 struct TaskComparison<'a> {
     issue_identifier: &'a str,
     task_id: &'a WorkId,
-    worktree: &'a Path,
-    base_commit: &'a str,
-    head_commit: Option<&'a str>,
+    checkout: CheckoutComparison<'a>,
 }
 
 impl<'a> TaskComparison<'a> {
@@ -341,9 +339,11 @@ impl<'a> TaskComparison<'a> {
         Self {
             issue_identifier: &checkout.issue_identifier,
             task_id: &checkout.task_id,
-            worktree: &checkout.worktree,
-            base_commit,
-            head_commit,
+            checkout: CheckoutComparison {
+                worktree: &checkout.worktree,
+                base_commit,
+                head_commit,
+            },
         }
     }
 
@@ -351,9 +351,11 @@ impl<'a> TaskComparison<'a> {
         Ok(Self {
             issue_identifier: &task.identifier,
             task_id: &task.id,
-            worktree: task.worktree()?,
-            base_commit: &task.base_commit,
-            head_commit: None,
+            checkout: CheckoutComparison {
+                worktree: task.worktree()?,
+                base_commit: &task.base_commit,
+                head_commit: None,
+            },
         })
     }
 }

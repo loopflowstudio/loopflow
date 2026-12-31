@@ -7,7 +7,7 @@ use std::path::Path;
 use std::sync::LazyLock;
 
 use anyhow::{bail, Context, Result};
-use loopflow_execution::ops::task::checkout_file_diff;
+use loopflow_execution::ops::workspace::files::checkout_file_diff;
 use regex::Regex;
 
 use super::html::{escape_html, find_next_element, line_at, validate_repo_relative, ElementMatch};

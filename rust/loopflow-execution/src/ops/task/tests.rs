@@ -1122,9 +1122,11 @@ fn task_changes_offer_first_parent_commits_without_merges() {
     let changes = super::snapshot::changes_snapshot(super::TaskComparison {
         issue_identifier: "TEST-1",
         task_id: &id,
-        worktree: repo.path(),
-        base_commit: &base,
-        head_commit: None,
+        checkout: super::CheckoutComparison {
+            worktree: repo.path(),
+            base_commit: &base,
+            head_commit: None,
+        },
     })
     .unwrap();
     // Neither the merge nor main's commit is offered; the commit after the
@@ -1181,14 +1183,16 @@ fn task_changes_count_each_files_stops_before_any_patch_is_read() {
     file("new.txt", &lines(&["a", "b", "c"]));
     file("empty.txt", "");
     let id = WorkId::new();
-    let changes = super::snapshot::changes_snapshot(super::TaskComparison {
+    let comparison = super::TaskComparison {
         issue_identifier: "TEST-1",
         task_id: &id,
-        worktree: repo.path(),
-        base_commit: &base,
-        head_commit: None,
-    })
-    .unwrap();
+        checkout: super::CheckoutComparison {
+            worktree: repo.path(),
+            base_commit: &base,
+            head_commit: None,
+        },
+    };
+    let changes = super::snapshot::changes_snapshot(comparison).unwrap();
     let counts = changes
         .files
         .iter()
@@ -1207,17 +1211,7 @@ fn task_changes_count_each_files_stops_before_any_patch_is_read() {
         ])
     );
     // The Diff's patch holds the same stops; Swift parses the checked-in copy.
-    let diff = super::snapshot::diff_snapshot(
-        super::TaskComparison {
-            issue_identifier: "TEST-1",
-            task_id: &id,
-            worktree: repo.path(),
-            base_commit: &base,
-            head_commit: None,
-        },
-        None,
-    )
-    .unwrap();
+    let diff = super::snapshot::diff_snapshot(comparison, None).unwrap();
     let nonzero = counts
         .iter()
         .filter(|(_, count)| **count > 0)
@@ -1292,9 +1286,11 @@ fn task_files_compare_net_parent_head_and_revisioned_drafts() {
     let comparison = super::TaskComparison {
         issue_identifier: "TEST-1",
         task_id: &id,
-        worktree: repo.path(),
-        base_commit: &parent,
-        head_commit: None,
+        checkout: super::CheckoutComparison {
+            worktree: repo.path(),
+            base_commit: &parent,
+            head_commit: None,
+        },
     };
     let changes = super::snapshot::changes_snapshot(comparison).unwrap();
     assert!(!changes
@@ -1312,7 +1308,10 @@ fn task_files_compare_net_parent_head_and_revisioned_drafts() {
     assert!(patch.patch.contains("rename from old.txt"));
     let head = files::resolve_file_base(repo.path(), &parent, "head").unwrap();
     let committed = super::TaskComparison {
-        head_commit: Some(&head),
+        checkout: super::CheckoutComparison {
+            head_commit: Some(&head),
+            ..comparison.checkout
+        },
         ..comparison
     };
     let committed_files = super::snapshot::changes_snapshot(committed).unwrap();
@@ -1339,7 +1338,10 @@ fn task_files_compare_net_parent_head_and_revisioned_drafts() {
         .contains(".lf/scratch/nested/notes.md"));
     assert_eq!(committed_patch.head_commit.as_deref(), Some(head.as_str()));
     let head_changes = super::snapshot::changes_snapshot(super::TaskComparison {
-        base_commit: &head,
+        checkout: super::CheckoutComparison {
+            base_commit: &head,
+            ..comparison.checkout
+        },
         ..comparison
     })
     .unwrap();

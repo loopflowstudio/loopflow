@@ -13,7 +13,7 @@ use crate::ops::util::git_output;
 use crate::ops::{OpsError, OpsResult};
 use std::path::{Component, Path, PathBuf};
 
-pub(in crate::ops) use diff::CheckoutComparison;
+pub(in crate::ops) use diff::checkout_summary;
 pub use diff::{
     checkout_file_diff, workspace_changes, workspace_diff, ChangedLines, CheckoutDiff,
     WorkspaceChangedFile, WorkspaceChangesSnapshot, WorkspaceCommit, WorkspaceDiffSnapshot,

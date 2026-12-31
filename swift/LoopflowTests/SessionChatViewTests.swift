@@ -181,7 +181,7 @@ struct SessionChatViewTests {
         let actions = actions(readPatch: { _, _ in
             reads += 1
             if reads == 1 { throw URLError(.networkConnectionLost) }
-            return try checkoutPatch(lines: 1)
+            return checkoutPatch(lines: 1)
         })
         func chat() -> SessionChatView { SessionChatView(model: model, actions: actions, session: session) }
         _ = try chat().inspect().find(text: label)
@@ -213,7 +213,7 @@ struct SessionChatViewTests {
             model.latestKey == next.key ? [joined, skipped] : [unjoined]
         }, readPatch: { _, _ in
             patchReads += 1
-            return try checkoutPatch(lines: 1)
+            return checkoutPatch(lines: 1)
         })
         model.apply(.available(ChatTranscript(source: .read, turns: [first])))
         let window = host(SessionChatView(model: model, actions: actions, session: endedSession))
@@ -246,11 +246,11 @@ struct SessionChatViewTests {
         // Lay out the loaded patch before Find sets the reading position.
         model.apply(turnDiffs: .available([interval]))
         model.toggleExpanded(interval.id)
-        model.apply(.available(.init(try checkoutPatch(lines: 80))), for: interval.id)
+        model.apply(.available(.init(checkoutPatch(lines: 80))), for: interval.id)
         var patchReads = 0
         let readPatch: ChatTurnDiffCard.ReadPatch = { _, _ in
             patchReads += 1
-            return try checkoutPatch(lines: 80)
+            return checkoutPatch(lines: 80)
         }
         let window = host(SessionChatView(model: model, actions: actions(readPatch: readPatch), session: endedSession))
         defer { window.contentView = nil }
@@ -334,7 +334,7 @@ struct SessionChatViewTests {
         model.apply(.available(ChatTranscript(source: .read, turns: rows.map { turn([$0]) })))
         model.apply(turnDiffs: .available([interval]))
         model.toggleExpanded(interval.id)
-        let snapshot = try checkoutPatch(lines: 1)
+        let snapshot = checkoutPatch(lines: 1)
         model.apply(.available(.init(snapshot)), for: interval.id)
         model.restoreReadingPlace(rows[25].key, savedAt: .now) { _ in }
         model.chatViewport = .init(target: .diff(interval.id), deltaY: 2000)

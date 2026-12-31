@@ -193,12 +193,9 @@ func turnDiffInterval(at time: Int, turn: ChatItemKey? = nil, files: Int = 1, re
     """.utf8))
 }
 
-func checkoutPatch(lines: Int) throws -> WorkspaceDiffSnapshot {
+func checkoutPatch(lines: Int) -> WorkspaceDiffSnapshot {
     let patch = "diff --git a/main.swift b/main.swift\n--- a/main.swift\n+++ b/main.swift\n@@ -0,0 +1,\(lines) @@\n"
         + (1...lines).map { "+let value\($0) = \($0)\n" }.joined()
-    let data = try JSONSerialization.data(withJSONObject: [
-        "base_commit": "base", "head_commit": "head",
-        "path": "main.swift", "patch": patch, "binary": false, "truncated": false,
-    ])
-    return try JSONDecoder().decode(WorkspaceDiffSnapshot.self, from: data)
+    return WorkspaceDiffSnapshot(baseCommit: "base", headCommit: "head", path: "main.swift",
+                                 patch: patch, binary: false, truncated: false)
 }

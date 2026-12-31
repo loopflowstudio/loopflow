@@ -9,7 +9,7 @@ use crate::ops::error::OpsResult;
 use crate::ops::task_actions::{
     derive_task_actions, paused_task_reason, TaskActionEvidence, TaskActionModel,
 };
-use crate::ops::workspace::files::CheckoutComparison;
+use crate::ops::workspace::files::checkout_summary;
 use crate::store::SharedStore;
 use loopflow_model::durable::MachineId;
 use loopflow_storage::work::task::{PrPhase, Task, TaskPr};
@@ -254,13 +254,8 @@ pub fn task_workspace_context(task: &Task) -> OpsResult<String> {
             worktree.display()
         ));
     }
-    let comparison = CheckoutComparison::working_tree(worktree, &task.base_commit);
-    let changes = comparison.changes()?;
-    let diff = comparison.diff(None)?;
-    // This inventory locates changes; it is not a content receipt. Avoid reading
-    // and hashing every file again, especially when the patch is too large.
-    let files = changes
-        .files
+    let (head, files, diff) = checkout_summary(worktree, &task.base_commit)?;
+    let files = files
         .iter()
         .map(|file| {
             let states = file.states().collect::<Vec<_>>().join(", ");
@@ -279,6 +274,6 @@ pub fn task_workspace_context(task: &Task) -> OpsResult<String> {
     };
     Ok(format!(
         "<lf:task-workspace>\nCheckout base: {}\nCurrent HEAD: {}\nChanges across the checkout base, index, worktree, and untracked files:\n{files}\n\nPatch (included={include_patch}, binary={}, truncated={}):\n{patch}\n</lf:task-workspace>",
-        changes.base_commit, changes.head_commit, diff.binary, diff.truncated
+        task.base_commit, head, diff.binary, diff.truncated
     ))
 }

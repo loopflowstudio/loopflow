@@ -3157,7 +3157,6 @@ fn server_operations_match_their_lf_commands() {
     // and `lf` then carry one plan, not one per spelling of the temp directory.
     let canonical = repo.path().canonicalize().unwrap();
     register_task_with_pr(home.path(), &canonical, "served-reads", &base);
-    repo.create_file("edit.txt", "working\n");
     support::record_graph(home.path(), repo.path(), "code", "implement", "succeeded");
     // Registration is a write: `lf` owns it, as at Desktop's workspace opening.
     let repository: Value =
@@ -3213,6 +3212,8 @@ fn server_operations_match_their_lf_commands() {
         | Read::MachineStateGet { .. }
         | Read::MachinesState { .. }
         | Read::WorkspaceList { .. }// The two-Machine Workspace test reads these over the wire.
+        | Read::WorkspaceChanges { .. }
+        | Read::WorkspaceDiff { .. }
         | Read::WorkspaceFile { .. }
         | Read::WorkspaceFiles { .. }
         | Read::WorkspaceFind { .. }
@@ -3234,8 +3235,6 @@ fn server_operations_match_their_lf_commands() {
         | Read::MemoryList { .. }
         | Read::WorkLinkResolve { .. }
         | Read::WorkReview { .. }
-        | Read::WorkspaceChanges { .. }
-        | Read::WorkspaceDiff { .. }
         | Read::WorkLinkList { .. }
         | Read::RunList { .. }
         | Read::SessionInventory { .. }
@@ -3384,7 +3383,7 @@ fn server_operations_match_their_lf_commands() {
     for query in reads {
         let owned = query.argv().unwrap();
         let argv: Vec<&str> = owned.iter().map(String::as_str).collect();
-        let printed = read(repo.path(), home.path(), &argv, query.input());
+        let printed = read(repo.path(), home.path(), &argv, None);
         let mut served = Value::Null;
         unchanged(&argv, &mut || served = server_read(query.clone()));
         let Ok(mut printed) = serde_json::from_str::<Value>(&printed) else {

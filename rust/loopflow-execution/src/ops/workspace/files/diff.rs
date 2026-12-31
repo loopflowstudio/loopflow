@@ -40,7 +40,7 @@ pub fn checkout_file_diff(
 }
 
 #[derive(Debug)]
-pub(in crate::ops) struct CheckoutComparison<'a> {
+struct CheckoutComparison<'a> {
     worktree: &'a Path,
     base_commit: String,
     /// None includes the index, working tree and untracked files.
@@ -58,7 +58,7 @@ const PINNED_PATCH_FLAGS: [&str; 4] = [
 ];
 
 impl<'a> CheckoutComparison<'a> {
-    pub(in crate::ops) fn working_tree(worktree: &'a Path, base_commit: &str) -> Self {
+    fn working_tree(worktree: &'a Path, base_commit: &str) -> Self {
         Self {
             worktree,
             base_commit: base_commit.to_owned(),
@@ -122,26 +122,32 @@ impl<'a> CheckoutComparison<'a> {
         git_output_bytes(self.worktree, &args)
     }
 
-    pub(in crate::ops) fn diff(&self, relative: Option<&str>) -> OpsResult<CheckoutDiff> {
+    fn untracked(&self) -> OpsResult<Vec<String>> {
+        if self.head_commit.is_some() {
+            return Ok(Vec::new());
+        }
+        git_paths(
+            self.worktree,
+            &["ls-files", "--others", "--exclude-standard", "-z"],
+        )
+    }
+
+    fn diff(&self, relative: Option<&str>) -> OpsResult<CheckoutDiff> {
+        self.patch(relative, &self.untracked()?)
+    }
+
+    fn patch(&self, relative: Option<&str>, untracked: &[String]) -> OpsResult<CheckoutDiff> {
         let mut patch = self.tracked_patch(relative)?;
-        let untracked = if self.head_commit.is_none() {
-            git_paths(
-                self.worktree,
-                &["ls-files", "--others", "--exclude-standard", "-z"],
-            )?
-        } else {
-            Vec::new()
-        };
-        let include_untracked = untracked
-            .into_iter()
-            .filter(|candidate| relative.is_none_or(|path| path == candidate));
-        for path in include_untracked {
+        for path in untracked {
+            if relative.is_some_and(|selected| selected != path) {
+                continue;
+            }
             let output = crate::observe::git(
                 self.worktree,
                 &[
                     &["diff", "--no-index"][..],
                     &PINNED_PATCH_FLAGS,
-                    &["--", "/dev/null", &path],
+                    &["--", "/dev/null", path],
                 ]
                 .concat(),
             )
@@ -326,16 +332,30 @@ pub fn workspace_diff(
     })
 }
 
+pub(in crate::ops) fn checkout_summary(
+    worktree: &Path,
+    base: &str,
+) -> OpsResult<(String, Vec<WorkspaceChangedFile>, CheckoutDiff)> {
+    let comparison = CheckoutComparison::working_tree(worktree, base);
+    let untracked = comparison.untracked()?;
+    let (head, files) = comparison.inventory(&untracked)?;
+    let patch = comparison.patch(None, &untracked)?;
+    Ok((head, files, patch))
+}
+
 impl CheckoutComparison<'_> {
-    pub(in crate::ops) fn changes(&self) -> OpsResult<WorkspaceChangesSnapshot> {
-        let head_commit = match &self.head_commit {
-            Some(head) => head.clone(),
-            None => git_output(self.worktree, &["rev-parse", "HEAD"])?
-                .trim()
-                .to_owned(),
-        };
-        let range = format!("{}..{head_commit}", self.base_commit);
-        let files = self.changed_files(&range)?;
+    fn changes(&self) -> OpsResult<WorkspaceChangesSnapshot> {
+        let (head_commit, mut files) = self.inventory(&self.untracked()?)?;
+        let counts = count_changes(&self.tracked_patch(None)?);
+        for file in &mut files {
+            let count = match counts.get(&file.path) {
+                Some(count) => *count,
+                None if file.untracked => untracked_changes(&self.worktree.join(&file.path)),
+                None => PatchCount::empty(),
+            };
+            file.changes = count.stops;
+            file.lines = count.lines;
+        }
         let commits = git_output(
             self.worktree,
             &[
@@ -344,7 +364,7 @@ impl CheckoutComparison<'_> {
                 "--first-parent",
                 "--no-merges",
                 "--format=%H%x1f%P%x1f%s",
-                &range,
+                &format!("{}..{head_commit}", self.base_commit),
             ],
         )?
         .lines()
@@ -372,7 +392,14 @@ impl CheckoutComparison<'_> {
         })
     }
 
-    fn changed_files(&self, range: &str) -> OpsResult<Vec<WorkspaceChangedFile>> {
+    // Prompts only need the paths and their states. Changes adds counts from the full patch.
+    fn inventory(&self, untracked: &[String]) -> OpsResult<(String, Vec<WorkspaceChangedFile>)> {
+        let head = match &self.head_commit {
+            Some(head) => head.clone(),
+            None => git_output(self.worktree, &["rev-parse", "HEAD"])?
+                .trim()
+                .to_owned(),
+        };
         let mut net = self.net_changed_paths()?;
         // A fixed interval has only committed changes. Only the working tree
         // needs separate reads to attribute a path to one or more layers.
@@ -383,35 +410,32 @@ impl CheckoutComparison<'_> {
             }
             Ok(git_paths(self.worktree, args)?.into_iter().collect())
         };
-        let committed = paths(&["diff", "--name-only", "-z", range])?;
+        let committed = paths(&[
+            "diff",
+            "--name-only",
+            "-z",
+            &format!("{}..{head}", self.base_commit),
+        ])?;
         let staged = paths(&["diff", "--cached", "--name-only", "-z"])?;
         let unstaged = paths(&["diff", "--name-only", "-z"])?;
-        let untracked = paths(&["ls-files", "--others", "--exclude-standard", "-z"])?;
-        for path in &untracked {
+        for path in untracked {
             net.entry(path.clone()).or_insert(None);
         }
-        let counts = count_changes(&self.tracked_patch(None)?);
-        Ok(net
+        let untracked: HashSet<_> = untracked.iter().collect();
+        let files = net
             .into_iter()
-            .map(|(path, old_path)| {
-                let untracked = untracked.contains(&path);
-                let count = match counts.get(&path) {
-                    Some(count) => *count,
-                    None if untracked => untracked_changes(&self.worktree.join(&path)),
-                    None => PatchCount::empty(),
-                };
-                WorkspaceChangedFile {
-                    committed: fixed || committed.contains(&path),
-                    staged: staged.contains(&path),
-                    unstaged: unstaged.contains(&path),
-                    untracked,
-                    path,
-                    old_path,
-                    changes: count.stops,
-                    lines: count.lines,
-                }
+            .map(|(path, old_path)| WorkspaceChangedFile {
+                committed: fixed || committed.contains(&path),
+                staged: staged.contains(&path),
+                unstaged: unstaged.contains(&path),
+                untracked: untracked.contains(&path),
+                path,
+                old_path,
+                changes: 0,
+                lines: None,
             })
-            .collect())
+            .collect();
+        Ok((head, files))
     }
 }
 

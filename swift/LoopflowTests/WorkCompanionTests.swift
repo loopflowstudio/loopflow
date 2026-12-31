@@ -654,7 +654,7 @@ struct WorkCompanionTests {
 
     @Test func changesKeepsWholeLinesAndHighlightsWordsPastTheChatLimit() async throws {
         let prefix = String(repeating: "x", count: 1_200)
-        let diff = try Fixture.diff(path: "data", base: "abc", head: "def", patch: """
+        let diff = WorkspaceDiffSnapshot(baseCommit: "abc", headCommit: "def", path: "data", patch: """
             diff --git a/data b/data
             --- a/data
             +++ b/data
@@ -662,8 +662,8 @@ struct WorkCompanionTests {
             -\(prefix) old
             +\(prefix) new
 
-            """)
-        let patch = try CompanionPatch(diff.decode(WorkspaceDiffSnapshot.self))
+            """, binary: false, truncated: false)
+        let patch = CompanionPatch(diff)
         let palette = LoopflowPalette.dark
         let surface = DiffSurface(rows: patch.rows, maximum: patch.maximum, inset: Spacing.md)
             .environment(\.palette, palette)
@@ -732,7 +732,7 @@ struct WorkCompanionTests {
         #expect(CompanionPatch(otherBase).selected(by: comments) == selected)
     }
 
-    private func workingPatch(_ lines: [String]) throws -> CompanionPatch {
+    private func workingPatch(_ lines: [String]) -> CompanionPatch {
         let patch = """
             diff --git a/data b/data
             --- a/data
@@ -741,14 +741,14 @@ struct WorkCompanionTests {
             \(lines.map { "+" + $0 }.joined(separator: "\n"))
 
             """
-        let diff = try Fixture.diff(path: "data", base: "abc", head: nil, patch: patch)
-        return try CompanionPatch(diff.decode(WorkspaceDiffSnapshot.self))
+        return CompanionPatch(.init(baseCommit: "abc", headCommit: nil, path: "data",
+                                    patch: patch, binary: false, truncated: false))
     }
 
     @Test func sentNotesFollowTheirLinesInChangesUntilDismissed() async throws {
-        let patch = try workingPatch(["connect", "handshake", "resume"])
-        let shifted = try workingPatch(["wake", "connect", "handshake", "resume"])
-        let rewritten = try workingPatch(["connect", "retry", "resume"])
+        let patch = workingPatch(["connect", "handshake", "resume"])
+        let shifted = workingPatch(["wake", "connect", "handshake", "resume"])
+        let rewritten = workingPatch(["connect", "retry", "resume"])
         let comments = ReviewComments()
         patch.anchor(at: 1)?.select(in: comments, extend: false)
         patch.anchor(at: 3)?.select(in: comments, extend: true)
@@ -776,8 +776,8 @@ struct WorkCompanionTests {
     }
 
     @Test func repeatedLineStaysPinnedOnlyWhileItsPositionIsUnambiguous() throws {
-        let patch = try workingPatch(["}", "}"])
-        let moved = try workingPatch(["else", "}", "}"])
+        let patch = workingPatch(["}", "}"])
+        let moved = workingPatch(["else", "}", "}"])
         let comments = ReviewComments()
         patch.anchor(at: 1)?.select(in: comments, extend: false)
         comments.draft = "Close this block."
@@ -803,7 +803,7 @@ struct WorkCompanionTests {
             chat.apply(.available(ChatTranscript(source: .read)))
             let a = try #require(first.reviewComments(for: place))
             let b = try #require(second.reviewComments(for: place))
-            let patch = try workingPatch(["first", "second"])
+            let patch = workingPatch(["first", "second"])
             patch.anchor(at: 2)?.select(in: a, extend: false)
             a.draft = "Check this"
             #expect(b.draft == "Check this")
@@ -1005,16 +1005,6 @@ enum CompanionFixture {
         return ReadOutput(try JSONEncoder().encode(file))
     }
 
-    static func diff(path: String?, base: String, head: String?, patch: String,
-                     binary: Bool = false, truncated: Bool = false) throws -> ReadOutput {
-        let diff: [String: Any] = [
-            "path": path as Any? ?? NSNull(),
-            "base_commit": base, "head_commit": head as Any? ?? NSNull(), "patch": patch,
-            "binary": binary, "truncated": truncated
-        ]
-        return ReadOutput(try JSONSerialization.data(withJSONObject: diff))
-    }
-
     static func query(stage: WorkflowStage? = nil, turnDiffs: [SessionTurnDiff] = [], binary: Bool = false, truncated: Bool = false,
                       willRead: @escaping @Sendable (ServedRead) async throws -> Void = { _ in },
                       subscribeRead: (@Sendable (ServedRead) -> ServerWatch<ServerSubscriptionUpdate>)? = nil) -> RegistryQuery {
@@ -1099,8 +1089,9 @@ enum CompanionFixture {
                     +    return try await connection.handshake()
                      }
                     """
-                return try diff(path: path, base: base, head: head, patch: binary ? "" : patch,
-                                binary: binary, truncated: truncated)
+                let diff = WorkspaceDiffSnapshot(baseCommit: base, headCommit: head, path: path,
+                                                 patch: binary ? "" : patch, binary: binary, truncated: truncated)
+                return ReadOutput(try JSONEncoder().encode(diff))
             default:
                 throw RegistryQueryError("Unexpected read \(read)")
             }

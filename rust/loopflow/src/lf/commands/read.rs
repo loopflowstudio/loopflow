@@ -799,14 +799,6 @@ impl Read {
         })
     }
 
-    /// What the command reads from stdin.
-    pub fn input(&self) -> Option<&str> {
-        match self {
-            Self::WorkspaceDiff { draft, .. } => draft.as_deref(),
-            _ => None,
-        }
-    }
-
     /// What `lf <argv>` prints, as a JSON value, read on the caller's thread.
     /// A Task another Machine runs is read by that Machine's server.
     pub fn read(self) -> anyhow::Result<serde_json::Value> {

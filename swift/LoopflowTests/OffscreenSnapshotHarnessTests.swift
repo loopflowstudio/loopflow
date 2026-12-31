@@ -1313,11 +1313,8 @@ struct OffscreenSnapshotHarnessTests {
                     +let color = palette.textSecondary
                      Text(subtitle)
                     """
-                let patchData = try JSONSerialization.data(withJSONObject: [
-                    "base_commit": "before", "head_commit": "after",
-                    "path": path, "patch": rawPatch, "binary": false, "truncated": false,
-                ])
-                let patch = try decoder.decode(WorkspaceDiffSnapshot.self, from: patchData)
+                let patch = WorkspaceDiffSnapshot(baseCommit: "before", headCommit: "after", path: path,
+                                                  patch: rawPatch, binary: false, truncated: false)
                 let interval = try turnDiff(for: request.key)
                 let file = try #require(ReviewDiff.parse(rawPatch).files.first)
                 comments.select(path: path, side: .old, revision: "before", line: 24, extend: false)

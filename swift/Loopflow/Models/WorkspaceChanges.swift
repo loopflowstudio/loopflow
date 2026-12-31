@@ -74,14 +74,16 @@ public struct WorkspaceChangesSnapshot: Codable, Sendable, Hashable {
     }
 }
 
-public struct WorkspaceDiffSnapshot: Codable, Sendable, Hashable {
+public struct WorkspaceDiffSnapshot: Sendable, Hashable {
     public let baseCommit: String
     public let headCommit: String?
     public let path: String?
     public let patch: String
     public let binary: Bool
     public let truncated: Bool
+}
 
+extension WorkspaceDiffSnapshot: Codable {
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         baseCommit = try values.decode(String.self, forKey: .baseCommit)

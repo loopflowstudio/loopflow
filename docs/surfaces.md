@@ -746,12 +746,10 @@ pointer or scrolling dismisses the hint immediately.
   checkout diff, when you hide a pane, switch Sessions, use **Open beside**,
   or switch Work via the sidebar, **⌘K**, or rapid **⌘[** / **⌘]** presses.
   If the row or snapshot disappears, Chat returns to the last message you saw.
-  Chat remembers your place when you close the Work window with **⌘W**.
-  Reopen it from the Dock or open the Work again. If you had scrolled up,
-  Chat puts the message you were reading at the bottom of the pane and keeps
-  auto-follow paused. Quit and relaunch Desktop without scrolling and the
-  same message stays in view. Choose **Latest** to resume. If you were
-  following the latest reply, Chat keeps following it.
+- After **⌘W**, reopen the window from the Dock or open the Work again.
+  If you had scrolled up, Chat puts the same message at the bottom of the
+  pane. Choose **Latest** to resume auto-follow. If you were following the
+  latest reply, Chat keeps following it.
 - Press **⌘⇧G** and **TUI** looks for the nearby passage in recent scrollback.
   Press **⌘⇧G** again without scrolling to return to the same spot in Chat.
   Scroll elsewhere in TUI to open the matching turn in Chat, or scroll to
@@ -1748,10 +1746,9 @@ steering and switching Work preserve the terminal grid on your Machine.
   **Essential** in the Chat `···` menu (or **⌘⇧D** with a hardware keyboard). Scroll
   up or start a text selection to pause auto-follow. **Answering** shows the prompt for the
   reply you’re reading. Tap **Latest** to resume following and see new output.
-  With auto-follow paused, switch to another Work or Session and back.
-  Chat brings the message you were reading back to the bottom of the pane
-  and keeps **Latest** available. The same applies when you close and reopen
-  a headless Session sheet in Work. Drag down to dismiss the keyboard.
+  With auto-follow paused, Chat restores your message at the bottom of the pane
+  when you return from another Work or Session or reopen a headless Session
+  sheet. **Latest** stays available. Drag down to dismiss the keyboard.
   Tap a long reply or tool output to expand it.
   **Load earlier** reads older pages across provider threads. Chat keeps up to
   eight earlier pages until you leave the Session or background the app.

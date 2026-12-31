@@ -402,7 +402,7 @@ struct SessionChatViewTests {
     }
 
     @Test(arguments: ChatSwitch.allCases)
-    func unmountingChatRestoresTheExactOffset(_ change: ChatSwitch) async throws {
+    func remountingChatRestoresThePassageAndAnyCapturedOffset(_ change: ChatSwitch) async throws {
         let model = SessionChatModel()
         var reported: [ChatItemKey?] = []
         model.restoreReadingPlace(nil, savedAt: .distantPast) { reported.append($0) }
@@ -434,8 +434,7 @@ struct SessionChatViewTests {
                 // Closing a Work window can detach the scroll view before dismantle.
                 model.pendingRestore = nil
                 reported.removeAll()
-            }
-            if change == .interrupted {
+            } else if change == .interrupted {
                 // The saved row arrives on an earlier page after this mount leaves.
                 let latest = try #require(rows.last)
                 let tail = ChatTranscript(source: .read, hasOlder: true, turns: [turn([latest])])
@@ -448,8 +447,7 @@ struct SessionChatViewTests {
                 _ = window.measureFrame { mode.chatID = nil }
                 try #require(model.pendingRestore?.viewport?.target == original.target)
                 model.apply(.available(fullTranscript))
-            }
-            if change == .terminal {
+            } else if change == .terminal {
                 model.returnToChat(offset: 100, atBottom: true) {
                     Issue.record("An unchanged TUI viewport should not need a text read")
                     return nil
@@ -473,8 +471,7 @@ struct SessionChatViewTests {
             let reopened = try #require(model.transcriptScroll.scrollView(in: window))
             #expect(messageIsVisible(passage, in: reopened))
             #expect(model.lastVisibleKey == place)
-            #expect(reported.last == place)
-            #expect(reported.allSatisfy { $0 == place })
+            #expect(Set(reported) == [place])
         } else {
             try await settle(window, "exact detached Chat offset \(original)", showing: {
                 "Restored viewport \(String(describing: viewport()))"

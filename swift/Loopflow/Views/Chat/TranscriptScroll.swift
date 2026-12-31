@@ -58,18 +58,16 @@ struct TranscriptScroll {
     func viewport(in scroll: NSScrollView,
                   containing required: ChatTimelineTarget? = nil) -> SessionChatModel.SavedViewport? {
         let clip = scroll.contentView
-        var found = required == nil
-        var top: SessionChatModel.SavedViewport?
-        for view in markers.allObjects {
-            guard view.enclosingScrollView === scroll, let target = view.target else { continue }
+        let visible = markers.allObjects.compactMap { view -> SessionChatModel.SavedViewport? in
+            guard view.enclosingScrollView === scroll, let target = view.target else { return nil }
             let row = view.convert(view.bounds, to: clip)
-            guard clip.bounds.intersects(row) else { continue }
-            if target == required { found = true }
-            // The topmost visible row has the largest distance from its top to the clip's top.
+            guard clip.bounds.intersects(row) else { return nil }
             let deltaY = clip.isFlipped ? clip.bounds.minY - row.minY : row.maxY - clip.bounds.maxY
-            if deltaY > (top?.deltaY ?? -.infinity) { top = .init(target: target, deltaY: deltaY) }
+            return .init(target: target, deltaY: deltaY)
         }
-        return found ? top : nil
+        if let required, !visible.contains(where: { $0.target == required }) { return nil }
+        // The topmost row has the largest distance from its top to the clip's top.
+        return visible.max { $0.deltaY < $1.deltaY }
     }
 
     func scrollView(in window: NSWindow) -> NSScrollView? {

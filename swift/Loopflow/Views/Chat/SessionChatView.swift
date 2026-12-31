@@ -432,19 +432,8 @@ public struct SessionChatView: View {
         let waitingForLayout = (restore != nil || join != nil) && visible.targets.isEmpty
         let target = waitingForLayout ? nil : (model.continuityScrollTarget ?? join)
         let saved = restore?.viewport.flatMap { targets.contains($0.target) ? $0 : nil }
-        let passage = restore != nil && saved == nil
-        let materialize: ChatTimelineTarget?
-        if let saved {
-            materialize = visible.targets.contains(saved.target) ? nil : saved.target
-        } else if passage, let target {
-            // A page-up can leave the passage peeking out at the top of the tail.
-            // Align it at the bottom unless the start of history limits scrolling.
-            let row = ChatTimelineTarget.row(target)
-            let atStart = visible.targets.first == targets.first && visible.targets.contains(row)
-            materialize = atStart || visible.targets.last == row ? nil : row
-        } else {
-            materialize = nil
-        }
+        let anchor: UnitPoint = restore != nil && saved == nil ? .bottom : .top
+        let materialize = restore == nil ? nil : visible.scrollTarget(for: target, viewport: saved, first: targets.first)
         return ScrollView {
             let commands = actions.commands()
             let copyShortcut = commands.first { $0.id == "chat-copy-turn" }?.keys
@@ -522,7 +511,7 @@ public struct SessionChatView: View {
         }
         .defaultScrollAnchor(.bottom, for: .initialOffset)
         // Keep the binding aligned with the requested edge until the row lands.
-        .scrollPosition($position, anchor: joining || passage ? .bottom : .top)
+        .scrollPosition($position, anchor: joining ? .bottom : anchor)
         .onScrollTargetVisibilityChange(idType: ChatTimelineTarget.self, threshold: 0.01) {
             visible.targets = $0
         }
@@ -548,16 +537,13 @@ public struct SessionChatView: View {
             guard target == model.continuityScrollTarget else { return }
             joining = false
             // Keep the saved place authoritative until its row is visible.
-            if case .item = target, let materialize {
-                position.scrollTo(id: materialize, anchor: passage ? .bottom : .top)
+            if let materialize {
+                position.scrollTo(id: materialize, anchor: anchor)
                 return
             }
             model.followContinuity(to: target)
-            if case .item = target {
-                restoredViewport = saved
-            } else {
-                position.scrollTo(id: ChatTimelineTarget.row(target), anchor: .top)
-            }
+            if case .item = target { restoredViewport = saved }
+            else { position.scrollTo(id: ChatTimelineTarget.row(target), anchor: .top) }
         }
         .onChange(of: position.point) { _, point in
             if point == nil { restoredViewport = nil }
@@ -752,6 +738,16 @@ public struct SessionChatView: View {
 private final class ChatVisibleRows {
     var targets: [ChatTimelineTarget] = []
     private var workItems: Set<ChatItemKey> = []
+
+    func scrollTarget(for target: ChatTimelineProjection.Row.ID?, viewport: SessionChatModel.SavedViewport?,
+                      first: ChatTimelineTarget?) -> ChatTimelineTarget? {
+        guard let target, case .item = target else { return nil }
+        if let viewport { return targets.contains(viewport.target) ? nil : viewport.target }
+        // A passage peeking out at the top still needs bottom alignment unless history runs out.
+        let row = ChatTimelineTarget.row(target)
+        if targets.last == row || (targets.first == first && targets.contains(row)) { return nil }
+        return row
+    }
 
     func updateWorkItemVisibility(_ key: ChatItemKey, _ isVisible: Bool) {
         if isVisible { workItems.insert(key) } else { workItems.remove(key) }

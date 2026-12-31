@@ -4,13 +4,11 @@ import AppKit
 import SwiftUI
 
 struct NoticeHold: ViewModifier {
-    let notice: Notice
+    let id: Notice.ID
     let center: NoticeCenter
 
     func body(content: Content) -> some View {
-        content.onHover { hovering in
-            if notice.machine != nil { center.setHeld(hovering, for: notice.id) }
-        }
+        content.onHover { center.setHeld($0, for: id) }
     }
 }
 
@@ -163,15 +161,11 @@ import SwiftUI
 import UIKit
 
 struct NoticeHold: ViewModifier, UIGestureRecognizerRepresentable {
-    let notice: Notice
+    let id: Notice.ID
     let center: NoticeCenter
 
     func body(content: Content) -> some View {
-        if notice.machine != nil {
-            content.gesture(self)
-        } else {
-            content
-        }
+        content.gesture(self)
     }
 
     func makeUIGestureRecognizer(context: Context) -> NoticeTouchHoldRecognizer {
@@ -184,8 +178,8 @@ struct NoticeHold: ViewModifier, UIGestureRecognizerRepresentable {
 
     func changed(_ state: UIGestureRecognizer.State) {
         switch state {
-        case .began: center.setHeld(true, for: notice.id)
-        case .ended, .cancelled, .failed: center.setHeld(false, for: notice.id)
+        case .began: center.setHeld(true, for: id)
+        case .ended, .cancelled, .failed: center.setHeld(false, for: id)
         default: break
         }
     }

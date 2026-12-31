@@ -619,14 +619,15 @@ struct PendingChangesTests {
         #expect(newer.yields(to: newer.failed(.machine("offline"))))
     }
 
-    @Test func diagnosticHoverRestartsExpiryOnlyForTheCurrentEvent() {
-        let first = Notice("Save failed", machine: "locked")
+    @Test(arguments: [nil, "database is locked"] as [String?])
+    func noticeHoldRestartsExpiryOnlyForTheCurrentEvent(diagnostic: String?) {
+        let first = Notice("Save failed", machine: diagnostic)
         notices.post(first)
         notices.setHeld(true, for: first.id)
         notices.expire(notices.posted)
         #expect(notices.current?.id == first.id)
 
-        let next = Notice("Edit failed", machine: "unavailable")
+        let next = Notice("Edit failed", machine: diagnostic)
         notices.post(next)
         let posted = notices.posted
         notices.setHeld(true, for: next.id)

@@ -58,7 +58,7 @@ final class WorkActionsTests: XCTestCase {
         }
     }
 
-    func testDiagnosticHoldSharesTouchesWithCopyAndActions() {
+    func testNoticeHoldSharesTouchesWithCopyAndActions() {
         let press = NoticeTouchHoldRecognizer()
         XCTAssertEqual(press.minimumPressDuration, 0)
         XCTAssertEqual(press.allowableMovement, .greatestFiniteMagnitude)
@@ -70,22 +70,25 @@ final class WorkActionsTests: XCTestCase {
         }
     }
 
-    func testDiagnosticHoldRestartsExpiryOnReleaseOrCancellation() {
+    func testNoticeHoldRestartsExpiryOnReleaseOrCancellation() throws {
         let center = NoticeCenter()
-        for end in [UIGestureRecognizer.State.ended, .cancelled, .failed] {
-            let notice = Notice("Reply couldn’t be sent", machine: "database is locked")
-            center.post(notice)
-            let posted = center.posted
-            let hold = NoticeHold(notice: notice, center: center)
-            hold.changed(.began)
-            center.expire(posted)
-            XCTAssertNotNil(center.event)
-            hold.changed(end)
-            XCTAssertEqual(center.posted, posted + 1)
-            center.expire(posted)
-            XCTAssertNotNil(center.event)
-            center.expire(center.posted)
-            XCTAssertNil(center.event)
+        for machine in [nil, "database is locked"] {
+            for end in [UIGestureRecognizer.State.ended, .cancelled, .failed] {
+                let notice = Notice("Reply couldn’t be sent", machine: machine)
+                center.post(notice)
+                let posted = center.posted
+                let pill = NoticePill(notice: notice, center: center, palette: .light)
+                let hold = try pill.inspect().find(ViewType.VStack.self).modifier(NoticeHold.self).actualView()
+                hold.changed(.began)
+                center.expire(posted)
+                XCTAssertNotNil(center.event)
+                hold.changed(end)
+                XCTAssertEqual(center.posted, posted + 1)
+                center.expire(posted)
+                XCTAssertNotNil(center.event)
+                center.expire(center.posted)
+                XCTAssertNil(center.event)
+            }
         }
     }
 

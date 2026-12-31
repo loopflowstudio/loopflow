@@ -1,0 +1,12 @@
+warning: ignoring `registry.global-min-publish-age` without `-Zmin-publish-age`
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/9fdcad-serve-turn-file/rust/loopflow-execution)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 12.34s
+     Running unittests src/lib.rs (target/debug/deps/loopflow_execution-a875ce42a99a1668)
+
+running 3 tests
+test git::turn_snapshots::tests::turn_numstat_preserves_renames_binary_files_and_path_separators ... ok
+test ops::workspace::files::diff::tests::turn_patch_truncation_only_applies_past_the_limit ... ok
+test prompt::change::tests::renames_and_binary_files_print_paths_and_commands_that_read_them ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 2088 filtered out; finished in 0.55s
+

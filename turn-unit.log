@@ -1,0 +1,33 @@
+warning: ignoring `registry.global-min-publish-age` without `-Zmin-publish-age`
+   Compiling loopflow-storage v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/9fdcad-serve-turn-file/rust/loopflow-storage)
+   Compiling loopflow-model v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/9fdcad-serve-turn-file/rust/loopflow-model)
+   Compiling loopflow-definitions v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/9fdcad-serve-turn-file/rust/loopflow-definitions)
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/9fdcad-serve-turn-file/rust/loopflow-execution)
+   Compiling loopflow-test-support v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/9fdcad-serve-turn-file/rust/loopflow-test-support)
+   Compiling loopflow-terminal v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/9fdcad-serve-turn-file/rust/loopflow-terminal)
+   Compiling loopflow-harness v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/9fdcad-serve-turn-file/rust/loopflow-harness)
+warning: unused import: `bail`
+ --> rust/loopflow-execution/src/git/turn_snapshots.rs:9:14
+  |
+9 | use anyhow::{bail, ensure, Context, Result};
+  |              ^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: `loopflow-execution` (lib test) generated 1 warning (run `cargo fix --lib -p loopflow-execution --tests` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 55.47s
+     Running unittests src/lib.rs (target/debug/deps/loopflow_execution-a875ce42a99a1668)
+
+running 9 tests
+test git::turn_snapshots::tests::turn_numstat_preserves_renames_binary_files_and_path_separators ... ok
+test git::turn_snapshots::tests::sparse_checkout_keeps_head_paths_and_captures_ignored_staged_additions ... ok
+test git::turn_snapshots::tests::snapshots_compare_working_sources_without_touching_head_or_index ... ok
+test git::turn_snapshots::tests::snapshot_of_empty_head_captures_new_source ... ok
+test git::turn_snapshots::tests::oversized_and_missing_checkouts_keep_receipts_without_patch_endpoints ... ok
+test git::turn_snapshots::tests::restore_puts_tracked_and_untracked_changes_in_a_fork_without_a_commit ... ok
+test git::turn_snapshots::tests::transcript_join_uses_the_same_key_as_the_session_page ... ok
+test git::turn_snapshots::tests::retention_keeps_64_for_the_current_session_and_expires_other_sessions ... ok
+test git::turn_snapshots::tests::turn_patch_requires_both_captures_from_the_same_interval ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 2082 filtered out; finished in 1.87s
+

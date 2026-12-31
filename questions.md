@@ -71,3 +71,9 @@ turn, while still hiding the button when no live checkouts exist.
   look up `path` in `files()` first (which already excluded `:(exclude).lf` and
   stripped `.lf/` rename sources), return empty bytes if absent, and otherwise
   run `git --literal-pathspecs diff --no-textconv <PINNED_PATCH_FLAGS> --find-renames <before> <after> -- [old_path] <path>`.
+
+## Implementation choices
+
+Use catalog `answer` for `session.turn_changes` like `session.turn_patch`. The
+draft calls both one-shot reads. Catalog `read` would enable subscriptions.
+Share the existing prompt's NUL-delimited numstat parser with turn reads.

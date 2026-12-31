@@ -148,7 +148,7 @@ pub struct SessionTurnFile {
 `rust/loopflow/src/lf/commands/read.rs` + `rust/loopflow/src/server/catalog.rs`:
 - New `Read::SessionTurnChanges { session_id, work_id, machine, before_oid, after_oid }`
   (`"session.turn_changes"`, `x-result` `Vec<SessionTurnFile>`,
-  `read("session.turn_changes").runs(OnMachineOrWork)` like `session.turn_diffs`).
+  `answer("session.turn_changes").runs(OnMachineOrWork)` like `session.turn_patch`).
 - `Read::SessionTurnPatch` gains required-nullable
   `#[serde(deserialize_with = "Option::deserialize")] path: Option<String>`.
 - `WorkspaceDiffSnapshot::from_patch_bytes(before, after, path, bytes)` echoes
@@ -179,7 +179,7 @@ Probed output of `git diff --no-textconv <PINNED_PATCH_FLAGS> --numstat -z --fin
   - Add `ServedRead.sessionTurnChanges(session:task:machine:before:after:)` and
     `RegistryQuery.sessionTurnChanges(...) -> [SessionTurnFile]`.
   - Add `path: String?` to `ServedRead.sessionTurnPatch` and
-    `RegistryQuery.sessionTurnPatch(..., path: String? = nil)`.
+    `RegistryQuery.sessionTurnPatch(..., path: String?)`.
   - Remove unused `head:` parameter from `RegistryQuery.workspaceChanges` and
     `RegistryQuery.workspaceDiff` (they encode `head: nil`; `ServedRead` keeps
     `head:` to match the wire enum).
@@ -203,7 +203,8 @@ Probed output of `git diff --no-textconv <PINNED_PATCH_FLAGS> --numstat -z --fin
 ## Boundaries & security
 
 - **Bounds:** Turn retention stays at 64 captures / 14 days (`RETAIN`, `DAYS`).
-  `git_stdout_bytes` caps output at `GIT_OUTPUT_BYTES` (4 MiB), and
+  Inspection found `GIT_OUTPUT_BYTES` applies to capture, while served reads
+  use `observe::git` which buffers Git output before returning it.
   `CheckoutDiff::from_bytes` caps returned patches at `MAX_FILE_BYTES` (1 MB,
   setting `truncated: true`).
 - **Untrusted input (`path`):** compared by string equality against `files()`
@@ -276,21 +277,7 @@ Probed output of `git diff --no-textconv <PINNED_PATCH_FLAGS> --numstat -z --fin
 
 ## Passes
 
-1. **Server reads & removed-checkout proof.** Move `ChangedLines` to
-   `loopflow_model::contract` alongside `SessionTurnFile`. Implement `retained_pair`, `files()` (`--numstat -z` with
-   rename/binary/tab/newline unit tests), `stats()` fold, `turn_changes`, and
-   per-path `turn_patch` (`--literal-pathspecs`). Wire `Read::SessionTurnChanges`,
-   `Read::SessionTurnPatch.path`, `catalog.rs`, and expand `turn_patch_and_fork_survive_removing_the_last_workspace`.
-   Verify: `cargo test -p loopflow-execution --lib git::turn_snapshots::` and
-   `cargo test -p loopflow --test served_reads turn_`.
-2. **Wire pinning & protocol 69.** Bump `REVISION` / `MIN_REVISION` to 69 in
-   `wire.rs` and `ServerProtocol.swift`, update hello/welcome/status/readiness
-   and `session_turn_patch.json`, add `session_turn_changes.json` and
-   `session_turn_changes_answer.json` (a bare array), regenerate
-   `server_schema.json`, add Swift `SessionTurnFile` / hoisted `ChangedLines` and
-   `RegistryQuery` encoders, and update Mobile's `sessionTurnPatch` call site.
-   Verify: `cargo test -p loopflow --lib server::schema::` and Swift
-   `ServerProtocolTests` + `DTOFixtureTests`.
+1–2. **Built in 59ce1d2451.** Session reads, protocol 69, Swift queries and explicit whole-turn calls passed snapshot, removed-checkout, schema and Swift fixture tests. Use `sessionTurnPatch(..., path:)` with an explicit argument and `sessionTurnChanges` in Companion next. Mobile simulator checks remain deferred.
 3. **Desktop wiring & screenshots.** Reshape `ViewAddress.Turn`, add
    `Target.turn`, add `ChangesSource` and
    `ChangesFileRow`, update `WorkSessionDeckView`, `WorkDetailView`,

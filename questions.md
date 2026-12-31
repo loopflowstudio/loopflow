@@ -36,3 +36,8 @@
    to reuse its window, mouse, and layout helpers. The test clicks Attend on the
    sidebar, then checks that an already-open Unattend action cannot write after
    the Machine disconnects. Navigation tests cover the remaining Abandon reasons.
+
+8. Compress keeps the window's triage check with the store's attendance check
+   in `WorkWindow.canChangeAttendance(_:)` for the menu and both bells.
+   Store writes and batch triage retain their own rules. The outliner tests
+   use the shared live fixture so they wait for local Machine identity too.

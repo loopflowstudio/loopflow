@@ -1,0 +1,120 @@
+warning: ignoring `registry.global-min-publish-age` without `-Zmin-publish-age`
+   Compiling loopflow v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/1b240e-unify-desktop-row/rust/loopflow)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `loopflow` (bin "lf") generated 1 warning
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 18.77s
+[0/1] Planning build
+Building for debugging...
+[0/6] Write sources
+[2/6] Write swift-version--58304C5D6DBC2206.txt
+[4/11] Compiling LoopflowMac WorkOutlinerTable.swift
+[5/11] Compiling LoopflowMac WorkActions.swift
+[6/11] Compiling LoopflowMac WorkSidebarView.swift
+[7/12] Compiling LoopflowMac WorkDetailView.swift
+[8/12] Emitting module LoopflowMac
+[9/12] Compiling LoopflowMac WorkPalette.swift
+[9/14] Write Objects.LinkFileList
+[10/14] Linking LoopflowMac
+[11/14] Applying LoopflowMac
+[13/18] Compiling LoopflowTests WorkDesktopNavigationTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/1b240e-unify-desktop-row/swift/LoopflowTests/WorkDesktopNavigationTests.swift:1514:13: warning: call to main actor-isolated parameter 'reply' in a synchronous nonisolated context [#ActorIsolatedCall]
+1511 |         let png = try dropPNG()
+1512 |         let provider = NSItemProvider()
+1513 |         provider.registerDataRepresentation(forTypeIdentifier: UTType.png.identifier, visibility: .all) { reply in
+     |                                                                                                           `- note: calls to parameter 'reply' from outside of its actor context are implicitly asynchronous
+1514 |             reply(png, nil)
+     |             `- warning: call to main actor-isolated parameter 'reply' in a synchronous nonisolated context [#ActorIsolatedCall]
+1515 |             return nil
+1516 |         }
+
+[#ActorIsolatedCall]: <https://docs.swift.org/compiler/documentation/diagnostics/actor-isolated-call>
+[14/18] Compiling LoopflowTests WorkOutlinerRegressionTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/1b240e-unify-desktop-row/swift/LoopflowTests/WorkOutlinerRegressionTests.swift:684:15: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+682 |     private func mountWindow<V: View>(_ view: V, size: CGSize = CGSize(width: 1150, height: 740)) -> (NSWindow, NSView) {
+683 |         _ = NSApplication.shared
+684 |         NSApp.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |               `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+685 |         let host = NSHostingView(rootView: view.transaction { $0.disablesAnimations = true })
+686 |         let window = NSWindow(
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[15/18] Compiling LoopflowTests WorkScopeTests.swift
+[16/18] Emitting module LoopflowTests
+/Users/jack/.lf/workspaces/loopflow-306e2db2/1b240e-unify-desktop-row/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:1725:24: warning: no calls to throwing functions occur within 'try' expression
+1723 |                 return ["bucket_seconds": hours * 3600, "buckets": buckets, "totals": totals(visible.reduce(0, +))]
+1724 |             }
+1725 |             let last = try #require(hourly.lastIndex { $0 > 0 })
+     |                        `- warning: no calls to throwing functions occur within 'try' expression
+1726 |             let series = ["hours_24": scale(24, 1), "days_7": scale(28, 6), "days_30": scale(30, 24)]
+1727 |             return ["repository_id": id, "series": series, "last_activity_at": end - (hourly.count - last) * 3600]
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/1b240e-unify-desktop-row/swift/LoopflowTests/TerminalFeedbackTests.swift:146:13: warning: no calls to throwing functions occur within 'try' expression
+144 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+145 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+146 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+147 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+148 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/1b240e-unify-desktop-row/swift/LoopflowTests/TerminalFeedbackTests.swift:151:13: warning: no calls to throwing functions occur within 'try' expression
+149 |         }
+150 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+151 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+152 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+153 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/1b240e-unify-desktop-row/swift/LoopflowTests/TerminalFeedbackTests.swift:239:13: warning: no calls to throwing functions occur within 'try' expression
+237 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+238 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+239 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+240 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+241 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/1b240e-unify-desktop-row/swift/LoopflowTests/TerminalFeedbackTests.swift:244:13: warning: no calls to throwing functions occur within 'try' expression
+242 |         }
+243 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+244 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+245 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+246 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+[16/18] Write Objects.LinkFileList
+[17/18] Linking LoopflowSwiftPackageTests
+Build complete! (12.97s)
+[0/1] Planning build
+Test Suite 'Selected tests' started at 2026-12-31 13:31:46.644.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-31 13:31:46.644.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-31 13:31:46.644.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-31 13:31:46.645.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite WorkDesktopNavigationTests started.
+◇ Test rowAbandonAsksOnlyAboutTheClickedWorkAndKeepsMarksOnCancel() started.
+✔ Test rowAbandonAsksOnlyAboutTheClickedWorkAndKeepsMarksOnCancel() passed after 0.087 seconds.
+◇ Test abandonNamesTheOfflineOwnerEvenWhenAnotherMachineReportsTheWork() started.
+✔ Test abandonNamesTheOfflineOwnerEvenWhenAnotherMachineReportsTheWork() passed after 0.014 seconds.
+✔ Suite WorkDesktopNavigationTests passed after 0.102 seconds.
+◇ Suite WorkDesktopTests started.
+◇ Test browsingAndChangingAttendanceAreIndependent() started.
+✔ Test browsingAndChangingAttendanceAreIndependent() passed after 4.208 seconds.
+✔ Suite WorkDesktopTests passed after 4.209 seconds.
+◇ Suite WorkOutlinerRegressionTests started.
+◇ Test rowMenusOpenTheClickedPlaceOrRescopeOnlyThisWindow() started.
+✔ Test rowMenusOpenTheClickedPlaceOrRescopeOnlyThisWindow() passed after 0.761 seconds.
+◇ Test sidebarAndTableMenusMatchBeforeAndAfterTheMachineGoesOffline() started.
+✔ Test sidebarAndTableMenusMatchBeforeAndAfterTheMachineGoesOffline() passed after 0.141 seconds.
+◇ Test unboundSessionOpensInANewAllRepositoriesWindow() started.
+✔ Test unboundSessionOpensInANewAllRepositoriesWindow() passed after 0.093 seconds.
+◇ Test outlinerRightClickChangesAttendanceAndClickOpensWithoutRunReads() started.
+✔ Test outlinerRightClickChangesAttendanceAndClickOpensWithoutRunReads() passed after 0.444 seconds.
+◇ Test outlinerHandlesThousandPlusWorksMountScrollFilterClearBroadFilterAndEmptyMatch() started.
+✔ Test outlinerHandlesThousandPlusWorksMountScrollFilterClearBroadFilterAndEmptyMatch() passed after 0.202 seconds.
+✔ Suite WorkOutlinerRegressionTests passed after 1.643 seconds.
+✔ Test run with 8 tests in 3 suites passed after 5.955 seconds.

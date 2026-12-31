@@ -146,15 +146,8 @@ In `LiveWorkTransportTests` against a live local `lf` (`LOOPFLOW_TEST_LF`):
 
 ## Passes
 
-1. **Rust write contract & atomic `seen` check (riskiest first).**
-   - Add `ChildChoice` (`seen: Option<Vec<WorkId>>`), `OpenDescendant::merged()`, and `StoreError::OpenChildren(String)` in `loopflow-storage/src/sqlite/children.rs` and `error.rs`.
-   - Enforce `seen` in both `task_complete` preflight and `complete_task_now`'s `Immediate` write transaction; drop `|| children.is_some()` on the leaf merge-wait branch; emit `conflict { reason: "open_children" }` from one shared helper used by `task_complete` and `task_abandon`.
-   - Update `Write::WorkComplete`, bump `REVISION`/`MIN_REVISION` 66 → 67, add `work_complete_children.json` and `error_open_children.json`, and run `ops::task::` and `sqlite::children::` tests (including unseen direct child under `rehome`, unseen grandchild under `abandon` only, race inside `complete_task_now`, and leaf with choice queuing wait-for-merge).
-2. **Rust read `work.completion` & schema.**
-   - Add `CompletionPreview` and `CompletionParent` to `loopflow-model/src/contract/work.rs`.
-   - Add `work_detail::works_by_ids` and `SqliteStore::completion_preview` (with `rehome_destination_in(..., skipping)`, selected-node pruning, dedup, non-Task skipping, `all_merged` false on empty).
-   - Wire `ops::work::completion_preview`, `Read::WorkCompletion`, `catalog::answer("work.completion")`, `served_reads.rs` exhaustive match, fixtures `work_completion.json` & `work_completion_answer.json`, and regenerate `tests/fixtures/dto/server_schema.json`.
-   - Verify `sqlite::children::`, `server::schema::`, and `served_reads` tests.
+1. **Built in f0789b95ea.** Protocol 67 write, atomic seen check, typed refusal, CLI and leaf behavior. Focused storage, ops and wire tests passed.
+2. **Built in 184b2be472.** Machine read and schema. Four storage tests, 26 schema tests and the isolated served preview → stale refusal → refresh → Move test passed. Shared examples live in `rust/loopflow-execution/tests/fixtures/dto/server/`. Swift still speaks 66. Include `swift/LoopflowMobile/MobileWorkList.swift` and `swift/LoopflowTests/MobileRemoteWorkTests.swift` in the consumer search.
 3. **Swift wire, transports & iOS compilation.**
    - Bump `ServerProtocol.revision`/`minRevision` 66 → 67; add `ServerError.openChildren`, `CompletionPreview`/`CompletionParent` (with strict `contractFields`), `TaskChildChoice`, `ServedRead.workCompletion`, and updated `ServedWrite.workComplete`.
    - Update `WorkTransport` (`completionPreview(_:)`, `completeWork(_:children:) -> (revisions: Revisions?, settledChildren: Bool)`), `LiveWorkTransport`, `WorkFixtureTransport` (with `seen` enforcement + `setMerged` helper), iOS call sites (`WorkListView.swift`, `PendingChangesTests.swift`), and `ServerProtocolTests` round-trips for all new/updated fixtures.

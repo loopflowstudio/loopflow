@@ -504,9 +504,8 @@ struct DTOFixtureTests {
         let address = WorkspaceAddress(workspace: WorkspaceId(rawValue: "ws_00000000000000000000000000000001"),
                                        machine: "home_00000000000000000000000000000001")
         #expect(unbound.address == address)
-        var record = try JSONDecoder().decode(SessionRecord.self, from: loadFixtureData("session.json"))
-        record.workspace = unbound
-        #expect(TaskSession(record).checkout == address)
+        let record = try JSONDecoder().decode(SessionRecord.self, from: loadFixtureData("session.json"))
+        #expect(record.workspace?.address == address)
         workspace["id"] = NSNull()
         #expect(try roundTrip(SessionWorkspace.self, workspace).address == nil)
         try requireKeys(SessionWorkspace.self, in: workspace, ["id", "task_id"])

@@ -286,10 +286,8 @@ private struct ReadySessionView: View {
                 let links = MobileLinks(notices: feed.notices,
                     files: .unavailable("Choose Open Work to view files."), openWork: openWork,
                     leave: { [openURL] in openURL($0) })
-                let placement = MobileWorkRow.Placement(machine: entry.machine, execution: entry.work)
                 SessionChatContainerView(feed: feed, stream: stream, session: nil, machine: nil,
-                                         pullRequest: nil, links: links,
-                                         checkout: placement.turnCheckout(for: session, listed: nil), visible: true)
+                                         pullRequest: nil, links: links, visible: true)
             } else {
                 ProgressView()
             }

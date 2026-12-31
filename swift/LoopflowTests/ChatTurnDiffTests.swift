@@ -54,8 +54,8 @@ struct ChatTurnDiffTests {
         let interval = try turnDiffInterval(at: 10)
         let query = CompanionFixture.query(truncated: truncated)
         let card = ChatTurnDiffCard(interval: interval, model: SessionChatModel(), read: { before, after in
-            try await query.workspaceDiff(.init(workspace: CompanionFixture.workspace, machine: CompanionFixture.machine),
-                                           base: before, head: after)
+            try await query.sessionTurnPatch(session: "chat", task: nil, machine: CompanionFixture.machine,
+                                             before: before, after: after)
         }, fork: nil, canNote: false, willToggleDisclosure: { _ in })
         let (window, host) = CompanionFixture.mount(card)
         defer { window.contentView = nil }

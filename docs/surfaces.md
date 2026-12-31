@@ -433,9 +433,13 @@ workflow alongside it.
   hovered or focused sidebar row. You can also right-click a Work row in the
   sidebar, **All repositories**, or **All Work** and choose **Attend** or
   **Unattend**. The menu affects only that row, even when others are marked.
-  Hover the bell or menu item to see who receives checkpoints. Changing
-  attendance keeps the current Work open. Closing the window leaves
-  attendance unchanged.
+  Hover the bell or menu item to see who receives checkpoints. When a Machine
+  needed to change attendance is offline—the owning or attending Machine, this
+  Mac for unowned Work with no reports, or when only cached reports exist—those
+  controls disable and hovering shows the offline reason instead (for example,
+  `Unattend · Away is offline.`, `Attend · This Mac is offline.`, or
+  `Attend · No live Machine reports this Work.`). Changing attendance keeps the
+  current Work open. Closing the window leaves attendance unchanged.
 
   - **Attending** a Work routes its checkpoints to you on the owning Machine.
     Its primary conversation can answer for unattended Work beneath it.

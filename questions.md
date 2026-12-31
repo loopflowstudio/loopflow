@@ -79,3 +79,4 @@
     no unique checkout gets no disclosure. TaskSession is a local projection,
     so its two tests now construct it directly instead of maintaining a second
     JSON shape.
+14. **Desktop capture (pass 4).** Reused the reconnect transcript and fixture patch on a fully unbound Session page. The two binding cases in WorkCompanionTests cover routing from a Work page and the Session page. Temporarily selected only the affected snapshot scenes for headless verification, then restored both full scene lists before committing.

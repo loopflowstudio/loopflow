@@ -1,0 +1,22 @@
+[0/1] Planning build
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite "Offscreen UI snapshots" started.
+◇ Test captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "work-unbound-turn", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $110658200).Scene.unboundTurn, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "work-unbound-patch", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $110658200).Scene.unboundPatch, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "work-unbound-changes", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $110658200).Scene.unboundChanges, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+✔ Test captureRequestedSnapshots(surface:) with 3 test cases passed after 7.251 seconds.
+✔ Suite "Offscreen UI snapshots" passed after 7.251 seconds.
+✔ Test run with 1 test in 1 suite passed after 7.251 seconds.
+/Users/jack/.lf/workspaces/loopflow-306e2db2/24ab2c-add-workspace-keyed/.lf/scratch/screenshots/desktop-turns/desktop-work-unbound-changes-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/24ab2c-add-workspace-keyed/.lf/scratch/screenshots/desktop-turns/desktop-work-unbound-changes-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/24ab2c-add-workspace-keyed/.lf/scratch/screenshots/desktop-turns/desktop-work-unbound-changes-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/24ab2c-add-workspace-keyed/.lf/scratch/screenshots/desktop-turns/desktop-work-unbound-patch-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/24ab2c-add-workspace-keyed/.lf/scratch/screenshots/desktop-turns/desktop-work-unbound-patch-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/24ab2c-add-workspace-keyed/.lf/scratch/screenshots/desktop-turns/desktop-work-unbound-patch-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/24ab2c-add-workspace-keyed/.lf/scratch/screenshots/desktop-turns/desktop-work-unbound-turn-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/24ab2c-add-workspace-keyed/.lf/scratch/screenshots/desktop-turns/desktop-work-unbound-turn-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/24ab2c-add-workspace-keyed/.lf/scratch/screenshots/desktop-turns/desktop-work-unbound-turn-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/24ab2c-add-workspace-keyed/.lf/scratch/screenshots/desktop-turns/manifest.json

@@ -2800,9 +2800,10 @@ assert paused.returncode == 0, paused.stderr"#,
         paused["control"],
         serde_json::json!({"action": "done", "label": "Done"})
     );
+    assert_eq!(paused["sentence"], "At its end.");
     assert_eq!(
-        paused["sentence"],
-        "At its end. `lf task complete` finishes it."
+        task.status()["actions"]["reason"],
+        "Task is at the end. PR #42 has not merged; merge it or abandon the Task."
     );
     let sqlite = &task.registered.store.sqlite;
     let id = &task.registered.task.id;
@@ -3810,6 +3811,75 @@ fn completion_is_independent_of_graph_position() {
         .run(&["task", "complete", "INF-123", "--summary", "x"])
         .status
         .success());
+}
+
+#[test]
+fn unpublished_pr_record_completes_while_published_and_stacked_block_at_end() {
+    use loopflow_execution::task_graph::CapturedGraph;
+    use loopflow_storage::process::Starter;
+
+    for case in ["empty", "committed", "open", "stacked"] {
+        let task = GraphTask::with_tools(&[("gh", support::OPEN_GITHUB_PRS)]);
+        let sqlite = &task.registered.store.sqlite;
+        let id = &task.registered.task.id;
+        sqlite.insert_task_pr(&task.registered.pr).unwrap();
+        let blocker = match case {
+            "open" => {
+                support::set_fixture_github_origin(&task.repo);
+                task.publish(false);
+                Some("PR #42 has not merged; merge it or abandon the Task")
+            }
+            "stacked" => {
+                let path = task.repo.create_named_worktree("neighbor");
+                let child =
+                    support::register_sibling_task(&task.registered, "INF-124", "neighbor", &path);
+                sqlite
+                    .stack_task_placement(&child, &task.registered.pr.id, &task.repo.head_sha())
+                    .unwrap();
+                Some("INF-124 is stacked on this Task; run `lf sync main` in its Workspace or publish and merge this Task's PR")
+            }
+            "committed" => {
+                task.repo.create_file("local.txt", "keep this");
+                task.repo.stage_all();
+                task.repo.commit("Local work");
+                None
+            }
+            _ => None,
+        };
+        let graph = CapturedGraph::load("proof", task.repo.path())
+            .unwrap()
+            .unwrap();
+        loopflow_execution::store::task_work::take_up_task_graph(sqlite, id, &graph).unwrap();
+        assert!(sqlite.set_task_graph_step(id, "end").unwrap());
+        sqlite
+            .begin_task_pause(id, &Starter::Person { name: None }, Vec::new())
+            .unwrap();
+        sqlite.settle_task_pause(id, false).unwrap();
+        let hint = blocker.unwrap_or("`lf work complete INF-123` finishes it");
+        assert_eq!(
+            task.status()["actions"]["reason"],
+            format!("Task is at the end. {hint}."),
+            "{case}"
+        );
+        let complete = &["work", "complete", "INF-123"];
+        if let Some(reason) = blocker {
+            assert_eq!(
+                refusal(task.run(complete)).trim(),
+                format!("Error: {reason}")
+            );
+            assert_eq!(task.state(), "idle");
+        } else {
+            task.ok(complete);
+            assert_eq!(task.state(), "done");
+            assert!(task.repo.path().is_dir());
+            if case == "committed" {
+                assert_eq!(
+                    fs::read_to_string(task.repo.path().join("local.txt")).unwrap(),
+                    "keep this"
+                );
+            }
+        }
+    }
 }
 
 #[test]

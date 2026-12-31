@@ -2897,11 +2897,18 @@ pub(crate) async fn task_completion_refusal(
     task: &Task,
 ) -> OpsResult<Option<String>> {
     let pr = store.active_task_pr(&task.id).await.map_err(task_error)?;
+    recorded_completion_refusal(store, pr.as_ref())
+}
+
+pub fn recorded_completion_refusal(
+    store: &SharedStore,
+    pr: Option<&TaskPr>,
+) -> OpsResult<Option<String>> {
     Ok(store
         .sqlite
-        .stacked_completion_refusal(pr.as_ref())
+        .stacked_completion_refusal(pr)
         .map_err(task_error)?
-        .or_else(|| completion_refusal(pr.as_ref())))
+        .or_else(|| completion_refusal(pr)))
 }
 
 pub(crate) async fn reconcile_task_completion(

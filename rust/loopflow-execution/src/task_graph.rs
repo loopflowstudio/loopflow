@@ -814,9 +814,7 @@ impl TaskGraph {
                 };
                 let sentence = match pause {
                     Some(PauseStage::Stopping) => format!("Pausing at {step}."),
-                    Some(PauseStage::Held) if step == END => {
-                        "At its end. `lf task complete` finishes it.".into()
-                    }
+                    Some(PauseStage::Held) if step == END => sentence,
                     Some(PauseStage::Held) if step != START && auto == Some(AutoState::Off) => {
                         format!("Paused at {step}. Auto is off.")
                     }

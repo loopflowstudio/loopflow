@@ -1230,9 +1230,9 @@ pub enum PageCommand {
         #[arg(long, value_name = "REV")]
         base: Option<String>,
     },
-    /// Show a compiled review page in the browser, or print its loopback URL
+    /// Show a review page in the browser, or print its loopback URL
     Show {
-        /// Path to the compiled HTML page
+        /// Path to the HTML page
         page: PathBuf,
         /// Where to open the page (default: automatic based on caller host)
         #[arg(long, value_enum, default_value_t = PageHost::Auto)]
@@ -2180,11 +2180,11 @@ pub enum TaskCommand {
     /// List open Work in this repository or the saved My Work tree
     #[command(name = "ls", alias = "list")]
     List(TaskListArgs),
-    /// List compiled pages and merged PRs under this Work on the answering Machine
+    /// List review pages and merged PRs under this Work on the answering Machine
     Review {
         #[arg(value_name = "WORK")]
         issue: String,
-        /// Read one retained compiled page
+        /// Read one retained review page
         #[arg(long, value_name = "PATH", conflicts_with_all = ["pr","after","limit"])]
         page: Option<String>,
         /// Read the landed PR summary, consulting GitHub for a missing body

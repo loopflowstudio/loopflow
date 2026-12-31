@@ -10,16 +10,15 @@ struct ChatTurnDiffCard: View {
     typealias Fork = SessionChatActions.ForkTurn
 
     let interval: SessionTurnDiff
+    let model: SessionChatModel
     var openChanges: ((String, String) -> Void)? = nil
     let read: ReadPatch?
     let fork: Fork?
-    let comments: ReviewComments?
     let canNote: Bool
     let willToggleDisclosure: (Bool) -> Void
 
     @Environment(\.palette) private var palette
     @Environment(\.interfaceDensity) private var density
-    @State private var expanded = false
     @State private var patch = Reading<(snapshot: TaskDiffSnapshot, diff: ReviewDiff)>.loading
     @State private var fileLimit = 12
     @State private var forking = false
@@ -33,11 +32,12 @@ struct ChatTurnDiffCard: View {
     }
 
     var body: some View {
+        let expanded = model.isExpanded(interval.id)
         VStack(alignment: .leading, spacing: Spacing.sm) {
             if interval.missedReason == nil, read != nil, interval.beforeOID != nil, interval.afterOID != nil {
                 Button {
                     willToggleDisclosure(expanded)
-                    expanded.toggle()
+                    model.toggleExpanded(interval.id)
                 } label: {
                     HStack(alignment: .firstTextBaseline, spacing: 0) {
                         Image(systemName: expanded ? "chevron.down" : "chevron.right")
@@ -87,7 +87,7 @@ struct ChatTurnDiffCard: View {
             }
             ForEach(patch.diff.files.prefix(fileLimit), id: \.path) { file in
                 ChatTurnDiffFile(file: file, before: patch.snapshot.baseCommit, after: patch.snapshot.headCommit,
-                                 comments: comments, canNote: canNote)
+                                 comments: model.review, canNote: canNote)
             }
             if patch.diff.files.count > fileLimit {
                 Button("Show more files") { fileLimit += 12 }.buttonStyle(LoopflowButtonStyle())

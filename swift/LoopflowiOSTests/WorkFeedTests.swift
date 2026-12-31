@@ -64,6 +64,7 @@ actor HeldServer: ServerCarrier {
     private(set) var fileReads: [(path: String, maxBytes: Int?)] = []
 
     private(set) var turnDiffReads: [JSONValue] = []
+    private(set) var patchReads: [(base: String, head: String)] = []
     private let terminalTicket: Bool
     private var transcriptReaders: [String: String] = [:]
     private var deliveryReaders: [String: String] = [:]
@@ -338,13 +339,49 @@ actor HeldServer: ServerCarrier {
     func showWorkLink(_ link: JSONValue, url: String) { workLinks[url] = link }
     func enableContinuity() { supportsContinuity = true }
 
-    func showTurnDiffs(joining turn: TranscriptItemKey? = nil) throws {
+    func showTurnDiffs(joining turn: TranscriptItemKey? = nil) throws -> [SessionTurnDiff] {
         turnDiffs = try XCTUnwrap(fixtureResult("session_turn_diffs_answer") as? [[String: Any]])
         if let turn {
             let index = try XCTUnwrap(turnDiffs.firstIndex { $0["turn"] is [String: Any] })
             turnDiffs[index]["turn"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(turn))
         }
+        return try JSONDecoder().decode([SessionTurnDiff].self, from: JSONSerialization.data(withJSONObject: turnDiffs))
     }
+
+    private static let checkoutPatch = """
+        diff --git a/Route.swift b/Route.swift
+        --- a/Route.swift
+        +++ b/Route.swift
+        @@ -0,0 +1,6 @@
+        +enum Route {
+        +    case home
+        +    case chat
+        +    case files
+        +    case changes
+        +}
+        diff --git a/History.swift b/History.swift
+        --- a/History.swift
+        +++ b/History.swift
+        @@ -0,0 +1,6 @@
+        +struct History {
+        +    var stack: [Route] = []
+        +    var current: Route {
+        +        stack.last ?? .home
+        +    }
+        +}
+        diff --git a/Navigation.swift b/Navigation.swift
+        --- a/Navigation.swift
+        +++ b/Navigation.swift
+        @@ -4,2 +4,6 @@
+        -var route = Route.home
+        -var title = "Home"
+        +var history = History()
+        +var route: Route {
+        +    history.current
+        +}
+        +var title = "Workspace"
+        +var showSidebar = false
+        """
 
     func updateTranscript(_ page: SessionTranscriptPage) throws {
         showTranscript(page)
@@ -654,6 +691,15 @@ actor HeldServer: ServerCarrier {
         case "request" where kind == "session.turn_diffs":
             turnDiffReads.append(try JSONDecoder().decode(JSONValue.self, from: message)["operation"])
             answer(id, result: turnDiffs)
+        case "request" where kind == "work.diff" && operation?["path"] is NSNull:
+            let base = try XCTUnwrap(operation?["base"] as? String)
+            let head = try XCTUnwrap(operation?["head"] as? String)
+            patchReads.append((base, head))
+            answer(id, result: [
+                "identifier": "LOO-1", "work_id": "task_fixture_1", "path": NSNull(),
+                "base_commit": base, "head_commit": head,
+                "patch": Self.checkoutPatch, "binary": false, "truncated": false,
+            ])
         case "request" where kind == "work.diff" && operation?["path"] as? String == Self.changedPath:
             let path = Self.changedPath
             let hunk = truncatedHunk ?? "@@ -3,0 +4,97 @@\n+" + Self.changedLines.joined(separator: "\n+")

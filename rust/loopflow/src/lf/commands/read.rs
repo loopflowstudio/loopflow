@@ -193,10 +193,13 @@ pub enum Read {
         #[serde(deserialize_with = "Option::deserialize")]
         machine: Option<MachineId>,
     },
-    /// Open descendants and destinations for one completion selection.
+    /// Open descendants and destinations before completing or abandoning Work.
     #[serde(rename = "work.completion")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::CompletionPreview>()))]
-    WorkCompletion { work_ids: Vec<WorkId> },
+    WorkCompletion {
+        work_ids: Vec<WorkId>,
+        ending: loopflow_model::contract::WorkEnding,
+    },
     /// Recent verification receipts recorded on the Work's Machine.
     #[serde(rename = "work.proof")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::WorkProof>()))]
@@ -1084,12 +1087,9 @@ impl Read {
             Self::WorkReviewPr { work_id, .. } => {
                 value(&super::work::review_pr(None, work_id.as_str())?)
             }
-            Self::WorkCompletion { work_ids } => {
-                value(&loopflow_execution::ops::work::completion_preview(
-                    work_ids,
-                    loopflow_model::contract::WorkEnding::Complete,
-                )?)
-            }
+            Self::WorkCompletion { work_ids, ending } => value(
+                &loopflow_execution::ops::work::completion_preview(work_ids, *ending)?,
+            ),
             Self::WorkProof { work_id: work, .. } => {
                 use loopflow_execution::{store, transcript::proof};
                 let missing = || {

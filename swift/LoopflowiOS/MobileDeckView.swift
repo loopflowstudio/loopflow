@@ -114,7 +114,7 @@ struct MobileDeckView: View {
             if let connectionLine { connectionStatus(connectionLine) }
         }
         .confirmationDialog(
-            feed.completing.map { TaskChildPolicy.question(issue: $0.noticeName, openChildren: $0.openChildren) }
+            feed.completing.map { WorkEnding.complete.question(issue: $0.noticeName, openChildren: $0.openChildren) }
                 ?? "Complete Work?",
             isPresented: Binding(get: { feed.completing != nil }, set: { if !$0 { feed.completing = nil } }),
             titleVisibility: .visible,

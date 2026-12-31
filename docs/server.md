@@ -678,7 +678,7 @@ An absent registry gives the same empty lists and false flags as a selection
 without open children.
 
 Send one [`work.complete`](../rust/loopflow-execution/tests/fixtures/dto/server/work_complete_children.json)
-or [`work.abandon`](../rust/loopflow-execution/tests/fixtures/dto/server/work_abandon.json)
+or [`work.abandon`](../rust/loopflow-execution/tests/fixtures/dto/server/work_abandon_children.json)
 per Work (children first when completing a batch). Send `children: null` for
 no choice. Otherwise send `{ policy, seen }` with the same `descendants` array
 as `seen` on every write. The `rehome` policy moves direct children with their

@@ -9,6 +9,28 @@ public extension Work {
     }
 }
 
+public extension WorkEnding {
+    func question(issue: String, openChildren: Int) -> String {
+        let verb = self == .complete ? "Complete" : "Abandon"
+        let question = "\(verb) \(issue)?"
+        switch openChildren {
+        case 0: return question
+        case 1: return "\(question) 1 child is open"
+        default: return "\(question) \(openChildren) children are open"
+        }
+    }
+}
+
+public extension CompletionPreview {
+    var moveTitle: String {
+        let destination = parents.first?.destination
+        guard parents.allSatisfy({ $0.destination?.id == destination?.id }) else {
+            return "Move Children Up"
+        }
+        return "Move Children to \(destination?.displayName ?? "Top Level")"
+    }
+}
+
 public extension WorkExecutionStatus {
     var isAgent: Bool { self != .idle }
 }

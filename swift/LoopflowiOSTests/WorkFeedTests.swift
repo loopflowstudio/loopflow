@@ -1424,7 +1424,7 @@ final class WorkFeedTests: XCTestCase {
         let parent = feed.shown(in: WorkId(HeldServer.repository)).rows[1]
         feed.complete(parent)
         XCTAssertEqual(feed.completing?.identifier, "LOO-2")
-        XCTAssertEqual(TaskChildPolicy.question(issue: "LOO-2", openChildren: parent.openChildren),
+        XCTAssertEqual(WorkEnding.complete.question(issue: "LOO-2", openChildren: parent.openChildren),
                        "Complete LOO-2? 3 children are open")
         XCTAssertEqual(identifiers(feed), ["LOO-1", "LOO-2", "LOO-3"], "the row stays while the dialog asks")
         let unasked = await server.writes

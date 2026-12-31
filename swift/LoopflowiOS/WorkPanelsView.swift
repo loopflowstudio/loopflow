@@ -160,7 +160,7 @@ struct WorkPanelsView: View {
         .confirmationDialog("Abandon \(current?.noticeName ?? work.title)?", isPresented: $confirmingAbandon,
                             presenting: current) { row in
             Button("Abandon Work", role: .destructive) {
-                feed.change(.workAbandon(work: row.id), for: row, verb: "abandoned")
+                feed.change(.workAbandon(work: row.id, children: nil), for: row, verb: "abandoned")
             }
         } message: { _ in
             Text("Cancels the Work, closes its PRs and deletes its branches.")

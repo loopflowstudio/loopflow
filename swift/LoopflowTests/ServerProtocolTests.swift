@@ -239,7 +239,7 @@ struct ServerProtocolTests {
 
     @Test func completionEchoesThePreviewedDescendantsAndRecognizesOnlyTypedRefusals() throws {
         let parent = WorkId("task_00000000000040008000000000000012")
-        let read = ServedRead.workCompletion(works: [parent])
+        let read = ServedRead.workCompletion(works: [parent], ending: .complete)
         #expect(try encoded(.request(id: "wc-1", operation: .read(read), idempotencyKey: nil))
                 == value("work_completion"))
         guard case .response("wc-1", _, let body, _) = try message("work_completion_answer"),
@@ -257,9 +257,10 @@ struct ServerProtocolTests {
         #expect(try encoded(.request(id: "wcmp-1", operation: .command(write),
                                      idempotencyKey: "019a0000-0000-7000-8000-000000000003"))
                 == value("work_complete_children"))
-        let mobile = ServedWrite.workComplete(work: parent, children: .init(policy: .rehome, seen: nil))
-        let frame = try encoded(.request(id: "mobile", operation: .command(mobile), idempotencyKey: "mobile"))
-        #expect(frame["operation"]["children"] == .object(["policy": .string("rehome"), "seen": .null]))
+        let abandon = ServedWrite.workAbandon(work: parent, children: .init(policy: .rehome, seen: preview.descendants))
+        #expect(try encoded(.request(id: "wa-1", operation: .command(abandon),
+                                     idempotencyKey: "019a0000-0000-7000-8000-000000000004"))
+                == value("work_abandon_children"))
         #expect(refusal.openChildren)
         #expect(!ServerError(code: "invalid", failure: refusal.failure, data: refusal.data).openChildren)
         #expect(!ServerError(code: "conflict", failure: refusal.failure, data: .null).openChildren)
@@ -837,7 +838,7 @@ struct ServerProtocolTests {
             ("work_complete", .workComplete(work: work, children: nil)),
             ("work_reopen", .workReopen(work: work)),
             ("work_move", .workMove(work: work, machine: "home_00000000000000000000000000000002")),
-            ("work_abandon", .workAbandon(work: work)),
+            ("work_abandon", .workAbandon(work: work, children: nil)),
             ("work_claim", .workClaim(work: work)),
             ("work_unassign", .workUnassign(work: work)),
         ]

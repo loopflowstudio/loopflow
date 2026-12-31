@@ -729,7 +729,7 @@
       "type": "object"
     },
     "ChildOutcome": {
-      "description": "What completing a parent did with one child, in the order they are reported.",
+      "description": "What ending a parent did with one child, in the order they are reported.",
       "oneOf": [
         {
           "const": "done",
@@ -749,7 +749,7 @@
       ]
     },
     "ChildPolicy": {
-      "description": "What completing a parent does with its open children. A parent with open\nchildren completes only once someone picks one.",
+      "description": "What happens to open children when their parent ends.",
       "oneOf": [
         {
           "const": "rehome",
@@ -1678,7 +1678,7 @@
           "type": "boolean"
         },
         "parents": {
-          "description": "Selected parents whose children need a choice, in request order. Omits parents with a recorded unmerged PR.",
+          "description": "Selected parents whose children need a choice, in request order. Only completion skips parents with a recorded unmerged PR.",
           "items": {
             "$ref": "#/$defs/CompletionParent"
           },
@@ -6974,9 +6974,10 @@
         },
         {
           "additionalProperties": false,
-          "description": "Open descendants and destinations for one completion selection.",
+          "description": "Open descendants and destinations before completing or abandoning Work.",
           "examples": [
             {
+              "ending": "complete",
               "kind": "work.completion",
               "work_ids": [
                 "task_00000000000040008000000000000012"
@@ -6984,6 +6985,9 @@
             }
           ],
           "properties": {
+            "ending": {
+              "$ref": "#/$defs/WorkEnding"
+            },
             "kind": {
               "const": "work.completion",
               "type": "string"
@@ -6997,7 +7001,8 @@
           },
           "required": [
             "kind",
-            "work_ids"
+            "work_ids",
+            "ending"
           ],
           "type": "object",
           "x-audience": "public",
@@ -18973,6 +18978,13 @@
       ],
       "type": "string"
     },
+    "WorkEnding": {
+      "enum": [
+        "complete",
+        "abandon"
+      ],
+      "type": "string"
+    },
     "WorkExecution": {
       "additionalProperties": false,
       "properties": {
@@ -20835,11 +20847,33 @@
           "description": "`lf work abandon`: cancels the Work and attempts checkout and PR cleanup.",
           "examples": [
             {
+              "children": null,
               "kind": "work.abandon",
               "work_id": "task_00000000000040008000000000000001"
+            },
+            {
+              "children": {
+                "policy": "rehome",
+                "seen": [
+                  "task_00000000000040008000000000000014",
+                  "task_00000000000040008000000000000017"
+                ]
+              },
+              "kind": "work.abandon",
+              "work_id": "task_00000000000040008000000000000012"
             }
           ],
           "properties": {
+            "children": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ChildChoice"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
             "kind": {
               "const": "work.abandon",
               "type": "string"
@@ -20850,7 +20884,8 @@
           },
           "required": [
             "kind",
-            "work_id"
+            "work_id",
+            "children"
           ],
           "type": "object",
           "x-audience": "public",
@@ -22704,8 +22739,8 @@
     }
   ],
   "title": "Loopflow server protocol",
-  "x-min-revision": 69,
-  "x-revision": 69,
+  "x-min-revision": 70,
+  "x-revision": 70,
   "x-terminal-close": {
     "payload": {
       "$ref": "#/$defs/Close"

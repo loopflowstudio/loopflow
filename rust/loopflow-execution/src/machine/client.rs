@@ -1522,7 +1522,12 @@ mod tests {
         assert_eq!(missing.code, Unavailable);
         assert_eq!(missing.data.unwrap()["reason"], "server_not_running");
         for (state, revision, code, reason) in [
-            ("ready", MIN_REVISION - 1, Incompatible, "server_incompatible"),
+            (
+                "ready",
+                MIN_REVISION - 1,
+                Incompatible,
+                "server_incompatible",
+            ),
             ("ready", REVISION, Busy, "server_busy"),
             ("stalled", REVISION, Unavailable, "work_stalled"),
             ("unavailable", REVISION, Unavailable, "work_unavailable"),

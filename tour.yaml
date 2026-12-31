@@ -1,9 +1,41 @@
-at: 9b59fa2f6d994c7365c6c00441ddbbfce9d6b7ea
+at: db4ef6617735403357f44ff4fc699c8e643df740
 first:
   - path: release/unreleased/protocol-66-workspace-diffs.md
-    why: the wire change in words
-  - path: tests/fixtures/dto/server_schema.json
-    why: pinned protocol 66 surface
+    why: protocol 66 wire change and upgrade rule
+  - path: docs/server.md
+    why: workspace.changes and workspace.diff contracts
+  - path: docs/surfaces.md
+  - path: rust/loopflow/src/server/catalog.rs
+    why: OnMachine routing for workspace.changes and workspace.diff
+  - path: rust/loopflow/src/lf/commands/read.rs
+    why: Read::WorkspaceChanges and Read::WorkspaceDiff dispatch
+  - path: rust/loopflow-execution/src/ops/workspace/files/diff.rs
+    why: Work-free CheckoutComparison snapshots and draft diffs
+  - path: rust/loopflow-execution/src/ops/task.rs
+    why: deleted TaskComparison, task_diff, and task_changes
+  - path: rust/loopflow-execution/src/ops/task/snapshot.rs
+  - path: rust/loopflow/src/lf/commands/task_diff.rs
+    why: one CLI path via workspace.ls into workspace.diff
+  - path: swift/Loopflow/Models/WorkspaceChanges.swift
+    why: protocol 66 Swift DTOs replacing TaskChanges
+  - path: swift/Loopflow/Models/ViewAddress.swift
+    why: Target.changes carries WorkspaceAddress directly
+  - path: swift/LoopflowMac/Work/WorkCompanionStore.swift
+    why: ChangesScope deleted; shared checkout picker resolution
+  - path: swift/LoopflowMac/Work/WorkDetailView.swift
+    why: unbound Changes mode and shared checkoutMode picker
+  - path: swift/LoopflowMac/Work/WorkSessionDeckView.swift
+    why: turn readPatch and openChanges reuse files address
+  - path: swift/LoopflowMobile/MobileWorkList.swift
+    why: Mobile turnCheckout resolution across placements
+  - path: swift/LoopflowiOS/WorkPanelsView.swift
+    why: iOS turn cards and file diffs on WorkspaceAddress
+  - path: rust/loopflow/tests/served_reads.rs
+    why: unbound checkout turn diff regression test
+  - path: swift/LoopflowTests/WorkCompanionTests.swift
+    why: Desktop unbound turn and shared picker tests
 hide:
   - path: tests/fixtures/dto/
-    why: regenerated wire fixtures
+    why: regenerated protocol 66 wire and schema fixtures
+  - path: rust/loopflow-execution/tests/fixtures/dto/server/
+    why: regenerated server envelope fixtures

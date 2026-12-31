@@ -231,15 +231,6 @@ For `ship-review`; none blocks the outcome.
   keeps them in step through the dropdown; whether `.files` should carry its
   checkout on the target too (and `companion.checkout` disappear) is a
   separate, Desktop-only outcome.
-
-- **Saved Changes visits decode a shape only this branch wrote.** (Built
-  concept review.) `ViewAddress.Target.changes` still decodes the flat
-  `machineId` + `workspace` pair from pass 2, which never reached `main`.
-  Deleting that branch in `swift/Loopflow/Models/ViewAddress.swift` (lines
-  106-113) costs four lines; affected visits reopen as a fresh Changes visit.
-- **Stale operation name in the iPhone QA guide.** `.lf/qa/iphone-simulator.md`
-  line 44 says to wait for `work.diff` revisions in `patchReads`; it is
-  `workspace.diff` now. One word.
 - **Mobile turn checkout reads as three resolvers.** `WorkPanelsView.turnCheckout`
   → `MobileWorkRow.turnCheckout` → `Placement.turnCheckout` together are the
   Desktop `files` rule. Each owns data the others cannot see and

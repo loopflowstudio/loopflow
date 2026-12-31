@@ -1,8 +1,8 @@
-# Update clients and servers together for protocol 71
+# Update clients and servers together for protocol 72
 
 Update Loopflow Desktop, Loopflow Mobile, the CLI, and all connected Machine
-servers together. Protocol revision 71 requires an exact match
-(`x-revision: 71`, `x-min-revision: 71`). Older clients receive `incompatible`
+servers together. Protocol revision 72 requires an exact match
+(`x-revision: 72`, `x-min-revision: 72`). Older clients receive `incompatible`
 at handshake. No SQLite migration or manual cleanup is required.
 
 - `lf work complete` now exits 0 when it queues a leaf with an open or

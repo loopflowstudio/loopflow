@@ -2,9 +2,11 @@ use super::{
     resolve_file_base, validate_workspace_relative_path, MAX_BINARY_DATA_BYTES, MAX_FILE_BYTES,
 };
 use crate::engine::{Error, ErrorCode};
+use crate::git::turn_snapshots::RetainedPair;
 use crate::ops::util::git_output_bytes;
 use crate::ops::{OpsError, OpsResult};
 use base64::Engine as _;
+use loopflow_model::contract::TurnSide;
 use sha2::{Digest, Sha256};
 use std::path::Path;
 use std::process::Command;
@@ -159,6 +161,16 @@ pub(super) fn file_snapshot(
     Ok(snapshot)
 }
 
+pub fn read_turn(
+    pair: &RetainedPair<'_>,
+    side: TurnSide,
+    path: &str,
+    max_bytes: Option<usize>,
+) -> OpsResult<WorkspaceFileSnapshot> {
+    let (repo, commit) = pair.side(side);
+    committed_file_snapshot(repo, commit, path, max_bytes)
+}
+
 fn committed_file_snapshot(
     worktree: &Path,
     commit: &str,
@@ -169,16 +181,22 @@ fn committed_file_snapshot(
     let mut snapshot = missing_snapshot(relative.clone());
     snapshot.read_only_reason = Some("A committed version is read-only.".into());
     // `<mode> <type> <object> <size>\t<path>`; nothing when the commit has no such path.
-    let listing = git_output_bytes(worktree, &["ls-tree", "-l", "-z", commit, "--", &relative])?;
-    let Some(entry) = listing
-        .split(|byte| *byte == 0)
-        .find(|entry| !entry.is_empty())
-    else {
+    let listing = git_output_bytes(
+        worktree,
+        &[
+            "--literal-pathspecs",
+            "ls-tree",
+            "-lz",
+            commit,
+            "--",
+            &relative,
+        ],
+    )?;
+    if listing.is_empty() {
         return Ok(snapshot);
-    };
-    let header =
-        String::from_utf8_lossy(entry.split(|byte| *byte == b'\t').next().unwrap_or(entry))
-            .into_owned();
+    }
+    let header = String::from_utf8_lossy(&listing);
+    let header = header.split_once('\t').map_or("", |(header, _)| header);
     let fields = header.split_whitespace().collect::<Vec<_>>();
     let [_, "blob", object, size] = fields[..] else {
         return Err(OpsError::Message(format!(

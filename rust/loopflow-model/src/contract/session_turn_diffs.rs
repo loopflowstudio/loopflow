@@ -39,3 +39,10 @@ pub struct SessionTurnFile {
     #[serde(deserialize_with = "Option::deserialize")]
     pub lines: Option<ChangedLines>,
 }
+
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum TurnSide {
+    Before,
+    After,
+}

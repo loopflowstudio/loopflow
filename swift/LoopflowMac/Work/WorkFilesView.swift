@@ -124,9 +124,10 @@ struct WorkFilesView: View {
                     }
                     Text(verbatim: path).lineLimit(1).truncationMode(.middle).font(Typography.meta)
                 }
-                WorkSourceView(files: files, query: query, path: path, line: line, revision: revision,
-                               generation: revision == nil ? tree.generation : 0)
-                    .id(path).id(revision)
+                WorkSourceView(line: line, generation: revision == nil ? tree.generation : 0) { maxBytes in
+                    try await query.workspaceFile(files, path: path, at: revision, maxBytes: maxBytes)
+                }
+                .id(path).id(revision)
             } else {
                 InputField.search("Find a file", text: $term, focus: $searching) {
                     if let path = results.current?.paths.first, !term.isEmpty { open(path) }
@@ -221,12 +222,9 @@ struct WorkFilesView: View {
 }
 
 struct WorkSourceView: View {
-    let files: WorkspaceAddress
-    let query: RegistryQuery
-    let path: String
     let line: Int?
-    let revision: String?
     var generation = 0
+    let read: @MainActor (_ maxBytes: UInt64) async throws -> WorkspaceFileSnapshot
     @State private var reading: Reading<WorkspaceFileSnapshot> = .loading
     @State private var attempt = 0
 
@@ -236,14 +234,13 @@ struct WorkSourceView: View {
                         retry: { attempt += 1 }) { snapshot in
                 if snapshot.state != .text { StateView(snapshot.state.title) }
                 else if let source = snapshot.content, !source.isEmpty {
-                    CodeSurface(source: source, path: path, line: line)
+                    CodeSurface(source: source, path: snapshot.path, line: line)
                 } else { StateView(snapshot.content == nil ? "No readable text" : "This file is empty") }
             }
         }
         .task(id: [attempt, generation]) {
             do {
-                let value = try await query.workspaceFile(files, path: path,
-                                                          at: revision, maxBytes: 1_048_576)
+                let value = try await read(1_048_576)
                 if !Task.isCancelled { reading = .available(value) }
             } catch {
                 if !Task.isCancelled { reading = reading.failed(FailureText(error)) }

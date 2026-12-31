@@ -532,6 +532,46 @@ struct WorkReviewTests {
         }
     }
 
+    @Test func reviewPageReportsMissingSiblingFilesAndClearsOnEmbed() async throws {
+        func page(_ html: String) -> TaskHTMLView {
+            TaskHTMLView(path: ".lf/scratch/preview.html", html: html) { _ in }
+        }
+        let (window, host) = CompanionFixture.mount(page(#"<title>Preview</title><img src="shot.png">"#))
+        defer { window.contentView = nil }
+        let web = try await host.waitForReviewPage(title: "Preview")
+        try await host.waitForAX(ReviewPageMissedFiles.sentence)
+        #expect(try await web.evaluateJavaScript("document.images[0].naturalWidth") as? Int == 0)
+
+        host.rootView = page("""
+            <img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==">
+            <img src="https://example.org/remote.png"><img src="//example.org/other.png">
+            <img src="#anchor"><img src=" "><img src="capture.png" data-lf-src="capture.png">
+            <iframe src="unused.html" srcdoc="Inline"></iframe>
+            <script>addEventListener("load", () => document.title = "Embedded")</script>
+            """)
+        let embedded = try await host.waitForReviewPage(title: "Embedded")
+        #expect(try await embedded.evaluateJavaScript("document.images[0].naturalWidth") as? Int == 1)
+        #expect(host.axElement(ReviewPageMissedFiles.sentence) == nil)
+
+        _ = try await embedded.evaluateJavaScript("document.body.appendChild(new Image()).src = 'late.png'")
+        try await host.waitForAX(ReviewPageMissedFiles.sentence)
+        #expect(try await host.waitForReviewPage() === embedded)
+    }
+
+    @Test(arguments: [
+        #"<link rel="stylesheet" href="style.css">"#,
+        #"<iframe src="frame.html"></iframe>"#,
+        #"<video src="demo.mp4"></video>"#,
+        #"<audio><source src="clip.mp3"></audio>"#,
+        #"<object data="diagram.svg"></object>"#,
+        #"<script src="./page.js"></script>"#,
+    ])
+    func reviewPageReportsSiblingFilesWithoutImages(_ html: String) async throws {
+        let (window, host) = CompanionFixture.mount(TaskHTMLView(path: "preview.html", html: html) { _ in })
+        defer { window.contentView = nil }
+        try await host.waitForAX(ReviewPageMissedFiles.sentence)
+    }
+
     @Test func reviewPageNavigatesToAnchorsAndHandsOffWebLinks() async throws {
         let html = """
             <title>Link test</title>

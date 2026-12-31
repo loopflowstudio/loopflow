@@ -180,16 +180,15 @@ can also display PNG and JPEG captures under `.lf/scratch/` stamped by
 
 If a hand-written page such as `.lf/scratch/preview.html` references a sibling
 file like `<img src="shot.png">` or `<link rel="stylesheet" href="page.css">`,
-Desktop and Mobile show a notice above the page (in **Companion → Review**,
-retained landed-Work pages, and Mobile Chat/Files sheets): **Files beside this
-page did not load** (`Review shows only what a page embeds: use data: URIs, or
-lf page build for PNG and JPEG under .lf/scratch/.`). A page whose assets all
-load shows nothing, and rewriting a live page to embed its files clears the
-notice on reload.
+Desktop and Mobile show **Files beside this page did not load** above the page
+in **Companion → Review**, retained landed-Work pages, and Mobile Chat/Files
+sheets. The notice suggests embedding files directly, using `data:` URIs, or
+running `lf page build` for PNG and JPEG captures. Rewriting a live page to
+embed its files clears the notice on reload.
 
 Detection covers relative `<img>`, `<script src>`, `<link rel="stylesheet">`,
-`<iframe>`, `<object>`, `<video>`, `<audio>`, and `<source>` references
-(including `<img>` and `<script>` added after load), with these limits:
+`<iframe>`, `<object>`, `<video>`, `<audio>`, and media `<source>` references.
+Review also detects failed `<img>` and `<script>` loads after the page opens.
 
 - CSS `url(...)` fonts or backgrounds, and `<link>`, `<video>`, `<audio>`,
   `<iframe>`, or `<object>` elements inserted after `DOMContentLoaded`, show no

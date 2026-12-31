@@ -766,6 +766,7 @@ struct WorkFileView: View {
                                          interaction: (review.comments, {
                             try await client.file(work: work.id, path: $0)
                         }), openLink: review.openLink, fragmentChanged: review.fragmentChanged)
+                        .padding(Spacing.sm)
                     } else {
                         CodeSurface(source: content, path: path, line: line, inset: Spacing.md)
                     }

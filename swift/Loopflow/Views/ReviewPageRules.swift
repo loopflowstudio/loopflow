@@ -1,3 +1,4 @@
+import Observation
 import WebKit
 
 /// One compiled rule list blocks every network scheme for rendered pages.
@@ -19,6 +20,53 @@ public enum ReviewPageRules {
         let result = await compiled.value
         if result == nil, Self.compiled == compiled { Self.compiled = nil }
         return result
+    }
+}
+
+/// Each loaded document owns its own result, including during a live rewrite.
+@MainActor @Observable
+public final class ReviewPageMissedFiles: NSObject, WKScriptMessageHandler {
+    public static let sentence = "Files beside this page did not load"
+    public static let detail = "Embed files directly or use data: URIs. For PNG and JPEG files under .lf/scratch/, use lf page build."
+
+    public private(set) var found = false
+
+    public func install(in controller: WKUserContentController) {
+        controller.add(self, contentWorld: .defaultClient, name: "reviewMissedFile")
+        controller.addUserScript(WKUserScript(source: #"""
+        (() => {
+            const listeners = new AbortController();
+            function report(value) {
+                const path = value?.trim();
+                if (!path || /^(#|\/\/|[a-z][a-z0-9+.-]*:)/i.test(path)) return false;
+                listeners.abort();
+                window.webkit.messageHandlers.reviewMissedFile.postMessage(true);
+                return true;
+            }
+
+            // Includes images and scripts inserted after the initial load.
+            window.addEventListener("error", ({ target }) => {
+                if (target.matches?.("img:not([data-lf-src]), script")) report(target.getAttribute("src"));
+            }, { capture: true, signal: listeners.signal });
+
+            // On about:blank these elements can fail without an error event.
+            document.addEventListener("DOMContentLoaded", () => {
+                for (const el of document.querySelectorAll(
+                    'link[rel~="stylesheet"][href], iframe[src]:not([srcdoc]), object[data], ' +
+                    'video[src], audio[src], video > source[src], audio > source[src]'
+                )) {
+                    if (el.sheet) continue;
+                    const attribute = el.localName === "link" ? "href" : el.localName === "object" ? "data" : "src";
+                    if (report(el.getAttribute(attribute))) break;
+                }
+            }, { once: true, signal: listeners.signal });
+        })();
+        """#, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .defaultClient))
+    }
+
+    public func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.frameInfo.isMainFrame else { return }
+        found = true
     }
 }
 

@@ -1,6 +1,7 @@
 #if os(macOS)
 import AppKit
 import Loopflow
+import LoopflowDesign
 import SwiftUI
 import WebKit
 
@@ -92,16 +93,26 @@ struct TaskHTMLView: View {
     var fragmentChanged: @MainActor (String?) -> Void = { _ in }
     let openLink: @MainActor (TerminalHyperlink) -> Void
 
+    private struct Document {
+        let page: WebPage
+        let bridge: ReviewPageBridge?
+        let missedFiles: ReviewPageMissedFiles
+    }
+
     @State private var displayedHTML: String?
-    @State private var page: WebPage?
-    @State private var document: ReviewPageBridge?
+    @State private var document: Document?
     @State private var links: ReviewPageLinks?
     @State private var rulesUnavailable = false
 
     var body: some View {
         Group {
-            if let page {
-                WebView(page)
+            if let document {
+                VStack(spacing: Spacing.sm) {
+                    if document.missedFiles.found {
+                        InlineCallout(ReviewPageMissedFiles.sentence, detail: ReviewPageMissedFiles.detail, tone: .neutral)
+                    }
+                    WebView(document.page)
+                }
             } else if rulesUnavailable {
                 Text("Page unavailable: network blocking could not be set up.")
             } else {
@@ -120,14 +131,14 @@ struct TaskHTMLView: View {
             if let displayedHTML { await show(displayedHTML) }
         }
         .onChange(of: fragment) { links?.show(fragment) }
-        .onChange(of: page?.url) {
-            links?.observe(page?.url, report: fragmentChanged)
+        .onChange(of: document?.page.url) {
+            links?.observe(document?.page.url, report: fragmentChanged)
         }
         .onChange(of: bridge?.comments.savedPageState(path: path)) {
-            guard let page, let document else { return }
+            guard let document else { return }
             Task {
-                guard let arguments = document.takePendingState() else { return }
-                _ = try? await page.callJavaScript(ReviewPageBridge.applyState, arguments: arguments, contentWorld: .page)
+                guard let arguments = document.bridge?.takePendingState() else { return }
+                _ = try? await document.page.callJavaScript(ReviewPageBridge.applyState, arguments: arguments, contentWorld: .page)
             }
         }
     }
@@ -146,6 +157,8 @@ struct TaskHTMLView: View {
         configuration.userContentController.add(rules)
         configuration.userContentController.keepEmbeddedPageFocusLocal()
         links.install(in: configuration.userContentController)
+        let missedFiles = ReviewPageMissedFiles()
+        missedFiles.install(in: configuration.userContentController)
         let handler = bridge.map { LoopflowScriptMessageHandler(bridge: $0, path: path, html: html) }
         if let handler {
             configuration.userContentController.addScriptMessageHandler(
@@ -153,12 +166,11 @@ struct TaskHTMLView: View {
         }
         // Read once at rewrite time. An offscreen page can scroll without
         // publishing any scroll geometry changes to SwiftUI.
-        let offset = try? await page?.callJavaScript("return [scrollX, scrollY]", contentWorld: .defaultClient) as? [Double]
+        let offset = try? await document?.page.callJavaScript("return [scrollX, scrollY]", contentWorld: .defaultClient) as? [Double]
         guard !Task.isCancelled else { return }
         let page = WebPage(configuration: configuration, navigationDecider: links)
         links.depart()
-        self.page = page
-        document = handler?.document
+        document = Document(page: page, bridge: handler?.document, missedFiles: missedFiles)
         do {
             // Offscreen WebKit can omit the final navigation event. Wait for
             // the document's scripts after commit, independent of painting.

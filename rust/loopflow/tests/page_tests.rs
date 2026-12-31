@@ -1141,6 +1141,40 @@ fn page_build_marks_changes_without_a_local_default_branch_and_refuses_a_non_com
 }
 
 #[test]
+fn page_build_rejects_duplicate_control_references() {
+    let repo = TestRepo::new();
+    let home = tempfile::tempdir_in("/tmp").unwrap();
+    let output = repo.path().join("review.html");
+    let build = |source| {
+        fs::write(repo.path().join("review.page.html"), source).unwrap();
+        let result = lf_cmd(repo.path(), home.path())
+            .args(["page", "build", "review.page.html", "--base", "HEAD"])
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        String::from_utf8(result.stderr).unwrap()
+    };
+
+    let error = build(
+        r#"<h1>Retries</h1>
+<div data-choice="a" data-label="Retry budget"><button>Yes</button></div>
+
+<div data-question="q1" data-label="Retry   budget"><textarea></textarea></div>"#,
+    );
+    assert!(error.contains(r#"line 4: <div data-question="q1"> and line 2: <div data-choice="a"> both reply as "Retry budget""#), "{error}");
+    assert!(!output.exists());
+
+    fs::write(&output, "previous build").unwrap();
+    let error = build(
+        r#"<h1>Retries</h1>
+<lf-component name="decision" id="f1" title="Retry budget" recommendation="Drop"></lf-component>
+<lf-component name="decision" id="f1" title="Timeout" recommendation="Drop"></lf-component>"#,
+    );
+    assert!(error.contains(r#"line 3: <div data-choice="f1"> repeats the control on line 2: <div data-choice="f1">"#), "{error}");
+    assert_eq!(fs::read_to_string(output).unwrap(), "previous build");
+}
+
+#[test]
 fn page_build_checks_component_focus_bindings_at_original_source_lines() {
     let repo = TestRepo::new();
     let home = tempfile::tempdir_in("/tmp").unwrap();

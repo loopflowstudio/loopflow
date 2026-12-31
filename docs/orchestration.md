@@ -681,7 +681,7 @@ stay at 860 px:
   whitespace normalization). When both collide—such as a copy-pasted decision
   card—the error reports the repeated ID first. The build fails on the first
   collision without writing the `.html` file, naming both elements and their
-  source lines (pointing to the `<lf-component>` invocation when expanded):
+  source lines when available (the `<lf-component>` invocation for expanded controls):
 
   ```text
   line 4: <div data-question="q1"> and line 2: <div data-choice="a"> both reply as "Retry budget". Give each control a distinct data-label
@@ -690,7 +690,7 @@ stay at 860 px:
   Repeating an ID under the same kind fails before checking labels:
 
   ```text
-  line 3: <div data-choice="f1"> repeats the control on line 2: <div data-choice="f1">; a pick in one selects both. Give each control a distinct id
+  line 3: <div data-choice="f1"> repeats the control on line 2: <div data-choice="f1">. A pick in one selects both. Give each control a distinct id
   ```
 - Invalid `<lf-map>` structure or topology: unknown attributes,
   unknown `diff` values (only `added`, `changed`, or `removed`), duplicate or

@@ -188,7 +188,7 @@ struct NoticePill: View {
             HStack(spacing: Spacing.md) {
                 Text(notice.text)
                     #if os(iOS)
-                    .lineLimit(2)
+                    .lineLimit(3)
                     #else
                     .lineLimit(notice.machine == nil ? 1 : 2)
                     #endif

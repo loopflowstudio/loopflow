@@ -43,6 +43,21 @@ final class WorkActionsTests: XCTestCase {
         try root.inspect().find(WorkPanelsView.self).find(button: button).tap()
     }
 
+    func testNoticeBodyFitsThreeLinesWithOrWithoutDiagnostic() {
+        let size = CGSize(width: 366, height: UIView.layoutFittingExpandedSize.height)
+        for machine in [nil, "one\ntwo\nthree"] {
+            func height(_ text: String) -> CGFloat {
+                let notice = Notice(text, machine: machine)
+                let pill = NoticePill(notice: notice, center: NoticeCenter(), palette: .light)
+                    .dynamicTypeSize(.large)
+                return UIHostingController(rootView: pill).sizeThatFits(in: size).height
+            }
+            let three = height("a\nb\nc")
+            XCTAssertLessThan(height("a\nb"), three)
+            XCTAssertEqual(height("a\nb\nc\nd"), three)
+        }
+    }
+
     func testDiagnosticHoldSharesTouchesWithCopyAndActions() {
         let press = NoticeTouchHoldRecognizer()
         XCTAssertEqual(press.minimumPressDuration, 0)
@@ -74,54 +89,57 @@ final class WorkActionsTests: XCTestCase {
         }
     }
 
+    private let longTitle = "Rewrite the pairing handshake so a second Mac reconnects cleanly"
+
     func testRefusedCompletionNamesUnticketedWorkOnWorkList() async throws {
+        let reason = "There are open children."
         let cases = [
             ("unticketed", "Update the guide"),
             ("real-title", "Use noticeName for iPhone write failure Notices"),
-            ("long-title", "Rewrite the pairing handshake so a second Mac reconnects cleanly"),
+            ("long-title", longTitle),
         ]
         for (name, title) in cases {
-            let server = try HeldServer(machineID: "home_\(UUID().uuidString.lowercased())",
-                                        leadingRepository: ("loopflow", [title]))
-            await server.refuse("There are open children.")
-            let feed = WorkFeed(client: server.client())
-            defer { try? feed.forget() }
-            await feed.start()
-            try await until { feed.loaded }
-            let row = try XCTUnwrap(feed.row(WorkId(HeldServer.task(5))))
-            feed.complete(row)
-            let completed = try XCTUnwrap(feed.notices.event)
-            XCTAssertEqual(completed.text, "Completed \(title)")
-            try await until { feed.notices.event?.id != completed.id }
-            XCTAssertEqual(feed.notices.event?.text, "\(title) couldn't be completed: There are open children.")
-            XCTAssertNil(feed.notices.event?.machine)
-            try await captureWorkListNotice(feed, name: name)
+            let text = try await completionFailure(name, title: title, code: "conflict", reason: reason)
+            XCTAssertEqual(text, "\(title) couldn't be completed: \(reason)")
         }
     }
 
     func testUnconfirmedCompletionShowsDiagnosticOnWorkList() async throws {
-        let server = try HeldServer(machineID: "home_\(UUID().uuidString.lowercased())")
         let guidance = "Inspect the affected work before retrying."
-        await server.refuse(guidance, code: "outcome_unknown", machine: "database is locked")
+        let short = try await completionFailure("diagnostic", code: "outcome_unknown", reason: guidance,
+                                                machine: "database is locked")
+        XCTAssertEqual(short, "LOO-2 may not have been completed. \(guidance)")
+
+        let long = try await completionFailure(
+            "long-diagnostic", title: longTitle, code: "outcome_unknown", reason: guidance,
+            machine: "connection closed while waiting for the Machine to confirm the result of work.complete")
+        XCTAssertEqual(long, "\(longTitle) may not have been completed. \(guidance)")
+    }
+
+    private func completionFailure(_ name: String, title: String? = nil, code: String, reason: String,
+                                   machine: String? = nil) async throws -> String {
+        let server = try HeldServer(machineID: "home_\(UUID().uuidString.lowercased())",
+                                    leadingRepository: title.map { ("loopflow", [$0]) })
+        await server.refuse(reason, code: code, machine: machine)
         let feed = WorkFeed(client: server.client())
         defer { try? feed.forget() }
         await feed.start()
         try await until { feed.loaded }
-        let row = try XCTUnwrap(feed.row(WorkId(HeldServer.task(2))))
+        let row = try XCTUnwrap(feed.row(WorkId(HeldServer.task(title == nil ? 2 : 5))))
         feed.complete(row)
-        try await until { feed.notices.event?.machine != nil }
-        XCTAssertEqual(feed.notices.event?.text, "LOO-2 may not have been completed. \(guidance)")
-        XCTAssertEqual(feed.notices.event?.machine, "database is locked")
-        try await captureWorkListNotice(feed, name: "diagnostic")
-    }
+        let completed = try XCTUnwrap(feed.notices.event)
+        XCTAssertEqual(completed.text, "Completed \(title ?? "LOO-2")")
+        try await until { feed.notices.event?.id != completed.id }
+        let failure = try XCTUnwrap(feed.notices.event)
+        XCTAssertEqual(failure.machine, machine)
 
-    private func captureWorkListNotice(_ feed: WorkFeed, name: String) async throws {
         let root = MobileDeckView(feed: feed, machineMenu: .fixture)
         root.deck.homePage = .work
         let terracotta = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
         for theme in [ThemeDefinition.dark, .light, terracotta] {
             try await capture(root.scene(theme), name: "notice-\(name)-\(theme.name)")
         }
+        return failure.text
     }
 
     func testRepositoryOpensCompanionWithoutCompletionOrAbandon() async throws {

@@ -204,6 +204,8 @@ Land as one coherent protocol-66 PR across 4 passes (riskiest first):
 3. **Built in `437da2ac88`** — Mobile Work and Ready chats, Changes and file links use Workspace addresses. `session.ls` lacked a Workspace ID, so protocol 66 now carries required-nullable `workspace.id` through `TaskSession.checkout`. Passed 2 Rust, 6 SwiftPM and 4 Simulator tests, repo rules and schema comparison. Inspected 10 iPhone screenshots.
 4. **Built in `e75801f242`** — Inspected nine unbound Desktop turn captures in `.lf/scratch/screenshots/desktop-turns/` across three themes. Passed 15 design checks, five detailed snapshot cases and both Session-binding cases. Docs reflect note ownership and draft limits. Two-Machine execution (`swift/LoopflowTests/MobileRemoteWorkTests.swift`) stays with gate/CI.
 
+**CI follow-up in `466f5362e6`** — `tests/e2e/repository_upgrade.py` preserves every 0.14.3 Workspace field and requires the live checkout ID. Tagged and current Session fixtures reproduced the old failure and passed the new assertions. Confirm task-installation, swift-test and loopflow-ui-test on the republished PR.
+
 ## Deferred findings
 
 For `ship-review`; none blocks the outcome.

@@ -1,0 +1,312 @@
+<h1>Ship review: Workspace-keyed turn diffs and Changes (24ab2c)</h1>
+
+<p>
+  <code>work.changes</code> and <code>work.diff</code> are replaced by <code>workspace.changes</code> and
+  <code>workspace.diff</code> in protocol 66 (exact match). Any Session with a live Workspace—bound or
+  unbound—can expand its turn diff cards inline and open Companion <strong>Changes</strong> on that
+  checkout. Branch at <code>db4ef66177</code> (PR #2485); reading order in
+  <a href="tour.yaml"><code>.lf/scratch/tour.yaml</code></a>.
+</p>
+
+<h2>What changes for the person</h2>
+
+<ul>
+  <li>
+    <strong>Unbound Sessions and Workspaces gain inline turn diffs and Changes.</strong>
+    In Desktop, an unbound Session's <code>ChatTurnDiffCard</code> expands inline and <strong>Open in Changes</strong>
+    pins Companion <strong>Changes</strong> to <code>before → after</code> on that checkout. The Companion
+    <code>ModeStrip</code> now reads <strong>Brief · Changes · Files</strong> (<code>⌥⌘2</code>); line notes stay
+    disabled when no Work owns the checkout.
+  </li>
+  <li>
+    <strong>Multi-Workspace Works pick a Workspace directly in Changes.</strong>
+    <code>ChangesScope</code> and its <code>.ambiguous</code> dead-end are deleted. Changes shares the same
+    Workspace <code>DropdownMenu</code> and last-picked checkout as Files; switching checkout drops any pinned turn.
+  </li>
+  <li>
+    <strong>Mobile reads turn patches from the Session's own Workspace.</strong>
+    <code>session.ls</code> now includes required-nullable <code>workspace.id</code> so Work and Ready chats address
+    the Session's checkout directly (falling back to the Work's sole checkout on that Machine), while Changes and file
+    diffs resolve the Work's live <code>WorkspaceAddress</code> and distinguish unreachable Machines from unstarted Work.
+  </li>
+  <li>
+    <strong><code>lf work diff</code> keeps its CLI surface and drops two JSON keys.</strong>
+    Local and remote invocations share one path: resolve the Work's live Workspace via <code>workspace.ls</code>, then
+    issue <code>workspace.changes</code> or <code>workspace.diff</code> on the Machine that answered. JSON output omits
+    <code>work_id</code> and <code>identifier</code>.
+  </li>
+</ul>
+
+<p>Try it from a checkout:</p>
+
+<pre><code>lf work diff 24ab2c --files --json</code></pre>
+
+<p>Example protocol 66 request and response shape (pinned in <code>tests/fixtures/dto/task_files.json</code>):</p>
+
+<lf-file path="rust/loopflow-execution/tests/fixtures/dto/server/workspace_diff.json"></lf-file>
+
+<h3>Visual verification (Desktop and iOS)</h3>
+
+<p>
+  Inspected rendered fixture captures across <strong>Loopflow Dark</strong>, <strong>Loopflow Light</strong>, and
+  <strong>Terracotta</strong> (non-default bundled theme):
+</p>
+
+<ul>
+  <li>
+    <strong>Pane alignment &amp; chrome budget:</strong> <code>WindowHeader</code> and <code>PaneHeader</code>
+    <code>ModeStrip</code> stay within the 32 pt / 38 pt header budget with clean gutters; adding <strong>Changes</strong>
+    to unbound pages keeps inactive modes as quiet SF Symbol icons and the active mode as icon + label.
+  </li>
+  <li>
+    <strong>Controls &amp; hierarchy:</strong> All controls come from <code>LoopflowDesign</code> (<code>ModeStrip</code>,
+    <code>codeWell</code>, <code>LoopflowButtonStyle</code>, <code>DiffSurface</code>). Collapsed turn cards recede in
+    <code>Typography.meta</code> / <code>textSecondary</code>; expanded patches and pinned Companion Changes lead cleanly;
+    unbound Changes is read-only with no note editor chrome.
+  </li>
+  <li>
+    <strong>No leaked internals:</strong> Zero raw <code>ws_*</code> / <code>session_*</code> IDs or filesystem paths
+    appear in chrome—only human titles (<code>Explore the fixture</code>), branch names (<code>experiment</code>), and
+    workspace-relative paths (<code>Sources/Transport.swift</code>).
+  </li>
+  <li>
+    <strong>Deferred to CI / live verification:</strong> Two-Machine <code>MobileRemoteWorkTests</code>, live Desktop /
+    iPhone Simulator pairing, and cross-Machine <code>lf work diff</code> against a real peer.
+  </li>
+</ul>
+
+<div class="lf-split">
+  <figure>
+    <img src="screenshots/desktop-work-unbound-turn-wide-terracotta.png" alt="Unbound Session with collapsed turn card in Terracotta">
+    <figcaption>Terracotta — unbound Session page, collapsed turn card, Companion strip shows Brief · Changes · Files.</figcaption>
+  </figure>
+  <figure>
+    <img src="screenshots/desktop-work-unbound-patch-wide-loopflow-dark.png" alt="Unbound Session with expanded inline turn patch in Loopflow Dark">
+    <figcaption>Loopflow Dark — expanded <code>ChatTurnDiffCard</code> with <code>Open in Changes</code> in <code>codeWell</code>.</figcaption>
+  </figure>
+</div>
+
+<div class="lf-split">
+  <figure>
+    <img src="screenshots/desktop-work-unbound-changes-wide-loopflow-light.png" alt="Unbound Session with Companion Changes pinned to before to after in Loopflow Light">
+    <figcaption>Loopflow Light — Companion <strong>Changes</strong> pinned to <code>before → after</code>, read-only (no note chrome), <code>Workspace changes</code> returns to full diff.</figcaption>
+  </figure>
+  <figure>
+    <img src="screenshots/desktop-work-unbound-changes-wide-terracotta.png" alt="Unbound Session with Companion Changes pinned to before to after in Terracotta">
+    <figcaption>Terracotta — same pinned Companion <strong>Changes</strong> state confirming diff tint contrast on a warm bundled theme.</figcaption>
+  </figure>
+</div>
+
+<div class="lf-split">
+  <figure>
+    <img src="ios-preview/chat-checkout-patch-Loopflow-Dark.png" alt="iPhone Simulator chat showing expanded checkout patch in Loopflow Dark">
+    <figcaption>iOS Loopflow Dark — inline checkout turn patches with <code>Fork</code> action and skipped-snapshot notice.</figcaption>
+  </figure>
+  <figure>
+    <img src="ios-preview/task-diff-Loopflow-Light.png" alt="iPhone Simulator diff sheet in Loopflow Light">
+    <figcaption>iOS Loopflow Light — file diff sheet with truncation callout and <code>Whole file</code> toggle.</figcaption>
+  </figure>
+</div>
+
+<h2>How it works</h2>
+
+<div class="lf-split">
+  <div class="lf-sticky">
+    <lf-map group="node">
+      <lf-node key="cli" title="CLI: lf work diff" kicker="Rust" diff="changed">Resolves Work → Workspace, then calls workspace.*</lf-node>
+      <lf-node key="desktop" title="Desktop Chat &amp; Changes" kicker="Swift Mac" diff="changed">Drops ChangesScope; unbound Changes + turn cards</lf-node>
+      <lf-node key="mobile" title="Mobile Chat &amp; Diffs" kicker="Swift iOS" diff="changed">Session checkout for turns; Work placement for diffs</lf-node>
+      <lf-node key="wire" title="Protocol 66 Wire" kicker="Server" diff="changed">workspace.changes &amp; workspace.diff (OnMachine)</lf-node>
+      <lf-node key="engine" title="CheckoutComparison" kicker="Execution" diff="changed">Work-free Git diff engine + temp-file drafts</lf-node>
+
+      <lf-tier label="Surfaces">cli desktop mobile</lf-tier>
+      <lf-tier label="Wire">wire</lf-tier>
+      <lf-tier label="Execution">engine</lf-tier>
+
+      <lf-edge from="cli" to="wire" diff="changed"/>
+      <lf-edge from="desktop" to="wire" diff="changed"/>
+      <lf-edge from="mobile" to="wire" diff="changed"/>
+      <lf-edge from="wire" to="engine" diff="changed"/>
+    </lf-map>
+  </div>
+
+  <div>
+    <section data-panel="node:wire">
+      <h3>Protocol 66 wire contract</h3>
+      <p>
+        <code>Read::WorkChanges</code> and <code>Read::WorkDiff</code> are deleted. Their replacements run
+        <code>OnMachine</code>, key on <code>(workspace_id, machine)</code>, and automatically participate in
+        <code>require_peer_workspace</code> via <code>Read::workspace_id</code>.
+      </p>
+      <lf-diff path="rust/loopflow/src/server/catalog.rs"></lf-diff>
+      <lf-note>
+        <strong>Wire DTOs:</strong> <code>WorkspaceChangesSnapshot</code> and <code>WorkspaceDiffSnapshot</code> drop
+        <code>work_id</code> and <code>identifier</code>, keeping every remaining nullable key required-nullable
+        (<code>old_path</code>, <code>lines</code>, <code>head_commit</code>, <code>path</code>).
+        <code>session.ls</code> adds required-nullable <code>workspace.id</code>.
+      </lf-note>
+      <lf-file path="swift/Loopflow/Models/WorkspaceChanges.swift" lines="61-109"></lf-file>
+    </section>
+
+    <section data-panel="node:engine">
+      <h3>Work-free CheckoutComparison</h3>
+      <p>
+        <code>TaskComparison</code>, <code>comparison_context</code>, <code>task_diff</code>, and
+        <code>task_changes</code> are deleted from <code>ops/task.rs</code>. Both bound and unbound checkouts resolve
+        through <code>ops::workspace::live(workspace_id)</code> and compute diffs against
+        <code>WorkspaceRecord.base_commit</code> (or explicit turn OIDs) in <code>ops/workspace/files/diff.rs</code>.
+      </p>
+      <lf-note>
+        <strong>Draft isolation:</strong> Unsaved drafts (capped at <code>MAX_FILE_BYTES</code>, 1 MB) are written into
+        a private <code>tempfile::tempdir()</code> and diffed with pinned Git flags; the checkout's worktree and index
+        are never touched.
+      </lf-note>
+      <lf-file path="rust/loopflow-execution/src/ops/workspace/files/diff.rs" lines="1-45"></lf-file>
+    </section>
+
+    <section data-panel="node:cli">
+      <h3>Single-path CLI resolution</h3>
+      <p>
+        <code>lf work diff &lt;ID&gt;</code> uses one path locally and across Machines: <code>Read::WorkspaceList</code>
+        with <code>read_with_source()</code> resolves the Work's hosting Machine and first live Workspace, then issues
+        <code>workspace.changes</code> / <code>workspace.diff</code> on that same Machine.
+      </p>
+      <lf-file path="rust/loopflow/src/lf/commands/task_diff.rs" lines="16-55"></lf-file>
+      <lf-note>
+        <code>file_context</code> and <code>file_store</code> are deleted; local paging and <code>--difftool</code>
+        take their working directory from the returned <code>Workspace.path</code>, while remote <code>--difftool</code>
+        continues to refuse clearly.
+      </lf-note>
+    </section>
+
+    <section data-panel="node:desktop">
+      <h3>Desktop Companion &amp; Chat</h3>
+      <p>
+        <code>ViewAddress.Target.changes</code> carries <code>checkout: WorkspaceAddress?</code> directly beside
+        <code>turn: Turn?</code>. <code>ChangesScope</code> is gone; Files and Changes share <code>checkoutMode</code>
+        and <code>WorkCompanionStore.resolve(_:)</code>.
+      </p>
+      <lf-file path="swift/LoopflowMac/Work/WorkDetailView.swift" lines="73-120"></lf-file>
+      <lf-note>
+        In Chat, <code>readPatch</code> and <code>openChanges</code> reuse the session's existing <code>files</code>
+        address (own live Workspace, else the Work's sole live Workspace on that Machine), matching file completions
+        and review pages.
+      </lf-note>
+      <lf-file path="swift/LoopflowMac/Work/WorkSessionDeckView.swift" lines="747-761"></lf-file>
+    </section>
+
+    <section data-panel="node:mobile">
+      <h3>Mobile turn cards &amp; Work diffs</h3>
+      <p>
+        <code>TaskSession.checkout</code> pairs the Machine with the new nullable <code>SessionRecord.workspace?.id</code>
+        so Mobile Work and Ready chats read patches from the Session's own Workspace, while Changes and file diffs
+        resolve the Work's live <code>WorkspaceAddress</code> through <code>RemoteMobileClient.placement(for:)</code>.
+      </p>
+      <lf-file path="swift/LoopflowMobile/WorkPlacement.swift" lines="25-52"></lf-file>
+      <lf-note>
+        Throwing from <code>placement(for:)</code> when the owning Machine is unreachable preserves
+        <code>"Changes unavailable"</code> with Retry rather than falsely reporting <code>"No Workspace yet"</code>.
+      </lf-note>
+    </section>
+  </div>
+</div>
+
+<h2>Trade-offs &amp; security</h2>
+
+<ul>
+  <li>
+    <strong>Replace in protocol 66 instead of dual-supporting <code>work.*</code> and <code>workspace.*</code>:</strong>
+    Follows protocol 63/65 (<code>workspace.file.*</code>). Older clients receive <code>incompatible</code> at
+    handshake rather than silently reading stale or empty diffs; clients and servers must upgrade together
+    (<code>release/unreleased/protocol-66-workspace-diffs.md</code>).
+  </li>
+  <li>
+    <strong>Drop <code>work_id</code> and <code>identifier</code> from diff replies:</strong>
+    Matches <code>WorkspaceFileSnapshot</code>; no Swift caller read them. External scripts parsing
+    <code>lf work diff --json</code> lose those two keys.
+  </li>
+  <li>
+    <strong>Turn cards share the chat's <code>files</code> fallback:</strong>
+    If a bound Session's own Workspace ended, Desktop and Mobile fall back to the Work's sole live Workspace on that
+    Machine. Because a turn interval is two commit OIDs, a sibling checkout of the same repository yields the exact
+    same patch and a different repository fails loudly with Git <code>rev-parse</code> rather than showing a wrong diff.
+  </li>
+  <li>
+    <strong>Security &amp; review scope:</strong>
+    <code>Read::workspace_id()</code> enforces <code>require_peer_workspace</code> on <code>PeerRead</code>; file paths
+    pass <code>validate_workspace_relative_path</code>; patches and drafts stay capped at 1 MB (<code>MAX_FILE_BYTES</code>)
+    with drafts isolated in a temporary directory. No changes touch Modal/Daytona credential forwarding, telemetry,
+    Tailscale/mobile auth, or install/release publishing, so <code>lf security-review</code> is not needed. Because
+    this updates the Machine wire contract (<code>server_schema.json</code>) and Desktop/Mobile navigation targets,
+    run <code>lf tech-review</code> if you want a living contract map and ranked discussion.
+  </li>
+</ul>
+
+<h2>Fixed here</h2>
+
+<ul>
+  <li>
+    <code>db4ef66177</code> — Removed the branch-only flat <code>machineId</code> + <code>workspace</code> decode
+    branch from <code>swift/Loopflow/Models/ViewAddress.swift</code> (and its test case in
+    <code>swift/LoopflowTests/WorkReviewTests.swift</code>); pre-66 <code>machineId</code>-only visits still decode
+    to <code>checkout: nil</code>. Verified with <code>WorkReviewTests</code> + <code>WorkCompanionTests</code> and
+    republished PR #2485.
+  </li>
+  <li>
+    <code>9b59fa2f6d</code> — Already updated <code>.lf/qa/iphone-simulator.md</code> from <code>work.diff</code> to
+    <code>workspace.diff</code> before this pass; removed both settled items from <code>.lf/scratch/plan.md</code>.
+  </li>
+</ul>
+
+<h2>Outside findings</h2>
+
+<p>Reply with numbered choices (for example, <code>1a 2a 3a</code>) when deciding these follow-ups:</p>
+
+<lf-component name="decision" id="d1" title="1. Wire token base: &quot;parent&quot; on workspace.changes / workspace.diff" recommendation="Drop">
+  <p>
+    <code>base: "parent"</code> is a Task-era token that now means "this Workspace's <code>base_commit</code>" on an
+    operation that knows no Work or parent. Changing it is free only before protocol 66 ships; afterwards it requires
+    another protocol bump and touches every Swift caller and <code>lf work diff --base</code>.
+  </p>
+  <p><strong>Choices:</strong> <code>1a</code> Drop (keep <code>"parent"</code> for protocol 66) · <code>1b</code> File Task to rename the token.</p>
+</lf-component>
+
+<lf-component name="decision" id="d2" title="2. Turn diffs after all live Workspaces of the repository are removed" recommendation="File Task">
+  <p>
+    <code>refs/lf/turns/</code> and their commits live in the repository's shared object store and outlive individual
+    worktrees. <code>workspace.diff</code> covers any live checkout (and sibling checkouts of the same repo), but once
+    the last checkout ends there is no live <code>WorkspaceId</code> to address. A Session- or repository-keyed diff
+    read would keep historical turn cards expandable after worktree cleanup.
+  </p>
+  <p><strong>Choices:</strong> <code>2a</code> File Task (repository- or Session-keyed turn diff read) · <code>2b</code> Drop.</p>
+  <button data-lf='{"kind":"work.create","title":"Serve turn diffs from repository store after Workspace removal"}'>File Task</button>
+</lf-component>
+
+<lf-component name="decision" id="d3" title="3. Unify Companion Files and Changes checkout memory" recommendation="Drop">
+  <p>
+    <code>WorkCompanionStore</code> now keeps <code>companion.checkout</code> (used by Files) alongside
+    <code>ViewAddress.Target.changes(checkout:)</code>, synchronized whenever the picker chooses a Workspace. Moving
+    Files' checkout onto <code>ViewAddress.Target.files(checkout:)</code> would remove <code>companion.checkout</code>
+    as a second store, at the cost of Desktop navigation churn.
+  </p>
+  <p><strong>Choices:</strong> <code>3a</code> Drop (keep current synchronized picker) · <code>3b</code> File Task (Desktop-only refactor).</p>
+</lf-component>
+
+<h3>Dropped (one line each)</h3>
+
+<ul>
+  <li>
+    <strong>Home-repository ordering in <code>workspace.ls { work_id }</code>:</strong> 0 of 90 bound Workspaces in
+    <code>~/.lf/loopflow.db</code> belong to a Work with live Workspaces in two repositories on one Machine; defer
+    until a real case appears.
+  </li>
+  <li>
+    <strong>Three-step Mobile <code>turnCheckout</code> helpers:</strong> <code>WorkPanelsView</code> →
+    <code>MobileWorkRow</code> → <code>Placement</code> each own data the others cannot see and
+    <code>MobileReadyView</code> calls the innermost directly; collapsing adds no clarity.
+  </li>
+  <li>
+    <strong>Structured error code for pruned turn snapshots:</strong> Git's <code>rev-parse</code> error after 64
+    captures / 14 days already surfaces with <strong>Retry patch</strong>; no new error code needed.
+  </li>
+</ul>

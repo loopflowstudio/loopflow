@@ -45,6 +45,7 @@
     "work": null,
     "work_path": null,
     "workspace": {
+      "id": null,
       "machine_id": "home_3e605971a0c316fdfeafc7e91579940f",
       "task_id": null,
       "unavailable": null,
@@ -96,6 +97,7 @@
     "work": null,
     "work_path": null,
     "workspace": {
+      "id": null,
       "machine_id": "home_3e605971a0c316fdfeafc7e91579940f",
       "task_id": null,
       "unavailable": null,
@@ -314,6 +316,7 @@
       "work": null,
       "work_path": null,
       "workspace": {
+        "id": null,
         "machine_id": "home_3e605971a0c316fdfeafc7e91579940f",
         "task_id": null,
         "unavailable": null,
@@ -367,6 +370,7 @@
       "work": "task_ab8d3359dc7053bda4afd24ff7e7a7d7",
       "work_path": "task-pr-tests / INF-123",
       "workspace": {
+        "id": "ws_ab8d3359dc7053bda4afd24ff7e7a7d7",
         "machine_id": "home_3e605971a0c316fdfeafc7e91579940f",
         "task_id": "task_ab8d3359dc7053bda4afd24ff7e7a7d7",
         "unavailable": null,
@@ -417,6 +421,7 @@
       "work": null,
       "work_path": null,
       "workspace": {
+        "id": null,
         "machine_id": "home_3e605971a0c316fdfeafc7e91579940f",
         "task_id": null,
         "unavailable": null,
@@ -471,6 +476,7 @@
     "work": "task_ab8d3359dc7053bda4afd24ff7e7a7d7",
     "work_path": "task-pr-tests / INF-123",
     "workspace": {
+      "id": "ws_ab8d3359dc7053bda4afd24ff7e7a7d7",
       "machine_id": "home_3e605971a0c316fdfeafc7e91579940f",
       "task_id": "task_ab8d3359dc7053bda4afd24ff7e7a7d7",
       "unavailable": null,

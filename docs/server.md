@@ -728,7 +728,10 @@ open it by ID. Wave and Repository Work return `null` for this field.
 
 Every `SessionStatus` includes `workspace_id` (`WorkspaceId | null`) in
 `machine.state`, `machines.state`, `work.show`, `work.attend`, and `work.auto`.
-In `session.show`, read `status.workspace_id`.
+In `session.show`, read `status.workspace_id`. In `session.ls`, each non-null
+`workspace` includes the same ID as `workspace.id`. Pair it with
+`workspace.machine_id` for diff reads. A display path alone can refer to a Git
+checkout outside all live Workspaces, in which case `workspace.id` is `null`.
 
 The closest live Workspace containing the Session’s normalized working
 directory wins, including an exact match. An unregistered nested Git

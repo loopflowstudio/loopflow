@@ -299,7 +299,7 @@ final class MachineThemeTests: XCTestCase {
         let sheet = MobileSheetStack()
         sheet.present(.diff(path: path, line: 42))
         let view = MobileSheetContainerView(stack: sheet) { _ in
-            WorkDiffView(client: client, work: work, path: path, line: 42, sheet: sheet, machine: client.machineID)
+            WorkDiffView(client: client, work: work, path: path, line: 42, sheet: sheet, checkout: nil)
         }
         for theme in try captureThemes() {
             let image = try await capturePixels(themed(view, theme), name: "task-diff-\(theme.name)") { window in

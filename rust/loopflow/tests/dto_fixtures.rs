@@ -424,7 +424,7 @@ fn task_files_share_exact_bases_rename_paths_and_lossless_revisions() {
 }
 
 #[test]
-fn session_workspace_requires_a_nullable_work_id() {
+fn session_workspace_requires_nullable_workspace_and_work_ids() {
     use loopflow_execution::ops::session::SessionWorkspace;
     use serde_json::{from_value, to_value, Value};
 
@@ -435,8 +435,16 @@ fn session_workspace_requires_a_nullable_work_id() {
     let unbound: SessionWorkspace = from_value(workspace.clone()).unwrap();
     assert_eq!(unbound.task_id, None);
     assert_eq!(to_value(unbound).unwrap(), workspace);
-    workspace.as_object_mut().unwrap().remove("task_id");
-    assert!(from_value::<SessionWorkspace>(workspace).is_err());
+    assert!(workspace["id"].is_string());
+    workspace["id"] = Value::Null;
+    let display: SessionWorkspace = from_value(workspace.clone()).unwrap();
+    assert_eq!(display.id, None);
+    assert_eq!(to_value(display).unwrap(), workspace);
+    for key in ["id", "task_id"] {
+        let mut missing = workspace.clone();
+        missing.as_object_mut().unwrap().remove(key);
+        assert!(from_value::<SessionWorkspace>(missing).is_err());
+    }
 }
 
 #[test]

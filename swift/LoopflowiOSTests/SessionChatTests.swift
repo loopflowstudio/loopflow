@@ -751,6 +751,9 @@ final class SessionChatTests: XCTestCase {
             defer { fixture.forget() }
             let page = try fixture.page()
             let turn = try XCTUnwrap(page.conversation?.readTurns.last?.key)
+            let unbound = "ws_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            try await fixture.server.placeChat(in: unbound)
+            await fixture.feed.refresh()
             await fixture.server.showTranscript(page)
             let diffs = try await fixture.server.showTurnDiffs(joining: turn)
             let interval = try XCTUnwrap(diffs.first)
@@ -777,6 +780,9 @@ final class SessionChatTests: XCTestCase {
                         $0.base == interval.beforeOID && $0.head == interval.afterOID
                     }
                 }
+                let patch = await fixture.server.patchReads.first
+                XCTAssertEqual(patch?.workspace, unbound)
+                XCTAssertEqual(patch?.machine, fixture.client.machineID)
                 stream.model.jumpToLatest()
             }
             let palette = theme.palette.definition
@@ -2235,14 +2241,12 @@ final class SessionChatTests: XCTestCase {
     }
 
     func testWorkSessionPickerBoundsTheMenuButOpensOlderSessionsFromTheFullList() throws {
-        func session(_ title: String, interactive: Bool = false, ended: Int? = nil) throws -> TaskSession {
-            let wire: [String: Any] = ["id": title.lowercased(), "title": title, "interactive": interactive,
-                "completed_at": ended as Any? ?? NSNull(), "graph_lf_process_id": NSNull()]
-            return try JSONDecoder().decode(TaskSession.self, from: JSONSerialization.data(withJSONObject: wire))
+        func session(_ title: String, interactive: Bool = false, ended: Int64? = nil) -> TaskSession {
+            TaskSession(id: title.lowercased(), title: title, interactive: interactive, checkout: nil, completedAt: ended)
         }
-        let interactive = try session("Task chat", interactive: true)
-        let running = try session("Build")
-        let ended = try (1...6).map { (index: Int) in try session("Run \(index)", ended: index) }
+        let interactive = session("Task chat", interactive: true)
+        let running = session("Build")
+        let ended = (1...6).map { session("Run \($0)", ended: Int64($0)) }
         let sheet = MobileSheetStack()
         var opened: [String] = []
         let picker = WorkSessionPicker(sessions: [interactive, running] + ended.reversed(),

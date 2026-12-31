@@ -15,3 +15,5 @@ at handshake. No SQLite migration or manual cleanup is required.
   two fields. Every remaining key is required, including explicit `null` values
   for `files[].old_path` and `files[].lines` in `workspace.changes`, and
   `head_commit` and `path` in `workspace.diff`.
+- Session records include a required `id` inside each non-null `workspace`.
+  The value is `null` when the path has no live Workspace.

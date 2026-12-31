@@ -493,7 +493,7 @@ struct DTOFixtureTests {
         #expect(try JSONDecoder().decode(SessionRecord.self, from: JSONEncoder().encode(session)) == session)
     }
 
-    @Test func sessionWorkspaceRequiresNullableWorkId() throws {
+    @Test func sessionWorkspaceRequiresNullableWorkspaceAndWorkIds() throws {
         let session = try loadFixture("session.json")
         var workspace = try #require(session["workspace"] as? [String: Any])
         let bound = try roundTrip(SessionWorkspace.self, workspace)
@@ -501,7 +501,15 @@ struct DTOFixtureTests {
         workspace["task_id"] = NSNull()
         let unbound = try roundTrip(SessionWorkspace.self, workspace)
         #expect(unbound.taskId == nil)
-        try requireKeys(SessionWorkspace.self, in: workspace, ["task_id"])
+        let address = WorkspaceAddress(workspace: WorkspaceId(rawValue: "ws_00000000000000000000000000000001"),
+                                       machine: "home_00000000000000000000000000000001")
+        #expect(unbound.address == address)
+        var record = try JSONDecoder().decode(SessionRecord.self, from: loadFixtureData("session.json"))
+        record.workspace = unbound
+        #expect(TaskSession(record).checkout == address)
+        workspace["id"] = NSNull()
+        #expect(try roundTrip(SessionWorkspace.self, workspace).address == nil)
+        try requireKeys(SessionWorkspace.self, in: workspace, ["id", "task_id"])
     }
 
     @Test("Every Session kind retains its identity without a Run field")

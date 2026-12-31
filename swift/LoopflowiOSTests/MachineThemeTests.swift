@@ -48,15 +48,12 @@ final class MachineThemeTests: XCTestCase {
     }
 
     private func selectAll(in window: UIWindow) async throws {
-        if let editor = window.firstView(UITextView.self) {
-            XCTAssertTrue(editor.becomeFirstResponder())
-            await Task.yield()
-            editor.selectAll(nil)
+        let input = try await Self.mounted(UIView.self, in: window) { $0 is UITextView || $0 is UITextField }
+        XCTAssertTrue(input.becomeFirstResponder())
+        if input is UITextView { await Task.yield() }
+        input.selectAll(nil)
+        if let editor = input as? UITextView {
             XCTAssertEqual(editor.selectedRange.length, editor.text.utf16.count)
-        } else {
-            let field = try XCTUnwrap(window.firstView(UITextField.self))
-            XCTAssertTrue(field.becomeFirstResponder())
-            field.selectAll(nil)
         }
     }
 
@@ -70,7 +67,7 @@ final class MachineThemeTests: XCTestCase {
             .padding().ground(.stage)
         for theme in try captureThemes() {
             let image = try await capturePixels(themed(form, theme), name: "selection-follow-up-\(theme.name)") { window in
-                let field = try XCTUnwrap(window.firstView(UITextField.self))
+                let field = try await Self.mounted(UITextField.self, in: window)
                 XCTAssertTrue(field.becomeFirstResponder())
                 assertTyping(field, .prose)
                 field.insertText("Check offline recovery")
@@ -105,21 +102,21 @@ final class MachineThemeTests: XCTestCase {
                 assertTyping(input, expected, line: line)
             }
 
-            @MainActor func field(_ text: String) throws -> UITextField {
-                try XCTUnwrap(window.firstView(UITextField.self) { $0.text == text })
+            @MainActor func field(_ text: String, line: UInt = #line) async throws -> UITextField {
+                try await Self.mounted(UITextField.self, in: window, line: line) { $0.text == text }
             }
-            @MainActor func editor(_ text: String) throws -> UITextView {
-                try XCTUnwrap(window.firstView(UITextView.self) { $0.text == text })
+            @MainActor func editor(_ text: String, line: UInt = #line) async throws -> UITextView {
+                try await Self.mounted(UITextView.self, in: window, line: line) { $0.text == text }
             }
-            try check(field("Single"), .raw)
-            try check(editor("Vertical"), .raw)
-            try check(editor("Raw"), .raw)
-            try check(field("Title"), .literal)
-            try check(field("Search"), .literal)
-            try check(editor("Code"), .literal)
-            try check(editor(note), .prose)
+            try await check(field("Single"), .raw)
+            try await check(editor("Vertical"), .raw)
+            try await check(editor("Raw"), .raw)
+            try await check(field("Title"), .literal)
+            try await check(field("Search"), .literal)
+            try await check(editor("Code"), .literal)
+            try await check(editor(note), .prose)
             try await Self.until { note == command }
-            try check(editor(instructions), .prose)
+            try await check(editor(instructions), .prose)
             XCTAssertEqual(instructions, command)
         }
     }
@@ -204,7 +201,7 @@ final class MachineThemeTests: XCTestCase {
             .ground(.background)
         var strip = CGRect.zero
         let image = try await capturePixels(themed(list, theme), name: "selection-repository-\(theme.name)") { window in
-            let search = try XCTUnwrap(window.firstView(UITextField.self))
+            let search = try await Self.mounted(UITextField.self, in: window)
             XCTAssertTrue(search.becomeFirstResponder())
             search.selectAll(nil)
             // Sample the inset beside the field, where list content would otherwise show through.
@@ -232,7 +229,7 @@ final class MachineThemeTests: XCTestCase {
         for theme in try captureThemes() {
             feed.search = ""
             let image = try await capturePixels(themed(work, theme), name: "selection-search-\(theme.name)") { window in
-                let search = try XCTUnwrap(window.firstView(UITextField.self))
+                let search = try await Self.mounted(UITextField.self, in: window)
                 let prompt = try XCTUnwrap(search.attributedPlaceholder)
                 XCTAssertEqual(prompt.string, "Search Work")
                 XCTAssertEqual(prompt.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? UIColor,
@@ -263,13 +260,10 @@ final class MachineThemeTests: XCTestCase {
             let long = file("Reconnect.swift", line: 39)
             var viewport = CGRect.zero
             let image = try await capturePixels(themed(long, theme), name: "task-file-\(theme.name)") { window in
-                try await Self.until {
-                    guard let scroll = window.firstView(UIScrollView.self, matching: {
-                        $0.contentOffset.y > 0 && $0.contentSize.width > $0.bounds.width
-                    }) else { return false }
-                    viewport = scroll.convert(scroll.bounds, to: window)
-                    return true
+                let scroll = try await Self.mounted(UIScrollView.self, in: window) {
+                    $0.contentOffset.y > 0 && $0.contentSize.width > $0.bounds.width
                 }
+                viewport = scroll.convert(scroll.bounds, to: window)
             }
             let palette = theme.palette.definition
             // Sample both edges at the vertical center, clear of the gutter and the cited text.
@@ -303,9 +297,7 @@ final class MachineThemeTests: XCTestCase {
         }
         for theme in try captureThemes() {
             let image = try await capturePixels(themed(view, theme), name: "task-diff-\(theme.name)") { window in
-                try await Self.until {
-                    window.firstView(UIScrollView.self) { $0.contentSize.width > $0.bounds.width } != nil
-                }
+                _ = try await Self.mounted(UIScrollView.self, in: window) { $0.contentSize.width > $0.bounds.width }
             }
             let palette = theme.palette.definition
             try checkColor(image, fill: palette.diffRemoved, theme: theme)
@@ -352,7 +344,7 @@ final class MachineThemeTests: XCTestCase {
         for theme in try captureThemes() {
             let initial: ThemeDefinition = theme.isDark ? .dark : .light
             let image = try await capturePixels(chat(initial), name: "selection-chat-\(theme.name)") { window in
-                let editor = try XCTUnwrap(window.firstView(ChatComposerInputIOS.Editor.self))
+                let editor = try await Self.mounted(ChatComposerInputIOS.Editor.self, in: window)
                 XCTAssertTrue(editor.becomeFirstResponder())
                 editor.selectedRange = range
                 if theme != initial { try await self.switchTheme(chat(theme), in: window) }

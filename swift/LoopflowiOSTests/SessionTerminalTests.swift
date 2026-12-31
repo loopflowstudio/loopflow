@@ -203,7 +203,7 @@ final class SessionTerminalTests: XCTestCase {
                 try await self.until { carrier.waiting }
                 try carrier.attach()
                 try await self.until { workspace.terminal.link?.state == .live }
-                let surface = try XCTUnwrap(window.firstView(GhosttySurfaceView.self))
+                let surface = try await Self.mounted(GhosttySurfaceView.self, in: window)
                 let controller = try XCTUnwrap(surface.superview?.next as? SessionTerminalController)
                 let directory = "/checkout/loo-1/\(subdir)"
                 surface.feed(Data("\u{1b}]7;kitty-shell-cwd://remote.example\(directory)\u{7}\u{1b}[5;1H\(target)".utf8))
@@ -254,7 +254,7 @@ final class SessionTerminalTests: XCTestCase {
                     try await self.until { carrier.waiting }
                     try carrier.attach()
                     try await self.until { workspace.terminal.link?.state == .live }
-                    let surface = try XCTUnwrap(window.firstView(GhosttySurfaceView.self))
+                    let surface = try await Self.mounted(GhosttySurfaceView.self, in: window)
                     let controller = try XCTUnwrap(surface.superview?.next as? SessionTerminalController)
                     let pr = "github.com/loopflowstudio/loopflow/pull/2252"
                     let url = "https://\(pr)?tab=files"
@@ -333,11 +333,7 @@ final class SessionTerminalTests: XCTestCase {
             try await self.until { carrier.waiting }
             try carrier.attach()
 
-            @MainActor func replyField() -> UITextView? {
-                window.firstView(UITextView.self) { $0.isEditable }
-            }
-            try await self.until { replyField() != nil }
-            let reply = try XCTUnwrap(replyField())
+            let reply = try await Self.mounted(UITextView.self, in: window) { $0.isEditable }
             XCTAssertTrue(reply.becomeFirstResponder())
             assertTyping(reply, .literal)
 

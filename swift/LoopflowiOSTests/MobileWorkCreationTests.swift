@@ -304,7 +304,7 @@ final class MobileWorkCreationTests: XCTestCase {
         }
         try await capture(NavigationStack { MobileRepositoryPicker(model: model) },
                           name: "repository-picker-search") { window in
-            let search = try XCTUnwrap(window.firstView(UITextField.self))
+            let search = try await Self.mounted(UITextField.self, in: window)
             XCTAssertTrue(search.becomeFirstResponder())
             search.insertText("experiments")
         }
@@ -587,7 +587,7 @@ final class MobileWorkCreationTests: XCTestCase {
                     .environment(\.theme, theme).environment(\.palette, theme.palette)
                     .environment(\.colorScheme, theme.colorScheme).environment(\.dynamicTypeSize, size)
                 try await capture(sheet, name: "agent-choice-\(theme.name)-\(size)") { window in
-                    let instructions = try XCTUnwrap(window.firstView(UITextView.self) { $0.isEditable })
+                    let instructions = try await Self.mounted(UITextView.self, in: window) { $0.isEditable }
                     assertTyping(instructions, .prose)
                     await model.submit { _ in XCTFail() }
                     XCTAssertEqual(model.agentChoices, client.agents)

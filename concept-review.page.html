@@ -1,0 +1,121 @@
+<h1>Concept review: minimum release age for dependency bumps (LOO-1124)</h1>
+
+<p>Area: how a dependency version gets into Loopflow — <code>uv</code> (root and website), Cargo, SwiftPM, and GitHub Actions pins — for one person and their agents bumping by hand, merging through a squash-only merge queue. This is a plan review; no code exists on the branch yet. <code>.lf/scratch/plan.md</code> has been rewritten with the fixes below.</p>
+
+<h2>Domain vs code concepts</h2>
+
+<table>
+  <thead><tr><th>Domain concept</th><th>Planned code</th><th>Verdict</th></tr></thead>
+  <tbody>
+    <tr>
+      <td>The floor: nothing younger than 14 days</td>
+      <td>Was: the number in three resolver configs and two scripts, with a duration parser accepting several formats and <code>&gt;= 14 days</code>.</td>
+      <td><strong>Split owner, fixed.</strong> <code>MIN_RELEASE_AGE_DAYS</code> lives in <code>scripts/check_dependency_age.py</code>; each resolver's copy must equal <code>"14 days"</code> exactly. No parser.</td>
+    </tr>
+    <tr>
+      <td>A bump: a version change in a reviewed diff</td>
+      <td>Diff of the four lockfiles and workflow pins between <code>merge-base(HEAD, base)</code> and <code>HEAD</code>.</td>
+      <td><strong>Matches</strong> for the four locked ecosystems. Does not match the website image, which resolves at deploy time (finding 3).</td>
+    </tr>
+    <tr>
+      <td>The waiver: this one young version is allowed, and here is why</td>
+      <td>Was: an <code>Allow-Recent-Dependency:</code> commit trailer, plus a second entry in <code>pyproject.toml</code> for <code>uv</code>.</td>
+      <td><strong>Biggest mismatch, fixed.</strong> See below.</td>
+    </tr>
+    <tr>
+      <td>Release time</td>
+      <td>PyPI <code>upload-time</code>, crates.io <code>pubtime</code>, Git <code>committer.date</code>.</td>
+      <td><strong>Two of three are attested.</strong> A commit date is whatever its author wrote (finding 4).</td>
+    </tr>
+    <tr>
+      <td>Who enforces</td>
+      <td>Was: <code>check_repo_rules.py</code> for config, a new script for the diff.</td>
+      <td><strong>Collapsed</strong> into the new script. <code>check_repo_rules.py</code> stays offline and untouched.</td>
+    </tr>
+  </tbody>
+</table>
+
+<h2>Biggest mismatch: the waiver was written where the merge queue cannot read it</h2>
+
+<p>The plan said a commit trailer would "work across <code>pull_request</code> and <code>merge_group</code>". It does not in this repository. Checked today:</p>
+
+<pre>$ gh api repos/{owner}/{repo} --jq '{squash_merge_commit_title,squash_merge_commit_message,allow_squash_merge,allow_merge_commit}'
+{"allow_merge_commit":false,"allow_squash_merge":true,"squash_merge_commit_message":"PR_BODY","squash_merge_commit_title":"PR_TITLE"}</pre>
+
+<p>The queue's commit is the PR title and description. Branch commit messages never reach <code>merge_group</code> or <code>main</code>. And a description edit does not rerun CI:</p>
+
+<lf-file path=".github/workflows/ci.yml" lines="3-7"></lf-file>
+
+<p>So an urgent fix would pass on the pull request (trailer read from the branch commit), fail in the queue (trailer gone), and the "git-audited" record would not exist on <code>main</code> unless the same line was also pasted into the PR description.</p>
+
+<lf-component name="before-after">
+  <div slot="before">
+    <h4>Before: trailer, plus a second entry for uv</h4>
+    <pre># urgent uv bump: two places
+[tool.uv]
+exclude-newer-package = { cryptography = "2026-12-31T00:00:00Z" }
+
+git commit -m "Bump cryptography
+
+Allow-Recent-Dependency: uv:cryptography@47.0.2 CVE-2026-XXXX"
+
+# urgent cargo bump: one place, lost on squash
+git commit -m "Bump openssl-src
+
+Allow-Recent-Dependency: cargo:openssl-src@300.5.0 CVE-2026-XXXX"</pre>
+    <p>Pull request: green. Merge queue: red. <code>main</code>: no record.</p>
+  </div>
+  <div slot="after">
+    <h4>After: the waiver is a line in the diff</h4>
+    <pre># urgent uv bump: the entry uv needs anyway is the waiver
+[tool.uv]
+exclude-newer-package = { cryptography = "2026-12-31T00:00:00Z" }
+
+# urgent cargo / swift / action bump: scripts/check_dependency_age.py
+WAIVED: dict[str, str] = {
+    "cargo:openssl-src@300.5.0": "CVE-2026-XXXX",
+}</pre>
+    <p>Same answer on the pull request, in the queue, and locally. Review sees it. A <code>WAIVED</code> ID no longer pinned at <code>HEAD</code> fails with <code>stale waiver … delete it</code>, so it leaves at the next bump; that test reads lockfiles, not the clock, so <code>main</code> never goes red by itself.</p>
+  </div>
+</lf-component>
+
+<p>This reverses reversible choice 3 in <code>.lf/scratch/questions.md</code>, which rejected a checked-in list because entries rot. The stale-waiver check answers the rot; the trailer's failure is structural.</p>
+
+<h2>Review targets</h2>
+
+<p><code>plan.md</code> had no <code>## Review targets</code>. None are added: the fixes are in the plan itself, ready for <code>implement</code>.</p>
+
+<h2>Findings</h2>
+
+<lf-component name="decision" id="f1" title="1. Waiver moves from commit trailer to the diff" recommendation="Fix here">
+  <p><em>This work — applied to the plan.</em> Evidence above. Reversible: the waiver's home can change later without touching any lockfile.</p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2. One script owns the rule; the duration parser, two flags, and the implicit skip go" recommendation="Fix here">
+  <p><em>This work — applied to the plan.</em> The config guard existed to stop the floor being weakened, then accepted five ways of spelling a duration. Exact equality with <code>"14 days"</code> is three comparisons. <code>--min-age-days</code> was a flag for lowering the floor with no caller; <code>--json</code> had no reader. "Skip when <code>origin/main</code> is missing" was copied from <code>_check_protocol_revision_bump</code>, which needs it because unit tests call it; this script is always given a base, so a base that does not resolve fails. The <code>uv.lock</code> <code>exclude-newer-span</code> check also goes: the diff check reads the packages themselves.</p>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="3. The website image resolves at deploy time and never reads website/uv.lock" recommendation="File Task">
+  <p><em>Separate outcome — a Dockerfile change and one verified deploy.</em></p>
+  <lf-file path="website/Dockerfile" lines="8-11"></lf-file>
+  <p>Every deploy is a bump nobody reviewed. After this Task it takes releases at least 14 days old, and the <code>[tool.uv]</code> entry in <code>website/pyproject.toml</code> is the only thing enforcing that — which is why the config check stays rather than being dropped in favour of the diff check alone. Installing from the lock would make a website bump the same kind of thing as every other bump. <code>uv:latest</code> on line 8 is itself a dependency with no pin and no floor.</p>
+</lf-component>
+
+<lf-component name="decision" id="f4" title="4. For Actions and SwiftPM, the date checked is one the author wrote" recommendation="Drop">
+  <p><em>Note — speculative as a fix.</em> A backdated commit passes. The plan now has <code>.github/CI.md</code> say what the check proves for each ecosystem instead of claiming one defence for all four. A stronger source (the release's <code>published_at</code> for the tag in the <code># vX.Y.Z</code> comment) costs a tag-to-SHA check for 11 distinct action pins and 2 Swift pins.</p>
+</lf-component>
+
+<lf-component name="decision" id="f5" title="5. CI uses plain uv sync, which relocks instead of failing" recommendation="File Task">
+  <p><em>Separate outcome — small.</em> <code>ci.yml</code> lines 216 and 363 run <code>uv sync</code>; only release workflows pass <code>--locked</code>. A stale lock on a PR is silently replaced on the runner.</p>
+</lf-component>
+
+<h2>Notes</h2>
+<ul>
+  <li>The task brief points at a two-week floor in <code>.github/CI.md</code>, Dependencies. That section does not exist on <code>main</code>; the plan now adds it rather than updating it.</li>
+  <li>The verdict depends on the day CI runs. It only moves from fail to pass, so a rerun cannot break a green PR.</li>
+  <li>Local <code>stable</code> on this Machine is <code>cargo 1.96.1</code>, which ignores the Cargo floor. CI's diff check covers it; <code>rustup update</code> would make local <code>cargo update</code> agree.</li>
+  <li>Kept after challenge: 14 days for all four ecosystems.</li>
+</ul>
+
+<h2>Open questions</h2>
+<p>None that cannot be undone. Nothing here changes a stored format, a wire shape, or a published artifact.</p>

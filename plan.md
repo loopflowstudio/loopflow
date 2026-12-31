@@ -4,19 +4,18 @@
 
 Every dependency bump across Loopflow's four locked dependency ecosystems (`uv` root + `website`, `Cargo`, `SwiftPM`, and GitHub Actions) respects a **14-day minimum release age**:
 
-- **Resolver-time prevention**: `uv` (root and `website`, including `website/Dockerfile`) and `Cargo` (Rust 1.100+, stabilized via RFC 3923) refuse releases younger than 14 days during `uv lock` / `uv pip install` / `cargo update`.
-- **Offline config guard**: `scripts/check_repo_rules.py` fails if the 14-day floor is removed, weakened below 14 days, or permanently disabled (`false` / `incompatible-publish-age = "allow"`).
-- **Pre-merge bump check across all four ecosystems**: `scripts/check_dependency_age.py` runs in CI's `architecture-check` job on the branch diff (`merge-base(HEAD, base)..HEAD`) and rejects any newly added or bumped dependency younger than 14 days across `uv.lock`, `website/uv.lock`, `Cargo.lock`, `swift/Package.resolved`, and `.github/workflows/*.yml` — closing the gaps left by older local Cargo (< 1.100), SwiftPM, and hand-pinned GitHub Actions. Urgent security fixes use an explicit, per-package `Allow-Recent-Dependency:` commit trailer (and for `uv`, a fixed RFC 3339 timestamp in `[tool.uv.exclude-newer-package]`).
+- **Resolver-time prevention**: `uv` (root and `website`, including `website/Dockerfile`) and `Cargo` (Rust 1.100+, RFC 3923) refuse releases younger than 14 days during `uv lock` / `uv pip install` / `cargo update`.
+- **One pre-merge owner**: `scripts/check_dependency_age.py` runs in CI's `architecture-check` job and owns the whole rule. Offline, it checks that the three resolver configs still say `14 days`. On the branch diff (`merge-base(HEAD, base)..HEAD`) it rejects any added or bumped dependency younger than 14 days across `uv.lock`, `website/uv.lock`, `Cargo.lock`, `swift/Package.resolved`, and `.github/workflows/*.yml` — covering older local Cargo (< 1.100), SwiftPM, and hand-pinned Actions.
+- **Urgent security fixes are waived in the diff**, where review sees them and every CI event reads the same thing: for `uv`, the native `[tool.uv] exclude-newer-package = { pkg = "<RFC 3339 timestamp>" }` entry; for the other three, one line in the `WAIVED` table at the top of `scripts/check_dependency_age.py`.
 
 **Headless acceptance check (demo):**
 
 1. Native `uv` floor holds back a `< 14 days` release (`uv lock --check` passes on both local `uv 0.11.26` and CI's `uv 0.14.0`, and in a temp copy upgrading a package with a `< 14 days` PyPI release — e.g. `ruff` — stops at the newest version `>= 14 days` old).
-2. Offline rule & unit tests pass without external network:
+2. Unit tests pass without external network:
    ```bash
-   uv run python scripts/test_network.py uv run pytest python/tests/test_repo_rules.py python/tests/test_dependency_age.py
-   uv run python scripts/check_repo_rules.py
+   uv run python scripts/test_network.py uv run pytest python/tests/test_dependency_age.py
    ```
-3. Diff-scoped verifier passes on the repo with zero network calls when no dependencies changed, and rejects a synthetic `< 14 days` bump across `uv.lock`, `Cargo.lock`, `swift/Package.resolved`, and `.github/workflows/*.yml` unless waived by a matching `Allow-Recent-Dependency:` commit trailer:
+3. The checker passes on the repo with zero network calls when no dependencies changed, and rejects a synthetic `< 14 days` bump in each of `uv.lock`, `Cargo.lock`, `swift/Package.resolved`, and `.github/workflows/*.yml` until the diff also carries its waiver:
    ```bash
    uv run python scripts/check_dependency_age.py --base origin/main
    ```
@@ -37,94 +36,108 @@ Every dependency bump across Loopflow's four locked dependency ecosystems (`uv` 
   - Cargo does not yet verify `Cargo.lock` ages during `cargo build --locked` (upstream `rust-lang/cargo#17246`), and older local Cargo (`< 1.100`) silently ignores `global-min-publish-age`. That is why the CI diff check is needed alongside `.cargo/config.toml`.
 - **GitHub Actions & SwiftPM**:
   - Neither has a native cooldown mechanism. Both pin exact commits (`owner/repo@<40-hex-sha>` in `.github/workflows/*.yml`, `state.revision` + GitHub `location` in `swift/Package.resolved`), whose `commit.committer.date` is readable via `GET /repos/<owner>/<repo>/commits/<sha>`.
+- **Merge method (checked 2026-12-30 with `gh api repos/{owner}/{repo}`)**:
+  - `allow_merge_commit: false`, squash only, `squash_merge_commit_message: "PR_BODY"`. The merge queue's commit carries the PR title and description; branch commit messages do not reach `merge_group` or `main`. `ci.yml`'s `pull_request` trigger has no `edited` type, so changing a PR description does not rerun CI. A waiver written as a commit trailer would be read from branch commits on `pull_request` and from the PR description on `merge_group` — two texts, neither one the record.
+- **`.github/CI.md`** has no Dependencies section and no two-week floor text today (sections: Operational notes, Protected environments & secrets, Notarization). The section is new.
 
 ## Noun inventory
 
 | Noun | Disposition | Distinct role |
 | --- | --- | --- |
-| `pyproject.toml` `[tool.uv] exclude-newer = "14 days"` | survives | Native `uv` resolver cooldown for root Python dependencies |
-| `website/pyproject.toml` `[tool.uv] exclude-newer = "14 days"` | survives | Native `uv` resolver cooldown for website and `website/Dockerfile` (`uv pip install`) |
-| `uv.lock` / `website/uv.lock` `[options] exclude-newer-span` | survives | Native `uv` lockfile span metadata keeping `uv lock --check` / `uv sync --locked` consistent |
-| `.cargo/config.toml` `[registry] global-min-publish-age = "14 days"` | survives | Native Cargo 1.100+ resolver cooldown for crates.io bumps |
-| Cooldown config guard | collapsed into `scripts/check_repo_rules.py` | Existing offline repo-rule check; verifies config presence, `>= 14 days` floor, and no permanent disable |
-| `scripts/check_dependency_age.py` | survives | Diff-scoped pre-merge verifier across `uv`, `cargo`, `swift`, and `github-actions` (zero HTTP when no deps change) |
-| `Allow-Recent-Dependency:` commit trailer | survives | Per-package, self-expiring, git-audited override for urgent CVE patches |
-| Checked-in exceptions/allowlist file | deleted (not added) | Avoids a new file and stale waivers that outlive the 14-day window |
-| Dedicated CI job for dependency age | collapsed into `architecture-check` in `.github/workflows/ci.yml` | Reuses existing `fetch-depth: 0`, `origin/main`, `uv`, and `RULES_BASE` without adding a runner or `tests-result` row |
-| `.github/CI.md` Dependencies section | survives | Concise operational doc for the 14-day floor and urgent security-fix overrides |
+| `pyproject.toml` / `website/pyproject.toml` `[tool.uv] exclude-newer = "14 days"` | survives | Native `uv` resolver cooldown (root; website and its `uv pip install` image build) |
+| `uv.lock` / `website/uv.lock` `[options] exclude-newer-span` | survives, unchecked | Written by `uv`; nothing of ours reads it |
+| `.cargo/config.toml` `[registry] global-min-publish-age = "14 days"` | survives | Native Cargo 1.100+ resolver cooldown |
+| `scripts/check_dependency_age.py` | survives | The one owner of the rule: `MIN_RELEASE_AGE_DAYS = 14`, config equality, diff check, `WAIVED` |
+| Config guard in `scripts/check_repo_rules.py` | deleted (not added) | Collapsed into `check_dependency_age.py`; `check_repo_rules.py` is not touched |
+| Duration parser (`N days`, `PnD`, weeks, hours) | deleted (not added) | The guard compares each config value to the exact string `"14 days"`; raising the floor edits four known places |
+| `Allow-Recent-Dependency:` commit trailer | deleted (not added) | Squash merges keep the PR description, not branch commit messages (see probes) |
+| `WAIVED` table in `scripts/check_dependency_age.py` | survives | Waiver for Cargo, SwiftPM, and Actions, which have no per-package native override that leaves a record |
+| `[tool.uv] exclude-newer-package` timestamp | survives | Waiver for `uv`: the resolver needs it anyway, so the checker reads the same entry instead of asking for a second one |
+| `--min-age-days`, `--json` flags | deleted (not added) | No caller; a flag that lowers the floor is a second place to weaken it |
+| Implicit "skip when `origin/main` is missing" | deleted (not added) | The script has one caller contract: a base that does not resolve fails |
+| Dedicated CI job | collapsed into `architecture-check` | Reuses its `fetch-depth: 0`, `origin/main`, `uv`, and `RULES_BASE` |
+| `.github/CI.md` Dependencies section | survives (new) | The floor, the bump commands, the waiver procedure |
 
 ## Source of truth & affected surfaces
 
-- **Canonical floor**: `14 days` declared in each native resolver config (`pyproject.toml`, `website/pyproject.toml`, `.cargo/config.toml`) and enforced as the minimum (`MIN_RELEASE_AGE_DAYS = 14`) by `scripts/check_repo_rules.py` and `scripts/check_dependency_age.py`.
-- **Consumers**:
-  - `uv` (`uv lock`, `uv sync`, `uv run`, `uv pip install` in `website/Dockerfile`).
-  - `cargo` (`cargo update`, `cargo add` on Rust `>= 1.100`; ignored on older toolchains without breaking builds).
-  - `scripts/check_repo_rules.py` (offline check in `architecture-check` and `python/tests/test_repo_rules.py`).
-  - `scripts/check_dependency_age.py` (step in `architecture-check`, unit-tested offline in `python/tests/test_dependency_age.py`).
-  - `.github/workflows/ci.yml` (`architecture-check` runs `scripts/check_dependency_age.py --base "$RULES_BASE"` with `GH_TOKEN: ${{ github.token }}`).
-  - `scripts/README.md` and `.github/CI.md` (document the script, floor, and override commands).
-- **Absent / error states**:
-  - **Config missing, malformed, `< 14 days`, or permanently disabled** (`exclude-newer = false`, `exclude-newer-package = { pkg = false }`, `incompatible-publish-age = "allow"`, `registries.crates-io.min-publish-age < 14 days`, or `uv.lock` missing/mismatched `exclude-newer-span`) -> `scripts/check_repo_rules.py` reports a concrete violation and exits `1`.
-  - **No changed dependencies** in `merge-base(HEAD, base)..HEAD` -> `scripts/check_dependency_age.py` makes zero network calls and exits `0`.
-  - **Implicit missing `origin/main`** -> skipped (same contract as `_check_protocol_revision_bump`); **explicit `--base` that cannot resolve** -> fail closed (`exit 1`).
-  - **Changed dependency `< 14 days` old without a matching `Allow-Recent-Dependency:` trailer** -> `scripts/check_dependency_age.py` exits `1`, naming ecosystem, package/action, version/SHA, publish timestamp, age, required 14-day floor, and the exact trailer string to waive it if urgent.
-  - **Metadata lookup failure / missing `upload-time` or `pubtime` / non-GitHub Swift URL** -> fail closed (`exit 1`) with `could not verify release age for <id>: <reason>`, matching `scripts/check_actions_secrets.py`.
-  - **Stale PR branch after `main` landed a bump**: comparing `merge-base(HEAD, base)` to `HEAD` inspects only the branch's own dependency changes, so unrelated bumps on `main` never trip an open PR. On `merge_group`, `merge-base(HEAD, base_sha) == base_sha`, so queued PRs are checked accurately; on `push` to `main`, `merge-base == HEAD`, so diff is empty.
+- **Floor**: `MIN_RELEASE_AGE_DAYS = 14` in `scripts/check_dependency_age.py`. Each resolver needs its own copy (`pyproject.toml`, `website/pyproject.toml`, `.cargo/config.toml`); the script fails when a copy is not exactly `"14 days"`.
+- **Config check (offline, every run)** fails with the file and key when:
+  - `[tool.uv] exclude-newer` in either `pyproject.toml` is not `"14 days"`, or any `exclude-newer-package` value is `false`;
+  - `.cargo/config.toml` `registry.global-min-publish-age` is not `"14 days"`, `resolver.incompatible-publish-age` is set to anything but `"deny"`, or `registries.crates-io.min-publish-age` is set.
+- **Diff check** (`merge-base(HEAD, base)` vs `HEAD`):
+  - No changed dependencies -> zero network calls, exit `0`.
+  - Changed dependency `< 14 days` old and not waived -> exit `1`, naming ecosystem, package/action, version/SHA, publish time, age, and the exact waiver to add if the bump is urgent.
+  - Lookup failure, missing `upload-time` / `pubtime`, non-crates.io Cargo source, non-GitHub Swift URL -> exit `1` with `could not verify release age for <id>: <reason>` (same shape as `scripts/check_actions_secrets.py`).
+  - `--base` defaults to `origin/main`; a base that does not resolve -> exit `1`.
+  - Stale PR branch after `main` landed a bump: only the branch's own changes are compared. On `merge_group`, `merge-base(HEAD, base_sha) == base_sha`; on `push` to `main` the diff is empty.
+- **Waivers** (IDs: `cargo:<name>@<version>`, `swift:<identity>@<revision>`, `action:<owner>/<repo>@<sha>`):
+  - `WAIVED: dict[str, str]` maps an ID to its reason (`{"cargo:openssl-src@300.5.0": "CVE-2026-XXXX"}`). It ships empty.
+  - A `WAIVED` ID that is not pinned at `HEAD` fails offline (`stale waiver <id>: delete it`), so each waiver leaves with the next bump of that dependency. This is computed from the lockfiles, not the clock, so `main` never turns red by itself.
+  - A young `uv` package is waived when its project's `exclude-newer-package` names it. That entry pins the package's cutoff to a fixed date, so it blocks the package's next upgrade until removed.
+- **The verdict depends on the day it runs.** It only ever moves from fail to pass, so a rerun never breaks a green PR.
+- **Consumers**: `.github/workflows/ci.yml` (`architecture-check`: `uv run python scripts/check_dependency_age.py --base "$RULES_BASE"` with `GH_TOKEN: ${{ github.token }}`), `python/tests/test_dependency_age.py`, `scripts/README.md`, `.github/CI.md`.
 
 ## Boundaries & security
 
 - **Latency & rate limits**:
-  - Non-dependency PRs: 0 HTTP calls, `< 50 ms`.
-  - `uv.lock` / `website/uv.lock` bumps: 0 HTTP calls (`upload-time` is parsed directly from `uv.lock`; uses the newest artifact timestamp across `sdist` and `wheels` for each added/changed `(name, version)`).
-  - `Cargo.lock` bumps: 1 GET per added/changed crates.io crate against `https://index.crates.io/<sparse-prefix>/<name>` (static CDN, unauthenticated, deduplicated by crate name).
-  - `.github/workflows/*.yml` and `swift/Package.resolved` bumps: 1 GET per added/changed `(owner/repo, sha)` against `https://api.github.com/repos/<owner>/<repo>/commits/<sha>` using `GH_TOKEN` (`${{ github.token }}` in CI; optional `GH_TOKEN`/`GITHUB_TOKEN` locally).
-- **Security & privacy**:
-  - Outbound traffic is strictly read-only GETs for public release/commit timestamps; no source code, secrets, or telemetry leave the runner.
-  - Uses only the workflow job's default `github.token` (`GH_TOKEN`), never a repository or environment secret — `python/tests/test_workflow_secrets.py` remains satisfied.
-  - `lf security-review` is not required (no auth, secrets, server wire shapes, or release publishing mechanics change).
-  - Minimum release age defends against zero-hour supply-chain compromises and unvetted same-day releases; known-vulnerability reporting remains `LOO-1123`.
+  - Non-dependency PRs: 0 HTTP calls.
+  - `uv.lock` / `website/uv.lock` bumps: 0 HTTP calls (`upload-time` is in the lockfile; use the newest artifact time across `sdist` and `wheels` for each added/changed `(name, version)`).
+  - `Cargo.lock` bumps: 1 GET per added/changed crate against `https://index.crates.io/<sparse-prefix>/<name>`.
+  - `.github/workflows/*.yml` and `swift/Package.resolved` bumps: 1 GET per added/changed `(owner/repo, sha)` against `https://api.github.com/repos/<owner>/<repo>/commits/<sha>` with `GH_TOKEN`.
+- **What the dates prove**: PyPI `upload-time` and crates.io `pubtime` are set by the registry. A Git `committer.date` is set by whoever made the commit, so for Actions and SwiftPM the check stops haste, not a backdated malicious commit. `.github/CI.md` says so.
+- **Security & privacy**: read-only GETs for public timestamps; only the job's default `github.token`, so `python/tests/test_workflow_secrets.py` stays satisfied. `lf security-review` is not required. Known-vulnerability reporting remains `LOO-1123`.
 
 ## What goes
 
 No existing files, symbols, or tests are retired. Explicit exclusions:
 
 - Do not implement vulnerability auditing (`LOO-1123`).
-- Do not change `website/Dockerfile` to install from `uv.lock` (its `uv pip install` already reads `website/pyproject.toml`'s `exclude-newer`).
-- Do not add a `rust-toolchain.toml` pin (compilers intentionally float on `stable` per LOO-1120).
+- Do not change `website/Dockerfile` to install from `uv.lock` (see Deferred findings).
+- Do not add a `rust-toolchain.toml` pin (compilers float on `stable` per LOO-1120).
 - Do not gate `GhosttyKit` (`bin.loopflow.studio` is Loopflow's own build artifact, verified by `scripts/third_party.py`).
-- Do not add a separate checked-in allowlist file or a new CI job.
+- Do not touch `scripts/check_repo_rules.py` beyond importing its `ACTION_USES` / `SHA_PIN` patterns.
 
 ## Passes
 
-### Pass 1: Native resolver cooldowns and offline config guard
+### Pass 1: Resolver cooldowns
 
-1. Add `exclude-newer = "14 days"` to `[tool.uv]` in `pyproject.toml` and `website/pyproject.toml`.
-2. Regenerate `uv.lock` and `website/uv.lock` with `uv lock` (confirming zero package version changes and `exclude-newer-span = "P14D"` recorded in both).
+1. Add `exclude-newer = "14 days"` to `[tool.uv]` in `pyproject.toml`; add a `[tool.uv]` table with it to `website/pyproject.toml` (it has none today).
+2. Regenerate `uv.lock` and `website/uv.lock` with `uv lock` (expect zero package version changes).
 3. Add `.cargo/config.toml` with `[registry] global-min-publish-age = "14 days"`.
-4. Extend `scripts/check_repo_rules.py` with `_check_dependency_release_age_config(root)`:
-   - Parses duration strings (`N days`, `N weeks`, `PN D`, `PN W`, `N hours`, etc.) and enforces `>= 14 days`.
-   - Verifies `pyproject.toml` and `website/pyproject.toml` declare `[tool.uv] exclude-newer` `>= 14 days` and do not set any `exclude-newer-package` entry to `false` (fixed timestamps are allowed for temporary CVE overrides).
-   - Verifies `uv.lock` and `website/uv.lock` declare `[options] exclude-newer-span` `>= 14 days`.
-   - Verifies `.cargo/config.toml` declares `[registry] global-min-publish-age` `>= 14 days`, does not set `resolver.incompatible-publish-age = "allow"`, and does not override `registries.crates-io.min-publish-age` below 14 days.
-5. Add unit tests in `python/tests/test_repo_rules.py` covering valid config, missing/weakened config, `false` disables, timestamped `exclude-newer-package` overrides, and Cargo `incompatible-publish-age = "allow"`.
-6. Verify with `uv lock --check` (root and `website`), `uv run python scripts/check_repo_rules.py`, and `uv run python scripts/test_network.py uv run pytest python/tests/test_repo_rules.py`.
+4. Verify with `uv lock --check` in the root and in `website/`.
 
-### Pass 2: Diff-scoped release-age verifier, CI wiring, and docs
+### Pass 2: `scripts/check_dependency_age.py`, CI wiring, docs
 
-1. Add `scripts/check_dependency_age.py` (`--base`, `--min-age-days`, `--json`):
-   - Resolves `merge-base(HEAD, base)` (same git env scrubbing and implicit-vs-explicit base contract as `_check_protocol_revision_bump`).
-   - Computes added/changed dependency identities between `merge-base` and `HEAD` across:
-     - `uv.lock` & `website/uv.lock` -> `(name, version)` with max artifact `upload-time` read from the lockfile.
-     - `Cargo.lock` -> crates.io `(name, version)` resolved via `https://index.crates.io/<sparse-prefix>/<name>` `pubtime` (failing closed on non-crates.io git/registry sources unless waived).
-     - `swift/Package.resolved` -> `remoteSourceControl` pins whose `state.revision` changed, resolved via GitHub commit API `commit.committer.date`.
-     - `.github/workflows/*.yml` -> external `uses: <owner>/<repo>[/<subpath>]@<40-hex-sha>` pins whose `(owner/repo, sha)` changed, resolved via GitHub commit API `commit.committer.date`.
-   - Parses `Allow-Recent-Dependency: <id>` trailers from `git log --format=%B <merge-base>..HEAD` (accepting trailing rationale after whitespace, e.g. `Allow-Recent-Dependency: cargo:openssl-src@300.5.0 CVE-2026-XXXX`), matching canonical IDs (`uv:<name>@<version>`, `cargo:<name>@<version>`, `swift:<identity>@<version-or-sha>`, `action:<owner>/<repo>@<sha>`).
-   - Injects a clock/fetcher hook so all unit tests run 100% offline.
-2. Add comprehensive offline unit tests in `python/tests/test_dependency_age.py`:
+1. Add `scripts/check_dependency_age.py` (`--base`, default `origin/main`):
+   - Config check as listed above.
+   - Dependency identities added or changed between `merge-base(HEAD, base)` and `HEAD`:
+     - `uv.lock` & `website/uv.lock` -> `(name, version)`, newest artifact `upload-time` from the lockfile.
+     - `Cargo.lock` -> crates.io `(name, version)`, `pubtime` from the sparse index.
+     - `swift/Package.resolved` -> `remoteSourceControl` pins whose `state.revision` changed, GitHub `commit.committer.date`.
+     - `.github/workflows/*.yml` -> external `uses:` pins (reuse `ACTION_USES` / `SHA_PIN` from `check_repo_rules.py`) whose `(owner/repo, sha)` changed, GitHub `commit.committer.date`.
+   - `WAIVED` and the stale-waiver check; `uv` waivers read from `exclude-newer-package`.
+   - The clock and the fetcher are function arguments, so tests run offline.
+2. Add `python/tests/test_dependency_age.py`:
    - No dependency diff -> passes with zero fetcher calls.
-   - Each of the 4 ecosystems (`uv.lock`, `website/uv.lock`, `Cargo.lock`, `swift/Package.resolved`, `.github/workflows/*.yml`): passes when `>= 14 days`, fails with actionable message when `< 14 days`, passes when waived by matching `Allow-Recent-Dependency:` trailer, still fails when another package in the same diff is unwaived.
-   - Stale branch after `main` landed a bump -> passes (not blamed on branch).
-   - Failed HTTP / missing timestamp / unresolvable explicit `--base` -> fails closed.
-3. Wire `scripts/check_dependency_age.py --base "$RULES_BASE"` into `architecture-check` in `.github/workflows/ci.yml` (passing `GH_TOKEN: ${{ github.token }}`).
-4. Update `scripts/README.md` (add `scripts/check_dependency_age.py`) and `.github/CI.md` (brief Dependencies subsection noting the 14-day floor, bump commands, and emergency CVE override procedure).
-5. Run the demo checks (`test_repo_rules.py`, `test_dependency_age.py`, `test_workflow_secrets.py`, `check_repo_rules.py`, `check_dependency_age.py --base origin/main`, and live `uv` cooldown probe).
+   - Each lockfile and the workflows: passes at `>= 14 days`, fails with the actionable message at `< 14 days`, passes when waived, still fails when a second package in the same diff is not waived.
+   - A `WAIVED` ID not pinned at `HEAD` fails.
+   - Each resolver config missing or not `"14 days"`, `exclude-newer-package = { pkg = false }`, and Cargo `incompatible-publish-age = "allow"` fail.
+   - Stale branch after `main` landed a bump -> passes.
+   - Failed fetch, missing timestamp, unresolvable `--base` -> fail.
+3. Add the step to `architecture-check` in `.github/workflows/ci.yml`.
+4. Docs written before implementation:
+   - `.github/CI.md` (intro + `## Dependencies`: floor, bump commands per ecosystem, waivers, and trust boundaries)
+   - `scripts/README.md` (`scripts/check_dependency_age.py` entry)
+   Verify during Pass 2 that `scripts/check_dependency_age.py`'s output format matches the example in `.github/CI.md`.
+5. Run the demo checks plus `python/tests/test_workflow_secrets.py` and `python/tests/test_repo_rules.py`.
+
+## Deferred findings
+
+For `ship-review`; none block this Task.
+
+- **The website image never reads `website/uv.lock`.** `website/Dockerfile` copies only `pyproject.toml` and runs `uv pip install .`, so every deploy resolves fresh and no diff shows what changed. With this Task each deploy takes releases at least 14 days old, which is the only thing standing between a deploy and that morning's upload; installing from the lock would put website bumps under the same reviewed diff as everything else. Separate outcome: a Dockerfile change plus one verified deploy.
+- **Unpinned image tags.** `website/Dockerfile` uses `ghcr.io/astral-sh/uv:latest` and `python:3.12-slim-trixie`; release builds use `rust:trixie`. These are dependencies with no lock and no age floor. Separate outcome.
+- **Commit dates for Actions and SwiftPM are author-asserted.** A stronger source would be the GitHub release `published_at` for the tag in the `# vX.Y.Z` comment, at the cost of a tag-to-SHA check. Note, not planned.
+- **CI runs plain `uv sync`** (`ci.yml` lines 216 and 363), which relocks silently instead of failing on a stale lock. Separate outcome, small.
+- **Local `stable` is `cargo 1.96.1`**, below the 1.100 that honours the Cargo floor; `rustup update` on the Machine makes local `cargo update` match CI. Note.
+- **Challenged and kept**: 14 days for all four ecosystems (matches the hand rule from LOO-1120; no evidence for per-ecosystem values).

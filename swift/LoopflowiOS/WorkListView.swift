@@ -242,7 +242,17 @@ final class WorkFeed {
             }, refused: refused)
         case .abandon:
             change(.workAbandon(work: row.id, children: choice), for: row, verb: "abandoned",
-                   show: question.show, refused: refused)
+                   show: question.show, received: { [weak self] result in
+                guard let self else { return }
+                do {
+                    let outcome = try result.decode(AbandonOutcome.self)
+                    if !outcome.cleaned {
+                        notices.post(Notice(WorkEnding.retained([row.noticeName]), key: key, action: question.show))
+                    }
+                } catch {
+                    notices.post(Notice("Couldn’t read the abandon result", failure: FailureText(error), key: key))
+                }
+            }, refused: refused)
         }
     }
 

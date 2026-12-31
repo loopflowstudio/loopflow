@@ -1190,6 +1190,44 @@ struct WorkDesktopNavigationTests {
         }
     }
 
+    @Test(arguments: [nil, ServerError(code: "conflict", failure: .sentence("Write refused"), data: .null),
+                      WorkDesktopNavigationTests.openChildren])
+    func abandonBatchReportsRetainedWorkEvenWhenAnotherWriteFails(failure: ServerError?) async throws {
+        try await withLiveFixture { window, fixture in
+            let tree = window.store.projection
+            let first = try #require(tree.catalog.first { $0.work.shortName == "fixture-4" }?.id)
+            let second = try #require(tree.catalog.first { $0.work.shortName == "fixture-5" }?.id)
+            window.setScope(tree.scopeParent(of: first))
+            let ordered = window.sidebarEntries.map(\.id)
+            for id in [first, second] {
+                window.selectSidebarWork(id, ordered: ordered, extending: false, toggling: true)
+            }
+            await fixture.setRetainedAbandon(for: [second])
+            await fixture.handleTriageWrites { _, work in
+                if work == first, let failure { throw failure }
+            }
+            await window.triage(.abandon, works: window.sidebarSelection)
+            await window.answer(try #require(window.asking), with: nil)
+            #expect(window.sidebarSelection == (failure == nil ? [] : [first]))
+            #expect(window.notices.event?.text == "fixture-5 is canceled, but cleanup didn’t finish. Its checkout, branch or PR may remain.")
+            #expect(!window.canUndoTriage)
+        }
+    }
+
+    @Test func abandonBatchCountsOnlyRetainedWork() async throws {
+        try await withLiveFixture { window, fixture in
+            let works = window.store.projection.catalog.filter {
+                ["fixture-4", "fixture-5", "fixture-6"].contains($0.work.shortName)
+            }
+            await fixture.setRetainedAbandon(for: works.prefix(2).map(\.id))
+            await window.triage(.abandon, works: works.map(\.id))
+            await window.answer(try #require(window.asking), with: nil)
+            #expect(await fixture.triageWrites.count == 3)
+            #expect(window.notices.posted == 1)
+            #expect(window.notices.event?.text == "Canceled, but cleanup didn’t finish for 2 Work. Checkouts, branches or PRs may remain.")
+        }
+    }
+
     @Test func refusedAbandonWithoutRemainingChildrenDoesNotRetry() async throws {
         try await withLiveFixture { window, fixture in
             let tree = window.store.projection

@@ -361,15 +361,13 @@ actor HeldServer: ServerCarrier {
     }
 
     func queueCompletion(_ pending: String) throws {
-        let id = try XCTUnwrap(heldWrites.first)
-        heldWrites.removeFirst()
-        answer(id, result: ["pending": pending, "children": [Any]()] as [String: Any])
+        try acceptNextWrite(result: ["pending": pending, "children": [String]()] as [String: any Sendable])
     }
 
-    func acceptNextWrite() throws {
+    func acceptNextWrite(result: any Sendable = NSNull()) throws {
         let id = try XCTUnwrap(heldWrites.first)
         heldWrites.removeFirst()
-        answer(id, result: NSNull())
+        answer(id, result: result)
     }
     func showTheme(_ answer: RawJSON) { theme = answer }
     func removeChatWorkspace() { executions[0]["workspaces"] = [Any]() }
@@ -1622,6 +1620,41 @@ final class WorkFeedTests: XCTestCase {
         let commands = await server.commands
         XCTAssertEqual(commands.first?["work_id"], .string(leaf.id.rawValue))
         XCTAssertEqual(commands.first?["children"], .null)
+    }
+
+    func testAbandonNoticesOnlyRetainedCleanup() async throws {
+        for cleaned in [true, false] {
+            let (server, feed, row) = try await endingFixture(openChildren: 0)
+            var shown = false
+            feed.end(row, .abandon) { shown = true }
+            feed.answer(try XCTUnwrap(feed.asking), with: nil)
+            try await Self.until { await server.heldWrites.count == 1 }
+            XCTAssertNil(feed.notices.current)
+            try await server.acceptNextWrite(result: ["label": "server-label", "cleaned": cleaned] as [String: any Sendable])
+            try await Self.until { feed.pendingChanges.changes.isEmpty }
+            if cleaned {
+                XCTAssertNil(feed.notices.current)
+                continue
+            }
+            XCTAssertEqual(feed.notices.event?.text, WorkEnding.retained(["LOO-2"]))
+            let root = MobileDeckView(feed: feed, machineMenu: .fixture)
+            root.deck.homePage = .work
+            for theme in [ThemeDefinition.dark, .light, try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })] {
+                try await capture(root.scene(theme), name: "notice-abandon-retained-\(theme.name)", width: 375)
+            }
+            feed.notices.event?.action?.perform()
+            XCTAssertTrue(shown)
+        }
+    }
+
+    func testMalformedAbandonResultReportsReadFailure() async throws {
+        let (server, feed, row) = try await endingFixture(openChildren: 0)
+        feed.end(row, .abandon)
+        feed.answer(try XCTUnwrap(feed.asking), with: nil)
+        try await Self.until { await server.heldWrites.count == 1 }
+        try await server.acceptNextWrite()
+        try await Self.until { feed.pendingChanges.changes.isEmpty }
+        XCTAssertTrue(try XCTUnwrap(feed.notices.current).text.hasPrefix("Couldn’t read the abandon result"))
     }
 
     func testQueuedCompletionReturnsOpenWithUndo() async throws {

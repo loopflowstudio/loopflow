@@ -7,6 +7,11 @@ import Testing
 /// the Mac app.
 @Suite("DTO Fixtures")
 struct DTOFixtureTests {
+    @Test func abandonOutcomeRequiresLabelAndCleaned() throws {
+        let fixture = try loadFixture("abandon_outcome.json")
+        try check(AbandonOutcome.self, [#require(fixture["cleaned"]), #require(fixture["retained"])], name: "abandon")
+    }
+
     @Test func completionReceiptRequiresPendingEvenWhenDone() throws {
         let fixture = try loadFixture("work_completed.json")
         for key in ["waiting", "done"] {

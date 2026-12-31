@@ -33,3 +33,12 @@ pub(super) fn git_output_bytes(worktree: &Path, args: &[&str]) -> OpsResult<Vec<
     }
     Ok(output.stdout)
 }
+
+/// Read paths or status fields from a Git command using `-z`.
+pub(super) fn git_paths(worktree: &Path, args: &[&str]) -> OpsResult<Vec<String>> {
+    Ok(git_output_bytes(worktree, args)?
+        .split(|byte| *byte == 0)
+        .filter(|path| !path.is_empty())
+        .map(|path| String::from_utf8_lossy(path).into_owned())
+        .collect())
+}

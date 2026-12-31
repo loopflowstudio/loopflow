@@ -1,5 +1,6 @@
 //! Read, edit and watch files in a Workspace checkout.
 
+mod diff;
 mod directory;
 mod find;
 mod grep;
@@ -12,6 +13,8 @@ use crate::ops::util::git_output;
 use crate::ops::{OpsError, OpsResult};
 use std::path::{Component, Path, PathBuf};
 
+pub(in crate::ops) use diff::CheckoutComparison;
+pub use diff::{checkout_file_diff, CheckoutDiff};
 pub use directory::{workspace_files, WorkspaceDirectory, WorkspaceFileEntry, WorkspaceFileKind};
 pub use find::{workspace_find, WorkspaceFileInventory};
 pub use grep::{workspace_grep, WorkspaceGrepHit, WorkspaceGrepResults};

@@ -154,6 +154,8 @@ struct OffscreenSnapshotHarnessTests {
         case reviewEmpty = "LoopflowMac.WorkWindowView · Empty Review"
         case reviewHeld = "LoopflowMac.WorkDetailView · Held Review page"
         case reviewMissedFiles = "LoopflowMac.WorkDetailView · Review page with missing files"
+        case reviewRetainedPage = "LoopflowMac.WorkDetailView · Landed Review page"
+        case reviewRetainedMissedFiles = "LoopflowMac.WorkDetailView · Landed Review page with missing files"
         case reviewUnread = "LoopflowMac.WorkDetailView · Unread Review page"
         case reviewReadFailure = "LoopflowMac.WorkDetailView · Failed page refresh"
         case reviewUnavailable = "LoopflowMac.WorkWindowView · Review with an unavailable Machine"
@@ -255,7 +257,8 @@ struct OffscreenSnapshotHarnessTests {
         }
         static let reviewPages = [
             (Scene.reviewHeld, "held"), (.reviewUnread, "unread"), (.reviewReadFailure, "read-failure"),
-            (.reviewMissedFiles, "missed-files"),
+            (.reviewMissedFiles, "missed-files"), (.reviewRetainedPage, "retained-page"),
+            (.reviewRetainedMissedFiles, "retained-missed-files"),
         ].map { scene, state in
             Surface(group: "desktop", name: "work-review-" + state, scene: scene,
                     viewports: [("narrow", 520, 720), ("wide", 1000, 720)])
@@ -587,7 +590,15 @@ struct OffscreenSnapshotHarnessTests {
             default: break
             }
             let refusal = try fixture.refusedAction(surface.scene)
-            let peer = reviewPage ? try await PeerReview(fixture) : nil
+            let retainedHTML: String? = switch surface.scene {
+            case .reviewRetainedPage:
+                try RetainedPageFixture.compiled(assetsIn: URL(fileURLWithPath: #filePath)
+                    .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+                    .appendingPathComponent("rust/loopflow-definitions/src/builtins/page"))
+            case .reviewRetainedMissedFiles: RetainedPageFixture.handwritten
+            default: nil
+            }
+            let peer = reviewPage ? try await PeerReview(fixture, retainedHTML: retainedHTML) : nil
             if surface.scene == .reviewUnread { try await peer?.disconnect() }
             for viewport in surface.viewports {
                 let size = NSSize(width: viewport.width, height: viewport.height)
@@ -937,12 +948,14 @@ struct OffscreenSnapshotHarnessTests {
         let bitmap = try await renderMounted(view, press: nil, visible: "Review", size: size,
                                              theme: theme, density: density, capture: { host in
             let web = try await host.waitForReviewPage(title: "Reconnect review")
-            if scene == .reviewMissedFiles {
-                _ = try await web.evaluateJavaScript("""
-                    document.querySelector("p").insertAdjacentHTML("afterend",
-                        '<img src="composer.png" alt="Composer while offline">');
-                    """)
-                try await host.waitForAX(ReviewPageFileNotice.sentence)
+            if scene == .reviewRetainedPage {
+                #expect(try await web.evaluateJavaScript(RetainedPageFixture.readsAsRecord) as? Bool == true)
+                return try await capturePage(host)
+            }
+            if scene == .reviewMissedFiles || scene == .reviewRetainedMissedFiles {
+                _ = try await web.evaluateJavaScript(RetainedPageFixture.loadSibling)
+                try await host.waitForAX(scene == .reviewRetainedMissedFiles
+                    ? "Files beside this page were not kept." : "Files beside this page did not load")
                 return try await capturePage(host)
             }
             try await peer.disconnect()
@@ -959,7 +972,7 @@ struct OffscreenSnapshotHarnessTests {
             }
             return try await capturePage(host)
         })
-        if scene != .reviewMissedFiles { try await peer.reconnect() }
+        if scene == .reviewHeld || scene == .reviewReadFailure { try await peer.reconnect() }
         return bitmap
     }
 

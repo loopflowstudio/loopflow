@@ -10,6 +10,35 @@
     return;
   }
 
+  const mainEl =
+    document.querySelector("main.lf-page") || document.querySelector("main") || document.body;
+
+  const panels = new Map();
+  const elementMarks = new Map();
+  const selectPanels = wirePanels(wireMaps());
+  wireNoteToggles();
+
+  function imageError(img, suffix) {
+    return el("p", { cls: "lf-image-error", text: (img.alt || img.dataset.lfSrc) + suffix });
+  }
+
+  // A retained page never opens a reply channel or reads local captures.
+  if (stamp.retained && typeof stamp.retained === "object") {
+    document.documentElement.classList.add("lf-retained");
+    for (const img of mainEl.querySelectorAll("img[data-lf-src]")) {
+      const reason = stamp.retained.unkept?.[img.dataset.lfSrc];
+      const message = typeof reason === "string" ? reason : "It was not kept with this page.";
+      img.replaceWith(imageError(img, ": " + message));
+    }
+    for (const control of mainEl.querySelectorAll(
+      "[data-choice] button, [data-multiselect] button, [data-question] textarea, [data-question] input, [data-lf]"
+    )) {
+      control.disabled = true;
+      control.setAttribute("aria-disabled", "true");
+    }
+    return;
+  }
+
   const pagePath = String(stamp.path || ".lf/scratch/page.html");
   const buildId = String(stamp.build_id || "0");
   const work = stamp.work || { kind: "repository" };
@@ -18,9 +47,6 @@
   const protocolRevision = Number(protocol && protocol.revision);
   const protocolMinRevision = Number(protocol && protocol.min_revision);
   const storageKey = "lf-page:" + pagePath + ":" + buildId;
-  const mainEl =
-    document.querySelector("main.lf-page") || document.querySelector("main") || document.body;
-
   const desktopHandler =
     window.webkit &&
     window.webkit.messageHandlers &&
@@ -41,10 +67,7 @@
       img.draggable = false;
     }
     function unavailable(img) {
-      img.parentElement.replaceWith(el("p", {
-        cls: "lf-image-error",
-        text: (img.alt || img.dataset.lfSrc) + " unavailable. Rebuild with lf page build.",
-      }));
+      img.parentElement.replaceWith(imageError(img, " unavailable. Rebuild with lf page build."));
     }
     for (const {src, mime} of stamp.images || []) {
       const images = captures.get(src);
@@ -149,8 +172,6 @@
     btn.classList.toggle("is-selected", active);
     btn.setAttribute("aria-pressed", active ? "true" : "false");
   }
-
-  const panels = new Map();
 
   function authoredBindings(attr) {
     return Array.from(mainEl.querySelectorAll("[" + attr + "]")).filter(
@@ -894,7 +915,7 @@
     action.slot = node;
   }
 
-  function wireControls() {
+  function wireNoteToggles() {
     document.querySelectorAll("[data-notes-toggle]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const block = btn.closest(".lf-codeblock");
@@ -903,7 +924,9 @@
         btn.textContent = hidden ? "Show line notes" : "Hide line notes";
       });
     });
+  }
 
+  function wireControls() {
     document.querySelectorAll("[data-choice]").forEach((groupEl) => {
       const group = groupEl.getAttribute("data-choice");
       const label = groupEl.getAttribute("data-label") || group;
@@ -1406,7 +1429,6 @@
 
   // Keep badges out of authored controls, table rows and text selections.
   // Use document coordinates so ordinary scrolling requires no layout work.
-  const elementMarks = new Map();
   const markObserver = new ResizeObserver(placeElementMarks);
   function placeElementMarks() {
     for (const { node, shape, rect } of elementMarks.values()) {
@@ -2448,7 +2470,6 @@
   });
 
   loadImages();
-  const selectPanels = wirePanels(wireMaps());
   wireControls();
   wireCodeBlocks();
   wireSelectionNotes();

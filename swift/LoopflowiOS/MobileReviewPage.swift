@@ -7,6 +7,7 @@ import WebKit
 struct MobileReviewPage: View {
     let html: String
     let path: String
+    var retained = false
     var fragment: String? = nil
     let client: RemoteMobileClient
     let interaction: (comments: ReviewComments, readImage: ReviewPageBridge.ReadImage)?
@@ -83,7 +84,8 @@ struct MobileReviewPage: View {
 
         var body: some View {
             fileNotice.above(Browser(page: page, rules: rules, fileNotice: fileNotice,
-                                     state: page.interaction?.comments.savedPageState(path: page.path)))
+                                     state: page.interaction?.comments.savedPageState(path: page.path)),
+                             retained: page.retained)
         }
     }
 

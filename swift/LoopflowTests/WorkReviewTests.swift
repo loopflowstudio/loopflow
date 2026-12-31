@@ -539,7 +539,7 @@ struct WorkReviewTests {
         let (window, host) = CompanionFixture.mount(page(#"<title>Preview</title><img src="shot.png">"#))
         defer { window.contentView = nil }
         let web = try await host.waitForReviewPage(title: "Preview")
-        try await host.waitForAX(ReviewPageFileNotice.sentence)
+        try await host.waitForAX("Files beside this page did not load")
         #expect(try await web.evaluateJavaScript("document.images[0].naturalWidth") as? Int == 0)
 
         host.rootView = page("""
@@ -551,10 +551,10 @@ struct WorkReviewTests {
             """)
         let embedded = try await host.waitForReviewPage(title: "Embedded")
         #expect(try await embedded.evaluateJavaScript("document.images[0].naturalWidth") as? Int == 1)
-        #expect(host.axElement(ReviewPageFileNotice.sentence) == nil)
+        #expect(host.axElement("Files beside this page did not load") == nil)
 
         _ = try await embedded.evaluateJavaScript("document.body.appendChild(new Image()).src = 'late.png'")
-        try await host.waitForAX(ReviewPageFileNotice.sentence)
+        try await host.waitForAX("Files beside this page did not load")
         #expect(try await host.waitForReviewPage() === embedded)
     }
 
@@ -1257,6 +1257,9 @@ struct WorkReviewTests {
             try await host.waitForAX("Back to landed Work")
             #expect(workWindow.restoringVisit.target == .retainedPage(machineId: peer, work: row.workId, path: path))
             let web = try await host.waitForReviewPage()
+            _ = try await web.evaluateJavaScript("document.body.appendChild(new Image()).src = 'shot.png'")
+            try await host.waitForAX("Files beside this page were not kept.")
+            #expect(host.axElement("Files beside this page did not load") == nil)
             for href in ["file:///tmp/notes.txt", "tech-map.html#node:work"] {
                 workWindow.notices.dismiss()
                 try await web.clickLink(href)

@@ -838,8 +838,17 @@ fn loopback_serves_page_enforces_admission_and_steers_task() {
 
 #[test]
 fn page_runtime_preserves_active_panels_on_anchor_hashchange() {
+    run_page_runtime("tests/fixtures/page_panels.mjs");
+}
+
+#[test]
+fn page_runtime_renders_retained_pages_as_records() {
+    run_page_runtime("tests/fixtures/page_retained.mjs");
+}
+
+fn run_page_runtime(fixture: &str) {
     let status = Command::new("node")
-        .arg("tests/fixtures/page_panels.mjs")
+        .arg(fixture)
         .arg("../loopflow-definitions/src/builtins/page/runtime.js")
         .status()
         .expect("run the Review page runtime in Node");

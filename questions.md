@@ -25,3 +25,9 @@ Assumptions taken headless; each is reversible.
 5. **After abandoning the Work on the canvas, the page stays on it.** Unchanged
    behavior from batch Abandon, but this path makes it common. Observe in the demo:
    does the page read clearly as abandoned, or should the window step Back?
+
+6. **Native menu verification is headless.** ViewInspector could not discover
+   the SwiftUI context menu through WorkSidebarView. The sidebar test invokes
+   the shared row action and taps the sheet’s Cancel button. The AppKit test
+   opens the table’s actual NSMenu and chooses Abandon after collapsing its
+   parent. Leave the physical sidebar right-click for interactive review.

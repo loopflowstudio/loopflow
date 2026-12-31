@@ -86,25 +86,8 @@ Migration-only pieces: none.
 
 ## Passes
 
-### Pass 1: Model, row actions, sidebar & table menus, and unit tests
-- Add `WorkStore.triageSubject(_:) -> Work?` (using `ended(id) == false`) and route `canApply` through it.
-- Replace `WorkWindow.windowActions(for:)` with `WorkRowAction` and `WorkWindow.rowMenu(for:) -> [[WorkRowAction]]`.
-- Wire `WorkSidebarView.swift` `.contextMenu` and `WorkOutlinerTable.swift` `NSMenu` to `rowMenu(for:)` with a divider between sections and enabled state.
-- Update `WorkScopeTests.swift` line 262 and add focused tests in `WorkDesktopNavigationTests.swift`:
-  - Open Task row's last section is `["Abandon Work…"]`; performing it sets `asking?.works == [id]` with zero triage writes.
-  - Repository, ended (and revision-fenced `confirm(id, ended: true, ...)`), and unbound rows return one section with no Abandon item.
-  - Offline Machine, `triaging`, or open `asking` sheet leaves `"Abandon Work…"` present and disabled (`enabled == false`).
-  - With two other rows marked in `sidebarSelection`, performing row Abandon asks only about the clicked row and preserves `sidebarSelection` after cancel.
-- Run `scripts/test_desktop.sh --filter 'WorkDesktopNavigationTests|WorkScopeTests'`.
-
-### Pass 2: Command Palette, snapshot scene, docs, and visual verification
-- Add `WorkPaletteController.Destination.abandon(WorkId)`, append the palette row with `note: work.displayName` when the canvas is `.work(id)` and `canTriage(.abandon, selection: [id])`, and handle `.abandon(id)` in `commit`.
-- Add tests in `WorkPaletteShellTests.swift`:
-  - On an open Task page, typing `"aban"` surfaces `"Abandon Work…"` with `note == work.displayName`; committing closes the palette and opens `asking` for `[id]`.
-  - Absent on All Work / All repositories (`.portfolio`), repository page, unbound Workspace/Session page, ended Work, or when Machine is not live / `asking != nil`.
-- Add `.paletteAbandon` (`work-palette-abandon`) scene to `OffscreenSnapshotHarnessTests.swift` (`.live` stage, `openPalette` opens search and sets `text = "abandon"`, waits for `"Abandon Work…, \(work.displayName)"`, cancels palette after capture).
-- Verify `docs/surfaces.md` and `docs/work.md` still match the final implementation (already drafted in `write-docs`).
-- Run `scripts/test_desktop.sh --filter 'WorkDesktopNavigationTests|WorkScopeTests|WorkPaletteShellTests|DesignDisciplineTests|DesignRatchetTests'`, commit any lowered `design_ratchet_baseline.json` if touched, and run `uv run python scripts/loopflow-dev.py screenshots --themes "Loopflow Dark,Loopflow Light,Terracotta"` and inspect `end-work-abandon` and `work-palette-abandon` PNGs across all three themes.
+- Pass 1 complete in `b58fa3d160` — sidebar and table menus share the single-row action and revision-aware eligibility. The AppKit menu test chooses Abandon after the row collapses. ViewInspector cannot open the SwiftUI context menu, so the sidebar check invokes the shared action and taps Cancel on the real sheet. Physical right-click remains for interactive review.
+- Pass 2 complete in `4fb5fea85d` — ⌘K names the target and opens confirmation. Focused Desktop and design checks passed, including the corrected Cancel test. Inspected all three themes for `work-palette-abandon` and `end-work-abandon` in `.lf/scratch/screenshots/`. The existing edits in `docs/surfaces.md` and `docs/work.md` match.
 
 ## Deferred findings
 

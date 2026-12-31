@@ -22,6 +22,7 @@ struct NoticePresentation: ViewModifier {
             NoticeWindowHost(pill: pill, hasWindow: $hasWindow)
                 .allowsHitTesting(false)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
     }
 }
 
@@ -157,6 +158,7 @@ private struct NoticeWindowHost: NSViewRepresentable {
     }
 }
 #else
+import LoopflowDesign
 import SwiftUI
 import UIKit
 
@@ -204,6 +206,8 @@ final class NoticeTouchHoldRecognizer: UILongPressGestureRecognizer, UIGestureRe
 struct NoticePresentation: ViewModifier {
     let pill: NoticePill?
 
-    func body(content: Content) -> some View { content }
+    func body(content: Content) -> some View {
+        content.padding(.horizontal, Spacing.md)
+    }
 }
 #endif

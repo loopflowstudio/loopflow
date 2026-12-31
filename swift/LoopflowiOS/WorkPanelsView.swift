@@ -144,9 +144,7 @@ struct WorkPanelsView: View {
         .sheet(isPresented: Binding(get: { inSheet }, set: { if !$0 { sheet.dismissAll() } })) {
             MobileSheetContainerView(stack: sheet, sessionModel: sheetStream?.model) { page in
                 sheetPage(page)
-                    .overlay(alignment: .top) {
-                        NoticeView(center: feed.notices).fixedSize(horizontal: false, vertical: true)
-                    }
+                    .overlay(alignment: .top) { NoticeView(center: feed.notices) }
             }
         }
         .confirmationDialog("Use terminal here?", isPresented: confirmingTerminal, titleVisibility: .visible,

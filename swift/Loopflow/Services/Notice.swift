@@ -136,7 +136,7 @@ public final class NoticeCenter {
     }
 }
 
-/// The Notice at the bottom of a window.
+/// A floating Notice. On iPhone the host chooses the overlay edge.
 public struct NoticeView: View {
     let center: NoticeCenter
     @Environment(\.palette) private var palette
@@ -147,7 +147,6 @@ public struct NoticeView: View {
     public var body: some View {
         inline
             .modifier(NoticePresentation(pill: pill))
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
             .task(id: center.posted) {
                 let posted = center.posted
                 try? await Task.sleep(for: NoticeCenter.eventLifetime)

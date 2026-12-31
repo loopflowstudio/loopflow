@@ -685,8 +685,6 @@ final class SessionChatTests: XCTestCase {
                 let view = review.ground(.stage)
                     .overlay(alignment: .top) {
                         NoticeView(center: feed.notices)
-                            .padding(.horizontal, Spacing.md)
-                            .fixedSize(horizontal: false, vertical: true)
                             .padding(.top, HitTarget.touch)
                     }
                     .transaction { $0.disablesAnimations = true }

@@ -406,7 +406,8 @@ struct SessionChatViewTests {
         var readingPlace: ChatItemKey?
         model.restoreReadingPlace(nil, savedAt: .distantPast) { readingPlace = $0 }
         let rows = (1...75).map { item($0, .message(body: ChatText("Reading passage \($0)"))) }
-        model.apply(.available(ChatTranscript(source: .read, turns: rows.map { turn([$0]) })))
+        let fullTranscript = ChatTranscript(source: .read, turns: rows.map { turn([$0]) })
+        model.apply(.available(fullTranscript))
         let mode = ChatMount.Mode()
         let window = host(ChatMount(mode: mode, model: model, actions: actions()))
         defer { window.contentView = nil }
@@ -429,12 +430,18 @@ struct SessionChatViewTests {
             _ = window.measureFrame { mode.chatID = nil }
             try #require(model.transcriptScroll.scrollView(in: window) == nil)
             if change == .interrupted {
-                // Leave after layout at the tail, before the restore task can run.
+                // The saved row arrives on an earlier page after this mount leaves.
+                let latest = try #require(rows.last)
+                let tail = ChatTranscript(source: .read, hasOlder: true, turns: [turn([latest])])
+                model.apply(.available(tail))
                 mode.chatID = 0
-                window.contentView?.layoutSubtreeIfNeeded()
-                let temporary = try #require(viewport())
-                try #require(temporary.target != original.target)
+                try await settle(window, "tail page before the saved passage arrives") {
+                    viewport()?.target == .row(.item(latest.key))
+                }
+                try #require(model.continuityScrollTarget == nil)
                 _ = window.measureFrame { mode.chatID = nil }
+                try #require(model.pendingRestore?.viewport?.target == original.target)
+                model.apply(.available(fullTranscript))
             }
             if change == .terminal {
                 model.returnToChat(offset: 100, atBottom: true) {

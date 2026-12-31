@@ -4,7 +4,7 @@ Read when the change reaches the iOS app's screens and a Simulator on the Machin
 
 For synthetic captures without pairing a Machine, run the native snapshot test
 with `--screenshots`. It runs headlessly on a disposable Simulator and writes
-the PNGs into `.lf/scratch/screenshots/` (override with `--output`).
+PNGs into `.lf/scratch/screenshots/ios/` (override with `--output`).
 
 ```sh
 uv run python scripts/test_ios.py --screenshots \
@@ -13,8 +13,9 @@ uv run python scripts/test_ios.py --screenshots \
   -only-testing:LoopflowiOSTests/SessionChatTests/testChatShowsCheckoutSnapshots
 ```
 
-Use fresh output directories because the exporter keeps old PNGs. Expect
-`0 of 6 differ` for collapsed and open patches in Light, Dark and Terracotta.
+`--screenshots` requires a missing or empty output directory (exits `2` before
+building); delete `.lf/scratch/screenshots/ios` or pass `--output` to rerun.
+Expect `0 of 6 differ` for collapsed and open patches in Light, Dark and Terracotta.
 
 ```sh
 ( set -e; runs=$(mktemp -d .lf/scratch/screens.XXXXXX)
@@ -26,10 +27,10 @@ Use fresh output directories because the exporter keeps old PNGs. Expect
   uv run python scripts/diff_screenshots.py "$runs/a" "$runs/b" )
 ```
 
-For visual review (iOS or Desktop), `--write` saves sheets outside both input
-trees (base, head, dimmed head with magenta diffs; side by side if resized).
-Exits `0` match, `1` diff/missing, `2` error; 16-bit changes count even when
-8-bit previews match:
+For visual review (iOS or Desktop), `--write` requires a missing or empty
+directory outside both input trees and saves sheets there (base, head, dimmed
+head with magenta diffs; side by side if resized). Exits `0` match, `1` diff or
+missing, `2` error; 16-bit changes count even when 8-bit previews match:
 
 ```sh
 uv run python scripts/diff_screenshots.py .lf/scratch/base .lf/scratch/head --write .lf/scratch/diff

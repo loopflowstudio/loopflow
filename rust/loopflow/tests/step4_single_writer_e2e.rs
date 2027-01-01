@@ -1954,7 +1954,7 @@ fn checkpoint_page_is_served_on_the_run_and_its_workspace() {
     let page = ".lf/scratch/review.html";
     let source = ".lf/scratch/review.page.html";
     repo.create_file(source, r#"<h1>Review</h1>
-        <div data-choice="f1"><button>Fix here</button><button>File Task</button></div>
+        <div data-choice="f1"><button>Fix here</button><button data-value="File  Task">File Task</button></div>
         <div data-multiselect="areas"><button>UI</button><button>Store</button><button>CLI</button></div>
         <div data-question="why"></div>"#);
     repo.stage_all();
@@ -1973,7 +1973,6 @@ fn checkpoint_page_is_served_on_the_run_and_its_workspace() {
     ))
     .unwrap();
     let run = admitted.run_id.as_str();
-    let checkout = Path::new(&admitted.workspace.path);
     let detail = wait_for(|| {
         let detail: Run =
             serde_json::from_value(json_cli(path, &home, &["run", "show", run, "--json"])).unwrap();
@@ -2077,14 +2076,18 @@ fn checkpoint_page_is_served_on_the_run_and_its_workspace() {
     let receipt = json_cli(path, &home, &["run", label, "--generation", "1", "--json"]);
     assert_eq!(receipt["kind"], "accepted");
 
-    loopflow_execution::ops::review_evidence::retain_from_checkout(&admitted.work_id, checkout);
-    let retained = std::fs::read_to_string(home.join("review").join(work).join(page)).unwrap();
+    read(path, &home, &["work", "complete", work], None);
+    let pruned =
+        loopflow_execution::ops::workspace::prune(path, path, &Default::default(), true, false)
+            .unwrap();
+    assert_eq!(pruned.removed.len(), 1, "{pruned:?}");
+    let retained = read(path, &home, &["work", "review", work, "--page", page], None);
     let (_, tail) = retained.rsplit_once(r#"id="lf-page">"#).unwrap();
     let stamp: Value = serde_json::from_str(tail.split_once("</script>").unwrap().0).unwrap();
     assert_eq!(
         stamp["retained"]["answers"],
         serde_json::json!([
-            {"kind":"choice","id":"f1","values":["File Task"]},
+            {"kind":"choice","id":"f1","values":["File  Task"]},
             {"kind":"multiselect","id":"areas","values":["UI","Store"]},
             {"kind":"question","id":"why","values":["Keep retained answers complete."]}
         ])

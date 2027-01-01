@@ -29,7 +29,7 @@ pub(super) fn work_dir(home: &Path, id: &str) -> Result<PathBuf> {
     Ok(home.join(relative))
 }
 
-pub fn retain_from_checkout(id: &WorkId, checkout: &Path) {
+pub(super) fn retain_from_checkout(id: &WorkId, checkout: &Path) {
     if let Err(error) = retain(&crate::store::lf_home_dir(), id, checkout) {
         tracing::warn!(%id, %error, "could not retain Review pages");
     }
@@ -48,7 +48,6 @@ fn retain(home: &Path, work: &WorkId, checkout: &Path) -> Result<()> {
     let destination = files::open_directory(&root)?;
     destination.lock()?;
     let replies = work_replies(home, work);
-    let replies = replies.as_deref();
     let (existing, truncated) = scratch::paths(&root)?;
     ensure!(!truncated, "retained page index exceeds scratch scan limit");
     let mut total = 0;
@@ -66,7 +65,7 @@ fn retain(home: &Path, work: &WorkId, checkout: &Path) -> Result<()> {
             let other = total.saturating_sub(previous);
             let limit = scratch::PAGE_BYTES.min(WORK_BYTES.saturating_sub(other));
             let (mut html, modified) = scratch::read_review_page(&source, &path, limit)?;
-            retain_compiled_page(&source, id, &path, &mut html, limit, replies);
+            retain_compiled_page(&source, id, &path, &mut html, limit, replies.as_deref());
             files::publish_file(
                 &destination,
                 &path,
@@ -95,48 +94,31 @@ fn work_replies(home: &Path, work: &WorkId) -> Option<Vec<String>> {
 /// Copyable lines for controls with no answer that retention would recognize.
 pub fn open_reply_lines(work: &WorkId, checkout: &Path, page: &Path) -> Vec<String> {
     open_reply_lines_at(&crate::store::lf_home_dir(), work, checkout, page)
+        .inspect_err(|error| tracing::warn!(%work, path = %page.display(), %error, "could not list Review replies"))
+        .unwrap_or_default()
 }
 
-fn open_reply_lines_at(home: &Path, work: &WorkId, checkout: &Path, page: &Path) -> Vec<String> {
-    let read = || -> Result<_> {
-        let source = files::open_directory(checkout)?;
-        scratch::read_review_page(&source, page, scratch::PAGE_BYTES)
-    };
-    let (html, _) = match read() {
-        Ok(page) => page,
-        Err(error) => {
-            if !error
-                .downcast_ref::<io::Error>()
-                .is_some_and(|e| e.kind() == io::ErrorKind::NotFound)
-            {
-                tracing::warn!(%work, path = %page.display(), %error, "could not read Review page");
-            }
-            return Vec::new();
-        }
+fn open_reply_lines_at(
+    home: &Path,
+    work: &WorkId,
+    checkout: &Path,
+    page: &Path,
+) -> Result<Vec<String>> {
+    let Some((html, _)) = crate::observe::review_page(checkout, page)? else {
+        return Ok(Vec::new());
     };
     let Some((_, _, stamp)) = compiled_stamp(&html, work.as_str(), page) else {
-        return Vec::new();
+        return Ok(Vec::new());
     };
-    let entries = stamp.controls.unwrap_or_default();
-    let mut controls = unambiguous_controls(&entries).peekable();
-    if controls.peek().is_none() {
-        return Vec::new();
-    }
-    let replies = work_replies(home, work).unwrap_or_default();
+    let replies = std::cell::LazyCell::new(|| work_replies(home, work).unwrap_or_default());
     let mut lines = Vec::new();
     let mut remaining = scratch::PAGE_BYTES as usize;
-    for control in controls.filter(|c| c.latest_answer(&replies).is_none()) {
-        // A choice repeats its reference for every button. Bound the expansion too.
-        for line in control.reply_lines() {
-            let Some(left) = remaining.checked_sub(line.len()) else {
-                tracing::warn!(%work, path = %page.display(), "Review reply lines exceed page budget");
-                return Vec::new();
-            };
-            remaining = left;
-            lines.push(line);
+    for control in unambiguous_controls(stamp.controls.as_deref().unwrap_or_default()) {
+        if control.latest_answer(&replies).is_none() {
+            control.append_reply_lines(&mut lines, &mut remaining)?;
         }
     }
-    lines
+    Ok(lines)
 }
 
 #[derive(Deserialize)]
@@ -192,30 +174,29 @@ fn unambiguous_controls(controls: &[serde_json::Value]) -> impl Iterator<Item = 
 }
 
 impl<'a> Control<'a> {
-    fn reply_lines(self) -> impl Iterator<Item = String> + 'a {
+    fn append_reply_lines(&self, lines: &mut Vec<String>, remaining: &mut usize) -> Result<()> {
         let safe = |s: &str| !s.is_empty() && !s.contains(char::is_control);
-        let printable = safe(self.reference) && self.options.iter().all(|o| safe(o.reply));
-        let reference = self.reference;
-        let options = self.options;
-        let single = match self.kind {
-            "question" if printable => Some(format!("{reference}<answer on this line>")),
-            "multiselect" if printable && !options.is_empty() => Some(format!(
-                "{reference}{}",
-                options
-                    .iter()
-                    .map(|o| o.reply)
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            )),
-            _ => None,
+        if !safe(self.reference) || self.options.iter().any(|o| !safe(o.reply)) {
+            return Ok(());
+        }
+
+        // A choice repeats its reference for every button. Bound the expansion too.
+        let mut push = |reply: &str| -> Result<()> {
+            let bytes = self.reference.len() + reply.len();
+            ensure!(bytes <= *remaining, "Review reply lines exceed page budget");
+            *remaining -= bytes;
+            lines.push(format!("{}{reply}", self.reference));
+            Ok(())
         };
-        let choices = (printable && self.kind == "choice").then_some(options);
-        single.into_iter().chain(
-            choices
-                .into_iter()
-                .flatten()
-                .map(move |option| format!("{reference}{}", option.reply)),
-        )
+        match self.kind {
+            "choice" => self.options.iter().try_for_each(|o| push(o.reply)),
+            "multiselect" if !self.options.is_empty() => {
+                let replies: Vec<_> = self.options.iter().map(|o| o.reply).collect();
+                push(&replies.join(", "))
+            }
+            "question" => push("<answer on this line>"),
+            _ => Ok(()),
+        }
     }
 
     fn latest_answer(&self, replies: &'a [String]) -> Option<Answer<'a>> {
@@ -478,35 +459,6 @@ mod tests {
     }
 
     #[test]
-    fn printed_reply_lines_round_trip_to_retained_values() {
-        let controls = [
-            serde_json::json!({"kind":"choice","id":"f1","reference":"`review` § Next: ","options":[
-                {"reply":"Fix here","value":"fix"},{"reply":"File Task","value":"file"}]}),
-            serde_json::json!({"kind":"multiselect","id":"areas","reference":"Areas: ","options":[
-                {"reply":"UI","value":"ui"},{"reply":"Store","value":"db"}]}),
-            serde_json::json!({"kind":"question","id":"why","reference":"Why: ","options":[]}),
-        ];
-        let mut lines = unambiguous_controls(&controls)
-            .flat_map(Control::reply_lines)
-            .collect::<Vec<_>>();
-        assert_eq!(
-            lines,
-            [
-                "`review` § Next: Fix here",
-                "`review` § Next: File Task",
-                "Areas: UI, Store",
-                "Why: <answer on this line>"
-            ]
-        );
-        lines[3] = lines[3].replace("<answer on this line>", "Keep it.");
-        let replies = [lines[1..].join("\n")];
-        let answers = recorded_answers(&controls, &replies);
-        assert_eq!(answers[0].values, ["file"]);
-        assert_eq!(answers[1].values, ["ui", "db"]);
-        assert_eq!(answers[2].values, ["Keep it."]);
-    }
-
-    #[test]
     fn open_replies_skip_unsafe_or_ambiguous_controls_even_without_a_readable_store() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
@@ -516,29 +468,30 @@ mod tests {
         let path = ".lf/scratch/review.html";
         let file = root.join(path);
         fs::create_dir_all(file.parent().unwrap()).unwrap();
-        assert!(read(path).is_empty());
-        fs::write(&file, format!(r#"{START}{{"controls":[
-            {{"kind":"question","id":"a","reference":"Q: ","options":[]}},
-            {{"reference":"Q: "}},
-            {{"kind":"question","id":"b","reference":"bad\nline","options":[]}},
-            {{"kind":"choice","id":"c","reference":"Pick: ","options":[{{"value":"x","reply":"\u001b[0m"}}]}},
-            {{"kind":"multiselect","id":"d","reference":"None: ","options":[]}},
-            {{"kind":"question","id":"e","reference":"Safe: ","options":[]}}
-        ]}}</script>"#)).unwrap();
-        assert_eq!(read(path), ["Safe: <answer on this line>"]);
+        assert!(read(path).unwrap().is_empty());
+        let stamp = r#"{"controls":[
+            {"kind":"question","id":"a","reference":"Q: ","options":[]},
+            {"reference":"Q: "},
+            {"kind":"question","id":"b","reference":"bad\nline","options":[]},
+            {"kind":"choice","id":"c","reference":"Pick: ","options":[{"value":"x","reply":"\u001b[0m"}]},
+            {"kind":"multiselect","id":"d","reference":"None: ","options":[]},
+            {"kind":"question","id":"e","reference":"Safe: ","options":[]}
+        ]}"#;
+        fs::write(&file, format!("{START}{stamp}</script>")).unwrap();
+        assert_eq!(read(path).unwrap(), ["Safe: <answer on this line>"]);
         symlink(&file, file.with_file_name("alias.html")).unwrap();
-        assert!(read(".lf/scratch/alias.html").is_empty());
+        assert!(read(".lf/scratch/alias.html").is_err());
         fs::copy(&file, root.join("outside.html")).unwrap();
-        assert!(read(".lf/scratch/../../outside.html").is_empty());
+        assert!(read(".lf/scratch/../../outside.html").is_err());
         File::options()
             .write(true)
             .open(&file)
             .unwrap()
             .set_len(scratch::PAGE_BYTES + 1)
             .unwrap();
-        assert!(read(path).is_empty());
+        assert!(read(path).is_err());
         fs::write(&file, format!("{START}broken</script>")).unwrap();
-        assert!(read(path).is_empty());
+        assert!(read(path).unwrap().is_empty());
     }
 
     #[test]

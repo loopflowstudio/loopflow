@@ -71,15 +71,15 @@ context without changing its Run position or completion state.
 
 ```bash
 lf steer LOO-12 "keep the retry budget at 3"   # delivered at the next step or turn
-lf steer LOO-12 - <<'EOF'                      # read multi-line direction or page reply lines from stdin
-`.lf/scratch/ship-review.html` § f1: File Task
-EOF
 lf work show LOO-12 --json                     # saved brief, active run_id, and comments
 lf run pause <RUN_ID> --stop                   # stop its running Flow; stay in Working
 lf run pause <RUN_ID>                          # pause the Run and keep the conversation open
 lf run LOO-12                                  # continue from the saved step
 lf work unassign LOO-12                        # push branch, remove checkout, return to unstarted
 ```
+
+Use `lf steer <ID> -` to read multiline direction or
+[Review page replies](orchestration.md#answer-review-page-controls) from stdin.
 
 `lf steer` names the running Flow step or batch first.
 
@@ -323,11 +323,10 @@ and local active `execution` (`null` when unstarted here, personal, or owned by
 another Machine).
 
 Plain `lf work show` puts the running step's agent before the auto setting,
-as in `Running implement on code. · Codex · gpt-6.2-sol · auto: on`. When a
-checkpoint waits (addressed to you or to a Session), it also prints the `lf run`
-answer command and, when backed by a compiled Review page, `page: <path>` plus
-any still-open controls as copyable `lf steer <ID> - <<'EOF'` reply lines. It
-distinguishes remote-owned Work (`Runs on <machine> (execution unobserved here;
+as in `Running implement on code. · Codex · gpt-6.2-sol · auto: on`. At a
+checkpoint it prints the `lf run` command, the Review page path if present,
+and reply lines for open controls. It distinguishes remote-owned Work
+(`Runs on <machine> (execution unobserved here;
 run lf --machine <machine> work show <ID>)`) from unstarted local Work. For live
 execution across all registered Machines, use `lf machine state --json`. Use
 `lf run show <run-id> --json` for the frozen Flow's steps, `session_id`,
@@ -445,10 +444,10 @@ Loopflow Desktop, Loopflow Mobile, and a browser. You can still switch panels,
 explore maps, follow hash links, and toggle diff notes. Reply tools and
 shortcuts disappear, and action buttons stay visible but disabled.
 
-The page shows the latest answer sent from each control through the browser
-dock, Desktop **Chat** or **Steer**, Mobile **Chat**, or canonical reply lines
-sent with `lf steer <ID> -`. Selected buttons stay highlighted and disabled.
-Questions show answers as plain text under the label.
+The page shows each control’s latest answer from the browser dock, Desktop
+**Chat** or **Steer**, Mobile **Chat**, or reply lines sent with `lf steer`.
+Selected buttons stay highlighted and disabled. Questions show answers as
+plain text under the label.
 
 A prose comment, `lf run --reason`, or a reply pasted into a terminal with
 **Insert** leaves the card unanswered. Loopflow ignores retracted replies and

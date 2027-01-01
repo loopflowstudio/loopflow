@@ -19,6 +19,7 @@ use loopflow_model::plan::PlanField;
 use loopflow_storage::planning_sync::TrackerKind;
 use loopflow_storage::sqlite::runs::CheckpointScope;
 use loopflow_storage::sqlite::work_tree::{WorkLink, WorkRow};
+use loopflow_storage::sqlite::SqliteStore;
 use serde_json::json;
 
 /// `directory` scopes a selector; an ID needs none.
@@ -210,9 +211,9 @@ pub(super) fn print_checkpoint(
     checkpoint: &Checkpoint,
     work: &WorkId,
     label: &str,
-    here: Option<&loopflow_storage::sqlite::SqliteStore>,
+    here: Option<&SqliteStore>,
     checkout: Option<&Path>,
-) -> anyhow::Result<()> {
+) -> Result<()> {
     if let Some(page) = checkpoint
         .page_path
         .as_deref()
@@ -323,8 +324,11 @@ pub fn show(directory: &Path, address: &str, json: bool, subscribe: bool) -> Res
             }
         }
         if !state.checkpoints.is_empty() {
-            let store = read_existing_registry()?.context("Work registry unavailable")?;
-            let label = shell_word(&store.sqlite.work_label(&state.work_id)?);
+            let store = read_existing_registry()?
+                .context("Work registry unavailable")?
+                .sqlite;
+            let work = &state.work_id;
+            let label = shell_word(&store.work_label(work)?);
             for checkpoint in &state.checkpoints {
                 println!("  Waiting checkpoint · {}", checkpoint.question);
                 let checkout = state
@@ -332,13 +336,7 @@ pub fn show(directory: &Path, address: &str, json: bool, subscribe: bool) -> Res
                     .iter()
                     .find(|ws| ws.primary_run_id.as_ref() == Some(&checkpoint.run_id))
                     .map(|ws| Path::new(&ws.path));
-                print_checkpoint(
-                    checkpoint,
-                    &state.work_id,
-                    &label,
-                    Some(&store.sqlite),
-                    checkout,
-                )?;
+                print_checkpoint(checkpoint, work, &label, Some(&store), checkout)?;
             }
         }
         for session in state.sessions {
@@ -801,7 +799,7 @@ pub fn lookup(directory: &Path, address: &str) -> Result<Option<WorkRow>> {
 }
 
 pub(super) fn select(
-    store: &loopflow_storage::sqlite::SqliteStore,
+    store: &SqliteStore,
     directory: &Path,
     address: &str,
     across_repositories: bool,

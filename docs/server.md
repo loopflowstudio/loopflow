@@ -724,7 +724,7 @@ its local status socket (`LF_SERVER_STATUS`) for one confirmed `take_over`
 action before repeating `session.open` with `take_over: true`, and Mobile sends
 one `session.open` request with `take_over: true` from the confirmation dialog.
 If the link drops mid-request (`outcome_unknown`), reattaching or reconnecting
-uses `take_over: false` rather than repeating the stop automatically.
+checks for a held terminal. The next `session.open` uses `take_over: false`.
 
 ### Previewing and settling open children
 

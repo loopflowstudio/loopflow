@@ -1355,6 +1355,19 @@ fn one_decision_reads_a_sessions_holder_process_and_history() {
 }
 
 #[test]
+fn take_over_required_matches_the_shared_refusal() {
+    use crate::machine::wire::ServerMessage;
+
+    let raw = include_str!("../../../tests/fixtures/dto/server/error_take_over_required.json");
+    let expected: serde_json::Value = serde_json::from_str(raw).unwrap();
+    let error = super::take_over_required("session_5e55105e000040008000000000000001");
+    let refusal = ServerMessage::error(Some("open-1".into()), error);
+    assert_eq!(serde_json::to_value(refusal).unwrap(), expected);
+    let decoded: ServerMessage = serde_json::from_str(raw).unwrap();
+    assert_eq!(serde_json::to_value(decoded).unwrap(), expected);
+}
+
+#[test]
 fn opening_an_admitted_holder_of_unknown_liveness_requires_take_over() {
     let _lock = crate::journal::test_env_lock();
     let home = SessionHome::new();

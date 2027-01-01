@@ -1976,10 +1976,12 @@ steering and switching Work preserve the terminal grid on your Machine.
   running in another terminal.` with **Take over…**. Tap **Take over…** to open
   the confirmation dialog (`Take over this Session?` / `Taking over stops the
   client there. Unsent text there will be lost.`), then tap **Take over** to
-  stop the other client and attach, or **Cancel** to leave it running. If the
-  connection drops while taking over, Mobile never resends consent
-  automatically; tap **Reconnect** to join the held terminal or return to
-  **Take over…**. For the Workspace shell, choose **Companion → Shell**. If a forwarded attach ticket expires in
+  stop the other client and attach. To leave it running, tap **Cancel** or
+  tap outside the popover. If the connection drops while taking over, tap
+  **Reconnect** to check for a held terminal. If none is available, tap
+  **Start it** again. Mobile asks for fresh confirmation if the other client
+  is still running.
+  For the Workspace shell, choose **Companion → Shell**. If a forwarded attach ticket expires in
   flight, the phone fetches a fresh ticket and retries attach once without
   starting the Session or replaying input. Drag down to dismiss the keyboard.
   Scrolling keeps it dismissed. Returning to Chat, leaving the terminal’s

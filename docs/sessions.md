@@ -49,15 +49,16 @@ lf resume <session> --take-over    # stop the other client and continue here, lo
 lf resume <session> --fork         # leave it running and start a new Session from its log
 ```
 
-In Loopflow Desktop (**TUI**, local or remote) and Loopflow Mobile (**Use
-terminal here**), opening an unshared `lf -i` Session shows `This Session is
-running in another terminal.` with **Take over…**. Choose **Take over…** to
+In Loopflow Desktop, switch to **TUI** on the local or remote Machine. In
+Loopflow Mobile, choose **Use terminal here**, then **Start it**. For an
+unshared `lf -i` Session, both apps show `This Session is running in another
+terminal.` with **Take over…**. Choose **Take over…** to
 review the confirmation (`Take over this Session?` / `Taking over stops the
 client there. Unsent text there will be lost.`) and confirm **Take over** to
-stop the other client and attach in a held terminal, or **Cancel** to leave it
-running. Once taken over, later opens from Desktop, Mobile, or the CLI attach
-as shared views. To leave the other client running and branch off instead, run
-`lf resume <session> --fork` in a terminal.
+stop the other client and attach in a held terminal. Dismiss the confirmation
+to leave it running. After a take-over, later opens from Desktop, Mobile, or
+the CLI attach as shared views. To branch off while leaving the other client
+running, use `lf resume <session> --fork` in a terminal.
 
 For a fresh provider thread seeded with what the last one knew, run
 `lf restart` (`lf session restart`).

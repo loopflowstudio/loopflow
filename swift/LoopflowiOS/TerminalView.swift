@@ -98,6 +98,18 @@ struct TerminalView: View {
             state("This shell has ended.", action: "New shell") { Task { await link.start() } }
         case (.notRunning, _):
             state("The Session is saved, but not running.", action: "Start it") { Task { await link.start() } }
+        case (.takeOverRequired(let offer), _):
+            @Bindable var offer = offer
+            state(offer.summary, action: TakeOverConfirmation.actionLabel) { offer.isConfirming = true }
+                .confirmationDialog(TakeOverConfirmation.title, isPresented: $offer.isConfirming,
+                                    titleVisibility: .visible) {
+                    Button(TakeOverConfirmation.confirmLabel, role: .destructive) {
+                        Task { await link.takeOver(offer) }
+                    }
+                    Button(TakeOverConfirmation.cancelLabel, role: .cancel) {}
+                } message: {
+                    Text(offer.cost)
+                }
         case (.notStarted, _):
             state("No Workspace yet", action: "Retry") { Task { await link.open() } }
         case (.disconnected(let reason), _):

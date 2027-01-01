@@ -30,3 +30,7 @@ Assumptions taken in `plan.md`; each is reversible.
    Work with a request alone. The single-Work projection already kept it.
 8. In `lf ready`, keep the sentence's leading Work label when it matches
    the CLI label, printing it once with the attendance marker if applicable.
+9. CI repair uses exact-input SwiftPM cache hits. Both failed jobs restored the
+   same cross-source cache and reused the RegistryQuery test object. The earlier
+   successful job on the same runner image compiled that object. The focused
+   test passed locally on Swift 6.2.3. A cache miss now rebuilds the tests.

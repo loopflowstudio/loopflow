@@ -1,22 +1,21 @@
 <h1>Concept review: <code>agy --server</code> tool identity and wake receipts</h1>
 
-<p>Area: how <code>lf</code> knows which Session an Antigravity tool or wake belongs to when one shared <code>agy</code> daemon serves several open terminals on one Machine. Reviewed as a plan: the branch has no code yet, so every excerpt below is the code as it stands and every change is proposed.</p>
+<p>Area: how <code>lf</code> knows which Session an Antigravity tool or wake belongs to when one shared <code>agy</code> daemon serves several open terminals on one Machine. Reviewed as built, at <code>821b529a32</code> (two commits over <code>main</code>, about twelve lines of production change).</p>
 
 <section data-region="summary">
   <h2>Verdict</h2>
-  <p>Both halves of the outcome are the right fixes. The plan carried three pieces that do not survive a walk through real use, and all three were removed from <code>.lf/scratch/plan.md</code> in this pass:</p>
+  <p><strong>Advance.</strong> Both halves of the outcome are built the way the plan settled them, and the code now matches the domain in both places:</p>
   <ol>
-    <li>The poisoned-daemon <strong>Start warning</strong> (new env var, <code>hook.sh</code> capture, <code>__context-block</code> notice) reaches only conversations the override already repairs.</li>
-    <li>The <strong>"caller already matches" check</strong> in <code>restore_tool_environment</code> guards a state nothing produces.</li>
-    <li>The <strong>pre-/post-reservation partition</strong> of wake failures becomes one rule at the dispatcher.</li>
+    <li>The registry decides which Session a daemon tool belongs to. The early return that trusted an inherited <code>LF_AGENT_CALLER</code> is gone.</li>
+    <li>A failed server wake is recorded at the dispatcher arm and shows on the receipt until a wake or a manual turn succeeds.</li>
   </ol>
-  <p>What remains is about ten lines of production change and no new nouns.</p>
+  <p>No new nouns, env vars, flags, schema or wire shapes. One new finding (f5) is below the bar and waits for <code>ship-review</code>.</p>
 </section>
 
 <section data-region="concepts">
   <h2>Domain vs code concepts</h2>
   <table>
-    <thead><tr><th>Domain concept</th><th>Code today</th><th>Match</th></tr></thead>
+    <thead><tr><th>Domain concept</th><th>Code at HEAD</th><th>Match</th></tr></thead>
     <tbody>
       <tr>
         <td>A tool belongs to the conversation that ran it</td>
@@ -25,109 +24,87 @@
       </tr>
       <tr>
         <td>The launch's identity travels with the launch, not the daemon</td>
-        <td><code>agy-&lt;agent&gt;.env</code> exports or unsets every caller marker; <code>hook.sh</code> sources it unconditionally</td>
-        <td>Matches for hooks</td>
+        <td><code>restore_tool_environment</code> removes the inherited caller and applies <code>agy-&lt;agent&gt;.env</code> whenever the registry matches; <code>hook.sh</code> already sourced the same file</td>
+        <td>Matches when the file is readable. See f5 for the failure path.</td>
       </tr>
       <tr>
-        <td>Same, for tools</td>
-        <td><code>restore_tool_environment</code> trusts an inherited <code>LF_AGENT_CALLER</code> over the registry</td>
-        <td><strong>Mismatch</strong>: the daemon's environment outranks the record that owns the answer</td>
+        <td>A standalone <code>agy</code> keeps its own identity</td>
+        <td>No registry match leaves the environment untouched; the test asserts a <code>standalone</code> caller survives after the launch ends</td>
+        <td>Matches</td>
       </tr>
       <tr>
         <td>A wake that did not happen is visible on the receipt</td>
-        <td>Held terminals record it (<code>session_runtime::wake</code>); a failed server submit records it (<code>undo_wake</code>); an inactive daemon only logs</td>
-        <td><strong>Mismatch</strong>: one of three failure paths is silent</td>
+        <td>The <code>Reach::AntigravityServer</code> arm records every failed wake except an unmet reader floor; <code>record_woken</code> and <code>record_native_turn</code> clear it</td>
+        <td>Matches for held Work sessions and direct Chats</td>
       </tr>
     </tbody>
   </table>
 </section>
 
 <section data-region="biggest-mismatch">
-  <h2>Biggest mismatch: the environment outranks the registry</h2>
-  <p>The early return says a caller already in the environment is a nested launch. But a nested launch never has <code>ANTIGRAVITY_ROOT_CONVERSATION_ID</code>: the launcher strips it, and the env file unsets it. So with the ID present and a live <code>--server</code> launch matched, a caller in the environment can only have come from the daemon.</p>
-  <lf-file path="rust/loopflow-execution/src/harness/antigravity/server.rs" lines="131-147"></lf-file>
-  <p>The env file is what makes the fix complete rather than partial. It writes one line for every caller-session marker, so applying it replaces the daemon's whole inherited <code>lf</code> identity:</p>
-  <lf-file path="rust/loopflow-execution/src/harness/antigravity/server.rs" lines="101-120"></lf-file>
-
+  <h2>Biggest mismatch, now closed: the environment outranked the registry</h2>
   <lf-component name="before-after">
     <div slot="before">
-      <h4>Earlier plan</h4>
-      <ul>
-        <li>Look up the registry first.</li>
-        <li>Parse <code>LF_AGENT_CALLER</code> as <code>AgentCaller</code>; if its <code>agent_process_id</code> already equals the matched agent, do nothing.</li>
-        <li>Otherwise remove the caller and apply the file.</li>
-        <li><code>hook.sh</code> notes whether the daemon carried a caller and passes <code>LF_AGY_DAEMON_CALLER=1</code> to <code>lf __context-block</code>.</li>
-        <li><code>emit_block</code> logs a warning and adds a Start notice telling the session to run <code>agy server stop</code> outside an <code>lf</code> Session.</li>
-      </ul>
+      <h4>On <code>main</code></h4>
+      <lf-file path="rust/loopflow-execution/src/harness/antigravity/server.rs" lines="131-146" rev="base"></lf-file>
     </div>
     <div slot="after">
-      <h4>Plan after this review</h4>
-      <ul>
-        <li>Delete the early return.</li>
-        <li>When the registry matches a live <code>--server</code> launch: remove <code>LF_AGENT_CALLER</code>, apply the file. No comparison.</li>
-        <li>File unreadable: the caller stays removed, the existing warning in <code>with_process</code> reports it.</li>
-        <li><code>hook.sh</code>, <code>emit_block</code>, and the environment variable list are untouched.</li>
-      </ul>
+      <h4>At HEAD</h4>
+      <lf-file path="rust/loopflow-execution/src/harness/antigravity/server.rs" lines="131-147"></lf-file>
     </div>
   </lf-component>
-
-  <h3>Why the warning goes</h3>
-  <p>The hook script is written into each launch folder by <code>lf</code>, and only reads the env file for <code>--server</code> launches:</p>
-  <lf-file path="rust/loopflow-execution/src/harness/antigravity.rs" lines="263-287"></lf-file>
-  <ul>
-    <li><strong>Wrong audience.</strong> Every conversation that runs this hook is one the override already fixes. The conversations still misattributed (a raw <code>agy --server</code> that <code>lf</code> did not launch) have no <code>lf</code> hook and never see the notice.</li>
-    <li><strong>Wrong reader.</strong> The Start block goes to the model. "Run <code>agy server stop</code> outside an <code>lf</code> Session" is not something it can do from inside its own Session.</li>
-    <li><strong>Wrong remedy.</strong> Stopping the shared daemon pulls it out from under every other open <code>agy --server</code> terminal, which is the failure the second half of this Task exists to report.</li>
-  </ul>
-  <p>The brief offered "detect and warn … (or strip/ignore mismatched caller)". The plan now takes the second.</p>
+  <p>The fixture proves it from the outside: a daemon tool exporting another Session's <code>LF_AGENT_CALLER</code> runs <code>lf steer</code>, and the receipt still excludes the live conversation from its own Task direction.</p>
+  <lf-diff path="rust/loopflow/tests/session_launch_contract.rs" lines="1622-1642"></lf-diff>
 </section>
 
 <section data-region="wake">
-  <h2>Second mismatch: one silent wake failure</h2>
-  <p>The dispatcher hands the server wake straight back, and <code>wake_idle</code> only logs what comes out:</p>
-  <lf-file path="rust/loopflow/src/server/wake.rs" lines="336-348"></lf-file>
-  <p>The sibling path for held terminals, in the same crate, already does what is wanted:</p>
-  <lf-file path="rust/loopflow/src/server/session_runtime.rs" lines="198-206"></lf-file>
-  <p>The earlier plan recorded the failure inside <code>antigravity::server::wake</code>, around "the steps before <code>record_woken</code>", leaving <code>undo_wake</code> to cover the rest. The plan now records at the dispatcher arm: any failed server wake except an unmet reader floor. <code>record_wake_failure</code> only writes when the text changes, so the overlap with <code>undo_wake</code> and the periodic retry while the daemon is down write nothing extra. <code>antigravity::server::wake</code> itself is not edited.</p>
-  <p>Traced once end to end: daemon stops under an open Chat, <code>lf steer</code> arrives, <code>has_steers_to_wake</code> is true, <code>agy server status</code> lacks <code>Status: running</code>, the arm records <code>Antigravity server unavailable</code>, the receipt reads <code>could not start for the steer (Antigravity server unavailable)</code>. The periodic pass retries; when the daemon is back, <code>record_woken</code> clears the failure and the steer lands in the open terminal.</p>
+  <h2>Second mismatch, now closed: one silent wake failure</h2>
+  <lf-diff path="rust/loopflow/src/server/wake.rs" lines="338-358"></lf-diff>
+  <p>Traced end to end in the Chat fixture: the daemon goes inactive under an open Chat, <code>lf steer</code> queues a message, the Machine watcher attempts the wake, and <code>lf session steers</code> reads <code>1 pending (could not start for the steer (Antigravity server unavailable))</code>. With the daemon back, the next wake delivers both queued messages in one opening turn and <code>start_failure</code> is empty again.</p>
+  <p>Two things checked and found sound:</p>
+  <ul>
+    <li><strong>Overlap with <code>undo_wake</code>.</strong> A submit that fails after <code>record_woken</code> is recorded twice with the same text; <code>record_wake_failure</code> writes only when the text changes, so the second is a no-op.</li>
+    <li><strong>The first receipt.</strong> <code>lf steer</code> can return before the watcher tries, so it can still say <code>is set to wake</code>. <code>docs/sessions.md</code> says so and points at <code>lf session steers</code>.</li>
+  </ul>
 </section>
 
 <section data-region="targets">
   <h2>Review targets</h2>
-  <p><code>plan.md</code> had no <code>## Review targets</code> section, and none is added: nothing is built yet, so the conceptual fixes went directly into the plan's passes.</p>
+  <p><code>plan.md</code> has no <code>## Review targets</code> section and this pass adds none: nothing found blocks the outcome, contradicts recorded direction, or shows the model is wrong.</p>
+  <table>
+    <thead><tr><th>Acceptance check</th><th>This pass</th></tr></thead>
+    <tbody>
+      <tr><td><code>cargo test -p loopflow-execution --lib harness::antigravity::tests::server_hooks</code></td><td>Run here: 1 passed</td></tr>
+      <tr><td><code>cargo test -p loopflow --lib server::wake::tests::antigravity_server_</code></td><td>Run here: 2 passed</td></tr>
+      <tr><td><code>cargo test -p loopflow --test session_launch_contract antigravity_server</code></td><td>Not run here; recorded as passing by passes 1 and 2, left to <code>gate</code></td></tr>
+    </tbody>
+  </table>
 </section>
 
 <section data-region="findings">
   <h2>Findings</h2>
 
-  <lf-component name="decision" id="c1" title="Drop the Start warning and LF_AGY_DAEMON_CALLER" recommendation="Fix here">
-    <p><em>This work — applied to the plan.</em> Removes a new env var, a <code>hook.sh</code> branch, an <code>emit_block</code> branch and a <code>context_block_tests</code> case. Reversible: detection can be added later without touching the override.</p>
-  </lf-component>
-
-  <lf-component name="decision" id="c2" title="Apply the env file unconditionally when the registry matches" recommendation="Fix here">
-    <p><em>This work — applied to the plan.</em> No <code>AgentCaller</code> parse or <code>agent_process_id</code> comparison. The existing test line that sets the root ID and a "nested" caller together asserts a state no launch produces, and goes with the guard.</p>
-  </lf-component>
-
-  <lf-component name="decision" id="c3" title="Record failed server wakes at the dispatcher arm" recommendation="Fix here">
-    <p><em>This work — applied to the plan.</em> Mirrors <code>session_runtime::wake</code>, uses the crate's own <code>reader_floor_unmet</code>, leaves the harness function alone.</p>
+  <lf-component name="decision" id="f5" title="A failed recovery removes one marker, not the inherited identity" recommendation="Fix here">
+    <p><em>This work if cheap, otherwise a note. Not blocking.</em> When the registry matches but <code>agy-&lt;agent&gt;.env</code> cannot be read, only <code>LF_AGENT_CALLER</code> is removed. The daemon's other markers stay, and two of them still name a Session: <code>LF_CALLER_SESSION</code> (the fallback for a command's caller Session in <code>journal</code>) and the steer Session marker (<code>lf memory</code> records it as the source). So the plan's sentence "the wrong Session is never attributed" holds for the caller only.</p>
+    <p>The state is real but brief: <code>settle_exit</code> deletes the file before it records the exit, so a daemon tool still running as its terminal closes lands here.</p>
+    <lf-file path="rust/loopflow-execution/src/harness/exit.rs" lines="128-133"></lf-file>
+    <p>The set already has a name. Removing every name in <code>agent::caller_session_env()</code> instead of the one variable is about three lines plus one assertion in the existing test, and makes "the launch's identity replaces the daemon's" true on both paths.</p>
   </lf-component>
 
   <lf-component name="decision" id="f1" title="Should a wake restart a stopped daemon?" recommendation="Drop">
-    <p><em>Challenged constraint, note.</em> The recorded reason for not restarting was "respect an explicit <code>agy server stop</code>". The docs say the opposite about launches:</p>
-    <lf-file path="docs/sessions.md" lines="161-164"></lf-file>
-    <p>The constraint stays, for a different reason: nobody has observed whether an open <code>agy --server</code> terminal reattaches to a restarted daemon. If it does not, a wake would deliver the steer into a conversation the open terminal no longer shows. One manual observation settles it; see the question below.</p>
+    <p><em>Challenged constraint, note.</em> Unchanged. Nobody has observed whether an open <code>agy --server</code> terminal reattaches to a restarted daemon; see the question below.</p>
   </lf-component>
 
   <lf-component name="decision" id="f2" title="Raw agy --server conversations in a poisoned daemon stay misattributed" recommendation="Drop">
-    <p><em>Separate outcome, about half a day.</em> A conversation <code>lf</code> did not launch matches no registry row, so its <code>lf</code> tool calls still run as the Session that started the daemon. Distinguishing it from a standalone <code>lf</code>-launched <code>agy</code> (also unmatched, caller legitimate) needs a second lookup and an answer for <code>/new</code> and <code>/fork</code> timing. Nobody has reported this setup.</p>
+    <p><em>Separate outcome, about half a day.</em> Unchanged. A conversation <code>lf</code> did not launch matches no registry row, so its <code>lf</code> tool calls still run as the Session that started the daemon.</p>
   </lf-component>
 
   <lf-component name="decision" id="f3" title="One owner for wake failures across harnesses" recommendation="Drop">
-    <p><em>Separate outcome, note.</em> <code>wake_idle</code> logs every failed wake; only held terminals and, after this Task, <code>agy --server</code> record it. Recording there for every reach would be one rule, but changes Claude, Codex, OpenCode and Pi receipts and needs each clearing path checked.</p>
+    <p><em>Separate outcome, note.</em> Unchanged. The built arm is the second place that records; <code>wake_idle</code> recording for every reach would be one rule but changes four other harnesses' receipts.</p>
   </lf-component>
 
   <lf-component name="decision" id="f4" title="Receipt says 'could not start' for a conversation that is open" recommendation="Drop">
-    <p><em>Note.</em> The sentence is shared with stopped-Session starts and travels on the wire. A separate "could not wake" sentence is a wording change for another Task.</p>
+    <p><em>Note.</em> Unchanged, and now visible in the docs example. The recorded text is the whole error chain, so a store error during the claim would also appear in the parentheses verbatim.</p>
   </lf-component>
 </section>
 

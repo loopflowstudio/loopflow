@@ -1166,23 +1166,22 @@ button.lf-mark-number {
 <main class="lf-page">
 <h1>Concept review: <code>agy --server</code> tool identity and wake receipts</h1>
 
-<p>Area: how <code>lf</code> knows which Session an Antigravity tool or wake belongs to when one shared <code>agy</code> daemon serves several open terminals on one Machine. Reviewed as a plan: the branch has no code yet, so every excerpt below is the code as it stands and every change is proposed.</p>
+<p>Area: how <code>lf</code> knows which Session an Antigravity tool or wake belongs to when one shared <code>agy</code> daemon serves several open terminals on one Machine. Reviewed as built, at <code>821b529a32</code> (two commits over <code>main</code>, about twelve lines of production change).</p>
 
 <section data-region="summary">
   <h2>Verdict</h2>
-  <p>Both halves of the outcome are the right fixes. The plan carried three pieces that do not survive a walk through real use, and all three were removed from <code>.lf/scratch/plan.md</code> in this pass:</p>
+  <p><strong>Advance.</strong> Both halves of the outcome are built the way the plan settled them, and the code now matches the domain in both places:</p>
   <ol>
-    <li>The poisoned-daemon <strong>Start warning</strong> (new env var, <code>hook.sh</code> capture, <code>__context-block</code> notice) reaches only conversations the override already repairs.</li>
-    <li>The <strong>"caller already matches" check</strong> in <code>restore_tool_environment</code> guards a state nothing produces.</li>
-    <li>The <strong>pre-/post-reservation partition</strong> of wake failures becomes one rule at the dispatcher.</li>
+    <li>The registry decides which Session a daemon tool belongs to. The early return that trusted an inherited <code>LF_AGENT_CALLER</code> is gone.</li>
+    <li>A failed server wake is recorded at the dispatcher arm and shows on the receipt until a wake or a manual turn succeeds.</li>
   </ol>
-  <p>What remains is about ten lines of production change and no new nouns.</p>
+  <p>No new nouns, env vars, flags, schema or wire shapes. One new finding (f5) is below the bar and waits for <code>ship-review</code>.</p>
 </section>
 
 <section data-region="concepts">
   <h2>Domain vs code concepts</h2>
   <table>
-    <thead><tr><th>Domain concept</th><th>Code today</th><th>Match</th></tr></thead>
+    <thead><tr><th>Domain concept</th><th>Code at HEAD</th><th>Match</th></tr></thead>
     <tbody>
       <tr>
         <td>A tool belongs to the conversation that ran it</td>
@@ -1191,218 +1190,170 @@ button.lf-mark-number {
       </tr>
       <tr>
         <td>The launch's identity travels with the launch, not the daemon</td>
-        <td><code>agy-&lt;agent&gt;.env</code> exports or unsets every caller marker; <code>hook.sh</code> sources it unconditionally</td>
-        <td>Matches for hooks</td>
+        <td><code>restore_tool_environment</code> removes the inherited caller and applies <code>agy-&lt;agent&gt;.env</code> whenever the registry matches; <code>hook.sh</code> already sourced the same file</td>
+        <td>Matches when the file is readable. See f5 for the failure path.</td>
       </tr>
       <tr>
-        <td>Same, for tools</td>
-        <td><code>restore_tool_environment</code> trusts an inherited <code>LF_AGENT_CALLER</code> over the registry</td>
-        <td><strong>Mismatch</strong>: the daemon's environment outranks the record that owns the answer</td>
+        <td>A standalone <code>agy</code> keeps its own identity</td>
+        <td>No registry match leaves the environment untouched; the test asserts a <code>standalone</code> caller survives after the launch ends</td>
+        <td>Matches</td>
       </tr>
       <tr>
         <td>A wake that did not happen is visible on the receipt</td>
-        <td>Held terminals record it (<code>session_runtime::wake</code>); a failed server submit records it (<code>undo_wake</code>); an inactive daemon only logs</td>
-        <td><strong>Mismatch</strong>: one of three failure paths is silent</td>
+        <td>The <code>Reach::AntigravityServer</code> arm records every failed wake except an unmet reader floor; <code>record_woken</code> and <code>record_native_turn</code> clear it</td>
+        <td>Matches for held Work sessions and direct Chats</td>
       </tr>
     </tbody>
   </table>
 </section>
 
 <section data-region="biggest-mismatch">
-  <h2>Biggest mismatch: the environment outranks the registry</h2>
-  <p>The early return says a caller already in the environment is a nested launch. But a nested launch never has <code>ANTIGRAVITY_ROOT_CONVERSATION_ID</code>: the launcher strips it, and the env file unsets it. So with the ID present and a live <code>--server</code> launch matched, a caller in the environment can only have come from the daemon.</p>
-  <div class="lf-codeblock" data-path="rust/loopflow-execution/src/harness/antigravity/server.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/harness/antigravity/server.rs</span><span class="lf-codeblock-range">:131-147</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="131"><td class="lf-ln lf-ln-single">131</td><td>/// Before CLI admission, a tool in the daemon has only Antigravity&#39;s root</td></tr>
-<tr class="lf-code-row" data-line="132"><td class="lf-ln lf-ln-single">132</td><td>/// conversation ID. A nested launch already carrying its own caller wins.</td></tr>
-<tr class="lf-code-row" data-line="133"><td class="lf-ln lf-ln-single">133</td><td>pub(crate) fn restore_tool_environment() -&gt; Result&lt;()&gt; {</td></tr>
-<tr class="lf-code-row" data-line="134"><td class="lf-ln lf-ln-single">134</td><td>    if std::env::var_os(crate::process::AGENT_CALLER_ENV).is_some() {</td></tr>
-<tr class="lf-code-row" data-line="135"><td class="lf-ln lf-ln-single">135</td><td>        return Ok(());</td></tr>
-<tr class="lf-code-row" data-line="136"><td class="lf-ln lf-ln-single">136</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="137"><td class="lf-ln lf-ln-single">137</td><td>    let Ok(thread) = std::env::var(&quot;ANTIGRAVITY_ROOT_CONVERSATION_ID&quot;) else {</td></tr>
-<tr class="lf-code-row" data-line="138"><td class="lf-ln lf-ln-single">138</td><td>        return Ok(());</td></tr>
-<tr class="lf-code-row" data-line="139"><td class="lf-ln lf-ln-single">139</td><td>    };</td></tr>
-<tr class="lf-code-row" data-line="140"><td class="lf-ln lf-ln-single">140</td><td>    let Some(store) = crate::store::read_existing_registry()? else {</td></tr>
-<tr class="lf-code-row" data-line="141"><td class="lf-ln lf-ln-single">141</td><td>        return Ok(());</td></tr>
-<tr class="lf-code-row" data-line="142"><td class="lf-ln lf-ln-single">142</td><td>    };</td></tr>
-<tr class="lf-code-row" data-line="143"><td class="lf-ln lf-ln-single">143</td><td>    let Some(agent) = store.sqlite.antigravity_server_agent(&amp;thread)? else {</td></tr>
-<tr class="lf-code-row" data-line="144"><td class="lf-ln lf-ln-single">144</td><td>        return Ok(());</td></tr>
-<tr class="lf-code-row" data-line="145"><td class="lf-ln lf-ln-single">145</td><td>    };</td></tr>
-<tr class="lf-code-row" data-line="146"><td class="lf-ln lf-ln-single">146</td><td>    // Parse the same declarations as hook.sh without running a shell.</td></tr>
-<tr class="lf-code-row" data-line="147"><td class="lf-ln lf-ln-single">147</td><td>    let source = fs::read_to_string(environment_path(&amp;crate::store::lf_home_dir(), &amp;agent))?;</td></tr>
-</tbody></table></div></div>
-  <p>The env file is what makes the fix complete rather than partial. It writes one line for every caller-session marker, so applying it replaces the daemon's whole inherited <code>lf</code> identity:</p>
-  <div class="lf-codeblock" data-path="rust/loopflow-execution/src/harness/antigravity/server.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/harness/antigravity/server.rs</span><span class="lf-codeblock-range">:101-120</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="101"><td class="lf-ln lf-ln-single">101</td><td>    let mut bindings: BTreeMap&lt;&amp;str, Option&lt;&amp;str&gt;&gt; = crate::agent::caller_session_env()</td></tr>
-<tr class="lf-code-row" data-line="102"><td class="lf-ln lf-ln-single">102</td><td>        .chain([</td></tr>
-<tr class="lf-code-row" data-line="103"><td class="lf-ln lf-ln-single">103</td><td>            crate::transport::WITHIN_ENV,</td></tr>
-<tr class="lf-code-row" data-line="104"><td class="lf-ln lf-ln-single">104</td><td>            crate::config::USER_NAME_ENV,</td></tr>
-<tr class="lf-code-row" data-line="105"><td class="lf-ln lf-ln-single">105</td><td>            &quot;LOOPFLOW_DIRECTIVE_FILE&quot;,</td></tr>
-<tr class="lf-code-row" data-line="106"><td class="lf-ln lf-ln-single">106</td><td>        ])</td></tr>
-<tr class="lf-code-row" data-line="107"><td class="lf-ln lf-ln-single">107</td><td>        .map(|name| (name, client.env.get(name).map(String::as_str)))</td></tr>
-<tr class="lf-code-row" data-line="108"><td class="lf-ln lf-ln-single">108</td><td>        .collect();</td></tr>
-<tr class="lf-code-row" data-line="109"><td class="lf-ln lf-ln-single">109</td><td>    for key in launch.config.env.keys() {</td></tr>
-<tr class="lf-code-row" data-line="110"><td class="lf-ln lf-ln-single">110</td><td>        bindings.insert(key, client.env.get(key).map(String::as_str));</td></tr>
-<tr class="lf-code-row" data-line="111"><td class="lf-ln lf-ln-single">111</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="112"><td class="lf-ln lf-ln-single">112</td><td>    let home = home.to_string_lossy();</td></tr>
-<tr class="lf-code-row" data-line="113"><td class="lf-ln lf-ln-single">113</td><td>    bindings.insert(&quot;LF_HOME&quot;, Some(&amp;home));</td></tr>
-<tr class="lf-code-row" data-line="114"><td class="lf-ln lf-ln-single">114</td><td>    for (key, value) in bindings {</td></tr>
-<tr class="lf-code-row" data-line="115"><td class="lf-ln lf-ln-single">115</td><td>        ensure!(valid_name(key), &quot;invalid launch environment name&quot;);</td></tr>
-<tr class="lf-code-row" data-line="116"><td class="lf-ln lf-ln-single">116</td><td>        match value {</td></tr>
-<tr class="lf-code-row" data-line="117"><td class="lf-ln lf-ln-single">117</td><td>            Some(value) =&gt; writeln!(file, &quot;export {key}={}&quot;, shell_escape(value))?,</td></tr>
-<tr class="lf-code-row" data-line="118"><td class="lf-ln lf-ln-single">118</td><td>            None =&gt; writeln!(file, &quot;unset {key}&quot;)?,</td></tr>
-<tr class="lf-code-row" data-line="119"><td class="lf-ln lf-ln-single">119</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="120"><td class="lf-ln lf-ln-single">120</td><td>    }</td></tr>
-</tbody></table></div></div>
-
+  <h2>Biggest mismatch, now closed: the environment outranked the registry</h2>
   <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-      <h4>Earlier plan</h4>
-      <ul>
-        <li>Look up the registry first.</li>
-        <li>Parse <code>LF_AGENT_CALLER</code> as <code>AgentCaller</code>; if its <code>agent_process_id</code> already equals the matched agent, do nothing.</li>
-        <li>Otherwise remove the caller and apply the file.</li>
-        <li><code>hook.sh</code> notes whether the daemon carried a caller and passes <code>LF_AGY_DAEMON_CALLER=1</code> to <code>lf __context-block</code>.</li>
-        <li><code>emit_block</code> logs a warning and adds a Start notice telling the session to run <code>agy server stop</code> outside an <code>lf</code> Session.</li>
-      </ul>
+      <h4>On <code>main</code></h4>
+      <div class="lf-codeblock" data-path="rust/loopflow-execution/src/harness/antigravity/server.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/harness/antigravity/server.rs</span><span class="lf-codeblock-range">:131-146 at base</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="131"><td class="lf-ln lf-ln-single">131</td><td>/// Before CLI admission, a tool in the daemon has only Antigravity&#39;s root</td></tr>
+<tr class="lf-code-row" data-old-line="132"><td class="lf-ln lf-ln-single">132</td><td>/// conversation ID. A nested launch already carrying its own caller wins.</td></tr>
+<tr class="lf-code-row" data-old-line="133"><td class="lf-ln lf-ln-single">133</td><td>pub(crate) fn restore_tool_environment() -&gt; Result&lt;()&gt; {</td></tr>
+<tr class="lf-code-row" data-old-line="134"><td class="lf-ln lf-ln-single">134</td><td>    if std::env::var_os(crate::process::AGENT_CALLER_ENV).is_some() {</td></tr>
+<tr class="lf-code-row" data-old-line="135"><td class="lf-ln lf-ln-single">135</td><td>        return Ok(());</td></tr>
+<tr class="lf-code-row" data-old-line="136"><td class="lf-ln lf-ln-single">136</td><td>    }</td></tr>
+<tr class="lf-code-row" data-old-line="137"><td class="lf-ln lf-ln-single">137</td><td>    let Ok(thread) = std::env::var(&quot;ANTIGRAVITY_ROOT_CONVERSATION_ID&quot;) else {</td></tr>
+<tr class="lf-code-row" data-old-line="138"><td class="lf-ln lf-ln-single">138</td><td>        return Ok(());</td></tr>
+<tr class="lf-code-row" data-old-line="139"><td class="lf-ln lf-ln-single">139</td><td>    };</td></tr>
+<tr class="lf-code-row" data-old-line="140"><td class="lf-ln lf-ln-single">140</td><td>    let Some(store) = crate::store::read_existing_registry()? else {</td></tr>
+<tr class="lf-code-row" data-old-line="141"><td class="lf-ln lf-ln-single">141</td><td>        return Ok(());</td></tr>
+<tr class="lf-code-row" data-old-line="142"><td class="lf-ln lf-ln-single">142</td><td>    };</td></tr>
+<tr class="lf-code-row" data-old-line="143"><td class="lf-ln lf-ln-single">143</td><td>    let Some(agent) = store.sqlite.antigravity_server_agent(&amp;thread)? else {</td></tr>
+<tr class="lf-code-row" data-old-line="144"><td class="lf-ln lf-ln-single">144</td><td>        return Ok(());</td></tr>
+<tr class="lf-code-row" data-old-line="145"><td class="lf-ln lf-ln-single">145</td><td>    };</td></tr>
+<tr class="lf-code-row" data-old-line="146"><td class="lf-ln lf-ln-single">146</td><td>    // Parse the same declarations as hook.sh without running a shell.</td></tr>
+</tbody></table></div></div>
     
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-      <h4>Plan after this review</h4>
-      <ul>
-        <li>Delete the early return.</li>
-        <li>When the registry matches a live <code>--server</code> launch: remove <code>LF_AGENT_CALLER</code>, apply the file. No comparison.</li>
-        <li>File unreadable: the caller stays removed, the existing warning in <code>with_process</code> reports it.</li>
-        <li><code>hook.sh</code>, <code>emit_block</code>, and the environment variable list are untouched.</li>
-      </ul>
+      <h4>At HEAD</h4>
+      <div class="lf-codeblock" data-path="rust/loopflow-execution/src/harness/antigravity/server.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/harness/antigravity/server.rs</span><span class="lf-codeblock-range">:131-147</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="131"><td class="lf-ln lf-ln-single">131</td><td>/// A live server launch owns its conversation&#39;s tools, even when the daemon</td></tr>
+<tr class="lf-code-row" data-line="132"><td class="lf-ln lf-ln-single">132</td><td>/// inherited a caller from the Session that started it.</td></tr>
+<tr class="lf-code-row" data-line="133"><td class="lf-ln lf-ln-single">133</td><td>pub(crate) fn restore_tool_environment() -&gt; Result&lt;()&gt; {</td></tr>
+<tr class="lf-code-row" data-line="134"><td class="lf-ln lf-ln-single">134</td><td>    let Ok(thread) = std::env::var(&quot;ANTIGRAVITY_ROOT_CONVERSATION_ID&quot;) else {</td></tr>
+<tr class="lf-code-row" data-line="135"><td class="lf-ln lf-ln-single">135</td><td>        return Ok(());</td></tr>
+<tr class="lf-code-row" data-line="136"><td class="lf-ln lf-ln-single">136</td><td>    };</td></tr>
+<tr class="lf-code-row" data-line="137"><td class="lf-ln lf-ln-single">137</td><td>    let Some(store) = crate::store::read_existing_registry()? else {</td></tr>
+<tr class="lf-code-row" data-line="138"><td class="lf-ln lf-ln-single">138</td><td>        return Ok(());</td></tr>
+<tr class="lf-code-row" data-line="139"><td class="lf-ln lf-ln-single">139</td><td>    };</td></tr>
+<tr class="lf-code-row" data-line="140"><td class="lf-ln lf-ln-single">140</td><td>    let Some(agent) = store.sqlite.antigravity_server_agent(&amp;thread)? else {</td></tr>
+<tr class="lf-code-row" data-line="141"><td class="lf-ln lf-ln-single">141</td><td>        return Ok(());</td></tr>
+<tr class="lf-code-row" data-line="142"><td class="lf-ln lf-ln-single">142</td><td>    };</td></tr>
+<tr class="lf-code-row" data-line="143"><td class="lf-ln lf-ln-single">143</td><td>    // Never attribute the command to the daemon&#39;s caller if recovery fails.</td></tr>
+<tr class="lf-code-row" data-line="144"><td class="lf-ln lf-ln-single">144</td><td>    std::env::remove_var(crate::process::AGENT_CALLER_ENV);</td></tr>
+<tr class="lf-code-row" data-line="145"><td class="lf-ln lf-ln-single">145</td><td>    // Parse the same declarations as hook.sh without running a shell.</td></tr>
+<tr class="lf-code-row" data-line="146"><td class="lf-ln lf-ln-single">146</td><td>    let source = fs::read_to_string(environment_path(&amp;crate::store::lf_home_dir(), &amp;agent))?;</td></tr>
+<tr class="lf-code-row" data-line="147"><td class="lf-ln lf-ln-single">147</td><td>    let words = shlex::split(&amp;source).context(&quot;invalid Antigravity environment&quot;)?;</td></tr>
+</tbody></table></div></div>
     
   </div>
 </div>
 
-
-  <h3>Why the warning goes</h3>
-  <p>The hook script is written into each launch folder by <code>lf</code>, and only reads the env file for <code>--server</code> launches:</p>
-  <div class="lf-codeblock" data-path="rust/loopflow-execution/src/harness/antigravity.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/harness/antigravity.rs</span><span class="lf-codeblock-range">:263-287</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="263"><td class="lf-ln lf-ln-single">263</td><td>fn hook_script(</td></tr>
-<tr class="lf-code-row" data-line="264"><td class="lf-ln lf-ln-single">264</td><td>    context: &amp;crate::context_block::ContextDelivery,</td></tr>
-<tr class="lf-code-row" data-line="265"><td class="lf-ln lf-ln-single">265</td><td>    env: Option&lt;&amp;Path&gt;,</td></tr>
-<tr class="lf-code-row" data-line="266"><td class="lf-ln lf-ln-single">266</td><td>) -&gt; Result&lt;String&gt; {</td></tr>
-<tr class="lf-code-row" data-line="267"><td class="lf-ln lf-ln-single">267</td><td>    let setup = env</td></tr>
-<tr class="lf-code-row" data-line="268"><td class="lf-ln lf-ln-single">268</td><td>        .map(|path| {</td></tr>
-<tr class="lf-code-row" data-line="269"><td class="lf-ln lf-ln-single">269</td><td>            let path = crate::os_process::shell_escape(&amp;path.to_string_lossy());</td></tr>
-<tr class="lf-code-row" data-line="270"><td class="lf-ln lf-ln-single">270</td><td>            format!(&quot;if [ -r {path} ]; then . {path}; fi\n&quot;)</td></tr>
-<tr class="lf-code-row" data-line="271"><td class="lf-ln lf-ln-single">271</td><td>        })</td></tr>
-<tr class="lf-code-row" data-line="272"><td class="lf-ln lf-ln-single">272</td><td>        .unwrap_or_default();</td></tr>
-<tr class="lf-code-row" data-line="273"><td class="lf-ln lf-ln-single">273</td><td>    Ok(format!(</td></tr>
-<tr class="lf-code-row" data-line="274"><td class="lf-ln lf-ln-single">274</td><td>        r#&quot;{setup}payload=$(cat)</td></tr>
-<tr class="lf-code-row" data-line="275"><td class="lf-ln lf-ln-single">275</td><td>quiet() ( {gate} exit 1 )</td></tr>
-<tr class="lf-code-row" data-line="276"><td class="lf-ln lf-ln-single">276</td><td>case &quot;$1:$payload&quot; in</td></tr>
-<tr class="lf-code-row" data-line="277"><td class="lf-ln lf-ln-single">277</td><td>stop:*) ;;</td></tr>
-<tr class="lf-code-row" data-line="278"><td class="lf-ln lf-ln-single">278</td><td>*&#39;&quot;invocationNum&quot;:&#39;[1-9]*) quiet &amp;&amp; {{ echo &#39;{{}}&#39;; exit 0; }} ;;</td></tr>
-<tr class="lf-code-row" data-line="279"><td class="lf-ln lf-ln-single">279</td><td>esac</td></tr>
-<tr class="lf-code-row" data-line="280"><td class="lf-ln lf-ln-single">280</td><td>reply=$(printf &#39;%s&#39; &quot;$payload&quot; | {command} &quot;$1&quot; --harness agy)</td></tr>
-<tr class="lf-code-row" data-line="281"><td class="lf-ln lf-ln-single">281</td><td>if [ -n &quot;$reply&quot; ]; then printf &#39;%s\n&#39; &quot;$reply&quot;; else echo &#39;{{}}&#39;; fi</td></tr>
-<tr class="lf-code-row" data-line="282"><td class="lf-ln lf-ln-single">282</td><td>exit 0</td></tr>
-<tr class="lf-code-row" data-line="283"><td class="lf-ln lf-ln-single">283</td><td>&quot;#,</td></tr>
-<tr class="lf-code-row" data-line="284"><td class="lf-ln lf-ln-single">284</td><td>        gate = context.steer_gate(false),</td></tr>
-<tr class="lf-code-row" data-line="285"><td class="lf-ln lf-ln-single">285</td><td>        command = context.hook_command()?,</td></tr>
-<tr class="lf-code-row" data-line="286"><td class="lf-ln lf-ln-single">286</td><td>    ))</td></tr>
-<tr class="lf-code-row" data-line="287"><td class="lf-ln lf-ln-single">287</td><td>}</td></tr>
+  <p>The fixture proves it from the outside: a daemon tool exporting another Session's <code>LF_AGENT_CALLER</code> runs <code>lf steer</code>, and the receipt still excludes the live conversation from its own Task direction.</p>
+  <div class="lf-codeblock" data-path="rust/loopflow/tests/session_launch_contract.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/tests/session_launch_contract.rs</span><span class="lf-codeblock-range">:1622-1642</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -1622,12 +1622,20 @@ fn antigravity_server_wakes_a_direct_work_session_after_opening_steers() {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1622" data-line="1622"><td class="lf-ln lf-ln-old">1622</td><td class="lf-ln lf-ln-new">1622</td><td class="lf-sign"> </td><td>    fs::write(home.join(&quot;agy-check-wake&quot;), &quot;&quot;).unwrap();</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1623" data-line="1623"><td class="lf-ln lf-ln-old">1623</td><td class="lf-ln lf-ln-new">1623</td><td class="lf-sign"> </td><td>    run(&amp;[&quot;work&quot;, &quot;attend&quot;, work]);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1624" data-line="1624"><td class="lf-ln lf-ln-old">1624</td><td class="lf-ln lf-ln-new">1624</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1625"><td class="lf-ln lf-ln-old">1625</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    // The daemon&#39;s tool has only the conversation ID and the custom Machine</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1626"><td class="lf-ln lf-ln-old">1626</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    // home. The agent&#39;s own Task direction must exclude this Session.</td></tr>
+<tr class="lf-add lf-code-row" data-line="1625"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1625</td><td class="lf-sign">+</td><td>    // The daemon was started inside another Session. Its tool must still</td></tr>
+<tr class="lf-add lf-code-row" data-line="1626"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1626</td><td class="lf-sign">+</td><td>    // exclude the live conversation from its own Task direction.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1627" data-line="1627"><td class="lf-ln lf-ln-old">1627</td><td class="lf-ln lf-ln-new">1627</td><td class="lf-sign"> </td><td>    std::os::unix::fs::symlink(env!(&quot;CARGO_BIN_EXE_lf&quot;), home.join(&quot;bin/lf&quot;)).unwrap();</td></tr>
+<tr class="lf-add lf-code-row" data-line="1628"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1628</td><td class="lf-sign">+</td><td>    let foreign = serde_json::json!({</td></tr>
+<tr class="lf-add lf-code-row" data-line="1629"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1629</td><td class="lf-sign">+</td><td>        &quot;session_id&quot;: &quot;daemon-starter&quot;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1630"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1630</td><td class="lf-sign">+</td><td>        &quot;agent_process_id&quot;: loopflow_model::id::AgentProcessId::new(),</td></tr>
+<tr class="lf-add lf-code-row" data-line="1631"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1631</td><td class="lf-sign">+</td><td>        &quot;origin_exec_id&quot;: loopflow_model::id::LfProcessId::new(),</td></tr>
+<tr class="lf-add lf-code-row" data-line="1632"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1632</td><td class="lf-sign">+</td><td>    });</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1628" data-line="1633"><td class="lf-ln lf-ln-old">1628</td><td class="lf-ln lf-ln-new">1633</td><td class="lf-sign"> </td><td>    fs::write(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1629" data-line="1634"><td class="lf-ln lf-ln-old">1629</td><td class="lf-ln lf-ln-new">1634</td><td class="lf-sign"> </td><td>        home.join(&quot;tool.sh&quot;),</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1630"><td class="lf-ln lf-ln-old">1630</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        format!(r#&quot;LF_HOME=&quot;$HOME/machine&quot; lf steer {work} FROM_TOOL --json &gt; &quot;$HOME/tool-receipt.json&quot;&quot;#),</td></tr>
+<tr class="lf-add lf-code-row" data-line="1635"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1635</td><td class="lf-sign">+</td><td>        format!(</td></tr>
+<tr class="lf-add lf-code-row" data-line="1636"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1636</td><td class="lf-sign">+</td><td>            r#&quot;export LF_AGENT_CALLER=&#39;{foreign}&#39;</td></tr>
+<tr class="lf-add lf-code-row" data-line="1637"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1637</td><td class="lf-sign">+</td><td>LF_HOME=&quot;$HOME/machine&quot; lf steer {work} FROM_TOOL --json &gt; &quot;$HOME/tool-receipt.json&quot;&quot;#</td></tr>
+<tr class="lf-add lf-code-row" data-line="1638"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1638</td><td class="lf-sign">+</td><td>        ),</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1631" data-line="1639"><td class="lf-ln lf-ln-old">1631</td><td class="lf-ln lf-ln-new">1639</td><td class="lf-sign"> </td><td>    )</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1632" data-line="1640"><td class="lf-ln lf-ln-old">1632</td><td class="lf-ln lf-ln-new">1640</td><td class="lf-sign"> </td><td>    .unwrap();</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1633" data-line="1641"><td class="lf-ln lf-ln-old">1633</td><td class="lf-ln lf-ln-new">1641</td><td class="lf-sign"> </td><td>    run(&amp;[&quot;steer&quot;, &amp;session, &quot;PELICAN&quot;]);</td></tr>
 </tbody></table></div></div>
-  <ul>
-    <li><strong>Wrong audience.</strong> Every conversation that runs this hook is one the override already fixes. The conversations still misattributed (a raw <code>agy --server</code> that <code>lf</code> did not launch) have no <code>lf</code> hook and never see the notice.</li>
-    <li><strong>Wrong reader.</strong> The Start block goes to the model. "Run <code>agy server stop</code> outside an <code>lf</code> Session" is not something it can do from inside its own Session.</li>
-    <li><strong>Wrong remedy.</strong> Stopping the shared daemon pulls it out from under every other open <code>agy --server</code> terminal, which is the failure the second half of this Task exists to report.</li>
-  </ul>
-  <p>The brief offered "detect and warn … (or strip/ignore mismatched caller)". The plan now takes the second.</p>
 </section>
 
 <section data-region="wake">
-  <h2>Second mismatch: one silent wake failure</h2>
-  <p>The dispatcher hands the server wake straight back, and <code>wake_idle</code> only logs what comes out:</p>
-  <div class="lf-codeblock" data-path="rust/loopflow/src/server/wake.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/server/wake.rs</span><span class="lf-codeblock-range">:336-348</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="336"><td class="lf-ln lf-ln-single">336</td><td>    // Connect before claiming, so an unreachable conversation keeps its</td></tr>
-<tr class="lf-code-row" data-line="337"><td class="lf-ln lf-ln-single">337</td><td>    // news for its next boundary.</td></tr>
-<tr class="lf-code-row" data-line="338"><td class="lf-ln lf-ln-single">338</td><td>    let (thread, reach) = match (reach, thread.as_deref()) {</td></tr>
-<tr class="lf-code-row" data-line="339"><td class="lf-ln lf-ln-single">339</td><td>        (Reach::Terminal(_), _) =&gt; return Ok(()),</td></tr>
-<tr class="lf-code-row" data-line="340"><td class="lf-ln lf-ln-single">340</td><td>        (Reach::AntigravityServer, Some(thread)) =&gt; {</td></tr>
-<tr class="lf-code-row" data-line="341"><td class="lf-ln lf-ln-single">341</td><td>            return loopflow_execution::harness::antigravity::server::wake(</td></tr>
-<tr class="lf-code-row" data-line="342"><td class="lf-ln lf-ln-single">342</td><td>                store,</td></tr>
-<tr class="lf-code-row" data-line="343"><td class="lf-ln lf-ln-single">343</td><td>                conversation,</td></tr>
-<tr class="lf-code-row" data-line="344"><td class="lf-ln lf-ln-single">344</td><td>                thread,</td></tr>
-<tr class="lf-code-row" data-line="345"><td class="lf-ln lf-ln-single">345</td><td>                terminals.map(Registry::terminal_environment),</td></tr>
-<tr class="lf-code-row" data-line="346"><td class="lf-ln lf-ln-single">346</td><td>                TURN_START_DEADLINE,</td></tr>
-<tr class="lf-code-row" data-line="347"><td class="lf-ln lf-ln-single">347</td><td>            );</td></tr>
-<tr class="lf-code-row" data-line="348"><td class="lf-ln lf-ln-single">348</td><td>        }</td></tr>
+  <h2>Second mismatch, now closed: one silent wake failure</h2>
+  <div class="lf-codeblock" data-path="rust/loopflow/src/server/wake.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/server/wake.rs</span><span class="lf-codeblock-range">:338-358</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -344,7 +344,15 @@ fn wake(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="344" data-line="344"><td class="lf-ln lf-ln-old">344</td><td class="lf-ln lf-ln-new">344</td><td class="lf-sign"> </td><td>                thread,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="345" data-line="345"><td class="lf-ln lf-ln-old">345</td><td class="lf-ln lf-ln-new">345</td><td class="lf-sign"> </td><td>                terminals.map(Registry::terminal_environment),</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="346" data-line="346"><td class="lf-ln lf-ln-old">346</td><td class="lf-ln lf-ln-new">346</td><td class="lf-sign"> </td><td>                TURN_START_DEADLINE,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="347"><td class="lf-ln lf-ln-old">347</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            );</td></tr>
+<tr class="lf-add lf-code-row" data-line="347"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">347</td><td class="lf-sign">+</td><td>            )</td></tr>
+<tr class="lf-add lf-code-row" data-line="348"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">348</td><td class="lf-sign">+</td><td>            .inspect_err(|error| {</td></tr>
+<tr class="lf-add lf-code-row" data-line="349"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">349</td><td class="lf-sign">+</td><td>                if super::reader_floor_unmet(error) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="350"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">350</td><td class="lf-sign">+</td><td>                    return;</td></tr>
+<tr class="lf-add lf-code-row" data-line="351"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">351</td><td class="lf-sign">+</td><td>                }</td></tr>
+<tr class="lf-add lf-code-row" data-line="352"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">352</td><td class="lf-sign">+</td><td>                if let Err(error) = store.record_wake_failure(adapter, &amp;format!(&quot;{error:#}&quot;)) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="353"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">353</td><td class="lf-sign">+</td><td>                    tracing::warn!(%session, %error, &quot;Antigravity wake failure unrecorded&quot;);</td></tr>
+<tr class="lf-add lf-code-row" data-line="354"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">354</td><td class="lf-sign">+</td><td>                }</td></tr>
+<tr class="lf-add lf-code-row" data-line="355"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">355</td><td class="lf-sign">+</td><td>            });</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="348" data-line="356"><td class="lf-ln lf-ln-old">348</td><td class="lf-ln lf-ln-new">356</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="349" data-line="357"><td class="lf-ln lf-ln-old">349</td><td class="lf-ln lf-ln-new">357</td><td class="lf-sign"> </td><td>        (Reach::AntigravityChat(socket), _) =&gt; {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="350" data-line="358"><td class="lf-ln lf-ln-old">350</td><td class="lf-ln lf-ln-new">358</td><td class="lf-sign"> </td><td>            let mut stream = open_socket(socket)?;</td></tr>
 </tbody></table></div></div>
-  <p>The sibling path for held terminals, in the same crate, already does what is wanted:</p>
-  <div class="lf-codeblock" data-path="rust/loopflow/src/server/session_runtime.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/server/session_runtime.rs</span><span class="lf-codeblock-range">:198-206</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="198"><td class="lf-ln lf-ln-single">198</td><td>        Err(error) =&gt; {</td></tr>
-<tr class="lf-code-row" data-line="199"><td class="lf-ln lf-ln-single">199</td><td>            if !Error::is_outcome_unknown(&amp;error) {</td></tr>
-<tr class="lf-code-row" data-line="200"><td class="lf-ln lf-ln-single">200</td><td>                store.release_launch_steers(&amp;adapter.session, &amp;ids, claimed_at)?;</td></tr>
-<tr class="lf-code-row" data-line="201"><td class="lf-ln lf-ln-single">201</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="202"><td class="lf-ln lf-ln-single">202</td><td>            if !super::reader_floor_unmet(&amp;error) &amp;&amp; !session::is_take_over_required(&amp;error) {</td></tr>
-<tr class="lf-code-row" data-line="203"><td class="lf-ln lf-ln-single">203</td><td>                store.record_wake_failure(adapter, &amp;format!(&quot;{error:#}&quot;))?;</td></tr>
-<tr class="lf-code-row" data-line="204"><td class="lf-ln lf-ln-single">204</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="205"><td class="lf-ln lf-ln-single">205</td><td>            return Err(error);</td></tr>
-<tr class="lf-code-row" data-line="206"><td class="lf-ln lf-ln-single">206</td><td>        }</td></tr>
-</tbody></table></div></div>
-  <p>The earlier plan recorded the failure inside <code>antigravity::server::wake</code>, around "the steps before <code>record_woken</code>", leaving <code>undo_wake</code> to cover the rest. The plan now records at the dispatcher arm: any failed server wake except an unmet reader floor. <code>record_wake_failure</code> only writes when the text changes, so the overlap with <code>undo_wake</code> and the periodic retry while the daemon is down write nothing extra. <code>antigravity::server::wake</code> itself is not edited.</p>
-  <p>Traced once end to end: daemon stops under an open Chat, <code>lf steer</code> arrives, <code>has_steers_to_wake</code> is true, <code>agy server status</code> lacks <code>Status: running</code>, the arm records <code>Antigravity server unavailable</code>, the receipt reads <code>could not start for the steer (Antigravity server unavailable)</code>. The periodic pass retries; when the daemon is back, <code>record_woken</code> clears the failure and the steer lands in the open terminal.</p>
+  <p>Traced end to end in the Chat fixture: the daemon goes inactive under an open Chat, <code>lf steer</code> queues a message, the Machine watcher attempts the wake, and <code>lf session steers</code> reads <code>1 pending (could not start for the steer (Antigravity server unavailable))</code>. With the daemon back, the next wake delivers both queued messages in one opening turn and <code>start_failure</code> is empty again.</p>
+  <p>Two things checked and found sound:</p>
+  <ul>
+    <li><strong>Overlap with <code>undo_wake</code>.</strong> A submit that fails after <code>record_woken</code> is recorded twice with the same text; <code>record_wake_failure</code> writes only when the text changes, so the second is a no-op.</li>
+    <li><strong>The first receipt.</strong> <code>lf steer</code> can return before the watcher tries, so it can still say <code>is set to wake</code>. <code>docs/sessions.md</code> says so and points at <code>lf session steers</code>.</li>
+  </ul>
 </section>
 
 <section data-region="targets">
   <h2>Review targets</h2>
-  <p><code>plan.md</code> had no <code>## Review targets</code> section, and none is added: nothing is built yet, so the conceptual fixes went directly into the plan's passes.</p>
+  <p><code>plan.md</code> has no <code>## Review targets</code> section and this pass adds none: nothing found blocks the outcome, contradicts recorded direction, or shows the model is wrong.</p>
+  <table>
+    <thead><tr><th>Acceptance check</th><th>This pass</th></tr></thead>
+    <tbody>
+      <tr><td><code>cargo test -p loopflow-execution --lib harness::antigravity::tests::server_hooks</code></td><td>Run here: 1 passed</td></tr>
+      <tr><td><code>cargo test -p loopflow --lib server::wake::tests::antigravity_server_</code></td><td>Run here: 2 passed</td></tr>
+      <tr><td><code>cargo test -p loopflow --test session_launch_contract antigravity_server</code></td><td>Not run here; recorded as passing by passes 1 and 2, left to <code>gate</code></td></tr>
+    </tbody>
+  </table>
 </section>
 
 <section data-region="findings">
   <h2>Findings</h2>
 
-  <div class="lf-decision" data-decision-id="c1">
+  <div class="lf-decision" data-decision-id="f5">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Drop the Start warning and LF_AGY_DAEMON_CALLER</span>
+    <span class="lf-decision-title">A failed recovery removes one marker, not the inherited identity</span>
     <span class="lf-decision-rec">Recommended: Fix here</span>
   </div>
   <div class="lf-decision-body">
-    <p><em>This work — applied to the plan.</em> Removes a new env var, a <code>hook.sh</code> branch, an <code>emit_block</code> branch and a <code>context_block_tests</code> case. Reversible: detection can be added later without touching the override.</p>
+    <p><em>This work if cheap, otherwise a note. Not blocking.</em> When the registry matches but <code>agy-&lt;agent&gt;.env</code> cannot be read, only <code>LF_AGENT_CALLER</code> is removed. The daemon's other markers stay, and two of them still name a Session: <code>LF_CALLER_SESSION</code> (the fallback for a command's caller Session in <code>journal</code>) and the steer Session marker (<code>lf memory</code> records it as the source). So the plan's sentence "the wrong Session is never attributed" holds for the caller only.</p>
+    <p>The state is real but brief: <code>settle_exit</code> deletes the file before it records the exit, so a daemon tool still running as its terminal closes lands here.</p>
+    <div class="lf-codeblock" data-path="rust/loopflow-execution/src/harness/exit.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/harness/exit.rs</span><span class="lf-codeblock-range">:128-133</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="128"><td class="lf-ln lf-ln-single">128</td><td>/// Record a handed-off provider&#39;s exit as its launcher would have. Every record</td></tr>
+<tr class="lf-code-row" data-line="129"><td class="lf-ln lf-ln-single">129</td><td>/// is best-effort: the provider&#39;s own exit is what the person gets back, and a</td></tr>
+<tr class="lf-code-row" data-line="130"><td class="lf-ln lf-ln-single">130</td><td>/// store that is locked, refused or missing only loses the records, logged.</td></tr>
+<tr class="lf-code-row" data-line="131"><td class="lf-ln lf-ln-single">131</td><td>pub fn settle_exit(exit: &amp;ExitSettlement, status: ExitStatus) -&gt; Settled {</td></tr>
+<tr class="lf-code-row" data-line="132"><td class="lf-ln lf-ln-single">132</td><td>    exit.remove_launch_environment();</td></tr>
+<tr class="lf-code-row" data-line="133"><td class="lf-ln lf-ln-single">133</td><td>    let owner: Option&lt;Recording&gt; = match open_store() {</td></tr>
+</tbody></table></div></div>
+    <p>The set already has a name. Removing every name in <code>agent::caller_session_env()</code> instead of the one variable is about three lines plus one assertion in the existing test, and makes "the launch's identity replaces the daemon's" true on both paths.</p>
   </div>
-  <div data-choice="c1" data-label="Drop the Start warning and LF_AGY_DAEMON_CALLER">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-  <div class="lf-decision" data-decision-id="c2">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">Apply the env file unconditionally when the registry matches</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-    <p><em>This work — applied to the plan.</em> No <code>AgentCaller</code> parse or <code>agent_process_id</code> comparison. The existing test line that sets the root ID and a "nested" caller together asserts a state no launch produces, and goes with the guard.</p>
-  </div>
-  <div data-choice="c2" data-label="Apply the env file unconditionally when the registry matches">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-  <div class="lf-decision" data-decision-id="c3">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">Record failed server wakes at the dispatcher arm</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-    <p><em>This work — applied to the plan.</em> Mirrors <code>session_runtime::wake</code>, uses the crate's own <code>reader_floor_unmet</code>, leaves the harness function alone.</p>
-  </div>
-  <div data-choice="c3" data-label="Record failed server wakes at the dispatcher arm">
+  <div data-choice="f5" data-label="A failed recovery removes one marker, not the inherited identity">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1416,14 +1367,7 @@ button.lf-mark-number {
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-    <p><em>Challenged constraint, note.</em> The recorded reason for not restarting was "respect an explicit <code>agy server stop</code>". The docs say the opposite about launches:</p>
-    <div class="lf-codeblock" data-path="docs/sessions.md"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">docs/sessions.md</span><span class="lf-codeblock-range">:161-164</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="161"><td class="lf-ln lf-ln-single">161</td><td>Run `doppler run` or `uv run` inside tool commands that need secrets or a</td></tr>
-<tr class="lf-code-row" data-line="162"><td class="lf-ln lf-ln-single">162</td><td>virtual environment. Exports from the launching shell, including `direnv`</td></tr>
-<tr class="lf-code-row" data-line="163"><td class="lf-ln lf-ln-single">163</td><td>settings, may be missing. Stopping the daemon does not opt out. The next</td></tr>
-<tr class="lf-code-row" data-line="164"><td class="lf-ln lf-ln-single">164</td><td>interactive Antigravity launch tries to start it again.</td></tr>
-</tbody></table></div></div>
-    <p>The constraint stays, for a different reason: nobody has observed whether an open <code>agy --server</code> terminal reattaches to a restarted daemon. If it does not, a wake would deliver the steer into a conversation the open terminal no longer shows. One manual observation settles it; see the question below.</p>
+    <p><em>Challenged constraint, note.</em> Unchanged. Nobody has observed whether an open <code>agy --server</code> terminal reattaches to a restarted daemon; see the question below.</p>
   </div>
   <div data-choice="f1" data-label="Should a wake restart a stopped daemon?">
     <button type="button" data-value="Fix here">Fix here</button>
@@ -1439,7 +1383,7 @@ button.lf-mark-number {
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-    <p><em>Separate outcome, about half a day.</em> A conversation <code>lf</code> did not launch matches no registry row, so its <code>lf</code> tool calls still run as the Session that started the daemon. Distinguishing it from a standalone <code>lf</code>-launched <code>agy</code> (also unmatched, caller legitimate) needs a second lookup and an answer for <code>/new</code> and <code>/fork</code> timing. Nobody has reported this setup.</p>
+    <p><em>Separate outcome, about half a day.</em> Unchanged. A conversation <code>lf</code> did not launch matches no registry row, so its <code>lf</code> tool calls still run as the Session that started the daemon.</p>
   </div>
   <div data-choice="f2" data-label="Raw agy --server conversations in a poisoned daemon stay misattributed">
     <button type="button" data-value="Fix here">Fix here</button>
@@ -1455,7 +1399,7 @@ button.lf-mark-number {
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-    <p><em>Separate outcome, note.</em> <code>wake_idle</code> logs every failed wake; only held terminals and, after this Task, <code>agy --server</code> record it. Recording there for every reach would be one rule, but changes Claude, Codex, OpenCode and Pi receipts and needs each clearing path checked.</p>
+    <p><em>Separate outcome, note.</em> Unchanged. The built arm is the second place that records; <code>wake_idle</code> recording for every reach would be one rule but changes four other harnesses' receipts.</p>
   </div>
   <div data-choice="f3" data-label="One owner for wake failures across harnesses">
     <button type="button" data-value="Fix here">Fix here</button>
@@ -1471,7 +1415,7 @@ button.lf-mark-number {
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-    <p><em>Note.</em> The sentence is shared with stopped-Session starts and travels on the wire. A separate "could not wake" sentence is a wording change for another Task.</p>
+    <p><em>Note.</em> Unchanged, and now visible in the docs example. The recorded text is the whole error chain, so a store error during the claim would also appear in the parentheses verbatim.</p>
   </div>
   <div data-choice="f4" data-label="Receipt says &#39;could not start&#39; for a conversation that is open">
     <button type="button" data-value="Fix here">Fix here</button>
@@ -1490,7 +1434,7 @@ button.lf-mark-number {
   </div>
 </section>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"44c4ab"},"steer":{"kind":"work","work_id":"44c4ab45-4871-88c6-a5ba-67056c667700"},"operations":[],"images":[],"base":"d6695e4ceb6826500dd90c9460201f55b47b4e02","head":"d6695e4ceb","path":".lf/scratch/concept-review.html","build_id":"7df00a8969d18f19","controls":[{"kind":"choice","id":"c1","label":"Drop the Start warning and LF_AGY_DAEMON_CALLER","reference":"`.lf/scratch/concept-review.html` § Drop the Start warning and LF_AGY_DAEMON_CALLER: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"c2","label":"Apply the env file unconditionally when the registry matches","reference":"`.lf/scratch/concept-review.html` § Apply the env file unconditionally when the registry matches: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"c3","label":"Record failed server wakes at the dispatcher arm","reference":"`.lf/scratch/concept-review.html` § Record failed server wakes at the dispatcher arm: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f1","label":"Should a wake restart a stopped daemon?","reference":"`.lf/scratch/concept-review.html` § Should a wake restart a stopped daemon?: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"Raw agy --server conversations in a poisoned daemon stay misattributed","reference":"`.lf/scratch/concept-review.html` § Raw agy --server conversations in a poisoned daemon stay misattributed: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"One owner for wake failures across harnesses","reference":"`.lf/scratch/concept-review.html` § One owner for wake failures across harnesses: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"Receipt says 'could not start' for a conversation that is open","reference":"`.lf/scratch/concept-review.html` § Receipt says 'could not start' for a conversation that is open: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"question","id":"q1","label":"Open TUI after daemon restart","reference":"`.lf/scratch/concept-review.html` § Open TUI after daemon restart: ","options":[]}],"protocol":{"revision":78,"min_revision":77}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"44c4ab"},"steer":{"kind":"work","work_id":"44c4ab45-4871-88c6-a5ba-67056c667700"},"operations":[],"images":[],"base":"b68ed734e8dc868dbc8dce3baef7af78db02e836","head":"821b529a32","path":".lf/scratch/concept-review.html","build_id":"d8b62e61aea523a7","controls":[{"kind":"choice","id":"f5","label":"A failed recovery removes one marker, not the inherited identity","reference":"`.lf/scratch/concept-review.html` § A failed recovery removes one marker, not the inherited identity: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f1","label":"Should a wake restart a stopped daemon?","reference":"`.lf/scratch/concept-review.html` § Should a wake restart a stopped daemon?: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"Raw agy --server conversations in a poisoned daemon stay misattributed","reference":"`.lf/scratch/concept-review.html` § Raw agy --server conversations in a poisoned daemon stay misattributed: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"One owner for wake failures across harnesses","reference":"`.lf/scratch/concept-review.html` § One owner for wake failures across harnesses: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"Receipt says 'could not start' for a conversation that is open","reference":"`.lf/scratch/concept-review.html` § Receipt says 'could not start' for a conversation that is open: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"question","id":"q1","label":"Open TUI after daemon restart","reference":"`.lf/scratch/concept-review.html` § Open TUI after daemon restart: ","options":[]}],"protocol":{"revision":78,"min_revision":77}}</script>
 <script>
 (function () {
   "use strict";

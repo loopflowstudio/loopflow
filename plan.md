@@ -2,7 +2,7 @@
 
 ## Outcome & demo
 
-1. **A poisoned `agy` daemon cannot hijack `lf` tool attribution.** If someone manually runs `agy server start` from inside an `lf` Session, the daemon inherits that Session's `LF_AGENT_CALLER` (and other `LF_*` bindings). Today `antigravity::server::restore_tool_environment()` bails out whenever `LF_AGENT_CALLER` is already set, so every `lf` tool invoked by other `agy --server` Sessions runs as the wrong Session. Now the registry decides: when `ANTIGRAVITY_ROOT_CONVERSATION_ID` names a live `--server` launch, `restore_tool_environment()` removes whatever `LF_AGENT_CALLER` the daemon carried and applies that launch's `agy-<agent>.env`. No warning, no new env var, no `hook.sh` or `__context-block` change (see "What goes").
+1. **A poisoned `agy` daemon cannot hijack `lf` tool attribution.** If someone manually runs `agy server start` from inside an `lf` Session, the daemon inherits that Session's `LF_AGENT_CALLER` (and other `LF_*` bindings). Today `antigravity::server::restore_tool_environment()` bails out whenever `LF_AGENT_CALLER` is already set, so every `lf` tool invoked by other `agy --server` Sessions runs as the wrong Session. Now the registry decides: when `ANTIGRAVITY_ROOT_CONVERSATION_ID` names a live `--server` launch, `restore_tool_environment()` clears the daemon's inherited launch markers and applies that launch's `agy-<agent>.env`. No warning, no new env var, no `hook.sh` or `__context-block` change (see "What goes").
 2. **A failed `agy --server` wake shows on the receipt.** When `agy server` stops under an open TUI (held Work session or direct Chat), the wake keeps steers unread and `yielded = 1` as before, and the dispatcher now records `store.record_wake_failure(adapter, ...)` so `lf steer`, `lf session steers`, `steer.get`, and `steer.preview` report `could not start for the steer (Antigravity server unavailable)` instead of `is set to wake` / `is set to wake in its terminal`. The periodic wake pass retries; once the daemon runs again and a wake (or manual turn) succeeds, `start_failure` clears.
 
 **Headless acceptance check:**
@@ -19,7 +19,7 @@ All pass: a tool in a poisoned daemon resolves to its own conversation's Session
 |---|---|---|
 | `antigravity::server::restore_tool_environment` | survives (reshaped) | Recovers an `agy --server` tool's launch env from `ANTIGRAVITY_ROOT_CONVERSATION_ID` before CLI admission. The registry match alone decides; an inherited `LF_AGENT_CALLER` is no longer consulted. |
 | Early `if var_os(AGENT_CALLER_ENV).is_some()` guard | deleted | It encoded "a nested launch already carrying its own caller wins", but a nested launch never carries `ANTIGRAVITY_ROOT_CONVERSATION_ID` (`remove_caller_session_env` strips it; `agy-<agent>.env` unsets it). With the ID set and a live `--server` launch matched, any caller present came from the daemon. |
-| "caller already matches this agent" check (earlier plan) | deleted before built | Same argument: the state "ID set, server launch matched, caller already correct" has no real producer, so parsing `AgentCaller` to compare `agent_process_id` guards nothing. Remove the caller and apply the file unconditionally. |
+| "caller already matches this agent" check (earlier plan) | deleted before built | Same argument: the state "ID set, server launch matched, caller already correct" has no real producer, so parsing `AgentCaller` to compare `agent_process_id` guards nothing. Clear the launch markers and apply the file unconditionally. |
 | `LF_AGY_DAEMON_CALLER` / `DAEMON_CALLER_ENV`, `hook.sh` capture, `emit_block` Start notice (earlier plan) | deleted before built | See "What goes": the only conversations that could show the notice are the ones the override already repairs, its reader is the model, and its advice stops the shared daemon under every open TUI. |
 | `antigravity::hook_script` (`hook.sh`) | survives (unchanged) | Already sources `agy-<agent>.env` unconditionally, so hooks were never misattributed. |
 | `antigravity::server::wake` | survives (unchanged) | Still returns its error; steers stay unclaimed or are released; `undo_wake` still records a post-reservation failure. |
@@ -35,7 +35,7 @@ All pass: a tool in a poisoned daemon resolves to its own conversation's Session
   - States:
     - `ANTIGRAVITY_ROOT_CONVERSATION_ID` unset (non-Antigravity commands, nested `lf` launches, hook-run `lf` after `hook.sh` sourced the file): instant no-op, no SQLite.
     - Registry absent or `antigravity_server_agent(&thread)` is `None` (standalone `agy`, ended `--server` launch, ambiguous `count(*) > 1`, raw `agy --server`): env untouched, so standalone `agy` keeps its own `LF_AGENT_CALLER`.
-    - `Some(agent)`: remove `LF_AGENT_CALLER`, then parse and apply `agy-<agent>.env`. If the file is unreadable or invalid the caller stays removed, so the wrong Session is never attributed; `with_process` already logs the error.
+    - `Some(agent)`: clear `launch_markers()`, then parse and apply `agy-<agent>.env`. If the file is unreadable or invalid the caller stays removed, so the wrong Session is never attributed; `with_process` already logs the error.
 - **Wake failures (`agy --server`):** the record is `agent_sessions.start_failure` via `store.record_wake_failure(adapter, ...)`, written in the `Reach::AntigravityServer` arm of `rust/loopflow/src/server/wake.rs::wake`.
   - Consumers: `SteerDeliveryContext::state()` (`rust/loopflow-execution/src/engine/steer.rs`) powers `lf steer`, `lf session steers`, `steer.get`, `steer.preview`, and Desktop/Mobile receipts; it already turns `Wake | ChatWake | NeedsReopen` into `StartFailed(reason)` when `start_failure` is set.
   - Recovery: the periodic wake pass calls `wake_idle` again; `record_woken` (successful wake) and `record_native_turn` (manual turn) clear `start_failure`.
@@ -47,7 +47,7 @@ All pass: a tool in a poisoned daemon resolves to its own conversation's Session
 
 - `restore_tool_environment` skips SQLite when `ANTIGRAVITY_ROOT_CONVERSATION_ID` is unset; nothing is added to the hot path.
 - Never log `LF_AGENT_CALLER` or env values.
-- Removing an inherited caller when `agy-<agent>.env` is unreadable prevents cross-Session misattribution on partial failure.
+- The launch file can disappear before the registry records exit. Clearing the same markers the writer uses also removes the journal fallback `LF_CALLER_SESSION` in that window.
 - No auth, secrets, outbound data, or untrusted input changes — `lf security-review` is not required.
 
 ## What goes
@@ -65,6 +65,7 @@ All pass: a tool in a poisoned daemon resolves to its own conversation's Session
 
 - Pass 1 · `fca8f8e82f` · Live server conversations replace inherited callers. The launch recovery test and direct Work CLI fixture passed, including missing launch file and foreign sender coverage.
 - Pass 2 · `821b529a32` · Failed wakes keep steers queued and show the cause in held and Chat receipts. Both wake tests and the Chat CLI fixture passed. The first `lf steer` receipt can precede the asynchronous attempt, so check `lf session steers` after the attempt.
+- Compress · The missing-file test reproduced inherited `LF_CALLER_SESSION` and passed after clearing launch markers. The held wake test covers claim release and the receipt. The Chat CLI fixture covers `lf session steers` and delivery after recovery. Both CLI fixtures passed.
 
 ## Edited docs
 
@@ -76,3 +77,4 @@ All pass: a tool in a poisoned daemon resolves to its own conversation's Session
 - **f2 — raw `agy --server` conversations in a poisoned daemon (separate outcome).** A conversation `lf` did not launch matches no registry row, so its `lf` tool calls still run as the Session that started the daemon. Telling it from a standalone `lf`-launched `agy` (legitimate caller, also unmatched) needs a second lookup: does the caller's agent process own this root conversation? That adds a query and a `/new`-`/fork` timing question for a setup nobody has reported. Cost: roughly half a day with tests.
 - **f3 — one owner for wake failures (note).** `wake_idle` logs every failed wake but only held terminals and, after this Task, `agy --server` record it. Recording in `wake_idle` for every reach would make "failed wake -> receipt" one rule, but changes Claude/OpenCode/Pi/Codex receipts and needs each harness's clearing path checked. Separate outcome.
 - **f4 — receipt wording (note).** `could not start for the steer (…)` describes an open, idle conversation that could not be *woken*. The sentence is shared with stopped-Session starts and lives once in Rust; a distinct `WakeFailed` sentence is a wire-visible wording change for another Task.
+- **f4 addendum.** The recorded reason is the whole error chain (`{error:#}`), so a store error during the claim would show verbatim in the receipt's parentheses.

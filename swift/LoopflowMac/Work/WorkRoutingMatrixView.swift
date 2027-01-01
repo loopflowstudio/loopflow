@@ -211,15 +211,16 @@ struct WorkRoutingEditSheet: View {
             Text("Route \(skill)").font(Typography.lede)
             switch route {
             case let .resolved(agents, source):
+                let order = agents.order.joined(separator: ", then ")
+                let by = source.map { " by \(window.store.routingSource($0))" } ?? ""
+                let pin = agents.pinned ? " Pinned\(by)." : ""
+                Text("Runs \(order).\(pin)")
+                    .fixedSize(horizontal: false, vertical: true)
                 if agents.pinned {
-                    let by = source.map { " by \(window.store.routingSource($0))" } ?? ""
-                    Text("Pinned to \(agents.order[0])\(by).")
                     let here = source == .workSetting(workId: scope)
                         || (source == .personalRoot && window.store.projection.work(scope)?.kind == .personalRoot)
                     Text(here ? "Saving replaces the pin here with a preference." : "A preference here waits behind that pin.")
                         .foregroundStyle(palette.textSecondary)
-                } else {
-                    Text("Runs \(agents.order.joined(separator: ", then ")).")
                 }
             case .unselected: Text("Not selected")
             case .invalid(let error): Text(error).textSelection(.enabled)
@@ -308,8 +309,7 @@ private extension WorkStore {
     func routingCells(_ route: SkillRoute) -> (agent: String, then: String, source: String) {
         switch route {
         case let .resolved(agents, source):
-            (agents.order[0], agents.pinned ? "Pinned" : agents.order.dropFirst().joined(separator: ", "),
-             source.map(routingSource) ?? "")
+            (agents.order[0], agents.order.dropFirst().joined(separator: ", "), source.map(routingSource) ?? "")
         case .unselected: ("Not selected", "", "")
         case .invalid(let error): ("Invalid", error, "")
         }

@@ -1186,6 +1186,7 @@ extension WorkFixtureTransport {
             let source = ConfigLayerSource.repoFile(workId: repository)
             let shared: ConfigValue = switch key {
             case "skill.implement.agent": declared(source)
+            case "skill.concept-review.agent": .set(value: .string("claude"))
             case "skill.design.agent": .set(value: .string("claude:opus"))
             default: .inherited
             }

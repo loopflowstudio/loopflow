@@ -352,6 +352,7 @@ async fn prepare_deletion(
     task: &Task,
     intent: &TaskRetirement,
 ) -> OpsResult<crate::ops::wt::BranchDeletion> {
+    let checkout = Path::new(&intent.checkout);
     let Some(pr) = store
         .active_task_pr(&task.id)
         .await
@@ -359,12 +360,13 @@ async fn prepare_deletion(
         .filter(|pr| pr.phase() != PrPhase::Working)
     else {
         return Err(crate::ops::wt::retained_delivery(
+            checkout,
             &intent.branch,
             "Work ended without a PR, so its checkout was kept.",
         ));
     };
     if pr.branch != intent.branch {
-        return Err(crate::ops::wt::changed_checkout(&intent.branch));
+        return Err(crate::ops::wt::changed_checkout(checkout, &intent.branch));
     }
     if pr.blocks_completion() {
         return Err(OpsError::retained(
@@ -377,8 +379,8 @@ async fn prepare_deletion(
         &repo,
         &intent.branch,
         pr.head_sha()
-            .ok_or_else(|| crate::ops::wt::incomplete_pr(&intent.branch))?,
-        Path::new(&intent.checkout),
+            .ok_or_else(|| crate::ops::wt::incomplete_pr(checkout, &intent.branch))?,
+        checkout,
     )
 }
 

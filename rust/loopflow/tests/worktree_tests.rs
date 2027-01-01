@@ -1355,25 +1355,67 @@ fn completed_checkout(home: &Path, repo: &Path) -> (String, PathBuf, String) {
     (id.to_owned(), checkout, branch.to_owned())
 }
 
-#[test]
-fn completed_work_without_a_pr_can_be_removed_with_the_printed_command() {
-    let repo = TestRepo::new();
-    let home = tempfile::tempdir().unwrap();
-    let (id, checkout, branch) = completed_checkout(home.path(), repo.path());
-    let workspace = || machine_workspace(home.path(), repo.path(), &id);
-    let error = lf_error(home.path(), repo.path(), &["machine", "cleanup", &id]);
-    let retirement = workspace().unwrap().retirement.unwrap();
+fn run_printed_removal(home: &Path, repo: &Path, id: &str) {
+    let error = lf_error(home, repo, &["machine", "cleanup", id]);
+    let retirement = machine_workspace(home, repo, id)
+        .unwrap()
+        .retirement
+        .unwrap();
     assert_eq!(retirement.cause, Some(RetirementCause::UnsettledDelivery));
     assert!(retirement.needs_person);
     let sentence = retirement.sentence;
     assert!(error.contains(&sentence), "{error}");
-    let (_, command) = sentence.split_once("Remove it: lf ").unwrap();
-    let args = command.split_whitespace().collect::<Vec<_>>();
-    assert_eq!(args, ["worktree", "rm", &branch]);
-    assert!(checkout.exists());
-    lf_stdout(home.path(), repo.path(), &args);
+    let (_, command) = sentence.split_once("Remove it: ").unwrap();
+    // Machine health can name a checkout in any repository.
+    let lf = Path::new(env!("CARGO_BIN_EXE_lf"));
+    let path = std::env::var_os("PATH").unwrap();
+    let dirs = std::iter::once(lf.parent().unwrap().to_owned()).chain(std::env::split_paths(&path));
+    let output = Command::new("sh")
+        .current_dir(home)
+        .env_clear()
+        .env("HOME", home)
+        .env("LF_HOME", home)
+        .env("LF_BIN", lf)
+        .env("PATH", std::env::join_paths(dirs).unwrap())
+        .args(["-c", command])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{sentence}: {output:?}");
+}
+
+#[test]
+fn completed_work_without_a_pr_can_be_removed_with_the_printed_command() {
+    let repo = TestRepo::new();
+    let home = tempfile::Builder::new()
+        .prefix("Jack's home ")
+        .tempdir()
+        .unwrap();
+    let (id, checkout, branch) = completed_checkout(home.path(), repo.path());
+    run_printed_removal(home.path(), repo.path(), &id);
     assert!(!checkout.exists());
-    assert!(workspace().is_none());
+    assert!(git_stdout(repo.path(), &["branch", "--list", &branch]).is_empty());
+    assert!(machine_workspace(home.path(), repo.path(), &id).is_none());
+}
+
+#[test]
+fn detached_checkout_removal_with_the_printed_command_preserves_both_branch_refs() {
+    let repo = TestRepo::new();
+    let home = tempfile::Builder::new()
+        .prefix("Jack's home ")
+        .tempdir()
+        .unwrap();
+    let (id, checkout, branch) = completed_checkout(home.path(), repo.path());
+    repo.push_new_branch(&branch);
+    let reference = format!("refs/heads/{branch}");
+    let head = git_stdout(&checkout, &["rev-parse", "HEAD"]);
+    git_stdout(&checkout, &["switch", "--detach"]);
+    run_printed_removal(home.path(), repo.path(), &id);
+    assert!(!checkout.exists());
+    lf_stdout(home.path(), repo.path(), &["machine", "cleanup", &id]);
+    assert!(machine_workspace(home.path(), repo.path(), &id).is_none());
+    for path in [repo.path(), repo.bare_path()] {
+        assert_eq!(git_stdout(path, &["rev-parse", &reference]), head);
+    }
 }
 
 #[test]

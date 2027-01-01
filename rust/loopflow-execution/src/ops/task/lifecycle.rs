@@ -189,7 +189,10 @@ pub(super) async fn cleanup_abandoned(
     let released = super::retirement::retire_missing_checkout(&store.sqlite, intent);
     cleanup?;
     if !released? {
-        return Err(crate::ops::wt::incomplete_pr(&intent.branch));
+        return Err(crate::ops::wt::incomplete_pr(
+            Path::new(&intent.checkout),
+            &intent.branch,
+        ));
     }
     Ok(())
 }

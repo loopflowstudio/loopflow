@@ -430,6 +430,26 @@ fn a_closed_tasks_conversations_reopen_in_the_main_checkout() {
 }
 
 #[test]
+fn merged_work_on_a_different_branch_offers_only_checkout_removal() {
+    let _ledger = crate::journal::TestLedgerGuard::new();
+    tokio::runtime::Runtime::new().unwrap().block_on(async {
+        let fixture = Workspace::new().await;
+        git(&fixture.checkout, &["switch", "-c", "new-work"]);
+        fixture.due();
+        sweep(&fixture.store, std::slice::from_ref(&fixture.task.id))
+            .await
+            .unwrap_err();
+        let retirement = fixture.projected_retirement();
+        assert_eq!(retirement.cause, Some(RetirementCause::UnsettledDelivery));
+        assert!(retirement.sentence.ends_with(&format!(
+            "git -C {} worktree remove .",
+            fixture.checkout.display()
+        )));
+        fixture.assert_retained();
+    });
+}
+
+#[test]
 fn retirement_ends_a_pr_less_tasks_conversations_and_keeps_its_checkout() {
     let _ledger = crate::journal::TestLedgerGuard::new();
     tokio::runtime::Runtime::new().unwrap().block_on(async {
@@ -448,10 +468,11 @@ fn retirement_ends_a_pr_less_tasks_conversations_and_keeps_its_checkout() {
             .unwrap_err();
         let retirement = fixture.retirement();
         assert_eq!(retirement.cause, Some(RetirementCause::UnsettledDelivery));
-        assert!(retirement
-            .detail
-            .unwrap()
-            .ends_with(&format!("lf worktree rm {}", fixture.branch)));
+        assert!(retirement.detail.unwrap().ends_with(&format!(
+            "lf --cwd {} worktree rm {}",
+            fixture.checkout.display(),
+            fixture.branch
+        )));
         assert_eq!(fixture.intent().phase, "closing");
         fixture
             .sql()
@@ -901,8 +922,8 @@ fn abandon_reports_retained_checkout_for_a_merged_pr() {
     assert_eq!(
         outcome.retained,
         Some(format!(
-            "{} is canceled. Checkout was kept because its PR state is incomplete. Remove it: lf worktree rm {}",
-            outcome.label, fixture.branch
+            "{} is canceled. Checkout was kept because its PR state is incomplete. Remove it: lf --cwd {} worktree rm {}",
+            outcome.label, fixture.checkout.display(), fixture.branch
         ))
     );
     assert!(fixture.checkout.is_dir());

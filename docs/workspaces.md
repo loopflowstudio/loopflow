@@ -219,13 +219,21 @@ tab, splits follow that shell's current `cd` directory. After detaching with
   $ lf machine state
   Laptop
     LOO-19: Checkout has uncommitted changes. Discard them: lf work abandon 9c4e12 --force
-    LOO-22: Work ended without a PR, so its checkout was kept. Remove it: lf worktree rm loo-22
+    LOO-22: Work ended without a PR, so its checkout was kept. Remove it: lf --cwd /src/repo.loo-22 worktree rm loo-22
     LOO-24: Checkout is removed after Jan 1 13:25.
   ```
 
   In Loopflow Desktop, open Machine health to find checkouts that need
   action. Select one to read the same message in **Brief** and inspect
-  **Changes** and **Files**. Save any work you want to keep before running
-  a removal command. The hourly cleanup pass rechecks remaining blockers.
+  **Changes** and **Files**. Save any work you want to keep. If you switched
+  branches or detached HEAD since the last cleanup pass, refresh the message
+  with `lf machine cleanup <WORK>` before using the printed command.
+
+  Run the command from any directory on the Machine that holds the checkout.
+  `lf --cwd … worktree rm` removes the checkout and deletes the branch locally
+  and on origin. For a detached checkout or a different branch, the message
+  gives `git -C … worktree remove .`, which keeps both copies of the branch.
+  After Git removes the checkout, run `lf machine cleanup <WORK>` to clear
+  the Workspace immediately or wait for the next hourly pass.
 
 Next: [Surfaces](surfaces.md) · [Connect clients](server.md).

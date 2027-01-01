@@ -444,25 +444,21 @@ workflow alongside it.
   names the Machine when possible. Changing attendance keeps the current Work
   open. Closing the window leaves attendance unchanged.
 
-  - **Attending** a Work routes its checkpoints to you on the owning Machine
-    (or the Machine your server routes unowned Work to). Its primary
-    conversation can answer for unattended Work beneath it. **Attend**
-    requires the owning Machine to be online, or this Mac when the Work is
-    unowned—cached or offline reports from other Machines do not block it.
-  - **Unattending** clears attendance on every Machine holding it and stops
-    waking this Work's conversation automatically. For example, if a Task is
-    attended on both this Mac and Mini, clicking **Unattend** clears both so
-    the bell stays off; if Mini is offline, **Unattend** is disabled with
-    `Unattend · Mini is offline.` An offline owning Machine does not block
-    **Unattend** when only another live Machine holds attendance. Once
-    unattended, the nearest attended ancestor with an open, interactive primary
-    conversation on the same Machine receives its checkpoints; if none
+  - **Attend** sends checkpoints to you on the owning Machine, which must be
+    online. For unowned Work, this Mac must be online and the server chooses
+    the Machine. Cached reports from other Machines don’t block **Attend**.
+    The Work’s primary conversation can answer for unattended Work beneath it.
+  - **Unattend** clears attendance on every Machine holding it. Only those
+    Machines need to be online. If this Mac and Mini both hold attendance
+    and Mini is offline, the disabled bell says `Unattend · Mini is offline.`
+    Once unattended, this Work’s conversation stops waking automatically.
+    The nearest attended ancestor with an open, interactive primary
+    conversation on the same Machine receives its checkpoints. If none
     qualifies, they still come to you.
 
-  If a Machine refuses, Desktop posts a notice and restores attendance on that
-  Machine unless another window already changed it. When a multi-Machine
-  **Unattend** partly fails, the Machines that confirmed stay unattended and
-  retrying **Unattend** targets only the remaining holder. See
+  If a Machine refuses, Desktop posts a notice and restores the previous
+  setting there unless another window already changed it. Retrying
+  **Unattend** targets only the Machines still holding attendance. See
   [who receives checkpoints](orchestration.md#where-a-person-takes-part).
 - **Sidebar filters.** Each chip counts matching Work below the current scope
   once. A collapsed parent row can represent several matches. Expand it, scope
@@ -552,9 +548,9 @@ workflow alongside it.
 
   Press **⌘Z** outside a text field, terminal, or web view to undo the last
   **Unattend** or childless **Complete** from the sidebar or Review.
-  Undoing **Unattend** restores attendance on every Machine that **Unattend**
-  cleared without changing pages; if a Machine refuses, pressing **⌘Z** again
-  retries only the Machines still missing attendance. Undoing **Complete**
+  Undoing **Unattend** keeps the current page open and restores attendance
+  on each Machine that confirmed. If a Machine refuses, press **⌘Z** again to retry
+  only the Machines still missing attendance. Undoing **Complete**
   reopens the Task’s planning state. Loopflow manages its checkout and
   execution separately.
   For parents completed with a child choice, use **Reopen** in the Notice.

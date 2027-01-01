@@ -1,27 +1,21 @@
 import Loopflow
 
 /// Values Desktop wrote that still take precedence over a reading.
-struct RevisionFencedWrites<Key: Hashable, Value> {
+struct RevisionFencedWrites<Key: Hashable> {
     enum Phase: Equatable {
-        case sending(String)
+        case sending
         case answered(Revisions)
         case unconfirmed
     }
 
     struct Entry {
-        let value: Value
-        var phase: Phase
-        var isSending: Bool { if case .sending = phase { true } else { false } }
+        let value: Bool
+        let phase: Phase
     }
 
-    private(set) var entries: [Key: Entry] = [:]
-    subscript(key: Key) -> Entry? { entries[key] }
+    var entries: [Key: Entry] = [:]
 
-    mutating func begin(_ key: Key, _ value: Value, requestID: String) -> Entry? {
-        entries.updateValue(Entry(value: value, phase: .sending(requestID)), forKey: key)
-    }
-
-    mutating func hold(_ key: Key, _ value: Value, at revisions: Revisions?) {
+    mutating func hold(_ key: Key, _ value: Bool, at revisions: Revisions?) {
         guard let revisions, !revisions.domains.isEmpty else {
             entries[key] = nil
             return
@@ -29,20 +23,10 @@ struct RevisionFencedWrites<Key: Hashable, Value> {
         entries[key] = Entry(value: value, phase: .answered(revisions))
     }
 
-    mutating func markUnconfirmed(_ key: Key, requestID: String) {
-        guard entries[key]?.phase == .sending(requestID) else { return }
-        entries[key]?.phase = .unconfirmed
-    }
-
-    mutating func restore(_ previous: Entry?, for key: Key, requestID: String) {
-        guard entries[key]?.phase == .sending(requestID) else { return }
-        entries[key] = previous
-    }
-
     /// Return nil when nothing changed so WorkStore can skip notifying observers.
-    func releasing(where caughtUp: (Key, Entry) -> Bool) -> Self? {
+    func releasing(where caughtUp: (Key, Phase) -> Bool) -> Self? {
         var remaining = self
-        for (key, entry) in entries where caughtUp(key, entry) {
+        for (key, entry) in entries where caughtUp(key, entry.phase) {
             remaining.entries[key] = nil
         }
         return remaining.entries.count == entries.count ? nil : remaining

@@ -25,11 +25,11 @@ final class WorkWindow {
     @ObservationIgnored private var composers: [ViewAddress.Place: WorkComposer] = [:]
     private var selectionAnchor: WorkId?
     private var selectedWorkIDs: Set<WorkId> = []
-    private enum UndoBatch {
-        case unattend([(work: WorkId, machines: Set<String>)])
-        case complete([WorkId])
+    private enum UndoAction {
+        case attend(WorkId, on: Set<String>)
+        case reopen(WorkId)
     }
-    private var undoBatches: [UndoBatch] = []
+    private var undoBatches: [[UndoAction]] = []
     private(set) var triaging = false
     let notices = NoticeCenter()
 
@@ -160,8 +160,7 @@ final class WorkWindow {
     }
 
     private func write(_ action: WorkTriageAction, works: [WorkId], children: TaskChildChoice?) async {
-        var unattended: [(work: WorkId, machines: Set<String>)] = []
-        var completed: [WorkId] = []
+        var undoable: [UndoAction] = []
         var retained: [String] = []
         var parents: [Work] = []
         var unanswered: [(work: Work, error: ServerError)] = []
@@ -175,10 +174,9 @@ final class WorkWindow {
                 guard store.canApply(action, to: id) else { throw Self.triageUnavailable }
                 switch action {
                 case .unattend:
-                    guard let write = store.setAttended(false, for: id, notices: notices) else { continue }
-                    let confirmed = await write.value
-                    guard !confirmed.isEmpty else { continue }
-                    unattended.append((id, confirmed))
+                    guard let confirmed = await store.setAttended(false, for: id, notices: notices)?.value,
+                          !confirmed.isEmpty else { continue }
+                    undoable.append(.attend(id, on: confirmed))
                     if store.isAttended(id) { continue }
                 case .pause:
                     guard let run = store.currentRun(of: id) else { continue }
@@ -198,7 +196,7 @@ final class WorkWindow {
                     if !receipt.children.isEmpty {
                         parents.append(work)
                     } else {
-                        completed.append(id)
+                        undoable.append(.reopen(id))
                     }
                 }
                 selectedWorkIDs.remove(id)
@@ -211,17 +209,18 @@ final class WorkWindow {
                 notices.post(store.triageFailure(action.verb, for: id, error: error))
             }
         }
-        if !unattended.isEmpty { undoBatches.append(.unattend(unattended)) }
-        if !completed.isEmpty { undoBatches.append(.complete(completed)) }
-        if undoBatches.count > 20 { undoBatches.removeFirst() }
+        if !undoable.isEmpty {
+            undoBatches.append(undoable)
+            if undoBatches.count > 20 { undoBatches.removeFirst() }
+        }
         if !failed, let waiting {
             notices.post(waiting)
         } else if !failed, let first = parents.first {
             let text = parents.count == 1 ? first.displayName : "\(parents.count) parents"
             let key = parents.count == 1 ? "complete-\(first.id.rawValue)" : "complete-batch"
-            let ids = parents.map(\.id)
+            let actions = parents.map { UndoAction.reopen($0.id) }
             notices.post(Notice("Completed \(text)", key: key, action: .init("Reopen") { [weak self] in
-                Task { await self?.reopen(ids) }
+                Task { await self?.undo(actions) }
             }))
         }
         // Recheck only refused parents so a failed selected child now appears.
@@ -245,10 +244,16 @@ final class WorkWindow {
         guard canUndoTriage, let batch = undoBatches.popLast() else { return }
         triaging = true
         defer { triaging = false }
-        switch batch {
-        case .unattend(let changes):
-            var remaining: [(work: WorkId, machines: Set<String>)] = []
-            for (id, machines) in changes.reversed() {
+        let remaining = await undo(batch)
+        if !remaining.isEmpty { undoBatches.append(remaining) }
+    }
+
+    @discardableResult
+    private func undo(_ actions: [UndoAction]) async -> [UndoAction] {
+        var remaining: [UndoAction] = []
+        for action in actions.reversed() {
+            switch action {
+            case .attend(let id, let machines):
                 var missing = machines.subtracting(store.holders(of: id))
                 guard !missing.isEmpty else { continue }
                 if let write = store.setAttended(true, for: id, on: missing, notices: notices) {
@@ -256,25 +261,15 @@ final class WorkWindow {
                 } else {
                     notices.post(store.triageFailure("attended", for: id, error: Self.triageUnavailable))
                 }
-                if !missing.isEmpty { remaining.append((id, missing)) }
-            }
-            if !remaining.isEmpty { undoBatches.append(.unattend(remaining.reversed())) }
-        case .complete(let works):
-            let remaining = await reopen(works)
-            if !remaining.isEmpty { undoBatches.append(.complete(remaining)) }
-        }
-    }
-
-    @discardableResult
-    private func reopen(_ works: [WorkId]) async -> [WorkId] {
-        var remaining: [WorkId] = []
-        for id in works.reversed() {
-            do {
-                let revisions = try await store.transport.reopenWork(id)
-                store.confirm(id, ended: false, at: revisions)
-            } catch {
-                notices.post(store.triageFailure("reopened", for: id, error: error))
-                remaining.append(id)
+                if !missing.isEmpty { remaining.append(.attend(id, on: missing)) }
+            case .reopen(let id):
+                do {
+                    let revisions = try await store.transport.reopenWork(id)
+                    store.confirm(id, ended: false, at: revisions)
+                } catch {
+                    notices.post(store.triageFailure("reopened", for: id, error: error))
+                    remaining.append(action)
+                }
             }
         }
         return remaining.reversed()

@@ -1269,34 +1269,23 @@ pub(super) fn preview_stack_sync(
                 format!("origin/{}", parent.branch())
             }
         };
-        let fork = stacked_base_commit(&task, parent.pr.as_ref().map(|pr| &pr.id), || {
-            Ok(target.clone())
-        })?;
-        let fork = if crate::git::commit_exists(worktree, &fork)? {
-            fork
-        } else {
+        let fork = if changes_stack_parent(&task, parent.pr.as_ref().map(|pr| &pr.id))
+            || !crate::git::commit_exists(worktree, &task.base_commit)?
+        {
             merge_base(worktree, "HEAD", &target)?
+        } else {
+            task.base_commit.clone()
         };
         Ok((target, fork))
     })
 }
 
-fn stacked_base_commit(
-    task: &Task,
-    parent: Option<&TaskPrId>,
-    resolve_target: impl FnOnce() -> OpsResult<String>,
-) -> OpsResult<String> {
-    if task
-        .parent_pr_id
+// On a restack the old fork makes inherited files look deleted on the new
+// parent. Start from shared history so those files stay child work.
+fn changes_stack_parent(task: &Task, parent: Option<&TaskPrId>) -> bool {
+    task.parent_pr_id
         .as_ref()
         .is_some_and(|id| Some(id) != parent)
-    {
-        // The old parent's fork makes its inherited files look deleted on the
-        // new parent. Compare from shared history so those files stay child work.
-        merge_base(task.worktree()?, "HEAD", &resolve_target()?).map_err(task_error)
-    } else {
-        Ok(task.base_commit.clone())
-    }
 }
 
 /// Stack the Task checked out at `worktree` on the open Task `parent`, moving
@@ -1329,10 +1318,12 @@ async fn stack_existing_task(
     let (parent, parent_label, note) =
         record_stack_parent(store, main_repo, task, requested).await?;
     let _mutation = lock_task_pr_mutation(task.worktree()?)?;
-    let base_commit = stacked_base_commit(task, Some(&parent.id), || {
+    let base_commit = if changes_stack_parent(task, Some(&parent.id)) {
         let (_, upstream) = resolve_upstream_base(main_repo, &parent.branch)?;
-        Ok(upstream)
-    })?;
+        merge_base(task.worktree()?, "HEAD", &upstream).map_err(task_error)?
+    } else {
+        task.base_commit.clone()
+    };
     store
         .stack_task_placement(task, &parent.id, &base_commit)
         .await

@@ -345,36 +345,22 @@ lands or even opens a PR:
 
 ```bash
 lf run LOO-13 --stack-on LOO-12        # new Task forked from LOO-12's branch
-lf sync LOO-12 --plan                  # preview stacking or restacking on LOO-12 without changing anything
+lf sync LOO-12 --plan                  # preview the merge onto LOO-12
 lf sync LOO-12                         # stack an existing Task on LOO-12 from its Workspace
 lf sync main                           # detach LOO-13 and deliver it independently on main
 ```
 
 ```text
-$ lf sync LOO-12 --plan
-branch: jack/loo-13-retry-cli
-base: origin/jack/loo-12-retry-budget
-fork_base: 4f1a9c2e8b3d7a106e5c2b9f0d8a4e3c1b7f2a6d
-class: clean_authored
-strategy: merge_target
-unique_commits: 2
-changed_files: 3
-protected: false
-
 $ lf sync LOO-12
 Stacked LOO-13 on LOO-12; PR #1972 now targets jack/loo-12-retry-budget
 Merging origin/jack/loo-12-retry-budget...
 Synced onto origin/jack/loo-12-retry-budget.
 ```
 
-- `lf sync <ID> --plan` resolves another open Task (by tracker ID, Work ID, or
-  branch) inside a Task Workspace and prints the planned merge (`--json` emits
-  the same fields) without fetching, pushing, recording the stack, or
-  retargeting any PR. It works for unstacked Tasks, already-stacked Tasks
-  previewing their current parent, and restacks onto a different open Task.
-  When an unpublished parent branch is not yet on `origin` or has local commits
-  ahead of `origin`, `--plan` plans against the local parent branch that
-  `lf sync <ID>` would push and merge.
+- From a Task Workspace, `lf sync <ID> --plan` previews the merge onto another
+  open Task by tracker ID, Work ID, or branch. It reads local refs without
+  fetching, pushing, recording a parent, or editing PRs. If sync would push
+  the parent first, the plan uses its local branch.
 - `lf sync` records the stack parent, retargets the child PR's base to the
   parent branch, and carries the child cleanly through the parent's updates and
   squash merge without replaying parent commits.

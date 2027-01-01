@@ -2991,21 +2991,18 @@ fn sync_plan_uses_the_unpublished_parent_tip_without_pushing() {
     let parent = support::register_task_without_pr(home.path(), &path, "parent", &repo.head_sha());
     let child = repo.create_named_worktree("child");
     support::register_sibling_task(&parent, "INF-124", "child", &child);
-    let preview = || {
-        let remote = git(
+    let remote_tip = || {
+        git(
             repo.bare_path(),
             &["branch", "--list", "parent", "--format=%(objectname)"],
-        );
+        )
+    };
+    let preview = || {
+        let before = remote_tip();
         let output = lf(&child, &["sync", "INF-123", "--plan"]);
         let stdout = String::from_utf8(output.stdout).unwrap();
         assert!(stdout.contains("base: parent\n"), "{stdout}");
-        assert_eq!(
-            git(
-                repo.bare_path(),
-                &["branch", "--list", "parent", "--format=%(objectname)"]
-            ),
-            remote
-        );
+        assert_eq!(remote_tip(), before);
     };
     preview();
     git(&path, &["push", "origin", "parent"]);

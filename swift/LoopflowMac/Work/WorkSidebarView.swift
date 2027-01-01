@@ -345,6 +345,7 @@ private struct WorkSidebarRow: View {
         let activity = entry.activity
         var facts = activity.statusFacts
         if activity.open > 0 { facts.append(.init("\(activity.open) open")) }
+        if let completion = entry.ownExecution?.value.completion { facts.append(completion.fact) }
         if let remote { facts.append(.init(remote)) }
         return facts
     }
@@ -360,21 +361,31 @@ private struct WorkSidebarRow: View {
                         .help(entry.title)
                 } else {
                     WorkSummaryRow(entry.title, facts: summaryFacts) { sidebarStatus(entry.execution) }
-                        .help(entry.work.displayHelp)
+                        .help(entry.ownExecution?.completionHelp ?? entry.work.displayHelp)
                 }
             } actions: { actions($0) }
         } else {
-            WorkRow(entry.title, titleHelp: entry.work.displayHelp, depth: entry.depth,
+            WorkRow(entry.title, titleHelp: entry.ownExecution?.completionHelp ?? entry.work.displayHelp, depth: entry.depth,
                     parent: window.store.projection.hasOpenChildren(entry.id), expanded: entry.expanded,
                     selected: selected || marked, emphasized: dropTargeted, containsSelection: containsSelection,
                     keyboardCursor: keyboardCursor, select: select, disclose: { window.toggleBranch(entry.id) }) {
                 sidebarStatus(entry.execution)
             } facts: {
-                if let remote {
+                let completion = entry.ownExecution?.value.completion
+                if completion != nil || remote != nil {
                     ViewThatFits(in: .horizontal) {
-                        Text(remote).metadataStyle(palette).lineLimit(1).fixedSize()
+                        if let completion, let remote {
+                            MetaLine([completion.fact, .init(remote)]).fixedSize()
+                        }
+                        if let completion {
+                            MetaLine([completion.fact]).fixedSize()
+                        } else if let remote {
+                            MetaLine([.init(remote)]).fixedSize()
+                        }
                         Color.clear.frame(width: 0, height: 0)
                     }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(MetaLine.plainText([completion?.word, remote]))
                 }
             } actions: { actions($0) }
         }

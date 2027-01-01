@@ -317,10 +317,9 @@ workflow alongside it.
     **Open**, **Waiting**, **Working**, **Stopped** and **State**. **Open**
     counts unended descendants at every depth. Zero counts stay blank.
     **State** shows the leaf status, a Machine's `as of` time for Work known
-    only from cached reports, or a reason in **All records**. When a leaf has a
-    queued completion, **State** includes its completion word
-    (`Completes on merge`, `Ready to complete`, or `Completion failed` in
-    warning ink), with the full sentence on hover. Clicking a
+    only from cached reports, or a reason in **All records**. For a leaf with
+    [queued completion](#changes-show-at-once), **State** also shows the
+    completion label. Hover for the full sentence. Clicking a
     row's **Waiting**, **Working**, or **Stopped** count drills down
     into that branch. Choose **All** to return to the tree with your
     expansions intact. Narrower canvases keep **Work**,
@@ -407,12 +406,10 @@ workflow alongside it.
   **Working**, and a muted dot means **Stopped** without failure. **Idle**
   leaves the slot empty. Hover a dot for the full sentence and Machine.
   Pausing Work clears its failure dot on that Machine. A bell marks attended
-  Work. A leaf with a queued completion shows its standing word
-  (**Completes on merge**, **Ready to complete**, or **Completion failed** in
-  warning ink) in the row metadata without adding a dot or changing Run counts;
-  narrow sidebars drop the metadata whole before truncating the title, and
-  hovering shows the full sentence and Machine. Collapsed parents never inherit
-  a child’s queued completion. If the current Work is hidden, its nearest visible ancestor is highlighted.
+  Work. A leaf shows its [queued completion](#changes-show-at-once) beside
+  its title when both fit. Hover the title for the full sentence and Machine
+  even when the label is hidden. If the current Work is hidden, its nearest
+  visible ancestor is highlighted.
 
   Use the arrow keys or type a name prefix to move, `Return` to open and
   `Space` to toggle triage selection. At **All repositories**, `→` scopes into
@@ -1383,9 +1380,9 @@ A leaf with an open or publishing PR stays open and selected. Desktop shows
 a Notice such as `LOO-12 will complete when PR #1979 merges`. A failed write
 in the same batch takes priority over the waiting Notice.
 
-After the six-second Notice expires, the leaf keeps its queued completion state
-inline on its sidebar row, **All Work** table **State** column, parent
-**Brief** children list, and **Brief** **Workflow** section:
+After the six-second Notice expires, the sidebar row, the **State** column in
+**All Work**, and the children list in the parent’s **Brief** keep showing
+the completion label.
 
 - **Completes on merge** (neutral) while waiting for an open or publishing PR
   to merge.
@@ -1399,8 +1396,8 @@ Hovering the row or **State** cell shows the full sentence (for example,
 `PR #1979 was closed without merging; publish again or abandon the Task`). In
 narrow sidebars, the label drops whole so the title stays readable. At Run end,
 the **Workflow** section in **Brief** shows that queued completion sentence
-instead of `Reached the end of <flow>.`; while a Run or hold is still active,
-the queued sentence appears beneath the active sentence. Queued completion
+once. While a Run or hold is still active, the queued sentence appears
+beneath the active sentence. Queued completion
 never adds a status dot, changes **Waiting** / **Stopped** filters or `● N`
 counts, or sends notifications, and a collapsed parent never inherits a child’s
 queued completion.

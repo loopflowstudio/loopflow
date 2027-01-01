@@ -128,6 +128,10 @@ struct OffscreenSnapshotHarnessTests {
         case endWorkAbandonBatch = "LoopflowMac.EndWorkSheet · Abandon batch"
         case sidebarTriage = "LoopflowMac.WorkWindowView · Sidebar triage"
         case workNoticeAbandonRetained = "LoopflowMac.WorkWindowView · Abandoned with cleanup pending"
+        case queuedTable = "LoopflowMac.WorkWindowView · Queued completion rows"
+        case queuedWaiting = "LoopflowMac.WorkWindowView · Completes on merge"
+        case queuedFailed = "LoopflowMac.WorkWindowView · Completion failed"
+        case queuedChildren = "LoopflowMac.WorkWindowView · Queued children"
         case workNoticeLeafWaiting = "LoopflowMac.WorkWindowView · Leaf waiting for merge"
         case workNoticeParentPr = "LoopflowMac.WorkWindowView · Parent PR not merged"
         case workNoticeRefusal = "LoopflowMac.WorkWindowView · Refused completion"
@@ -338,6 +342,10 @@ struct OffscreenSnapshotHarnessTests {
             Surface(group: "desktop", name: "chat-sent-draft", scene: .sentDraft, viewports: [("narrow", 520, 720)])
         ] + portfolio + repositories + refusals + cards + companion
         static let all = detailed + [
+            desktop(.queuedTable, "queued-table", .narrow),
+            desktop(.queuedWaiting, "queued-waiting"),
+            desktop(.queuedFailed, "queued-failed"),
+            desktop(.queuedChildren, "queued-children"),
             workArea,
             Surface(group: "desktop", name: "end-work-complete", scene: .endWorkComplete, viewports: [("sheet", 480, 200)]),
             Surface(group: "desktop", name: "end-work-complete-finish", scene: .endWorkCompleteFinish, viewports: [("sheet", 480, 200)]),
@@ -468,7 +476,8 @@ struct OffscreenSnapshotHarnessTests {
             switch surface.scene {
             case .repositories, .repositoriesEmpty:
                 try await fixture.seedRepositories(empty: surface.scene == .repositoriesEmpty)
-            case .portfolio, .allRecords, .unread, .children, .disambiguated:
+            case .portfolio, .allRecords, .unread, .children, .disambiguated,
+                 .queuedTable, .queuedWaiting, .queuedFailed, .queuedChildren:
                 try await fixture.seedPortfolio(surface.scene)
             case .agents, .agentsExpanded:
                 try await fixture.seedAgents()
@@ -685,6 +694,17 @@ struct OffscreenSnapshotHarnessTests {
                     } else if surface.scene == .indexAll {
                         let view = WorkWindowView(window: try #require(fixture.page))
                         bitmap = try renderPortfolio(view, row: "loopflow", size: size, theme: theme, density: density)
+                    } else if surface.scene == .queuedTable {
+                        let view = WorkWindowView(window: try #require(fixture.page))
+                        bitmap = try renderPortfolio(view, row: "Completion failed", size: size, theme: theme, density: density)
+                    } else if [.queuedWaiting, .queuedFailed, .queuedChildren].contains(surface.scene) {
+                        let window = try #require(fixture.page)
+                        let work = try #require(window.store.projection.workID(for: window.canvas))
+                        let children = surface.scene == .queuedChildren
+                        let visible = children ? "Children" : try #require(window.store.projection.status(for: work)?.completion?.sentence)
+                        bitmap = try await renderMounted(WorkWindowView(window: window), press: nil,
+                            visible: visible, size: size, theme: theme, density: density,
+                            alsoVisible: children ? nil : "No verification commands recorded")
                     } else if [.portfolio, .allRecords, .unread].contains(surface.scene) {
                         let workWindow = try #require(fixture.page)
                         let view = WorkWindowView(window: workWindow)
@@ -1794,14 +1814,25 @@ final class WorkWindowSnapshotFixture {
     fileprivate func seedPortfolio(_ scene: OffscreenSnapshotHarnessTests.Scene) async throws {
         let transport = try WorkFixtureTransport(workCount: 4)
         let local = await transport.localMachine()
+        let queued = [.queuedTable, .queuedWaiting, .queuedFailed, .queuedChildren].contains(scene)
         let sample = try PortfolioFixture(attended: scene == .portfolio, conductor: scene == .children,
-                                          largeCatalog: false, deskId: local)
+                                          largeCatalog: false, deskId: local, queued: queued)
         var snapshot = sample.snapshot
         if scene == .unread {
             snapshot.setAside = .unknown(sentence: "No reading from Away (unreachable: Offline)")
         }
         let workWindow = WorkStore(transport: transport, directory: directory, snapshot: snapshot, localMachineId: local)
             .fixtureWindow(query: query)
+        if queued {
+            await transport.seedDetails(for: sample.list)
+            let parent = WorkId("release")
+            workWindow.setScope(parent)
+            if scene != .queuedTable {
+                let id = scene == .queuedChildren ? parent : WorkId(scene == .queuedFailed ? "cli" : "docs")
+                workWindow.navigate(to: .init(place: .work(id), target: .brief))
+            }
+            try #require(workWindow.notices.current == nil)
+        }
         if scene == .allRecords { workWindow.state.portfolioRecords = .allRecords }
         if scene == .children {
             let area = try #require(sample.list.works.first { $0.shortName == "delivery" })

@@ -204,7 +204,7 @@ struct WorkDetailView: View {
             report.value.sessions.map { (session: $0, evidence: workEvidence(report)) }
         }
         ForEach(reports, id: \.machine) { report in
-            if report.value.primaryRun != nil || !report.value.checkpoints.isEmpty {
+            if report.value.primaryRun != nil || !report.value.checkpoints.isEmpty || report.value.completion != nil {
                 runFacet(report)
             }
             ForEach(report.value.workspaces, id: \.id) { workspace in
@@ -240,8 +240,14 @@ struct WorkDetailView: View {
     private func runFacet(_ report: WorkTreeProjection.Report<WorkExecution>) -> some View {
         WorkFacet("Workflow") {
             Text(workEvidence(report)).metadataStyle(palette)
-            Text(report.value.sentence)
-            if CompanionMode.modes(for: report.value.workId).contains(.workflow) {
+            if report.value.sentence != report.value.completion?.sentence {
+                Text(report.value.sentence)
+            }
+            if let completion = report.value.completion {
+                Text(completion.sentence)
+                    .foregroundStyle(completion.tone?.ink(in: palette) ?? palette.text)
+            }
+            if report.value.primaryRun != nil, CompanionMode.modes(for: report.value.workId).contains(.workflow) {
                 Button("View Workflow") {
                     window.navigate(to: .init(place: selection, target: .workflow(machineId: report.machine)))
                 }
@@ -348,7 +354,6 @@ struct WorkChildrenView: View {
     let children: [Work]
     @State private var showingAll = true
     @Environment(\.interfaceDensity) private var density
-    @Environment(\.palette) private var palette
 
     var body: some View {
         let isAttended = window.store.isAttended(work)
@@ -362,18 +367,19 @@ struct WorkChildrenView: View {
             }
             let visible = isAttended && !showingAll ? window.store.projection.reporting(to: work, attended: window.store.attendedWork) : children
             if visible.isEmpty {
-                Text("No Work reports here.").foregroundStyle(palette.textSecondary)
+                MetaText("No Work reports here.")
             } else {
                 LazyVStack(spacing: 0) {
                     ForEach(visible, id: \.id) { child in
-                        let execution = window.store.projection.status(for: child.id)
+                        let report = window.store.projection.execution(for: child.id)
+                        let execution = report?.value
                         Button { window.navigate(to: .init(place: .work(child.id))) } label: {
                             HStack(spacing: Spacing.sm) {
                                 StatusDot(execution?.statusMark ?? .none)
                                 Text(verbatim: child.displayName)
                                     .frame(maxWidth: .infinity, alignment: .leading)
-                                if let state = execution?.statusWord {
-                                    Text(state).metadataStyle(palette)
+                                if let execution, execution.statusWord != nil || execution.completion != nil {
+                                    MetaLine([execution.statusWord.map { .init($0) }, execution.completion?.fact].compactMap { $0 })
                                 }
                                 if let count = window.store.projection.rollups[child.id]?.open, count > 0 {
                                     Text("\(count)").monospacedDigit().accessibilityLabel("\(count) open")
@@ -384,7 +390,7 @@ struct WorkChildrenView: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .help(child.displayHelp)
+                        .help(report?.completionHelp ?? child.displayHelp)
                     }
                 }
             }

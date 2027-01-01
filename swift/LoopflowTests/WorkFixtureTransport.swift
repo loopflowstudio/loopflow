@@ -506,6 +506,10 @@ actor WorkFixtureTransport: WorkTransport {
         return AttendReceipt(attendance: attendance, revisions: revisions)
     }
 
+    func seedDetails(for list: WorkList) {
+        for node in list.works { works[node.id] = node }
+    }
+
     func workDetail(_ work: WorkId) throws -> WorkDetail {
         callCount += 1
         if fixtureDetail.work.id == work { return fixtureDetail }

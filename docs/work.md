@@ -611,13 +611,11 @@ LOO-12 will complete when PR #1979 merges
 ```
 
 `lf work show LOO-12` lists the same line under `completion:` and stays offline.
-At Run end, that queued completion sentence replaces the ordinary Run-end
-sentence instead of appearing alongside `Reached the end of <flow>.` or a
-refusal. In Loopflow Desktop, the standing label (**Completes on merge**,
-**Ready to complete**, or **Completion failed**) stays inline on the Task’s
-sidebar row, **All Work** table **State** column, parent **Brief** children
-list, and **Brief** **Workflow** section after the
-[six-second Notice](surfaces.md#changes-show-at-once) expires.
+At Run end, the queued completion sentence replaces the ordinary Run-end
+message in **Brief → Workflow**. After the [six-second Notice](surfaces.md#changes-show-at-once)
+expires, Loopflow Desktop keeps the completion label in the **State** column
+of **All Work**, the parent’s **Brief** children list, and the sidebar when
+it fits beside the title. Hover the title for the full sentence.
 
 Loopflow completes the Task when it sees the merge through `lf land`, `auto`,
 `lf publish`, `lf submit`, `lf sync` in a stacked child, or the five-minute

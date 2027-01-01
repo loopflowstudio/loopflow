@@ -359,6 +359,11 @@ struct WorkTreeProjection: Sendable {
 
         var title: String { work.displayName + (disambiguator.map { " (\($0))" } ?? "") }
 
+        // A collapsed branch can borrow its child's Run mark, never its queued request.
+        var ownExecution: Report<WorkExecution>? {
+            execution?.value.workId == id ? execution : nil
+        }
+
         // Leaf rows have no disclosure rollup, but can run directly.
         var activity: Rollup {
             rollup ?? Rollup(including: execution)
@@ -556,7 +561,12 @@ struct WorkTreeProjection: Sendable {
 
     private static func strongestLive(_ reports: [Report<WorkExecution>], machine: String? = nil) -> Report<WorkExecution>? {
         reports.lazy.filter { $0.cachedAt == nil && (machine == nil || $0.machine == machine) }
-            .max { $0.value.statusPriority < $1.value.statusPriority }
+            .max {
+                if $0.value.statusPriority != $1.value.statusPriority {
+                    return $0.value.statusPriority < $1.value.statusPriority
+                }
+                return $0.value.completion == nil && $1.value.completion != nil
+            }
     }
 
     func work(_ id: WorkId) -> Work? { works[id] }
@@ -1062,4 +1072,8 @@ extension WorkTreeProjection.Report where Value == SessionStatus {
 
 extension WorkTreeProjection.Report: WorkExecutionReading where Value == WorkExecution {
     var execution: WorkExecution { value }
+
+    var completionHelp: String? {
+        value.completion.map { "\($0.sentence) · \(workEvidence(self))" }
+    }
 }

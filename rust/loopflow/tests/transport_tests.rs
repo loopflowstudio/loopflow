@@ -328,6 +328,8 @@ read -r answer < /dev/tty
             )
             .unwrap()
     }
+
+    #[track_caller]
     fn wait_recorded_hold(&self, terminal: &str, hold: &str) {
         let sql = self.sql();
         let deadline = Instant::now() + Duration::from_secs(10);
@@ -2456,26 +2458,22 @@ fn completed_task_cleanup_ends_its_held_shell_and_settles_jobs() {
     let mut viewer = shell.attach(&owner);
     viewer.input("sleep 60 & printf '%s\\n' $! > \"$HOME/job\"\r");
     let job = fixture.wait_file("job").trim().parse::<u32>().unwrap();
-    fixture.sql().execute("UPDATE tasks SET issue_title='Completed shell',issue_description='',updated_at=1,planning_state='completed',planning_completed_at='2000-01-01T00:00:00Z' WHERE id=?1", [task]).unwrap();
-    fixture
-        .sql()
-        .execute(
-            "UPDATE workspaces SET base_commit='head',slug='task' WHERE work_id=?1",
-            [task],
-        )
-        .unwrap();
-    fixture
-        .sql()
-        .execute(
-            "INSERT INTO task_retirements(task_id,completion,checkout,branch,due_at,phase)
-        SELECT tasks.id,planning_completed_at,c.path,c.branch,0,'waiting'
-        FROM tasks JOIN workspaces c ON c.work_id=tasks.id WHERE tasks.id=?1",
-            [task],
-        )
-        .unwrap();
+    let sql = fixture.sql();
+    sql.execute("UPDATE tasks SET issue_title='Completed shell',issue_description='',updated_at=1,planning_state='completed',planning_completed_at='2000-01-01T00:00:00Z' WHERE id=?1", [task]).unwrap();
+    sql.execute(
+        "UPDATE workspaces SET base_commit='head',slug='task' WHERE work_id=?1",
+        [task],
+    )
+    .unwrap();
+    sql.execute(
+        "INSERT INTO task_retirements(task_id,completion,checkout,branch,due_at,phase)
+         SELECT tasks.id,planning_completed_at,c.path,c.branch,0,'waiting'
+         FROM tasks JOIN workspaces c ON c.work_id=tasks.id WHERE tasks.id=?1",
+        [task],
+    )
+    .unwrap();
     fixture.wait_recorded_hold(&owner, "viewed");
     // Sleep aged the recorded heartbeat past both grace periods.
-    let sql = fixture.sql();
     sql.execute(
         "UPDATE held_terminals SET viewer_hold_at=1 WHERE id=?1",
         [&owner],
@@ -4612,15 +4610,17 @@ fn unshared_pty_requires_take_over_before_resume_or_handoff() {
         assert_eq!(attachment(), before);
         assert!(alive(pid));
     }
-    for fork in [false, true] {
-        let mut prepare = service.command(&["resume", &session, "--prepare", "--json"]);
-        if fork {
-            prepare.arg("--fork");
-        }
-        let output = prepare.output().unwrap();
+    for flag in [None, Some("--take-over"), Some("--fork")] {
+        let output = service
+            .command(&["resume", &session, "--prepare", "--json"])
+            .args(flag)
+            .output()
+            .unwrap();
         assert!(output.status.success(), "{output:?}");
         let record: Value = serde_json::from_slice(&output.stdout).unwrap();
-        assert_eq!(record["id"] != session, fork);
+        assert_eq!(record["id"] != session, flag == Some("--fork"));
+        let argv = record["open_argv"].as_array().unwrap();
+        assert!(!argv.iter().any(|arg| arg == "--take-over"));
         assert_eq!(attachment(), before);
     }
 
@@ -6532,36 +6532,30 @@ fn task_cleanup_ends_an_abandoned_tasks_held_terminal() {
     );
     let session = service.prepare_held_session(Some(task));
     let terminal = service.start_held_session(&session);
-    // Open, the conversation stays however long nobody views it.
-    let _ = fixture
-        .command(&["machine", "cleanup", task])
-        .output()
-        .unwrap();
+    let sweep = || {
+        fixture
+            .command(&["machine", "cleanup", task])
+            .output()
+            .unwrap()
+    };
+    // An open Task keeps its conversation even with no viewer.
+    let _ = sweep();
     fixture.assert_held_hosted(&terminal);
     let viewer = fixture.held_viewer(&terminal);
     fixture.wait_recorded_hold(&terminal, "viewed");
-    fixture
-        .sql()
-        .execute(
-            "UPDATE held_terminals SET viewer_hold_at=1 WHERE id=?1",
-            [&terminal],
-        )
+    let sql = fixture.sql();
+    sql.execute(
+        "UPDATE held_terminals SET viewer_hold_at=1 WHERE id=?1",
+        [&terminal],
+    )
+    .unwrap();
+    sql.execute("UPDATE tasks SET abandoned_at=1 WHERE id=?1", [task])
         .unwrap();
-    fixture
-        .sql()
-        .execute("UPDATE tasks SET abandoned_at=1 WHERE id=?1", [task])
-        .unwrap();
-    let held = fixture
-        .command(&["machine", "cleanup", task])
-        .output()
-        .unwrap();
+    let held = sweep();
     assert!(held.status.success(), "{held:?}");
     fixture.assert_held_hosted(&terminal);
     drop(viewer);
     fixture.wait_recorded_hold(&terminal, "absent");
-    let _ = fixture
-        .command(&["machine", "cleanup", task])
-        .output()
-        .unwrap();
+    let _ = sweep();
     fixture.held_ends(&terminal);
 }

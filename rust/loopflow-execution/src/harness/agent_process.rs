@@ -288,18 +288,18 @@ pub(crate) fn unsettled_session_agent(
     store: &SqliteStore,
     session: &str,
 ) -> Result<Option<(SessionAttachment, AgentProcessState)>> {
-    let Some(attachment) = store.session_attachment(session)? else {
-        return Ok(None);
-    };
-    let Some(agent) = store
-        .agent_state(&attachment.agent_process_id)?
-        .filter(|agent| agent.ended_at.is_none())
-    else {
-        return Ok(None);
-    };
-    // Preserve the unknown outcome of a dead provider. If its own exit
-    // settled it first, recheck what the Session holds now.
-    if agent_evidence(store, &agent.id) == ProcessIdentityEvidence::Dead {
+    while let Some(attachment) = store.session_attachment(session)? {
+        let Some(agent) = store.agent_state(&attachment.agent_process_id)? else {
+            break;
+        };
+        if agent.ended_at.is_some() {
+            break;
+        }
+        if agent_evidence(store, &agent.id) != ProcessIdentityEvidence::Dead {
+            return Ok(Some((attachment, agent)));
+        }
+        // Preserve the unknown outcome. If its own exit won the race,
+        // recheck what the Session holds now.
         let settled = attachment::settle_agent_process(store, &agent, || {
             if agent_evidence(store, &agent.id) != ProcessIdentityEvidence::Dead {
                 return Err(StoreError::InvalidAuthority(
@@ -308,12 +308,11 @@ pub(crate) fn unsettled_session_agent(
             }
             Ok(())
         })?;
-        if !settled {
-            return unsettled_session_agent(store, session);
+        if settled {
+            break;
         }
-        return Ok(None);
     }
-    Ok(Some((attachment, agent)))
+    Ok(None)
 }
 
 /// Moving a Session stops its provider under the takeover fence.

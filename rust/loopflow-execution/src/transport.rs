@@ -836,16 +836,11 @@ fn wait_for_activity(fds: &mut [libc::pollfd], timeout: Option<Duration>) {
 }
 
 fn viewer_hold(viewed: bool, previous: Option<ViewerHold>, now: i64) -> Option<ViewerHold> {
-    if viewed {
-        match previous {
-            Some(ViewerHold::Viewed(at)) if now < at + 10 => previous,
-            _ => Some(ViewerHold::Viewed(now)),
-        }
-    } else {
-        match previous {
-            Some(ViewerHold::Viewed(_)) => Some(ViewerHold::Absent(now)),
-            _ => previous,
-        }
+    match (viewed, previous) {
+        (true, Some(ViewerHold::Viewed(at))) if now < at + 10 => previous,
+        (true, _) => Some(ViewerHold::Viewed(now)),
+        (false, Some(ViewerHold::Viewed(_))) => Some(ViewerHold::Absent(now)),
+        (false, _) => previous,
     }
 }
 
@@ -1394,11 +1389,7 @@ pub(crate) enum CloseNoticeOutcome {
 }
 
 pub(crate) fn close_notice(id: &TerminalId, cause: wire::CloseCause) -> Result<CloseNoticeOutcome> {
-    let mut socket = registry::connect(id)?;
-    socket.set_read_timeout(Some(Duration::from_secs(1)))?;
-    socket.set_write_timeout(Some(Duration::from_secs(1)))?;
-    send(&mut socket, Request::CloseNotice { cause })?;
-    match receive_reply(&mut socket)? {
+    match control(id, Request::CloseNotice { cause })? {
         Reply::Accepted => Ok(CloseNoticeOutcome::Accepted),
         Reply::Busy => Ok(CloseNoticeOutcome::Viewed),
         other => bail!("unexpected close notice reply {other:?}"),
@@ -1407,18 +1398,18 @@ pub(crate) fn close_notice(id: &TerminalId, cause: wire::CloseCause) -> Result<C
 
 /// Whether a view is attached, and whether the native client is ready for one.
 pub fn attachment(id: &TerminalId) -> Result<(bool, bool)> {
-    let mut socket = registry::connect(id)?;
-    socket.set_read_timeout(Some(Duration::from_secs(1)))?;
-    socket.set_write_timeout(Some(Duration::from_secs(1)))?;
-    send(&mut socket, Request::Controlled { ready: None })?;
-    match receive_reply(&mut socket)? {
+    match control(id, Request::Controlled { ready: None })? {
         Reply::Controlled { viewed, ready } => Ok((viewed, ready == Some(true))),
         other => bail!("unexpected transport reply {other:?}"),
     }
 }
 
-/// Read the reply on a control connection that carries no output stream.
-fn receive_reply(socket: &mut UnixStream) -> Result<Reply> {
+/// A control connection carries one request and no terminal output.
+fn control(id: &TerminalId, request: Request) -> Result<Reply> {
+    let mut socket = registry::connect(id)?;
+    socket.set_read_timeout(Some(Duration::from_secs(1)))?;
+    socket.set_write_timeout(Some(Duration::from_secs(1)))?;
+    send(&mut socket, request)?;
     let mut decoder = Decoder::default();
     let mut bytes = [0; 4096];
     loop {

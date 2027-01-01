@@ -33,7 +33,11 @@ pub mod served {
     use super::record;
     use crate::engine::{Error, ErrorCode};
     use crate::terminal_holder::wire::Launch;
-    use crate::transport::registry::{Registry, Start};
+    use crate::transport::{
+        self,
+        registry::{Registry, Start},
+        wire::CloseCause,
+    };
     use loopflow_model::id::TerminalId;
     use serde_json::json;
 
@@ -136,11 +140,7 @@ pub mod served {
         store.close_desktop_shell(id).map_err(refused)?;
         if let Some(terminal) = &receipt.terminal {
             if store.terminal_running(terminal).map_err(refused)? {
-                crate::transport::close_notice(
-                    terminal,
-                    crate::transport::wire::CloseCause::ShellClosed,
-                )
-                .map_err(refused)?;
+                transport::close_notice(terminal, CloseCause::ShellClosed).map_err(refused)?;
             }
         }
         Ok(())

@@ -196,15 +196,13 @@ tab, splits follow that shell's current `cd` directory. After detaching with
   Session session_675c is running in this worktree; stop it before removing
   ```
 
-- **Finished Task worktrees.** About 15 minutes after completion, Loopflow
-  deletes the merged worktree and any uncommitted files once no running
-  Session or held terminal uses it. An open viewer on a Task's Session or
-  Workspace shell holds retirement and prevents automatic completion or
-  abandonment cleanup from closing that terminal or deleting the checkout, even
-  after your Mac wakes from sleep. Once every viewer leaves, the 15-minute
-  completion grace (or abandonment cleanup) runs. Other processes do not delay
-  retirement. A completed Task that never published a PR keeps its checkout so
-  local commits and edits survive.
+- **Finished Task worktrees.** Loopflow deletes the merged worktree and
+  any uncommitted files about 15 minutes after completion or the last
+  viewer’s departure, whichever comes later. A running Session or held
+  terminal keeps the checkout. Other processes do not delay retirement.
+  [Session and Workspace shell viewers](sessions.md) also keep their
+  terminals open through abandonment. A Task completed without a PR keeps
+  its checkout so local commits and edits survive.
   [Abandoning Work](work.md#end-work) retires the Workspace immediately
   when checkout cleanup succeeds, even if no PR was opened.
   [Unassigning a Task](work.md#unassign-a-task) commits and pushes its branch

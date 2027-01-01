@@ -689,51 +689,15 @@ leaves its `creation_id` available for reuse. Replaying a completed
 
 ### Unshared live Session
 
-`session.open` requires `take_over` (`true` or `false`, no default). When a
-Session is already running in a shared held terminal, `session.open` attaches
-another viewer regardless of `take_over`. When a Session is running in an
-unshared terminal (a direct chat with no held terminal and a live or
-unknown-liveness provider process), `take_over: false` refuses with `conflict`
-without signaling the running client:
+[`session.open`](../rust/loopflow-execution/tests/fixtures/dto/server/session_open.json)
+requires a `take_over` boolean. Opening a shared terminal adds a viewer.
+For an unshared client that is running or whose status is unknown,
+`take_over: false` leaves the client alone and returns `conflict` with
+`data.reason = "take_over_required"` and `data.session_id`.
 
-```json
-{
-  "type": "request",
-  "id": "open-1",
-  "idempotency_key": null,
-  "operation": {
-    "kind": "session.open",
-    "session_id": "session_5e55105e000040008000000000000001",
-    "request": "3f2a7c1e-9b4d-4e8a-a1c6-5d0e7f9b2c34",
-    "rows": 40,
-    "cols": 60,
-    "work_id": "task_00000000000000000000000000000001",
-    "machine": null,
-    "settings": null,
-    "placement": null,
-    "take_over": false
-  }
-}
-```
-
-```json
-{
-  "type": "error",
-  "id": "open-1",
-  "code": "conflict",
-  "sentence": "Session session_5e55105e000040008000000000000001 is running in another terminal. Run lf resume session_5e55105e000040008000000000000001 --take-over to stop it and continue here, or lf resume session_5e55105e000040008000000000000001 --fork to start a new Session.",
-  "machine": null,
-  "data": {
-    "reason": "take_over_required",
-    "session_id": "session_5e55105e000040008000000000000001"
-  },
-  "revisions": null
-}
-```
-
-Pass `take_over: true` only after explicit confirmation (as `lf resume <session> --take-over`
-does) to stop the unshared client and continue the Session in a held terminal.
-Desktop, Mobile, `lf open`, recovery, and wake send `take_over: false`.
+Send `take_over: true` only after explicit confirmation, as in
+`lf resume <session> --take-over`. Desktop, Mobile, `lf open`, recovery,
+and wake always use `false`.
 
 ### Previewing and settling open children
 

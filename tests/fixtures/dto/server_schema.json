@@ -14123,7 +14123,7 @@
       "type": "object"
     },
     "SessionAction": {
-      "description": "What opening a Session does here, as a person reads it. Every opening is\n`lf resume`: it adds a view, resumes saved history, or takes the\nconversation over from a client lf can't share.",
+      "description": "How to open this Session, including any required confirmation.",
       "properties": {
         "help": {
           "type": "string"

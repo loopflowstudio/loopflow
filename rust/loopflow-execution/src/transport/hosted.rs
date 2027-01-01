@@ -19,7 +19,7 @@ use super::held::Source;
 use super::input::{self, PendingInput};
 use super::live_tail::{ScreenObserver, ScreenSender};
 use super::registry::{CycleReadiness, ProviderReceipt, StoreWork};
-use super::wire::{CloseCause, CloseReason, Event, Incoming, Reply, Request, Tag};
+use super::wire::{CloseReason, Event, Incoming, Reply, Request, Tag};
 use super::{
     close_viewers, dimensions, end_viewers, lifetime, native, output, place_events,
     provider_exit_code, publish_reports, snapshot, viewer_hold, Settling, Sizing, Span, Viewer,
@@ -82,8 +82,6 @@ pub(super) struct Hosted {
     announced: bool,
     attached: bool,
     viewing: lifetime::Viewing,
-    /// The connection that asked, its request and why the terminal should end.
-    close_notice: Option<(String, u64, CloseCause)>,
     reconnect_until: Option<Instant>,
     close_reason: CloseReason,
     /// Wakes the host's descriptor wait from another thread.
@@ -159,7 +157,6 @@ impl Hosted {
             announced: false,
             attached: false,
             viewing,
-            close_notice: None,
             reconnect_until: None,
             close_reason: CloseReason::Finished,
             waker,
@@ -331,6 +328,7 @@ impl Hosted {
         let mut theme_change = false;
         let mut attaching = Vec::new();
         let mut controlled = Vec::new();
+        let mut close_notice = None;
         // A late pass may already have a heartbeat waiting on the socket.
         self.viewers.retain_mut(|viewer| viewer.read().is_ok());
         self.sizing.settle(&self.viewers);
@@ -347,7 +345,6 @@ impl Hosted {
                 client,
                 exit_record,
                 attached,
-                close_notice,
                 draft,
                 ..
             } = self;
@@ -398,7 +395,7 @@ impl Hosted {
                         } = request;
                         match request {
                             Request::CloseNotice { cause } => {
-                                *close_notice = Some((viewer.id.clone(), answers, cause));
+                                close_notice = Some((viewer.id.clone(), answers, cause));
                             }
                             Request::Focus { focused } if viewer.attached => {
                                 if focused {
@@ -481,13 +478,9 @@ impl Hosted {
         }
         // Finish the reconnect window on first attachment or expiry. A pass
         // records absence before the registry can consider parking the child.
-        if self.attached
-            || self
-                .reconnect_until
-                .is_some_and(|until| Instant::now() >= until)
-        {
-            self.reconnect_until = None;
-        }
+        self.reconnect_until = self
+            .reconnect_until
+            .filter(|until| !self.attached && *until > Instant::now());
         if !controlled.is_empty() {
             let viewed = self.viewed();
             let ready = self.client.is_some() && self.viewers.iter().any(|v| v.live() && v.ready);
@@ -524,8 +517,8 @@ impl Hosted {
             self.size = (rows, cols);
             self.output.terminal.resize(rows);
         }
-        let viewed = self.viewers.iter().any(Viewer::live);
-        self.title.set_viewed(viewed);
+        let live = self.viewers.iter().any(Viewer::live);
+        self.title.set_viewed(live);
         let update = self.title.tick();
         let mut return_changed = false;
         if let Some(update) = update {
@@ -710,7 +703,7 @@ impl Hosted {
         }) {
             self.replayed_through = None;
         }
-        let repaint = fresh_owner || (viewed && self.grid_revision != previous_revision);
+        let repaint = fresh_owner || (live && self.grid_revision != previous_revision);
         if let Some(cols) = self.repaint_width(resize.is_some(), repaint, Instant::now()) {
             child.resize(self.size.0, cols);
         }
@@ -788,7 +781,7 @@ impl Hosted {
             self.observed_hold = hold;
             self.viewing.send(hold);
         }
-        if let Some((requester, answers, cause)) = self.close_notice.take() {
+        if let Some((requester, answers, cause)) = close_notice {
             let busy = cause.yields_to_viewers() && viewed;
             if !busy {
                 self.close_reason = CloseReason::Retired;

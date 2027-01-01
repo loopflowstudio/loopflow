@@ -553,13 +553,14 @@ to see why each checkout stays.
   batch, starting, or daemon-hosted) or held terminal protects its checkout
   across every `lf` removal path — `lf worktree prune`, `lf doctor --prune`,
   hourly server pruning, `lf worktree rm` (with or without `--force`),
-  completed Task retirement, `lf abandon`, and `lf work unassign`. An open
-  viewer on a Task conversation or Workspace shell holds completed-Task and
-  abandonment retirement until the viewer leaves (even after Mac sleep/wake),
-  while explicit shell close and `lf work unassign` end held terminals right
-  away. Loopflow checks both the selected and production Homes, re-checks under
-  the worktree lease right before deleting, and keeps the checkout if a store
-  cannot be read.
+  completed Task retirement, `lf abandon`, and `lf work unassign`. Loopflow
+  checks both the selected and production Homes, re-checks under the worktree
+  lease right before deleting, and keeps the checkout if a store cannot be
+  read.
+- If a finished Task says **Retained by an open Task terminal viewer**, check
+  for attached Session and Workspace shell views, including hidden panes.
+  Detach to let cleanup proceed. Closing a shell or running `lf work unassign`
+  ends the affected terminal immediately.
 - Any other OS process using the checkout as its working directory or holding
   a file or mapped binary there protects it from pruning (`lsof`), even after
   Task completion or with `--all`, without blocking completed Task retirement.

@@ -35,7 +35,7 @@ pub(super) fn lock_path(name: &str) -> OpsResult<std::path::PathBuf> {
 
 /// The server refreshes live viewing evidence every ten seconds. A stopped
 /// server cannot keep a completed checkout forever with its last cached boolean.
-pub(crate) const VIEWER_OBSERVATION_GRACE: i64 = 30;
+const VIEWER_OBSERVATION_GRACE: i64 = 30;
 
 /// Sleep or a delayed recorder can age a live observation. Only a positive
 /// answer renews it. The host checks again when it handles the close itself.
@@ -48,15 +48,15 @@ fn terminal_hold(
         return terminal.hold;
     };
     let expiry = at + VIEWER_OBSERVATION_GRACE;
-    if !terminal.ended {
-        if now < expiry {
-            return terminal.hold;
-        }
-        if matches!(viewed(&terminal.terminal), Ok(true)) {
-            return ViewerHold::Viewed(now);
-        }
+    if terminal.ended {
+        ViewerHold::Absent(expiry)
+    } else if now < expiry {
+        terminal.hold
+    } else if matches!(viewed(&terminal.terminal), Ok(true)) {
+        ViewerHold::Viewed(now)
+    } else {
+        ViewerHold::Absent(expiry)
     }
-    ViewerHold::Absent(expiry)
 }
 
 fn viewer_hold(store: &SqliteStore, task: &WorkId, now: i64) -> OpsResult<Option<ViewerHold>> {
@@ -94,7 +94,7 @@ pub(super) fn retire_missing_checkout(
 
 /// Task cleanup owns closure, including Tasks without a checkout and resumed
 /// conversations whose checkout was already retired.
-pub(crate) fn close_conversations(store: &SqliteStore, task: &WorkId) -> OpsResult<()> {
+pub(super) fn close_conversations(store: &SqliteStore, task: &WorkId) -> OpsResult<()> {
     for (terminal, abandoned) in conversation_closes(store, task)? {
         let cause = if abandoned {
             CloseCause::TaskAbandoned
@@ -258,6 +258,10 @@ async fn advance(store: &SharedStore, task: &Task) -> OpsResult<()> {
     // A path already gone needs no permission to delete, and there may be no
     // repo, branch or settled delivery left to consult.
     let released = retire_missing_checkout(&store.sqlite, &intent)?;
+    // Completion waits for all viewers. Abandonment still closes unviewed siblings.
+    if !intent.abandoned && intent.due_at.is_none() {
+        return Ok(());
+    }
     close_conversations(&store.sqlite, &task.id)?;
     if released {
         return Ok(());

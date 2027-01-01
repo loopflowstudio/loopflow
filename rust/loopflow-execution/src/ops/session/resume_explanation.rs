@@ -20,7 +20,7 @@ pub enum SessionResumeIntent {
     Resume,
     /// Its held terminal gains a view here; if it ended, saved history resumes.
     View,
-    /// A client lf can't share runs it; that client ends and it continues here.
+    /// An unshared client requires explicit permission to stop.
     TakeOver,
     /// A harness handoff or cold-cache rollover starts from the conversation log.
     NewThread,
@@ -275,16 +275,19 @@ async fn read_resume(
         );
     }
     report.state = Some(super::session_state(&metadata));
-    report.opening = match intent {
-        SessionResumeIntent::NewThread
-            if super::resume_intent(&metadata) != SessionResumeIntent::TakeOver =>
-        {
-            super::opening(intent, &metadata)
-        }
-        _ => super::session_action(&metadata),
-    };
+    let current = super::resume_intent(&metadata);
+    let opening =
+        if intent == SessionResumeIntent::NewThread && current != SessionResumeIntent::TakeOver {
+            intent
+        } else {
+            current
+        };
+    report.opening = super::opening(opening, &metadata);
     if let (Some(action), Some(cold)) = (&mut report.opening, cold) {
-        action.help.push_str(". ");
+        if !action.help.ends_with('.') {
+            action.help.push('.');
+        }
+        action.help.push(' ');
         action.help.push_str(&cold.evidence(&session));
     }
     Ok(())

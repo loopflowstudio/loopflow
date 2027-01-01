@@ -299,9 +299,7 @@ pub async fn select_connection(
     })
 }
 
-/// What opening a Session does here, as a person reads it. Every opening is
-/// `lf resume`: it adds a view, resumes saved history, or takes the
-/// conversation over from a client lf can't share.
+/// How to open this Session, including any required confirmation.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct SessionAction {
     pub label: String,
@@ -1221,16 +1219,14 @@ pub enum ResumeMode {
 const TAKE_OVER_REQUIRED: &str = "take_over_required";
 
 pub fn is_take_over_required(error: &anyhow::Error) -> bool {
-    error
-        .downcast_ref::<crate::engine::Error>()
-        .is_some_and(|error| {
-            error.code == crate::engine::ErrorCode::Conflict
-                && error
-                    .data
-                    .as_ref()
-                    .and_then(|data| data.get("reason"))
-                    .is_some_and(|reason| reason == TAKE_OVER_REQUIRED)
-        })
+    matches!(
+        error.downcast_ref::<crate::engine::Error>(),
+        Some(crate::engine::Error {
+            code: crate::engine::ErrorCode::Conflict,
+            data: Some(data),
+            ..
+        }) if data["reason"] == TAKE_OVER_REQUIRED
+    )
 }
 
 fn take_over_required(id: &str) -> crate::engine::Error {
@@ -1239,6 +1235,18 @@ fn take_over_required(id: &str) -> crate::engine::Error {
         format!("Session {id} is running in another terminal. Run lf resume {id} --take-over to stop it and continue here, or lf resume {id} --fork to start a new Session."),
     )
     .with(serde_json::json!({"reason": TAKE_OVER_REQUIRED, "session_id": id}))
+}
+
+fn take_over_client(
+    store: &SqliteStore,
+    session: &LfSession,
+    departure: crate::process::Departure,
+) -> Result<String> {
+    crate::harness::agent_process::stop_session_agent(store, &session.id, departure)?;
+    Ok(format!(
+        "Stopped the {} client that had this conversation; continuing here.",
+        session.provider.as_deref().unwrap_or("provider")
+    ))
 }
 
 /// Check under the launch lock, before Task setup or a fresh thread can
@@ -1361,15 +1369,8 @@ pub async fn open(
     }
     let result = surface(store, &session).await?;
     if intent == TakeOver {
-        crate::harness::agent_process::stop_session_agent(
-            &store.sqlite,
-            &session.id,
-            departure_here(),
-        )?;
-        crate::journal::request::diagnostic(format_args!(
-            "Stopped the {} client that had this conversation; continuing here.",
-            session.provider.as_deref().unwrap_or("provider")
-        ));
+        let notice = take_over_client(&store.sqlite, &session, departure_here())?;
+        crate::journal::request::diagnostic(format_args!("{notice}"));
     }
     Ok(
         match open_waiting_locked(store, session, launch_lock, kind).await? {
@@ -1766,15 +1767,11 @@ pub async fn prepare_held_input(
             .map(SessionInput::Fresh);
     }
     if intent == TakeOver {
-        crate::harness::agent_process::stop_session_agent(
+        progress(take_over_client(
             &store.sqlite,
-            &session.id,
+            &session,
             crate::process::Departure::Terminal { to: None },
-        )?;
-        progress(format!(
-            "Stopped the {} client that had this conversation; continuing here.",
-            session.provider.as_deref().unwrap_or("provider"),
-        ));
+        )?);
     }
     prepare_input(store, session, Some(env), progress).await
 }

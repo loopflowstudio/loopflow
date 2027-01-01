@@ -565,12 +565,9 @@ lf page build .lf/scratch/catalog.page.html --no-retain      # live only; skip m
 lf page show .lf/scratch/ship-review.html                    # show in your browser
 ```
 
-Pass `--no-retain` for large pages a command can regenerate, such as a
-screenshot catalog. `lf page build` stamps `"retain": false` in `#lf-page`:
-the page stays live in Desktop **Companion → Review**, Mobile **Review**,
-Chat cards, and `lf page show`, with interactive marks and actions, and
-Loopflow skips it when [retaining pages at merge, retirement, and prune](work.md#review-pages-and-landed-work)
-so it does not use the Work’s retention budget.
+Use `--no-retain` for pages a command can regenerate, such as the screenshot
+catalog. The page stays interactive in the checkout and uses none of the
+[retention budget](work.md#review-pages-and-landed-work).
 
 Source files contain body HTML only—no `<html>`, `<head>`, `<style>`, or
 `<script>`. `lf page build` writes the first `<h1>` into `<title>` (escaping

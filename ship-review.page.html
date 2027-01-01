@@ -1,0 +1,147 @@
+<h1>Ship review — Desktop triage routes (Task 85c362)</h1>
+<p>PR #2554 · <code>swift/</code> (Desktop) + <code>docs/surfaces.md</code>. Each sidebar and Review triage action now gates on the Machine that actually runs it instead of guessing <code>owner ?? reports ?? this Mac</code>.</p>
+
+<h2>What changes</h2>
+<ul>
+  <li><strong>Pause</strong> follows <code>WorkList.routes[id]</code> (the same Machine as <strong>Attend</strong>), requires that Machine to be live and reporting a non-ended <code>primaryRun</code>, and pins that Machine on <code>run.pause</code>. If the Task moves before the click arrives and that Machine refuses, Desktop posts a Notice.</li>
+  <li><strong>Complete</strong> (sidebar bar and Review → <strong>Open merged</strong> checkmark) needs only this Mac online, unblocking Work claimed by a teammate or merged on a released rental.</li>
+  <li><strong>Abandon…</strong> (sidebar bar, row menu, and <code>⌘K</code>) drops the owner-Machine guess and gates on this Mac being online while keeping the cached-only guard: when Machines report the Work and every report is cached, Abandon stays disabled and names the offline Machine (or <code>No live Machine reports this Work.</code> across multiple Machines).</li>
+  <li><strong>Unattend</strong> is unchanged (requires every currently attending Machine online).</li>
+</ul>
+
+<p>Try it on a two-Machine setup:</p>
+<pre><code>lf config set machine.tasks mini</code></pre>
+<p>Start a Run on a Task in that repository. The Attend bell names Mini, Pause sends <code>run.pause</code> to Mini, and taking Mini offline disables both. In Review → <strong>Open merged</strong>, Work merged from a released rental or offline Machine keeps an enabled <strong>Complete</strong> checkmark while this Mac is live.</p>
+
+<h2>Visual verification</h2>
+<p>No layout, spacing, or control chrome changed — only enablement of existing triage controls. Inspected rendered QA captures across <strong>Loopflow Dark</strong>, <strong>Loopflow Light</strong>, and <strong>Terracotta</strong> (including both narrow and wide Review layouts):</p>
+<ul>
+  <li><strong>Pane alignment &amp; hierarchy:</strong> sidebar header aligns with the canvas header; the batch triage bar sits cleanly beneath a hairline separator with no extra chrome or height shift; Review rows keep quiet metadata and right-aligned completion checkmarks.</li>
+  <li><strong>Control styling from <code>Design/</code>:</strong> batch actions render with <code>LoopflowButtonStyle(.quiet)</code>, <code>⌘K</code> shows <code>Abandon Work…</code> with the Work name in the standard palette row, and there are no accent stripes, decorative pills, or nested card borders.</li>
+  <li><strong>Copy &amp; data hygiene:</strong> no leaked internal IDs, raw paths, or Markdown backticks appear in any capture.</li>
+</ul>
+
+<p>
+  <button type="button" data-show="theme:dark">Loopflow Dark</button>
+  <button type="button" data-show="theme:light">Loopflow Light</button>
+  <button type="button" data-show="theme:terracotta">Terracotta</button>
+</p>
+
+<section data-panel="theme:dark">
+  <h3>Loopflow Dark</h3>
+  <figure>
+    <img src="screenshots/desktop-sidebar-triage-window-loopflow-dark.png" alt="Sidebar batch triage bar in Loopflow Dark">
+    <figcaption>Sidebar triage bar (Unattend, Pause, Complete, Abandon…, Clear) — Loopflow Dark</figcaption>
+  </figure>
+  <figure>
+    <img src="screenshots/desktop-work-palette-abandon-wide-loopflow-dark.png" alt="Command palette Abandon Work row in Loopflow Dark">
+    <figcaption>Command palette (⌘K) Abandon Work… row — Loopflow Dark</figcaption>
+  </figure>
+  <figure>
+    <img src="screenshots/desktop-work-review-wide-loopflow-dark.png" alt="Review Open merged Complete checkmark in Loopflow Dark">
+    <figcaption>Review → Open merged Complete checkmark (wide) — Loopflow Dark</figcaption>
+  </figure>
+</section>
+
+<section data-panel="theme:light">
+  <h3>Loopflow Light</h3>
+  <figure>
+    <img src="screenshots/desktop-sidebar-triage-window-loopflow-light.png" alt="Sidebar batch triage bar in Loopflow Light">
+    <figcaption>Sidebar triage bar (Unattend, Pause, Complete, Abandon…, Clear) — Loopflow Light</figcaption>
+  </figure>
+  <figure>
+    <img src="screenshots/desktop-work-palette-abandon-wide-loopflow-light.png" alt="Command palette Abandon Work row in Loopflow Light">
+    <figcaption>Command palette (⌘K) Abandon Work… row — Loopflow Light</figcaption>
+  </figure>
+  <figure>
+    <img src="screenshots/desktop-work-review-wide-loopflow-light.png" alt="Review Open merged Complete checkmark in Loopflow Light">
+    <figcaption>Review → Open merged Complete checkmark (wide) — Loopflow Light</figcaption>
+  </figure>
+</section>
+
+<section data-panel="theme:terracotta">
+  <h3>Terracotta</h3>
+  <figure>
+    <img src="screenshots/desktop-sidebar-triage-window-terracotta.png" alt="Sidebar batch triage bar in Terracotta">
+    <figcaption>Sidebar triage bar (Unattend, Pause, Complete, Abandon…, Clear) — Terracotta</figcaption>
+  </figure>
+  <figure>
+    <img src="screenshots/desktop-work-palette-abandon-wide-terracotta.png" alt="Command palette Abandon Work row in Terracotta">
+    <figcaption>Command palette (⌘K) Abandon Work… row — Terracotta</figcaption>
+  </figure>
+  <figure>
+    <img src="screenshots/desktop-work-review-wide-terracotta.png" alt="Review Open merged Complete checkmark in Terracotta">
+    <figcaption>Review → Open merged Complete checkmark (wide) — Terracotta</figcaption>
+  </figure>
+</section>
+
+<h2>How it works</h2>
+<p>Verified against the server catalog (<code>rust/loopflow/src/server/catalog.rs:282-292</code>) and pause handler (<code>rust/loopflow-execution/src/ops/task/pause.rs:71-76</code>): <code>work.complete</code> and <code>work.abandon</code> are local writes (<code>Runs::Here</code>) with no owner-Machine routing check, while <code>run.pause</code> is <code>Runs::OnWork</code> and refuses unless <code>task_pause_route</code> matches the receiving Machine.</p>
+
+<table>
+  <thead>
+    <tr><th>Action</th><th>Server route</th><th>Desktop gate</th><th>Wire target</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>Unattend</td><td><code>work.attend</code> (<code>OnMachineOrWork</code>)</td><td><code>isAttended &amp;&amp; canSetAttended</code> over <code>holders(of:)</code></td><td>each holding Machine</td></tr>
+    <tr><td>Pause</td><td><code>run.pause</code> (<code>OnWork</code>; checks <code>task_pause_route == self</code>)</td><td><code>pauseTarget(for:)</code>: live report on <code>routes[id]</code> with non-ended <code>primaryRun</code></td><td>pinned <code>machine: target.machine</code></td></tr>
+    <tr><td>Complete</td><td><code>work.complete</code> (<code>Here</code>)</td><td><code>endRoute(.complete, for:)</code>: <code>localMachineId</code> live</td><td>local server</td></tr>
+    <tr><td>Abandon…</td><td><code>work.abandon</code> (<code>Here</code>)</td><td><code>endRoute(.abandon, for:)</code>: <code>localMachineId</code> live, not cached-only</td><td>local server</td></tr>
+  </tbody>
+</table>
+
+<p><code>WorkStore.triageRoute(for:)</code> and <code>currentRun(of:)</code> are replaced by <code>endRoute(_:for:)</code> and <code>pauseTarget(for:)</code>, reusing <code>WorkTreeProjection.RunPosition</code>:</p>
+<lf-diff path="swift/LoopflowMac/Work/WorkStore.swift">
+  <lf-note line="313">Drops the <code>work.owner?.machineId</code> guess so offline owners no longer block local endings; keeps the cached-only guard for Abandon.</lf-note>
+  <lf-note line="347">Reads <code>projection.list?.routes[id]</code> and requires a live, non-ended <code>primaryRun</code> report from that exact Machine.</lf-note>
+</lf-diff>
+
+<p><code>WorkWindow.write</code> re-evaluates the exact gate right before each write and sends the pinned Machine on Pause:</p>
+<lf-diff path="swift/LoopflowMac/Work/WorkWindow.swift">
+  <lf-note line="183">Re-reads <code>pauseTarget(for:)</code> at send time so a route change between button enable and click aborts locally instead of pausing the wrong Machine.</lf-note>
+</lf-diff>
+
+<p><code>LiveWorkTransport.pauseWork</code> now pins the Machine on the wire (matching Attend and Mobile):</p>
+<lf-diff path="swift/LoopflowMac/Work/LiveWorkTransport.swift">
+  <lf-note line="59">Previously sent <code>machine: nil</code>, relying on server-side re-resolution.</lf-note>
+</lf-diff>
+
+<p>User-facing documentation updated to match:</p>
+<lf-diff path="docs/surfaces.md"></lf-diff>
+
+<h2>Trade-offs &amp; security</h2>
+<ul>
+  <li><strong>Pinning <code>run.pause</code> vs. leaving <code>machine: nil</code>:</strong> pinning guarantees the click hits the Machine Desktop gated on. If the Task moves between enable and send, the named Machine refuses with a conflict Notice rather than silently rerouting. Reversible in one line (<code>LiveWorkTransport.pauseWork</code>).</li>
+  <li><strong>Gating Pause on <code>routes[id]</code> vs. any live report (Mobile's rule):</strong> during a <code>leaving</code> Work move, <code>routes[id]</code> already names the destination while the source still holds <code>task_pause_route</code> and reports the Run. Mobile can pause during that window; Desktop disables Pause so Attend and Pause never disagree and dual live reports have a deterministic tie-breaker.</li>
+  <li><strong>Complete and Abandon on teammate-owned Work:</strong> dropping the owner-Machine gate matches <code>lf complete</code> and <code>lf abandon</code> on the same Mac. Abandon still requires confirmation.</li>
+  <li><strong>Security &amp; contracts:</strong> Desktop client gating and docs only — no Rust, SQL, wire schema, credential forwarding, telemetry, auth, or release changes. No separate <code>lf security-review</code> or <code>lf tech-review</code> needed.</li>
+</ul>
+
+<h2>Outside findings</h2>
+
+<lf-component name="decision" id="f1" title="Route work.abandon to the holding Machine (or state plan-only cleanup in the sheet)" recommendation="File Task">
+  <p><code>work.abandon</code> runs on this Mac (<code>Runs::Here</code>), so its live-work refusal and workspace/branch/PR cleanup only see this Mac. Desktop's cached-only guard refuses Abandon when a remote Machine is offline, yet allows abandoning Work whose live Run is active on a connected peer — leaving that peer to learn via sync (and post-sync cleanup there is unverified). Either route <code>work.abandon</code> to the holding Machine (Rust catalog + peer tests, ~1 day) or keep it plan-only and state that in the Abandon sheet when another Machine holds the checkout.</p>
+  <p><button type="button" data-lf='{"kind":"work.create","title":"Route work.abandon to the holding Machine or document plan-only cleanup"}'>File Task</button></p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="Teammate-owned Work in Desktop triage" recommendation="Drop">
+  <p>With the owner-Machine gate gone, Desktop Complete and Abandon can act on a teammate's Task from this Mac — matching <code>lf complete</code> and <code>lf abandon</code> on the same Mac (and Abandon still prompts first). If Desktop should block teammate-owned Work, it needs an explicit ownership rule rather than a Machine-liveness side effect.</p>
+</lf-component>
+
+<h3>Dropped</h3>
+<ul>
+  <li><strong>Pause disabled during a <code>leaving</code> Work move (stricter than Mobile):</strong> intentional so Attend and Pause never name different Machines and <code>routes[id]</code> breaks dual-report ties.</li>
+  <li><strong>No tooltip on disabled sidebar Pause:</strong> matches the other three buttons in the multi-selection triage bar (<code>Unattend</code>, <code>Complete</code>, <code>Abandon…</code> carry no tooltips; only single-row controls explain disablement).</li>
+  <li><strong><code>work_routes</code> and <code>task_pause_route</code> computed separately:</strong> both read the same claim and placement, and any mismatch fails closed with the server's refusal Notice; no real divergence found.</li>
+</ul>
+
+<h3>Open questions</h3>
+<ol>
+  <li><strong>Remote Abandon (<code>f1</code>):</strong>
+    <strong>1a</strong> File a Task to route <code>work.abandon</code> to the holding Machine (recommended);
+    <strong>1b</strong> File a Task to keep it local plan-only and note remote checkouts in the confirmation sheet;
+    <strong>1c</strong> Drop.</li>
+  <li><strong>Teammate-owned Work (<code>f2</code>):</strong>
+    <strong>2a</strong> Drop — keep Desktop matching <code>lf complete</code> / <code>lf abandon</code> (recommended);
+    <strong>2b</strong> File a Task for an explicit teammate-ownership guard in Desktop triage.</li>
+</ol>

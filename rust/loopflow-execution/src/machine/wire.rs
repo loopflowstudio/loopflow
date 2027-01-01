@@ -19,9 +19,9 @@ pub use loopflow_storage::sqlite::Revisions;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// Revision 75 requires explicit consent to take over an unshared Session.
-pub const REVISION: u32 = 75;
-pub const MIN_REVISION: u32 = 75;
+/// Revision 76 requires explicit consent to take over an unshared Session.
+pub const REVISION: u32 = 76;
+pub const MIN_REVISION: u32 = 76;
 
 pub fn compatible_revision(revision: u32, min_revision: u32) -> Option<u32> {
     let selected = REVISION.min(revision);

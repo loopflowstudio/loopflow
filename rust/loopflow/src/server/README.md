@@ -34,7 +34,7 @@ nc -U ~/.lf/machine.sock
 ## Operation catalog & authority
 
 `catalog.rs` has one row per operation kind. `lf server describe --json`
-publishes revision 75 and each row's `x-effect`, `x-subscribable`, `x-callers`,
+publishes revision 76 and each row's `x-effect`, `x-subscribable`, `x-callers`,
 `x-audience`, `x-replay`, and `x-runs`. Schema tests check the routing fields
 against each wire type.
 
@@ -80,7 +80,8 @@ non-ID strings with `invalid` at decode). `RepositoryId` fields (`repository` on
 run on the Machine hosting `workspace_id`. Both accept unbound Workspaces.
 [`session.turn_changes`, `session.turn_patch`, and `session.turn_file`](../../../../docs/server.md#reading-turn-changes-patches-and-files)
 are one-shot reads (`on_machine_or_work`) of retained Git snapshots. They need
-no live Workspace.
+no live Workspace. `session.turn_patch` returns `SessionTurnPatch` (`patch`,
+`binary`, `truncated`), leaving `WorkspaceDiffSnapshot` to `workspace.diff`.
 
 `work.create` returns `CreationAnswer<CreationTask>`. If `run: true` filed
 the Task but conversation launch failed, `launch_error` explains why so the

@@ -894,10 +894,12 @@ final class SessionChatTests: XCTestCase {
         let after = try XCTUnwrap(expected.first?.afterOID)
         for stream in [workChat, standalone] {
             let patch = try await stream.loadTurnPatch(before: before, after: after)
-            XCTAssertEqual(patch.baseCommit, before)
-            XCTAssertEqual(patch.headCommit, after)
+            XCTAssertEqual(ReviewDiff.parse(patch.patch).files.map(\.path),
+                           ["Route.swift", "History.swift", "Navigation.swift"])
         }
         let patches = await fixture.server.patchReads
+        XCTAssertEqual(patches.map { $0["before_oid"] }, [.string(before), .string(before)])
+        XCTAssertEqual(patches.map { $0["after_oid"] }, [.string(after), .string(after)])
         for key in ["session_id", "work_id", "machine"] {
             XCTAssertEqual(patches.map { $0[key] }, reads.map { $0[key] })
         }

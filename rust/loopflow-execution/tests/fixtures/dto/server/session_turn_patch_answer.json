@@ -1,0 +1,11 @@
+{
+  "type": "response",
+  "id": "tp-1",
+  "trace_id": "4b0e1f2a-9c3d-4e5f-8a6b-7c8d9e0f1a2b",
+  "result": {
+    "patch": "diff --git a/src/retry.rs b/src/retry.rs\n@@ -1 +1 @@\n-const CAP_SECS: u64 = 120;\n+const CAP_SECS: u64 = 60;\n",
+    "binary": false,
+    "truncated": false
+  },
+  "revisions": null
+}

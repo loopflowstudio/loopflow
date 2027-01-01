@@ -1412,7 +1412,10 @@ original refusal and stops.
 
 Abandoning Work cancels it even if [cleanup](work.md#end-work) can’t finish.
 Desktop and Mobile post a Notice only when cleanup is incomplete for selected
-Work. The Notice excludes descendants abandoned through the parent.
+Work. The Notice excludes descendants abandoned through the parent. For one
+affected Work, both apps show the Machine’s sentence—such as
+`LOO-19 is canceled, but cleanup didn’t finish. Its checkout, branch or PR may remain.`—naming
+the Work by its label (short name, tracker key, or ID prefix).
 
 Desktop counts multiple affected rows in one Notice, for example
 `Canceled, but cleanup didn’t finish for 2 Work. Checkouts, branches or PRs may remain.`

@@ -15,11 +15,9 @@ running build (`executable_sha256`) and [Work readiness](#server-readiness-and-s
 `ready` requires a compatible protocol and a `work.state` of `ready` or `unknown`.
 Older servers that answer only the legacy probe report `unknown`.
 
-Protocol revision 78 accepts revision 77 and 78 clients
-(`x-revision: 78`, `x-min-revision: 77`). Older clients receive `incompatible`.
-For [pinned attendance](#attend-example), upgrade the gateway to revision 78.
-A revision 77 peer accepts repository rows and Tasks whose repository the
-gateway knows. It returns `invalid` for other Work until upgraded.
+Protocol revision 79 requires an exact match (`x-revision: 79`,
+`x-min-revision: 79`). Older clients and servers receive `incompatible` at
+handshake.
 
 Run `lf server describe --json` to see the request and response schemas.
 Each operation lists its permitted callers (`x-callers`), visibility
@@ -491,8 +489,8 @@ restarted. For example, saving a sent draft returns the following conflict.
 #### Attend example
 
 This request clears attendance on a peer even if the gateway has no local
-record of the repository. A revision 78 peer also accepts `personal_root`,
-Org Areas, and Tasks known only to that peer.
+record of the repository. Peers accept `personal_root`, Org Areas, repository
+rows, and Tasks known only to that peer.
 
 ```json
 {
@@ -765,10 +763,20 @@ the Task fields, `children`, and `pending`. While queued, `children` is empty
 and `pending` holds the waiting sentence. Once completed, `pending` is `null`.
 
 `work.abandon` returns an [`AbandonOutcome`](../tests/fixtures/dto/abandon_outcome.json)
-after cancellation, for example `{ "label": "LOO-19", "cleaned": false }`.
-Both fields are required and extra fields are rejected. `cleaned` is true
-when [cleanup](work.md#end-work) finished or there was nothing to retire.
-It covers only the named Work, even when the choice abandons descendants.
+after cancellation, for example:
+
+```json
+{
+  "label": "LOO-19",
+  "retained": "LOO-19 is canceled, but cleanup didn’t finish. Its checkout, branch or PR may remain."
+}
+```
+
+Both fields are required (including `"retained": null`) and extra fields are
+rejected. `retained` is `null` when [cleanup](work.md#end-work) finished or
+there was nothing to retire; otherwise it holds the retained-cleanup sentence
+rendered by the CLI, Desktop, and Mobile. It covers only the named Work, even
+when the choice abandons descendants.
 
 The Machine checks the choice inside the transaction that settles the
 parent and its children. Completion also rechecks the PR. A missing choice

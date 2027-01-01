@@ -359,7 +359,7 @@ impl SqliteStore {
              FROM agent_sessions s {index}
              JOIN steer_adapters a ON a.agent_process_id=s.agent_process_id
              JOIN session_activity act ON act.session_id=s.id AND act.agent_process_id=s.agent_process_id
-             LEFT JOIN held_terminals t ON t.id=s.held_terminal_id AND t.ended_at IS NULL
+             {LIVE_TERMINAL}
              WHERE s.agent_process_id IS NOT NULL AND s.agent_ended_at IS NULL
                AND {activity} AND s.interactive=1
                AND (s.provider_thread IS NOT NULL OR t.id IS NOT NULL
@@ -837,9 +837,14 @@ fn queued_start() -> String {
     format!("CASE WHEN {} THEN {NEW_TO_WATCHER} END", can_start())
 }
 
+// A direct resume can still name the last holder. Receipts and delivery
+// must agree on whether that terminal is still open.
+const LIVE_TERMINAL: &str =
+    "LEFT JOIN held_terminals t ON t.id=s.held_terminal_id AND t.ended_at IS NULL";
+
 fn recipient_can_wake() -> String {
     format!(
-        "({} AND (s.held_terminal_id IS NOT NULL OR COALESCE({},0)))",
+        "({} AND (t.id IS NOT NULL OR COALESCE({},0)))",
         can_wake(),
         names_session(),
     )
@@ -861,7 +866,7 @@ fn reader_columns() -> String {
     format!(
         "s.id,s.interactive,
         CASE WHEN s.agent_ended_at IS NULL THEN s.agent_pid END AS pid,s.agent_os_started_at,
-        s.start_failure,s.held_terminal_id IS NULL AS chat,s.title,s.skill,
+        s.start_failure,t.id IS NULL AS chat,s.title,s.skill,
         COALESCE({},0) AS idle,{SESSION_GRAPH} IS NOT NULL AS graph_step,
         (s.completed_at IS NOT NULL OR s.agent_ended_at IS NOT NULL) AS ended",
         idle_activity()
@@ -1317,7 +1322,7 @@ fn recipients_in(read: &Connection, steer: &SteerId) -> StoreResult<SteerRecipie
                 d.delivered_at IS NOT NULL AS delivered,
                 {queued_start} AS queued_start, {can_wake} AS can_wake
              FROM agent_sessions s JOIN steers p ON p.id=?2
-             {READER_ACTIVITY}
+             {READER_ACTIVITY} {LIVE_TERMINAL}
              LEFT JOIN steer_delivered d ON d.session_id=s.id AND d.steer_id=p.id
              WHERE s.id=?1 AND (EXISTS(SELECT 1 FROM applicable) OR d.delivered_at IS NOT NULL)",
         scopes("p.id=?2 AND"),
@@ -1357,10 +1362,10 @@ impl SqliteStore {
                        MAX({queued_start}) AS queued_start,
                        COALESCE(MAX({can_wake}),0) AS can_wake
                 {PENDING_RECEIPTS} JOIN steers p ON p.id=a.id
-                JOIN agent_sessions s ON s.id=?1 WHERE d.delivered_at IS NULL
+                JOIN agent_sessions s ON s.id=?1 {LIVE_TERMINAL} WHERE d.delivered_at IS NULL
              )
              SELECT {columns}, waiting.*, 0 AS delivered
-             FROM agent_sessions s {READER_ACTIVITY} CROSS JOIN waiting WHERE s.id=?1",
+             FROM agent_sessions s {READER_ACTIVITY} {LIVE_TERMINAL} CROSS JOIN waiting WHERE s.id=?1",
             scopes(""),
             queued_start = queued_start(),
             can_wake = recipient_can_wake(),

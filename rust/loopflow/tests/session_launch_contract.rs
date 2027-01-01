@@ -1530,6 +1530,159 @@ fn an_unviewed_antigravity_task_conversation_takes_its_steer_in_the_same_termina
     );
 }
 
+fn wait_for_agy_turn(home: &Path, count: usize, expected: &str) -> Value {
+    use std::time::{Duration, Instant};
+
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        if let Ok(bytes) = fs::read(home.join("tui-heard.json")) {
+            let mut turns: Vec<Value> = serde_json::from_slice(&bytes).unwrap();
+            if turns.len() >= count {
+                assert_eq!(turns.len(), count);
+                let turn = turns.pop().unwrap();
+                assert!(
+                    turn["prompt"].as_str().unwrap().contains(expected),
+                    "{turn}"
+                );
+                assert_eq!(turn["inline"], serde_json::json!([]));
+                return turn;
+            }
+        }
+        assert!(
+            Instant::now() < deadline,
+            "missing turn {count} with {expected}"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn antigravity_server_wakes_a_direct_work_session_after_opening_steers() {
+    use loopflow_execution::os_process::detached;
+    use loopflow_execution::store::ProcessIdentityEvidence;
+    use std::io::Write;
+    use std::time::{Duration, Instant};
+
+    let fixture = Fixture::new("agy");
+    let home = fixture.home.path();
+    let machine = home.join("machine");
+    let task = support::register_task_without_pr(
+        &machine,
+        fixture.repo.path(),
+        "main",
+        &fixture.repo.head_sha(),
+    );
+    let store = &task.store.sqlite;
+    let work = task.task.id.as_str();
+    let run = |args: &[&str]| {
+        let output = fixture.command().args(args).output().unwrap();
+        success(&output);
+        String::from_utf8(output.stdout).unwrap()
+    };
+    fs::write(home.join("agy-server-mode"), "").unwrap();
+    let resume = ["resume", "--task", work];
+    fixture.run(&resume);
+    let session = fixture.session();
+    let old: Value =
+        serde_json::from_slice(&fs::read(home.join("tui-heard.json")).unwrap()).unwrap();
+    let thread = old[0]["conversation"].as_str().unwrap();
+    fs::remove_file(home.join("tui-heard.json")).unwrap();
+    // Repository direction waits while this Task conversation is closed.
+    let repo = run(&["repo"]);
+    run(&["--work", repo.trim(), "steer", "OPENING_DIRECTION"]);
+    fs::write(home.join("tui-hold"), "").unwrap();
+    fs::write(home.join("agy-timer"), "").unwrap();
+
+    // A launcher-owned resume runs the WorkSession directly, without a holder.
+    let (reader, mut input) = std::io::pipe().unwrap();
+    let mut command = fixture.command();
+    command.args(resume).stdout(Stdio::null());
+    let launched = detached::spawn(command, &|command| {
+        command.stdin(reader.try_clone().unwrap());
+    })
+    .unwrap()
+    .acknowledged()
+    .unwrap();
+    let opening = wait_for_agy_turn(home, 1, "OPENING_DIRECTION");
+    assert_eq!(opening["conversation"], thread);
+    assert_eq!(args(&fixture.received())[0], "--server");
+    let db = rusqlite::Connection::open(&task.database).unwrap();
+    let live_pid = || {
+        let reader = store.session_steer_waiter(&session).unwrap();
+        assert!(reader.chat && reader.idle, "{reader:?}");
+        let candidates = store.idle_conversation_candidates(Some(&session)).unwrap();
+        let [live] = candidates.as_slice() else {
+            panic!("expected one direct conversation")
+        };
+        assert!(live.endpoints.held_terminal.is_none());
+        assert!(live.endpoints.socket.is_some());
+        live.identity.unwrap().0
+    };
+    let pid = live_pid();
+    fs::write(home.join("agy-check-wake"), "").unwrap();
+    run(&["work", "attend", work]);
+
+    // The daemon's tool has only the conversation ID and the custom Machine
+    // home. The agent's own Task direction must exclude this Session.
+    std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_lf"), home.join("bin/lf")).unwrap();
+    fs::write(
+        home.join("tool.sh"),
+        format!(r#"LF_HOME="$HOME/machine" lf steer {work} FROM_TOOL --json > "$HOME/tool-receipt.json""#),
+    )
+    .unwrap();
+    run(&["steer", &session, "PELICAN"]);
+    let check = |count, expected| {
+        let turn = wait_for_agy_turn(home, count, expected);
+        assert_eq!(turn["conversation"], thread);
+        assert_eq!(live_pid(), pid);
+        assert_eq!(store.session_steers(&session, 0, 16).unwrap().pending, 0);
+    };
+    check(2, "PELICAN");
+    fs::remove_file(home.join("tool.sh")).unwrap();
+    let receipt: Value =
+        serde_json::from_slice(&fs::read(home.join("tool-receipt.json")).unwrap()).unwrap();
+    let sender: String = db
+        .query_one(
+            "SELECT sender_session_id FROM steers WHERE id=?1",
+            [receipt["steer_id"].as_str().unwrap()],
+            |row| row.get(0),
+        )
+        .unwrap_or_else(|error| panic!("{error}: {receipt}"));
+    assert_eq!(sender, session);
+    run(&["steer", work, "TASK_DIRECTION"]);
+    check(3, "TASK_DIRECTION");
+
+    let child = store
+        .create_task(&loopflow_storage::work::task::NewTask {
+            id: loopflow_model::id::WorkId::new(),
+            parent_task_id: Some(task.task.id.clone()),
+            repository_id: task.task.repository_id.clone(),
+            project_id: None,
+            title: "Follow-up".into(),
+            description: String::new(),
+            due_date: None,
+        })
+        .unwrap();
+    store
+        .abandon(
+            &loopflow_model::durable::WorkRef::Task(child.id),
+            "superseded",
+        )
+        .unwrap();
+    check(4, "was abandoned");
+    writeln!(input, "/exit").unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while launched.evidence() != ProcessIdentityEvidence::Dead {
+        assert!(Instant::now() < deadline, "direct WorkSession did not exit");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn antigravity_server_keeps_the_chat_open_after_a_typed_initial_prompt() {
+    antigravity_chat_wake(ChatWakeExit::Server);
+}
+
 #[test]
 fn an_idle_antigravity_chat_takes_its_named_steer_in_the_same_invocation() {
     antigravity_chat_wake(ChatWakeExit::Signal);
@@ -1562,6 +1715,7 @@ fn antigravity_chat_wake_keeps_its_provider_when_the_installed_build_is_stale() 
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ChatWakeExit {
+    Server,
     Upgrade,
     Stale,
     Signal,
@@ -1583,6 +1737,10 @@ fn antigravity_chat_wake(exit: ChatWakeExit) {
     let machine = home.join("machine");
     fs::write(home.join("tui-hold"), "").unwrap();
     let term_action = match exit {
+        ChatWakeExit::Server => {
+            fs::write(home.join("agy-server-mode"), "").unwrap();
+            None
+        }
         ChatWakeExit::Signal | ChatWakeExit::Upgrade | ChatWakeExit::Stale => None,
         ChatWakeExit::Status143 => Some("exit-143"),
         ChatWakeExit::Interrupted => Some("wait-for-interrupt"),
@@ -1667,6 +1825,9 @@ fn antigravity_chat_wake(exit: ChatWakeExit) {
     let (session, pid, thread, invocation) = wait(None);
     let thread = thread.expect("the first turn selected a conversation");
     let initial_input = fixture.received()["input"].clone();
+    if exit == ChatWakeExit::Server {
+        fs::write(home.join("agy-check-wake"), "").unwrap();
+    }
     if exit == ChatWakeExit::Wedged {
         assert!(OsProcess::group(pid).unwrap().iter().any(|p| p.ppid == pid));
     }
@@ -1716,7 +1877,14 @@ fn antigravity_chat_wake(exit: ChatWakeExit) {
         assert!(idle().is_none(), "Ctrl+C settles the original chat");
         return;
     }
-    let (same_session, _, wake_thread, same_invocation) = wait(Some(pid));
+    let (same_session, _, wake_thread, same_invocation) = if exit == ChatWakeExit::Server {
+        wait_for_agy_turn(home, 2, "Wake with PELICAN");
+        let live = idle().unwrap();
+        assert_eq!(live.1, pid);
+        live
+    } else {
+        wait(Some(pid))
+    };
     if exit == ChatWakeExit::Wedged {
         let survivors = OsProcess::group(pid).unwrap();
         for process in &survivors {

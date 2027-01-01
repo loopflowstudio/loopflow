@@ -83,19 +83,17 @@ pub(crate) fn open_file(root: &fs::File, path: &Path) -> anyhow::Result<(fs::Fil
 pub(crate) fn read_review_page(
     root: &fs::File,
     path: &Path,
-    remaining: u64,
 ) -> anyhow::Result<(String, SystemTime)> {
     ensure!(is_review_page(path), "expected a scratch review page");
     let (file, meta) = open_file(root, path)?;
-    let limit = PAGE_BYTES.min(remaining);
     ensure!(
-        meta.len() <= limit,
-        "page exceeds {limit} byte budget ({} bytes)",
+        meta.len() <= PAGE_BYTES,
+        "page exceeds {PAGE_BYTES} byte budget ({} bytes)",
         meta.len()
     );
     let mut html = String::new();
-    file.take(limit + 1).read_to_string(&mut html)?;
-    ensure!(html.len() as u64 <= limit, "page grew beyond limit");
+    file.take(PAGE_BYTES + 1).read_to_string(&mut html)?;
+    ensure!(html.len() as u64 <= PAGE_BYTES, "page grew beyond limit");
     Ok((html, meta.modified()?))
 }
 

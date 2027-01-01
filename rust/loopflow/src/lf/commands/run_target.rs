@@ -171,7 +171,7 @@ pub fn resolve_run(
     match state {
         RunState::Running => bail!("Run {id} is still running"),
         RunState::Ended => bail!("Run {id} has ended"),
-        RunState::Waiting if checkpoint => cmd.make_reply(&mut cli.work)?,
+        RunState::Waiting if checkpoint => cmd.make_reply(&mut cli.work),
         _ if generation.is_some() || args.decision.is_some() => {
             bail!("@N, --generation and --decision require a waiting checkpoint")
         }

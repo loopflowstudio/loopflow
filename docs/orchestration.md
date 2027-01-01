@@ -306,13 +306,14 @@ lf run <run-id>@<n> --decision iterate --reason "Try B"    # choose a loop's nex
 ```
 
 Plain `lf run <ID>` continues the current stop. To answer only the checkpoint
-you reviewed, use `<ID> --generation <n>` for a Work or `<run-id>@<n>` for
-one Run. These replies route to the Machine running the Work. Pass
-`--reason <TEXT|->` on any of those forms (or with `--at-arrival <arrival>`)
-to send direction or Review page control lines in the same command. `--reason -`
-reads from stdin and rejects empty or whitespace-only input before advancing
-the checkpoint. Use `lf steer <ID>` when you want to direct running or paused
-Work without answering a checkpoint.
+you reviewed, use `<ID> --generation <n>` for a Work (or `--generation <n>`
+inside a Task checkout) or `<run-id>@<n>` for one Run. These replies route to
+the Machine running the Work and do not combine with `--from` or `-b`. Pass
+`--reason <TEXT|->` on any of those forms to send direction or Review page
+control lines in the same command. `--reason -` reads from stdin and rejects
+empty or whitespace-only input before advancing the checkpoint. Use
+`lf steer <ID>` when you want to direct running or paused Work without
+answering a checkpoint.
 
 An answer's `value` (`continue`, or a loop decision: `advance`, `iterate`,
 `blocked`) is recorded on the step. It does not select an `xor:` branch.
@@ -389,12 +390,16 @@ The built-in `research` Flow uses `step: research` to select the Skill with
 the same name as the Flow. It runs once per pass. To repeat the investigation
 with new direction, include the decision and your reply:
 
-```bash
-lf run LOO-12 --decision iterate --reason "Compare keyboard use"
+```console
+$ lf run LOO-12 --generation 1 --decision iterate --reason "Compare keyboard use"
+Answered iterate.
 ```
 
-The Task conversation includes `--at-arrival` when it continues a review.
-A reply from an earlier visit leaves the current visit available.
+The Task conversation uses the same `--generation <n>` command from its
+handoff when it continues a review. An accepted answer prints `Answered <value>.`
+Any next step runs in the background. Replaying an earlier
+generation prints `Already answered <value>.` and leaves any later visit
+waiting.
 
 To give a checkpoint a name, write `- checkpoint: layout-choice`.
 `lf run <ID> --from layout-choice` goes directly to that marker.
@@ -461,9 +466,10 @@ direct clicks and `lf steer` replies. If another reply wins the race,
 `--generation <n>` and `<run-id>@<n>` return `already_answered` without
 saving your reply.
 
-A Task conversation’s handoff lists controls as of arrival. Check
-`lf work show` for later answers and pass the remaining choices to
-`lf run API-12 --at-arrival <arrival> --reason -`.
+A Task conversation’s handoff prints the same `lf run API-12 --generation 1`
+command and lists controls as of arrival. Check `lf work show API-12` for
+later answers and pass the remaining choices to
+`lf run API-12 --generation 1 --reason -`.
 
 ### Ephemeral Flows and primary Runs
 
@@ -561,8 +567,13 @@ compile it with `lf page build`. Keep referenced screenshots alongside the page.
 ```bash
 lf page build .lf/scratch/ship-review.page.html              # → .lf/scratch/ship-review.html
 lf page build .lf/scratch/ship-review.page.html --base main  # override diff base
+lf page build .lf/scratch/catalog.page.html --no-retain      # live only; skip merge retention
 lf page show .lf/scratch/ship-review.html                    # show in your browser
 ```
+
+Use `--no-retain` for pages a command can regenerate, such as the screenshot
+catalog. The page stays interactive in the checkout and uses none of the
+[retention budget](work.md#review-pages-and-landed-work).
 
 Source files contain body HTML only—no `<html>`, `<head>`, `<style>`, or
 `<script>`. `lf page build` writes the first `<h1>` into `<title>` (escaping

@@ -13,7 +13,7 @@
 
 - During the schema transition, `tasks` stores shared Work, including repository roots and named Work.
 - `task_checkouts` holds this Machine's checkout path, workspace slug, branch, base commit, and parent PR.
-- `work_local` holds this Machine's pending completion and latest error. A request can wait for a merge without a checkout here.
+- `work_local` holds this Machine's pending completion and latest error for an open Task; completing, abandoning, reopening, or syncing an ended Task clears both. A request can wait for a merge without a checkout here.
 
 ## Attribution, binding and ownership
 

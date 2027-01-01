@@ -17,16 +17,20 @@ use super::task_work::{self, SavedTaskGraphRow, TaskGraphClaim, END};
 use super::SqliteStore;
 use crate::{StoreError, StoreResult};
 
-pub(super) fn park_in(tx: &Transaction<'_>, task: &WorkId, payload: &str) -> StoreResult<()> {
-    tx.execute(
+pub(super) fn park_in(
+    tx: &Transaction<'_>,
+    task: &WorkId,
+    payload: &str,
+) -> StoreResult<(RunStepId, u64)> {
+    Ok(tx.query_row(
         "INSERT INTO run_steps(run_id,started_at,stop_kind,stop_generation,stop_payload)
          SELECT p.run_id,p.updated_at,'checkpoint',
                 (SELECT coalesce(max(stop_generation),0)+1 FROM work_stops
                  WHERE task_id=?1 AND stop_kind='checkpoint'),?2
-         FROM primary_runs p WHERE p.task_id=?1",
+         FROM primary_runs p WHERE p.task_id=?1 RETURNING id, stop_generation",
         params![task.as_str(), payload],
-    )?;
-    Ok(())
+        |row| Ok((RunStepId::from_raw(row.get::<_, String>(0)?), row.get(1)?)),
+    )?)
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -44,14 +48,29 @@ pub enum CheckpointLookup {
     Ambiguous { run: RunId, open: Option<RunStepId> },
 }
 
-impl CheckpointLookup {
-    /// Use the Work label only when it still names this exact step.
-    pub fn reply_target<'a>(&self, step: &'a RunStepId, label: &'a str) -> &'a str {
-        match self {
-            Self::Unique { step: found, .. } if found == step => label,
-            _ => step.as_str(),
-        }
+/// A Work label as one shell argument.
+pub fn shell_word(label: &str) -> String {
+    let plain = |c: char| c.is_ascii_alphanumeric() || "-_./:".contains(c);
+    if !label.is_empty() && label.chars().all(plain) {
+        label.to_string()
+    } else {
+        format!("'{}'", label.replace('\'', r"'\''"))
     }
+}
+
+pub(super) fn reply_command_in(
+    conn: &Connection,
+    work: &WorkId,
+    step: &RunStepId,
+    generation: u64,
+    label: &str,
+) -> StoreResult<String> {
+    // Older stores may have several steps at one generation.
+    let target = match checkpoint_step_in(conn, CheckpointScope::Work(work), generation)? {
+        CheckpointLookup::Unique { step: found, .. } if found == *step => shell_word(label),
+        _ => step.to_string(),
+    };
+    Ok(format!("lf run {target} --generation {generation}"))
 }
 
 fn checkpoint_step_in(
@@ -231,6 +250,18 @@ impl SqliteStore {
         waiting_checkpoints_in(&tx, None)
     }
 
+    pub fn reply_command(
+        &self,
+        work: &WorkId,
+        step: &RunStepId,
+        generation: u64,
+    ) -> StoreResult<String> {
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let tx = conn.savepoint()?;
+        let label = super::work_tree::label(&tx, work)?;
+        reply_command_in(&tx, work, step, generation, &label)
+    }
+
     pub fn checkpoint_step(
         &self,
         scope: CheckpointScope<'_>,
@@ -297,14 +328,19 @@ impl SqliteStore {
                 params![work],
                 |row| row.get(0),
             )?;
-            let target =
-                checkpoint_step_in(&tx, CheckpointScope::Work(work), checkpoint.generation)?
-                    .reply_target(&checkpoint.run_step_id, &identifier);
+            let command = reply_command_in(
+                &tx,
+                work,
+                &checkpoint.run_step_id,
+                checkpoint.generation,
+                &identifier,
+            )?;
+            let address = shell_word(&identifier);
             let text = format!(
                 "{identifier} {title:?}, which this conversation conducts, waits at checkpoint \
                  {:?} and is closed, so it is yours to answer. Read it with \
-                 lf work show {identifier}, then answer: lf run {target} --generation {}",
-                checkpoint.question, checkpoint.generation,
+                 lf work show {address}, then answer: {command}",
+                checkpoint.question,
             );
             super::steers::save_in(
                 &tx,
@@ -1430,6 +1466,10 @@ mod tests {
             let next = park_review(&store, &task, true);
             assert_ne!(next.run_id, first.run_id);
             assert_eq!(next.generation, 5);
+            assert!(store
+                .reply_command(&task, &next.run_step_id, next.generation)
+                .unwrap()
+                .ends_with(" --generation 5"));
             assert_eq!(
                 store.checkpoint_step(run, 5).unwrap(),
                 CheckpointLookup::NotFound
@@ -1693,9 +1733,14 @@ mod tests {
         });
         let scans = crate::query_plans::growing_scans(&store, &sql);
         assert!(scans.is_empty(), "{scans:#?}");
-        assert!(!store
+        let late = test_fixture::breakpoint_handoff("{}".into(), "Late review");
+        assert!(store
+            .arrive_task_graph(&task, &process, "review", Some(late))
+            .unwrap()
+            .is_none());
+        store
             .arrive_task_graph(&task, &process, "end", None)
-            .unwrap());
+            .unwrap();
         assert!(store.task_completion_pending(&task).unwrap().is_none());
         assert_eq!(
             store

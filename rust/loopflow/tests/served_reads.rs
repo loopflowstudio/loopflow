@@ -5212,6 +5212,12 @@ echo "{\"number\":$n,\"html_url\":\"https://github.com/loopflowstudio/loopflow/p
         "{}",
         String::from_utf8_lossy(&build.stderr)
     );
+    let catalog = ".lf/scratch/catalog.html";
+    fs::write(
+        checkout.join(catalog),
+        r#"<script type="application/json" id="lf-page">{"retain":false}</script>"#,
+    )
+    .unwrap();
     let live_html = fs::read_to_string(checkout.join(path)).unwrap();
     assert_eq!(live_html.matches(r#"data-lf-src="shot.png""#).count(), 2);
     fixture
@@ -5295,7 +5301,10 @@ echo "{\"number\":$n,\"html_url\":\"https://github.com/loopflowstudio/loopflow/p
         served
     };
     let live = server_read(list(&root));
-    assert_eq!(live["pages"][0]["path"], path);
+    let live_pages = live["pages"].as_array().unwrap();
+    for expected in [path, catalog] {
+        assert!(live_pages.iter().any(|page| page["path"] == expected));
+    }
     assert_eq!(live["landed"][0]["pages"], serde_json::json!([]), "{live}");
     assert_eq!(compare(pr(&root))["body"]["text"], "Local summary");
     fs::write(checkout.join(".lf/scratch/late.html"), "late").unwrap();
@@ -5327,6 +5336,7 @@ echo "{\"number\":$n,\"html_url\":\"https://github.com/loopflowstudio/loopflow/p
     let landed = compare(list(&root));
     assert_eq!(landed["pages"], serde_json::json!([]));
     let pages = landed["landed"][0]["pages"].as_array().unwrap();
+    assert!(pages.iter().all(|page| page["path"] != catalog));
     assert_eq!(pages.len(), 2, "{landed}");
     assert!(pages
         .iter()

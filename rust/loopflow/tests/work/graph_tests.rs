@@ -2469,8 +2469,8 @@ elif "<lf:skill:kickoff>" in turn:
                     "task",
                     "run",
                     "INF-123",
-                    "--at-arrival",
-                    stop.id.as_str(),
+                    "--generation",
+                    "1",
                     "--reason",
                     reply,
                 ]),
@@ -2655,23 +2655,39 @@ fn breakpoint_presents_finished_work() {
         thread
     );
     drop(server);
-    let _server = start_server();
     let reply = "`.lf/scratch/review.html` § why: Compare keyboard use.";
-    let iterated = run(&[
-        "task",
+    let answer = &[
         "run",
-        "INF-123",
-        "--at-arrival",
-        &first,
+        "--generation",
+        "1",
         "--decision",
         "iterate",
         "--reason",
         reply,
-    ]);
+    ];
+    // Ambiguous agent selection must leave this visit open for a retry.
+    fs::remove_file(home.path().join("config.yaml")).unwrap();
+    let unavailable = TempDir::new().unwrap();
+    for harness in loopflow_harness::HarnessKind::ALL {
+        write_executable(
+            &unavailable.path().join(harness.as_str()),
+            "#!/bin/sh\nexit 1\n",
+        );
+    }
+    let empty_path = format!("{}:/usr/bin:/bin", unavailable.path().display());
+    let refused = run_lf(repo.path(), home.path(), answer, Some(&empty_path));
+    assert!(
+        !refused.status.success()
+            && String::from_utf8_lossy(&refused.stderr).contains("No agent selected"),
+        "{refused:?}"
+    );
+    assert_eq!(position()["arrival"], first);
+    let _server = start_server();
+    let iterated = run(answer);
     let launched = String::from_utf8_lossy(&iterated.stdout);
     assert!(
-        launched.contains("research from research running"),
-        "the continued run names where it sets out: {launched}{}",
+        iterated.status.success() && launched.contains("Answered iterate."),
+        "{launched}{}",
         String::from_utf8_lossy(&iterated.stderr)
     );
     let second = wait_for_review(Some(&first));
@@ -2682,9 +2698,26 @@ fn breakpoint_presents_finished_work() {
         "{}",
         contexts[1]
     );
-    let stale = run(&["task", "run", "INF-123", "--at-arrival", &first]);
-    assert!(!stale.status.success());
+    let replay = run(&[
+        "run",
+        "INF-123",
+        "--generation",
+        "1",
+        "--reason",
+        "Late reply",
+    ]);
+    assert!(replay.status.success(), "{replay:?}");
+    assert!(
+        String::from_utf8_lossy(&replay.stdout).contains("Already answered iterate."),
+        "{replay:?}"
+    );
     assert_eq!(position()["arrival"], second);
+    let comments = task.store.task_comments(&task.task.id).unwrap().comments;
+    assert_eq!(
+        comments.iter().filter(|c| c.body.contains(reply)).count(),
+        1
+    );
+    assert!(!comments.iter().any(|c| c.body.contains("Late reply")));
     assert_eq!(
         fs::read_to_string(home.path().join("turns"))
             .unwrap()

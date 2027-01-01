@@ -21587,7 +21587,7 @@
             },
             "machine_id": "home_00000000000000000000000000000001"
           },
-          "x-runs": "on_work",
+          "x-runs": "on_machine_or_work",
           "x-subscribable": false
         },
         {
@@ -23122,8 +23122,8 @@
     }
   ],
   "title": "Loopflow server protocol",
-  "x-min-revision": 78,
-  "x-revision": 78,
+  "x-min-revision": 79,
+  "x-revision": 79,
   "x-terminal-close": {
     "payload": {
       "$ref": "#/$defs/Close"

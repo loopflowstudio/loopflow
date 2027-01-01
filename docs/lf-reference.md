@@ -203,19 +203,21 @@ Read commands print concise plain text by default. Use `--json` for structured o
 
 Each admission creates a Run recording its frozen Flow definition, steps,
 attempts, exit codes, and errors. `RUN_ID@N` addresses generation N in one
-Run. `WORK --generation N` checks all primary Runs of that Work on the Machine,
-including replaced Runs. If history is unavailable or the generation matches
-several checkpoints, the command stops. For a duplicate with a waiting step,
-the error gives the [exact reply command](orchestration.md#where-a-person-takes-part).
+Run. `WORK --generation N` (or `--generation N` inside a Task checkout) checks
+all primary Runs of that Work on the Machine, including replaced Runs. If
+history is unavailable or the generation matches several checkpoints, the
+command stops. For a duplicate with a waiting step, the error gives the
+[exact reply command](orchestration.md#where-a-person-takes-part).
 
 Inspect a stopped Run with `lf run show <run-id>`. Fix the cause, then use
 `lf run <run-id>` to [retry from the stopped step](orchestration.md#failure-and-retries).
 For a primary Run you can also use `lf run <work>` or jump with
 `lf run <work> --from <step>`. Pass `--reason <TEXT|->` to include reply text
-or Review page control lines when answering a checkpoint (including `@N`,
-`--generation`, and `--at-arrival`) or steering a retry; `--reason -` reads
-from stdin and rejects empty or whitespace-only input.
-`@N`, `--generation`, and `--decision` apply only to waiting checkpoints.
+or Review page control lines when answering a checkpoint (including `@N` and
+`--generation`) or steering a retry; `--reason -` reads from stdin and rejects
+empty or whitespace-only input. `@N`, `--generation`, and `--decision` apply
+only to waiting checkpoints (`--generation` and `@N` do not combine with
+`--from` or `-b`).
 
 To control automatic checkpoint continuation and merge, use
 `lf work update <work> --auto on|off [--reason TEXT]` (`--auto on` writes the

@@ -24,8 +24,12 @@ mod panels;
 
 pub fn run(cli: &Cli, cmd: &PageCommand) -> Result<()> {
     match cmd {
-        PageCommand::Build { source, base } => {
-            let output = build::build(cli, source, base.as_deref())?;
+        PageCommand::Build {
+            source,
+            base,
+            no_retain,
+        } => {
+            let output = build::build(cli, source, base.as_deref(), *no_retain)?;
             println!("{}", output.display());
             Ok(())
         }

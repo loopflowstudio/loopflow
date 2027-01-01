@@ -438,8 +438,9 @@ one of these options and omit the list flags `--limit` and `--after`.
   `available` with `text`, `empty`, or `unavailable` with a `reason`.
 
 At merge, Loopflow copies review pages from bound checkouts into
-`$LF_HOME/review/<work_id>/`. It skips `.page.html` sources and refreshes the
-copies before retirement or pruning removes the checkout.
+`$LF_HOME/review/<work_id>/`. It skips `.page.html` sources and pages built
+with `lf page build --no-retain`, and refreshes the copies before retirement or
+pruning removes the checkout.
 
 Retained copies of pages built with `lf page build` open read-only in
 Loopflow Desktop, Loopflow Mobile, and a browser. You can still switch panels,
@@ -475,6 +476,10 @@ captures before base64 encoding). It skips pages whose HTML alone exceeds
 either limit. When space is tight, Loopflow reserves room for the read-only
 marker and capture skip reasons first, then answers, then captures. If the
 marker and skip reasons alone won’t fit, Loopflow keeps the original HTML.
+
+Pages built with `--no-retain` stay interactive in the checkout. Loopflow
+skips pages stamped `"retain": false` in `#lf-page` before counting bytes.
+Rebuilding a page with this flag leaves any earlier retained copy intact.
 
 [History retention](config.md#loopflow-history-retention) expires the page
 and its images together based on the page’s original modification time.
@@ -694,9 +699,9 @@ PR allows completion, and always ask before abandoning Work—including parents
 whose PR is still open.
 
 Completing or abandoning a Task closes any waiting stop, ends its live primary
-Run, clears `attended` on its Machine, and removes its waiting checkpoints from
-`lf ready`. A Workspace or Session can still keep the Task in
-`lf machine state`. See [Execution reads and writes](server.md#execution-reads-and-writes).
+Run, clears `attended` and any queued completion on its Machine, and removes
+its waiting checkpoints from `lf ready`. A Workspace or Session can still keep
+the Task in `lf machine state`. See [Execution reads and writes](server.md#execution-reads-and-writes).
 
 `lf work reopen` reopens done or abandoned Tasks and cancels queued completion
 requests. It turns auto off and restores owned Tasks to `started` and unowned

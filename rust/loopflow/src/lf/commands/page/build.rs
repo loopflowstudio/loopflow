@@ -39,7 +39,12 @@ static HEX_TOKEN_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\b[0-9a-fA-F]{7,40}\b").expect("static hex regex"));
 
 /// Compile a `.page.html` fragment into an HTML page alongside it.
-pub(super) fn build(cli: &Cli, source: &Path, base_override: Option<&str>) -> Result<PathBuf> {
+pub(super) fn build(
+    cli: &Cli,
+    source: &Path,
+    base_override: Option<&str>,
+    no_retain: bool,
+) -> Result<PathBuf> {
     let output_path = output_path_for(source)?;
     let cwd = std::env::current_dir()?;
     let source_abs = cwd.join(source);
@@ -123,6 +128,7 @@ pub(super) fn build(cli: &Cli, source: &Path, base_override: Option<&str>) -> Re
         build.update(&image.sha256);
     }
     let stamp = PageStamp {
+        retain: no_retain.then_some(false),
         actions: PageActions {
             steer,
             work,
@@ -176,6 +182,8 @@ fn write_page(path: &Path, document: &str) -> Result<()> {
 
 #[derive(Debug, Serialize)]
 struct PageStamp {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    retain: Option<bool>,
     #[serde(flatten)]
     actions: PageActions,
     base: String,

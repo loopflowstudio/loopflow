@@ -97,7 +97,6 @@ pub struct TaskProcessOptions {
     pub flow: Option<crate::task_graph::CapturedGraph>,
     /// The step `lf work run --from` starts the Task's Graph at.
     pub from: Option<String>,
-    pub at_arrival: Option<loopflow_model::id::LfProcessId>,
     pub decision: Option<crate::graph::transitions::GraphDecision>,
     pub stack_on: Option<String>,
     pub directive: Option<String>,
@@ -893,14 +892,6 @@ pub(super) fn select_task_run_at<'a>(
     };
     let step = row.map_or(START, |row| row.step.as_str());
     let parked = row.and_then(|row| row.breakpoint.as_ref());
-    if let Some(expected) = &options.at_arrival {
-        if parked.is_none_or(|arrival| arrival.id != *expected) {
-            return Err(task_error(format!(
-                "Task {issue} is now at {step} in {}; that review has ended",
-                graph.name
-            )));
-        }
-    }
     if options.decision.is_some() && (parked.is_none() || from.is_some()) {
         return Err(task_error(
             "choose a loop decision at the current breakpoint",

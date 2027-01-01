@@ -377,8 +377,7 @@ struct OffscreenSnapshotHarnessTests {
         ]
     }
 
-    // Bound each surface independently, as in the detailed PNG checks below.
-    // The serialized suite appends to one manifest in the command's fresh staging directory.
+    // The serialized suite appends each surface to one manifest in the command's fresh staging directory.
     @Test(.enabled(if: OffscreenSnapshot.outputDirectory != nil), .timeLimit(.minutes(1)), arguments: Surface.all)
     private func captureRequestedSnapshots(surface: Surface) async throws {
         let environment = ProcessInfo.processInfo.environment
@@ -425,8 +424,9 @@ struct OffscreenSnapshotHarnessTests {
         }
     }
 
-    @Test(.timeLimit(.minutes(1)), arguments: Surface.detailed)
-    private func writesDetailedTwoTimesPNGInEachTheme(surface: Surface) async throws {
+    // Exercise the PNG contract on both layouts without rendering the full catalog in CI.
+    @Test(.timeLimit(.minutes(1)), arguments: [Surface.settings, Surface.mobileChat])
+    private func writesTwoTimesPNGInEachTheme(surface: Surface) async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
 

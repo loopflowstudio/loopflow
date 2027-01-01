@@ -1,8 +1,8 @@
-# Update clients and servers together for protocol 78
+# Update clients and servers together for protocol 79
 
 Update Loopflow Desktop, Loopflow Mobile, the CLI, and all connected Machine
-servers together. Protocol revision 78 requires an exact match
-(`x-revision: 78`, `x-min-revision: 78`). Older clients receive `incompatible`
+servers together. Protocol revision 79 requires an exact match
+(`x-revision: 79`, `x-min-revision: 79`). Older clients receive `incompatible`
 at handshake. No SQLite migration or manual cleanup is required.
 
 - `WorkExecution` adds a required nullable `completion` field

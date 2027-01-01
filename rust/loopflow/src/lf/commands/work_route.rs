@@ -295,7 +295,7 @@ pub(crate) fn require_peer_task(repository: &RepositoryId, work: &WorkId) -> Res
         )
     };
     let store = read_registry()?.ok_or_else(missing)?;
-    if !store.repository_has_task(repository, work)? {
+    if store.work_repository_id(work)?.as_ref() != Some(repository) {
         return Err(missing().into());
     }
     Ok(())

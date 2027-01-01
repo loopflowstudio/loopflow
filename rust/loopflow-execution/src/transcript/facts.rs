@@ -276,7 +276,7 @@ mod tests {
                     )
                 }
             };
-            let scope = store.work_history_scope("/repo", None).unwrap();
+            let scope = store.work_history_scope("/repo", None, None).unwrap();
             let record =
                 |moment| record(&store, "conversation", harness, &thread, &source, moment).unwrap();
             record(Moment::TurnEnd);

@@ -1765,7 +1765,7 @@ final class WorkWindowSnapshotFixture {
         let sample = try PortfolioFixture(largeCatalog: false, deskId: local, stoppedRun: .failed, studioCheckout: .current)
         let root = try #require(sample.list.works.first { $0.shortName == "studio" })
         let snapshot: DesktopSnapshotCache.Snapshot = empty
-            ? .init(work: WorkList(works: [], revisions: sample.list.revisions), machines: [:])
+            ? .init(work: WorkList(works: [], routes: [:], revisions: sample.list.revisions), machines: [:])
             : sample.snapshot
         let work = WorkStore(transport: transport, directory: directory, snapshot: snapshot, localMachineId: local)
         let store = RepositoriesStore(work: work)
@@ -1934,7 +1934,8 @@ final class WorkWindowSnapshotFixture {
         let working = try #require(seed.machines.values.lazy.flatMap { $0.state?.works ?? [] }
             .first { $0.status == .working })
         for work in [delivery.id, task.id, working.workId] {
-            _ = try await transport.attendWork(work, attended: true, on: nil, requestID: UUID().uuidString)
+            let machine = try #require(seed.work?.routes[work])
+            _ = try await transport.attendWork(work, attended: true, on: machine, requestID: UUID().uuidString)
         }
         try seedWorkCache(await transport.snapshot(), in: directory)
         let workWindow = try await open(transport, places: [.portfolio, .work(delivery.id), .work(task.id)], failure: workListFailure)

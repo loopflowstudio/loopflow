@@ -54,7 +54,7 @@ struct WorkDesktopNavigationTests {
         local["works"] = rows
         machines[laptop]?.state = try decode(local)
 
-        let projection = WorkTreeProjection(works: works, machines: machines)
+        let projection = WorkTreeProjection(list: snapshot.work, machines: machines)
         #expect(projection.waiting.map(\.sentence) == ["Required checks did not pass."])
         #expect(projection.waiting.map(\.work) == [reply.workId])
         #expect(projection.status(for: failed.workId)?.failed == true)
@@ -81,7 +81,7 @@ struct WorkDesktopNavigationTests {
         #expect(Set(filtered.filter { $0.execution != nil }.map(\.id)) == [failed.workId, works[5].id])
 
         machines[studio]?.stateReach = .unreachable(lastSeenAt: remote.observedAt, reason: "offline")
-        let cached = WorkTreeProjection(works: works, machines: machines)
+        let cached = WorkTreeProjection(list: snapshot.work, machines: machines)
         #expect(cached.waiting.map(\.work) == [reply.workId])
         #expect(cached.portfolioRows(.init(filter: .stopped)).isEmpty)
         #expect(cached.portfolioRows(.init(attendedOnly: true, attended: [failed.workId], machine: studio)).last?.id == failed.workId)
@@ -111,12 +111,12 @@ struct WorkDesktopNavigationTests {
 
         let place = ViewAddress.Place.workspace(machineId: laptop, id: workspace.id)
         // A peer sorted first reports the same IDs. Only this Machine's primary can lead.
-        let live = WorkTreeProjection(works: [], machines: [laptop: machine, "another": machine])
+        let live = WorkTreeProjection(list: nil, machines: [laptop: machine, "another": machine])
         let expected = [primary.id, "second", loose.id].map { WorkTreeProjection.SessionAddress(machine: laptop, id: $0) }
         #expect(live.chatSessions(for: place) == expected)
         #expect(Set(live.liveSessions(for: place)) == Set(expected))
 
-        let cached = WorkTreeProjection(works: [], machines: [laptop: machine.cached])
+        let cached = WorkTreeProjection(list: nil, machines: [laptop: machine.cached])
         #expect(cached.liveSessions(for: place).isEmpty)
         #expect(cached.chatSessions(for: place).map(\.id) == ["second", primary.id, loose.id])
     }
@@ -137,7 +137,7 @@ struct WorkDesktopNavigationTests {
             try await fixture.setSessionWorkspace(checkout.id, for: session.id, on: machine)
         }
 
-        let projection = WorkTreeProjection(works: [], machines: await fixture.snapshot().machines)
+        let projection = WorkTreeProjection(list: nil, machines: await fixture.snapshot().machines)
         let own = WorkspaceAddress(workspace: checkout.id, machine: machine)
         let fallback = WorkspaceAddress(workspace: try #require(work.workspaces.first?.id), machine: machine)
         #expect(projection.checkouts(for: .work(work.workId)).count == (ended ? 1 : 2))
@@ -309,7 +309,7 @@ struct WorkDesktopNavigationTests {
         var row = try fields(works[index])
         row["owner"] = ["person": "Maya", "machine_id": remote, "person_key": NSNull(), "person_id": NSNull()]
         works[index] = try decode(row)
-        snapshot.work = WorkList(works: works, revisions: list.revisions)
+        snapshot.work = WorkList(works: works, routes: list.routes, revisions: list.revisions)
 
         let path = CompanionFixture.designPage
         let query = RegistryQuery(serve: { read in
@@ -343,7 +343,6 @@ struct WorkDesktopNavigationTests {
     @Test func runningWorkWithoutAskCountsAsMoving() async throws {
         let fixture = try WorkFixtureTransport()
         let snapshot = await fixture.snapshot()
-        let works = try #require(snapshot.work?.works)
         let laptop = try #require(snapshot.machines.first { $0.value.name == "Laptop" }?.key)
         var machine = try #require(snapshot.machines[laptop])
         var body = try loadFixture("contract_machine_state.json")
@@ -360,19 +359,18 @@ struct WorkDesktopNavigationTests {
         machine.stateReach = .live
         let work = try #require(state.works.first)
 
-        let live = WorkTreeProjection(works: works, machines: [laptop: machine])
+        let live = WorkTreeProjection(list: snapshot.work, machines: [laptop: machine])
         #expect(live.portfolioRows(.init(filter: .working)).last?.id == work.workId)
         #expect(live.activity(in: nil).working == 1)
         #expect(live.waiting.isEmpty)
 
-        let cached = WorkTreeProjection(works: works, machines: [laptop: machine.cached])
+        let cached = WorkTreeProjection(list: snapshot.work, machines: [laptop: machine.cached])
         #expect(cached.activity(in: nil).working == 0)
     }
 
     @Test func heldWorkAsksNothing() async throws {
         let fixture = try WorkFixtureTransport()
         let snapshot = await fixture.snapshot()
-        let works = try #require(snapshot.work?.works)
         let laptop = try #require(snapshot.machines.first { $0.value.name == "Laptop" }?.key)
         var machine = try #require(snapshot.machines[laptop])
         var body = try loadFixture("contract_machine_state.json")
@@ -389,7 +387,7 @@ struct WorkDesktopNavigationTests {
         let work = try #require(state.works.first)
         #expect(work.workspaces.contains { $0.ciIncident != nil })
 
-        let projection = WorkTreeProjection(works: works, machines: [laptop: machine])
+        let projection = WorkTreeProjection(list: snapshot.work, machines: [laptop: machine])
         #expect(projection.waiting.isEmpty)
         #expect(projection.portfolioRows(.init(filter: .waiting)).isEmpty)
         let rows = projection.portfolioRows(.init(filter: .stopped))
@@ -420,7 +418,6 @@ struct WorkDesktopNavigationTests {
     private func laptopProjection(status: WorkExecutionStatus, run state: String,
                                   keepingIncident: Bool = false) async throws -> (WorkTreeProjection, WorkId) {
         let snapshot = await (try WorkFixtureTransport()).snapshot()
-        let works = try #require(snapshot.work?.works)
         let laptop = try #require(snapshot.machines.first { $0.value.name == "Laptop" }?.key)
         var machine = try #require(snapshot.machines[laptop])
         var body = try loadFixture("contract_machine_state.json")
@@ -436,7 +433,7 @@ struct WorkDesktopNavigationTests {
         machine.state = decoded
         machine.stateReach = .live
         let work = try #require(decoded.works.first).workId
-        return (WorkTreeProjection(works: works, machines: [laptop: machine]), work)
+        return (WorkTreeProjection(list: snapshot.work, machines: [laptop: machine]), work)
     }
 
     @Test(.timeLimit(.minutes(1)))
@@ -1137,7 +1134,8 @@ struct WorkDesktopNavigationTests {
             for place in places {
                 let menu = window.rowMenu(for: place)
                 if place == offline {
-                    #expect(menu.first?.first?.help == "Attend · No live Machine reports this Work.")
+                    #expect(menu.first?.first?.enabled == false)
+                    #expect(menu.first?.first?.help == "Attend · Away is offline.")
                     let abandon = try #require(menu.last?.first)
                     #expect(abandon.title == "Abandon Work…" && !abandon.enabled)
                     #expect(abandon.help == "Away is offline.")
@@ -1162,7 +1160,27 @@ struct WorkDesktopNavigationTests {
         }
     }
 
-    @Test func offlineOwnerBlocksAttendAndAbandonButNotUnattendOnALiveHolder() async throws {
+    @Test func openMenuPinsTheMachineItNamedEvenAfterTheRouteChanges() async throws {
+        try await withLiveFixture { window, fixture in
+            let store = window.store
+            let laptop = await fixture.localMachine()
+            let peer = try #require(store.machines.keys.first { $0 != laptop })
+            let work = try #require(store.projection.catalog.first { $0.work.shortName == "fixture-5" }?.id)
+            await fixture.publishRoute(peer, for: work)
+            try await awaitWorkChange { store.projection.list?.routes[work] == peer }
+            let attend = try #require(window.rowMenu(for: .work(work)).first?.first)
+            try #require(attend.enabled && attend.help?.contains("on Studio Mac.") == true)
+
+            await fixture.publishRoute(laptop, for: work)
+            try await awaitWorkChange { store.projection.list?.routes[work] == laptop }
+            attend.perform(window)
+            try await awaitWorkChange { store.isAttended(work) && store.canSetAttended(work) }
+            #expect(store.holders(of: work) == [peer])
+            #expect(await fixture.attendWrites.map(\.machine) == [peer])
+        }
+    }
+
+    @Test func attendanceUsesTheRouteOrLiveHoldersEvenWhenATeammatesMachineIsOffline() async throws {
         let sample = try PortfolioFixture(conductor: true, largeCatalog: false) { records in
             for (work, owner) in [("working", "away"), ("failed", "unknown"), ("intermediate", "away")] {
                 let index = try #require(records.firstIndex { $0["id"] as? String == work })
@@ -1179,12 +1197,16 @@ struct WorkDesktopNavigationTests {
                 #expect(window.store.canApply(.unattend, to: id))
                 #expect(window.abandonAction(for: id)?.help == reason)
             }
-            for (work, reason) in [("intermediate", "Away is offline."), ("stale", "No live Machine reports this Work.")] {
-                let id = WorkId(work)
-                #expect(!window.canChangeAttendance(id))
-                #expect(window.store.attendanceHelp(id) == "Attend · \(reason)")
-                #expect(window.abandonAction(for: id)?.help == reason)
-            }
+            let claimed = WorkId("intermediate")
+            let attend = try #require(window.rowMenu(for: .work(claimed)).first?.first)
+            #expect(attend.enabled)
+            #expect(attend.help == "Attend · Its checkpoints come to you on Desk. Its conversation can answer for unattended Work beneath it.")
+            #expect(window.abandonAction(for: claimed)?.help == "Away is offline.")
+
+            let stale = WorkId("stale")
+            #expect(!window.canChangeAttendance(stale))
+            #expect(window.store.attendanceHelp(stale) == "Attend · Away is offline.")
+            #expect(window.abandonAction(for: stale)?.help == "No live Machine reports this Work.")
         }
     }
 

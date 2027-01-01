@@ -112,7 +112,7 @@ impl WorkRef {
 /// Where a person sets a default above a single Task. A Task's own Machine is
 /// its ownership claim, not a default. Resolution walks Wave → parent Waves →
 /// repository → the setting's fallback.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, schemars::JsonSchema)]
 #[serde(tag = "kind", content = "id", rename_all = "snake_case")]
 pub enum DefaultScope {
     Wave(crate::id::WaveId),

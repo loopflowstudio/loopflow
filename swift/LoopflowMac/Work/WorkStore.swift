@@ -38,8 +38,7 @@ final class WorkStore {
     @ObservationIgnored private var nextUsageRefresh: ContinuousClock.Instant?
 
     private var workList: WorkList?
-    private var projectionRevisions: Revisions?
-    var publishedWorkTree: Bool { projectionRevisions != nil }
+    var publishedWorkTree: Bool { projection.list != nil }
     private var pendingEnded = RevisionFencedWrites<WorkId>()
     private var completedWork: Set<WorkId> = []
     var machines: [String: MachineReport] { projection.machines }
@@ -221,11 +220,9 @@ final class WorkStore {
 
         let cachedMachines = snapshot?.machines ?? [:]
         workList = snapshot?.work
-        projectionRevisions = snapshot?.work?.revisions
         fleet = cachedMachines
         setAside = snapshot?.setAside
-        projection = WorkTreeProjection(works: snapshot?.work?.works ?? [], machines: cachedMachines,
-                                        setAside: snapshot?.setAside)
+        projection = WorkTreeProjection(list: snapshot?.work, machines: cachedMachines, setAside: snapshot?.setAside)
     }
 
     // Each unscoped sidebar owns its sleep. All windows share one deadline and
@@ -283,7 +280,7 @@ final class WorkStore {
 
     func confirm(_ id: WorkId, ended: Bool, at revisions: Revisions?) {
         pendingEnded.hold(id, ended, at: revisions)
-        releaseEnded(at: projectionRevisions)
+        releaseEnded(at: projection.list?.revisions)
         if ended { completedWork.insert(id) }
         else { completedWork.remove(id) }
     }
@@ -331,7 +328,7 @@ final class WorkStore {
             if machine == localMachineId { return "This Mac is offline." }
             if let name = machines[machine]?.name { return "\(name) is offline." }
             if machine == projection.work(id)?.owner?.machineId { return "The owning Machine is offline." }
-            if projection.execution(for: id) != nil { return "Another Machine is offline." }
+            return "Another Machine is offline."
         }
         return "No live Machine reports this Work."
     }
@@ -452,17 +449,15 @@ final class WorkStore {
 
     func isAttended(_ id: WorkId) -> Bool { !holders(of: id).isEmpty }
 
-    private func attendanceGate(for id: WorkId) -> (attend: Bool, machines: Set<String>) {
+    func attendanceGate(for id: WorkId) -> (attend: Bool, machines: Set<String>) {
         let holders = holders(of: id)
         if !holders.isEmpty { return (false, holders) }
-        // Only the server knows where unowned Work runs. This Mac carries
-        // the request until the receipt names the Machine that answered.
-        let machine = projection.work(id)?.owner?.machineId ?? localMachineId
-        return (true, machine.map { [$0] } ?? [])
+        return (true, projection.list?.routes[id].map { [$0] } ?? [])
     }
 
     func attendanceHelp(_ id: WorkId) -> String {
         let (attend, gate) = attendanceGate(for: id)
+        if gate.isEmpty { return "Attend · This Mac can't choose a Machine for this Work." }
         if case .offline(let machine) = route(through: gate) {
             let verb = attend ? "Attend" : "Unattend"
             return "\(verb) · \(offlineReason(machine, for: id))"
@@ -503,8 +498,8 @@ final class WorkStore {
         pendingAttendance[work]?.entries.values.contains { $0.phase == .sending } == true
     }
 
-    /// Undo pins the Machines a previous Unattend cleared. Return only the
-    /// Machines that confirmed so a partial write is still undoable.
+    /// A menu pins the displayed Attend route. Undo pins the Machines a previous
+    /// Unattend cleared. Return only confirmations so a partial write is undoable.
     @discardableResult
     func setAttended(_ attended: Bool, for id: WorkId, on machines: Set<String>? = nil,
                      notices: NoticeCenter) -> Task<Set<String>, Never>? {
@@ -523,10 +518,9 @@ final class WorkStore {
         return Task {
             await withTaskGroup(of: (String, Result<AttendReceipt, any Error>).self) { group in
                 for machine in targets {
-                    let pin = attended && machines == nil ? nil : machine
                     group.addTask { [transport] in
                         do {
-                            let receipt = try await transport.attendWork(id, attended: attended, on: pin,
+                            let receipt = try await transport.attendWork(id, attended: attended, on: machine,
                                                                          requestID: UUID().uuidString)
                             return (machine, .success(receipt))
                         } catch {
@@ -540,13 +534,9 @@ final class WorkStore {
                 for await (machine, result) in group {
                     switch result {
                     case .success(let receipt):
-                        let actual = receipt.attendance.machineId
-                        if actual != machine {
-                            pendingAttendance[id]?.entries[machine] = previous.entries[machine]
-                        }
                         let value = receipt.attendance.execution.attended
-                        pendingAttendance[id]?.hold(actual, value, at: receipt.revisions)
-                        if value == attended { confirmed.insert(actual) }
+                        pendingAttendance[id]?.hold(machine, value, at: receipt.revisions)
+                        if value == attended { confirmed.insert(machine) }
                     case .failure(let error):
                         failures[machine] = error
                         pendingAttendance[id]?.entries[machine] = error.leavesWriteUnconfirmed
@@ -769,7 +759,7 @@ final class WorkStore {
         let machines = fleet, setAside = self.setAside
         let previous = projection
         let next = await Task.detached(priority: .userInitiated) {
-            WorkTreeProjection(works: list?.works ?? [], machines: machines, setAside: setAside, carrying: previous)
+            WorkTreeProjection(list: list, machines: machines, setAside: setAside, carrying: previous)
         }.value
         guard generation == projectionGeneration else { return }
         for work in pendingAttendance.keys { releaseAttendance(for: work, in: next) }
@@ -784,7 +774,6 @@ final class WorkStore {
             attentionNotifications.publish(from: projection, to: next, focused: focused)
         }
         projection = next
-        projectionRevisions = list?.revisions
         for window in openWindows {
             if window.state.expandedWork == nil { window.state.seedExpansion(in: next) }
             if let id = next.workID(for: window.canvas), previous.work(id) == nil { window.reveal(id) }

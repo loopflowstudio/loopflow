@@ -48,7 +48,7 @@ pub(crate) fn full_lineage(start: &str) -> String {
 pub(crate) fn subtree(root: &str) -> String {
     format!(
         "WITH RECURSIVE subtree(id,repository,depth) AS (
-            SELECT id,repository_id,0 FROM tasks WHERE id={root}
+            SELECT id,repository_id,0 FROM tasks WHERE id IN ({root})
             UNION ALL
             SELECT t.id,t.repository_id,b.depth+1 FROM subtree b
             CROSS JOIN tasks t ON t.parent_task_id=b.id WHERE t.repository_id=b.repository

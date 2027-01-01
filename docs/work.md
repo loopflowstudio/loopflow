@@ -299,6 +299,8 @@ open Work under a `<repo>` heading (`--json` returns the inventory array or
 closed page). `--state` filters local open Work by `waiting`, `working`,
 `stopped`, `idle`, or `unstarted`. With `--closed`, it accepts `done` and
 `abandoned`. Open Work owned by another Machine matches no local state filter.
+After `lf repo --bind`, [earlier Tasks](#earlier-tasks-after-rebinding) appear
+under their original repository ID.
 
 `--state stopped` includes both `Failed` (a failed Run or active CI incident)
 and `Stopped` (a hold or interrupted Run). Idle rows omit the label and can
@@ -638,11 +640,12 @@ in `lf ready`, `lf work ls`, Loopflow Desktop, and Loopflow Mobile.
 $ lf ready
 Laptop
   LOO-12: PR #1979 was closed without merging; publish again or abandon the Task
+  LOO-14: Could not complete: tracker offline. Retry: lf work complete LOO-14
 ```
 
 Starting a Run keeps the **Completion failed** label but clears the wait.
 If completion still fails at Run end, the Task returns to **Waiting**.
-**Completes on merge** and **Ready to complete** leave Work status unchanged.
+**Completes on merge** and **Completion queued** leave Work status unchanged.
 
 If the PR is already closed without merging or GitHub is unreachable when
 you first request completion, `lf work complete` returns an error and queues
@@ -799,10 +802,9 @@ If the checkouts have different IDs, run `lf repo` in the checkout
 holding the Tasks and `lf repo --bind <id>` in the empty checkout.
 If the same Work IDs appear under different repository IDs, first
 [repair the copies offline](#reconcile-diverged-repository-ids).
-Independent plans share no Work IDs. Decide which plan to keep before
-binding. Earlier Tasks in a rebound checkout keep their old ID and disappear
-from `lf work ls` and Desktop. Rebinding a checkout to another repository ID starts
-its hub exchange over from the beginning for the new repository.
+Independent plans share no Work IDs. Choose which plan to sync before binding.
+Rebinding starts hub exchange from the beginning for the new repository.
+[Earlier Tasks stay visible in the checkout](#earlier-tasks-after-rebinding).
 For a repository without an origin, read the ID with `lf repo` on the
 laptop and run `lf repo --bind <id>` in the hub's checkout.
 
@@ -873,6 +875,8 @@ The CLI shows one unnamed peer as `another Machine`. It groups several as
 If the fleet read itself fails, the tree ends with
 `Set-aside standing unavailable: <error>`.
 
+#### Work list JSON
+
 Add `--json` or `--subscribe` for the planning tree (`WorkList`) with all
 repositories in scope, without waiting on peers. The `work.ls` server RPC
 also supports `include_ended` for Desktop and Mobile clients.
@@ -880,6 +884,7 @@ also supports `include_ended` for Desktop and Mobile clients.
 ```bash
 lf work ls --all --work <selector> --depth 1 --json    # one Work and its open direct children
 lf work ls --all --json | jq '.works[] | {id, kind, short_name, title}'
+lf work ls --all --json | jq '.routes'                 # default route Machine ID per listed Work
 ```
 
 Each entry carries a planning `kind` (`personal_root`, `repository`, `area`, or
@@ -887,9 +892,21 @@ Each entry carries a planning `kind` (`personal_root`, `repository`, `area`, or
 `rank`, and `owner`. Use `kind` to distinguish Areas from Tasks. A Task can
 have both a short name and a tracker Project link.
 
-`lf work sync-status --json` shows pending records, a frozen upload sequence if
-there is one, and the last delivery error or refusal for each channel. Both
-read this Machine's store without contacting the hub.
+`routes` maps Work IDs to the Machines that would handle `lf attend`.
+For a Task, the answering Machine uses the Machine holding your claim,
+then your `machine.tasks` preference, then itself. A teammate’s claim does
+not override your preference. Work outside a repository and repository
+roots stay on the answering Machine.
+
+Routes depend on local settings and can differ across Machines. If the
+server cannot resolve a route, for example because it cannot read the
+config file, the Work stays in `works` without an entry in `routes`.
+
+#### Sync status
+
+`lf work sync-status --json` shows each channel’s pending records, frozen
+upload sequence (if any), and last delivery error or refusal. Like the Work
+list JSON, it reads this Machine’s store without contacting the hub.
 
 Planning records, portable settings, work memory, and hourly usage rollups travel
 through the hub. Each Machine keeps its own Machine-local settings (`hub`,
@@ -1042,6 +1059,34 @@ On compatible old builds, check each shared repository on every spoke.
 4. Upgrade the hub and spokes together once every sender has finished.
    If the upgrade repairs placeholder Work records, run `lf machine hub sync`
    **after** upgrading to replay the hub's plan.
+
+#### Earlier Tasks after rebinding
+
+`lf repo --bind <id>` selects the plan to edit and sync with the hub. It leaves
+earlier Tasks under their original repository IDs. The plain `lf work ls`
+listing groups them by ID after the selected plan, including on each page of
+`--closed` results. The `lf open` overview still includes their Workspaces.
+
+For example, if `billing` belongs to an earlier plan, you can still read its
+Tasks, Sessions, and notes from this checkout.
+
+```bash
+lf work ls --work billing
+lf work show billing
+lf session ls --work billing
+lf memory ls --work billing
+```
+
+If names overlap, the selected plan wins. Use the full Work ID to choose an
+earlier match or resolve ambiguity between earlier plans.
+
+To edit earlier Work, run the `lf repo --bind <earlier-id>` command shown in
+the listing or edit error. Binding back also switches hub sync. You can
+complete or reopen an earlier Task by ID without switching plans.
+
+In `lf work ls --all`, Desktop, and Mobile, an earlier repository stays visible
+while it has active or attended Work. Once idle, it moves to `Set aside` or
+**All records**.
 
 #### Reconcile diverged repository IDs
 

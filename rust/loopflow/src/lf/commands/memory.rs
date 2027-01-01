@@ -14,6 +14,7 @@ use loopflow_model::durable::{MemoryId, RepositoryId};
 use loopflow_model::id::WorkId;
 use loopflow_storage::sqlite::plan_carriers::PERSONAL_CHANNEL;
 use loopflow_storage::sqlite::work_memories::{MemoryEntry, MemoryLookup, MemoryRepository};
+use loopflow_storage::sqlite::work_tree::WorkAccess;
 use loopflow_storage::sqlite::SqliteStore;
 use serde::{Deserialize, Serialize};
 
@@ -28,14 +29,22 @@ pub struct TargetArgs {
 }
 
 impl TargetArgs {
-    fn select(&self, directory: &Path, global_work: Option<&str>) -> Result<Target> {
+    fn select(
+        &self,
+        directory: &Path,
+        global_work: Option<&str>,
+        access: WorkAccess,
+    ) -> Result<Target> {
         anyhow::ensure!(
             global_work.is_none() || (self.work.is_none() && !self.repository),
             "select one Work scope"
         );
         if let Some(address) = self.work.as_deref().or(global_work) {
-            let work = super::work::lookup(directory, address)?
-                .with_context(|| format!("unknown Work {address:?}"))?;
+            let work = match access {
+                WorkAccess::Read => super::work::lookup(directory, address)?,
+                WorkAccess::Edit => super::work::lookup_for_edit(directory, address)?,
+            }
+            .with_context(|| format!("unknown Work {address:?}"))?;
             return Ok(if work.is_repository() {
                 Target::Repository
             } else {
@@ -370,7 +379,7 @@ pub fn run(directory: &Path, cmd: &MemoryCommand, work: Option<&str>, json: bool
             subscribe,
         } => {
             let args = ListArgs {
-                target: target.select(directory, work)?,
+                target: target.select(directory, work, WorkAccess::Read)?,
                 local: *local,
                 retired: *retired,
             };
@@ -393,7 +402,7 @@ pub fn run(directory: &Path, cmd: &MemoryCommand, work: Option<&str>, json: bool
             target,
             retired,
         } => {
-            let target = target.select(directory, work)?;
+            let target = target.select(directory, work, WorkAccess::Read)?;
             let store = store::read_existing_registry()?.map(Arc::new);
             let entries = match target.registered(store, &repo)? {
                 Some((store, repository)) => {
@@ -422,7 +431,7 @@ pub fn run(directory: &Path, cmd: &MemoryCommand, work: Option<&str>, json: bool
             };
         }
         MemoryCommand::Add { target, note } => {
-            let target = target.select(directory, work)?;
+            let target = target.select(directory, work, WorkAccess::Edit)?;
             let text = note.read(directory)?;
             let store = Arc::new(block_on(planning_sync::planning_store())?);
             let repository = ensure_repository(&store.sqlite, &repo)?;
@@ -439,7 +448,7 @@ pub fn run(directory: &Path, cmd: &MemoryCommand, work: Option<&str>, json: bool
             work::retire_memory(&sqlite, note)?
         }
         MemoryCommand::Promote { id, target } => {
-            let target = target.select(directory, work)?;
+            let target = target.select(directory, work, WorkAccess::Edit)?;
             let (sqlite, note) = existing_note(&repo, id)?;
             let destination = match target {
                 Target::Ambient => None,

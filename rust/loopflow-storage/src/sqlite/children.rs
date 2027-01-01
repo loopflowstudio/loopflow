@@ -998,18 +998,22 @@ impl SqliteStore {
     }
 
     /// The Desktop inventory includes open named Work with execution.
-    pub fn roadmap_work(&self, repository: Option<&RepositoryId>) -> StoreResult<Vec<Task>> {
+    pub fn roadmap_work(&self, repo: Option<&str>) -> StoreResult<Vec<Task>> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let snapshot = conn.savepoint()?;
         let lifecycle = super::durable::task_open_sql("t");
-        let scope = repository.map_or("?1 IS NULL", |_| "t.repository_id=?1");
-        list_tasks_in(
-            &snapshot,
-            repository.map(RepositoryId::as_str),
-            &format!(
-                "{scope} AND t.planning_deleted_at IS NULL AND t.id<>t.repository_id AND {lifecycle}"
-            ),
-        )
+        let open =
+            format!("t.planning_deleted_at IS NULL AND t.id<>t.repository_id AND {lifecycle}");
+        let Some(repo) = repo else {
+            return list_tasks_in(&snapshot, None, &format!("?1 IS NULL AND {open}"));
+        };
+        let mut statement = snapshot.prepare(&format!(
+            "{} FROM {} {TASK_JOINS} WHERE {open} ORDER BY t.updated_at DESC",
+            *TASK_SELECT,
+            super::repositories::checkout_tasks()
+        ))?;
+        let rows = statement.query_map([repo], |row| map_task_row(&snapshot, row))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     /// The Tasks filed from `parent`, in filing order, open or closed.

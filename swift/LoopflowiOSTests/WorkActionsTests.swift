@@ -202,7 +202,7 @@ final class WorkActionsTests: XCTestCase {
     func testFailedCompletionInWaitingListAndDetail() async throws {
         let machine = "home_\(UUID().uuidString.lowercased())"
         let server = try HeldServer(machineID: machine)
-        let sentence = "PR #1980 was closed without merging; publish again or abandon the Task"
+        let sentence = "Could not complete: tracker offline. Retry: lf work complete LOO-2"
         await server.failCompletion(on: 2, sentence: sentence)
         let client = server.client()
         let feed = WorkFeed(client: client)

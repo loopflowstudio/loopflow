@@ -120,13 +120,14 @@ extension WorkWindow {
         if let work = store.projection.work(id), store.projection.canScope(id) {
             navigation.append(WorkRowAction(title: "Scope Window to “\(work.displayName)”") { $0.setScope(id) })
         }
-        // The fleet can refresh while the menu is open. Honor the action shown.
-        let attend = !store.isAttended(id)
+        // A menu keeps its tooltip while the list refreshes. Pin the displayed
+        // Attend route, but always Unattend every current holder.
+        let (attend, machines) = store.attendanceGate(for: id)
         let attendance = WorkRowAction(title: attend ? "Attend" : "Unattend",
                                        enabled: canChangeAttendance(id),
                                        help: store.attendanceHelp(id)) { window in
-            guard window.canChangeAttendance(id) else { return }
-            window.store.setAttended(attend, for: id, notices: window.notices)
+            guard !window.triaging, window.store.isAttended(id) != attend else { return }
+            window.store.setAttended(attend, for: id, on: attend ? machines : nil, notices: window.notices)
         }
         var sections = [[attendance], navigation]
         if let abandon = abandonAction(for: id) { sections.append([abandon]) }

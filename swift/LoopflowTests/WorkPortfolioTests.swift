@@ -37,6 +37,8 @@ struct WorkPortfolioTests {
             #expect(waiting.ownExecution?.completionHelp == "LOO-12 will complete when PR #1979 merges · Desk")
             #expect(waiting.ownExecution?.value.completion?.fact.tone == nil)
             #expect(waiting.state(in: tree, narrow: true) == "Completes on merge")
+            let guide = try #require(window.sidebarEntries.first { $0.id == WorkId("guide") })
+            #expect(guide.state(in: tree, narrow: true) == "Completion queued")
             let failed = try #require(window.sidebarEntries.first { $0.title == "CLI" })
             #expect(failed.state(in: tree, narrow: false) == "Waiting · Completion failed")
             #expect(failed.ownExecution?.value.completion?.fact.tone == .warning)
@@ -262,7 +264,7 @@ struct WorkPortfolioTests {
         let cache = DesktopSnapshotCache(directory: directory, snapshot: nil)
         try await cache.saveMachines(fixture.machines, setAside: .unknown(sentence: sentence))
         let restored = try #require(DesktopSnapshotCache.load(from: directory))
-        let tree = WorkTreeProjection(works: fixture.list.works, machines: restored.machines,
+        let tree = WorkTreeProjection(list: fixture.list, machines: restored.machines,
                                       setAside: restored.setAside)
         let checkout = try #require(tree.registrations[WorkId("repo_101")]?.first)
         #expect(tree.unreportedDetail == sentence)
@@ -446,7 +448,7 @@ struct WorkPortfolioTests {
     @Test func expansionSeedsOnlyOnceAfterTheFirstMachineReport() throws {
         let fixture = try PortfolioFixture(attended: true)
         var state = WorkWindowState()
-        state.seedExpansion(in: WorkTreeProjection(works: fixture.list.works, machines: [:]))
+        state.seedExpansion(in: WorkTreeProjection(list: fixture.list, machines: [:]))
         #expect(state.expandedWork == nil)
         state.seedExpansion(in: fixture.tree)
         #expect(state.expandedWork?.contains(WorkId("intermediate")) == true)
@@ -484,7 +486,7 @@ struct PortfolioFixture {
     let machines: [String: MachineReport]
     let setAside: SetAside
     var snapshot: DesktopSnapshotCache.Snapshot { .init(work: list, machines: machines, setAside: setAside) }
-    var tree: WorkTreeProjection { WorkTreeProjection(works: list.works, machines: machines, setAside: setAside) }
+    var tree: WorkTreeProjection { WorkTreeProjection(list: list, machines: machines, setAside: setAside) }
 
     init(attended: Bool = false, conductor: Bool = false, largeCatalog: Bool = true,
          deskId: String = "desk", stoppedRun: RunState? = nil, studioCheckout: Checkout = .unlisted,
@@ -563,6 +565,10 @@ struct PortfolioFixture {
         while largeCatalog && nodes.count < 3000 { add("plan\(nodes.count)", "Planned work", to: area) }
         try editWorks(&nodes)
         body["works"] = nodes
+        body["routes"] = Dictionary(uniqueKeysWithValues: try nodes.map { node in
+            let id = try #require(node["id"] as? String)
+            return (id, id == "stale" ? "away" : deskId)
+        })
         list = try JSONDecoder().decode(WorkList.self, from: JSONSerialization.data(withJSONObject: body))
 
         var waiting = try #require((state["works"] as? [Fields])?.first)
@@ -629,11 +635,11 @@ struct PortfolioFixture {
                 row["work_id"] = id
                 desk.append(row)
             }
-            var ready = execution("guide", .idle)
-            let sentence = "guide is ready to complete; run lf work complete guide"
-            ready["completion"] = ["status": "waiting", "word": "Ready to complete", "sentence": sentence]
-            ready["sentence"] = sentence
-            desk.append(ready)
+            var guide = execution("guide", .idle)
+            let sentence = "Completion is queued. Finish now: lf work complete guide"
+            guide["completion"] = ["status": "waiting", "word": "Completion queued", "sentence": sentence]
+            guide["sentence"] = sentence
+            desk.append(guide)
             travel.append(execution("docs", .idle))
         }
         desk += [waiting, working, stopped]

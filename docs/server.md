@@ -16,8 +16,8 @@ running build (`executable_sha256`) and [Work readiness](#server-readiness-and-s
 Older servers that answer only the legacy probe report `unknown`.
 
 Update Loopflow Desktop, Loopflow Mobile, the CLI, and all connected Machine
-servers together. Protocol revision 80 requires an exact match
-(`x-revision: 80`, `x-min-revision: 80`). Older clients receive `incompatible`.
+servers together. Protocol revision 81 requires an exact match
+(`x-revision: 81`, `x-min-revision: 81`). Older clients receive `incompatible`.
 
 Run `lf server describe --json` to see the request and response schemas.
 Each operation lists its permitted callers (`x-callers`), visibility
@@ -283,9 +283,9 @@ before touching storage:
 
 | Operation | What it returns or changes |
 |---|---|
-| `work.ls` | Subscribable planning tree (`{ root, depth, include_ended }`) returning `WorkList`. Starts at `My Work` when `root` is null. Depth counts levels below the root and is capped at 64. The root stays visible when ended subtrees are pruned (`include_ended: false`). Each `Work` carries a required `kind` (`personal_root`, `repository`, `area`, or `task`), optional typed modalities (`repository`, `tracker`, `doc`, `chat`), and `ended`, `rank`, and `owner`. |
+| `work.ls` | Subscribable planning tree (`{ root, depth, include_ended }`) returning `WorkList` (`{ works, routes, revisions }`). Starts at `My Work` when `root` is null. Depth counts levels below the root and is capped at 64. The root stays visible when ended subtrees are pruned (`include_ended: false`). Each `Work` carries a required `kind` (`personal_root`, `repository`, `area`, or `task`), optional typed modalities (`repository`, `tracker`, `doc`, `chat`), and `ended`, `rank`, and `owner`. The required [`routes` map](work.md#work-list-json) gives the default `work.attend` Machine ID for each Work ID with a resolved route. Route changes trigger a new reading even at the same `revisions.planning`. |
 | `work.show` | Subscribable detail for one `work_id` returning `WorkDetail` (`work`, `lineage`, `brief`, `memory`, `settings`, `comments`, `spend`, `execution`). `execution` is nullable and carries what the answering Machine observes locally (Workspaces, primary Run, Sessions, checkpoints) for locally owned or unowned repository Work, never a peer reading. |
-| `work.attend` | Takes `{ work_id, attended, machine }` and returns `WorkAttendance` (`{ machine_id, execution }`). Sets attendance on the [named Machine](#attend-example). With `machine: null`, the request follows the Work to its runner or runs locally if there is none. |
+| `work.attend` | Takes `{ work_id, attended, machine }` and returns `WorkAttendance` (`{ machine_id, execution }`). Sets attendance on the [named Machine](#attend-example). With `machine: null`, the server resolves the default route at write time using the same rule as `work.ls`. |
 | `work.auto` | Sets Auto (`true` or `false`) on the owning Machine for `{ work_id, auto, reason, machine }`. Turning Auto on checks [ownership](#task-held-by-a-teammate) and the [checkout](#missing-or-removed-checkout) before writing `auto` or admitting a Run; turning it off needs no checkout and returns `unavailable` on an unreachable owner rather than no-oping locally. Auto (run through checkpoints and merge without waiting) is distinct from Attend (route checkpoints to you). |
 | `work.review` | Takes `{ work_id, landed_limit, landed_after, machine }` and returns [Review pages and landed work](work.md#review-pages-and-landed-work). Use `null` for the default limit, first page and local Machine. The selected Machine returns live pages from bound Workspaces and unbound Workspaces hosting Sessions listed in the subtree, alongside synced landings and follow-ups. It includes retained pages from `<lf_home>/review/<work_id>/` once the last bound Workspace closes. Each row in `pages[]` and `landed[].pages[]` carries a required-nullable `title` read from the page’s `<title>` tag (`null` when absent, empty, or equal to the file stem). Each `landed[]` row carries `open` (`true` while the Work is still open) and `landed_at` (using the synced merge time when known). Each published PR in `follow_ups[].pull_request` includes `merged_at` (Unix seconds or `null`). Never calls GitHub. |
 | `work.review.page` | Takes `{ work_id, path, machine }` and returns `RetainedReviewPage` (`{ work_id, path, html, modified_at }`) from `<lf_home>/review/<work_id>/<path>` (up to 8 MiB including embedded captures). Returns `not_found` when missing or expired. |
@@ -961,15 +961,16 @@ lf machine state --json | jq '.machines[].reading.value.works[]? | {work_id, sta
 Every `WorkExecution` requires a `completion` key. It holds the Machine’s
 `QueuedCompletion` for open Work, or `null` when no request is pending.
 Rust uses the Work’s path name, tracker identifier, or shortest unique local
-ID as `<label>`, in that order. A blocking PR takes precedence over an
-earlier settlement error.
+ID as `<label>`, in that order. Only the PR wait sentence starts with
+`<label>` because it also appears as a standalone `lf work complete` reply
+and Notice. A blocking PR takes precedence over an earlier settlement error.
 
 | Recorded state | `status` | `word` | `sentence` |
 |---|---|---|---|
 | PR publishing or open | `waiting` | `"Completes on merge"` | `<label> will complete when PR #<n> merges` (or `when its pull request opens and merges`) |
 | PR closed without merging | `failed` | `"Completion failed"` | `PR #<n> was closed without merging; publish again or abandon the Task` |
-| No blocking PR, recorded error | `failed` | `"Completion failed"` | `<label> could not complete: <error>. Retry: lf work complete <label>` |
-| No blocking PR, no error | `waiting` | `"Ready to complete"` | `<label> is ready to complete; run lf work complete <label>` |
+| No blocking PR, recorded error | `failed` | `"Completion failed"` | `Could not complete: <error>. Retry: lf work complete <label>` |
+| No blocking PR, no error | `waiting` | `"Completion queued"` | `Completion is queued. Finish now: lf work complete <label>` |
 
 With an ended or absent primary Run, the queued sentence replaces the
 Run-end, checkout, or idle message. Holds, checkpoints, and blocked

@@ -1,9 +1,9 @@
 //! Task ordering and inventory for native workspaces.
 use super::children::{task_wave_scope, TASK_VISIBLE};
+use super::repositories::checkout_tasks;
 use super::SqliteStore;
 use crate::execution::{TaskSection, TaskState};
 use crate::{StoreError, StoreResult};
-use loopflow_model::durable::RepositoryId;
 use loopflow_model::id::WorkId;
 use rusqlite::{params, Connection};
 use std::cmp::Reverse;
@@ -26,7 +26,7 @@ impl SqliteStore {
     /// Started Tasks under a Wave, or outside any Wave for a repository overview.
     pub fn open_workspace_tasks(
         &self,
-        repository: &RepositoryId,
+        repo: &str,
         wave: Option<&WorkId>,
     ) -> StoreResult<Vec<WorkspaceTask>> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
@@ -39,14 +39,15 @@ impl SqliteStore {
             ),
         };
         let state = super::durable::task_state_sql("t");
+        let source = checkout_tasks();
         let mut query = snapshot.prepare(&format!(
             "SELECT t.id,t.issue_title,c.path,t.planning_rank,t.planning_state,{state},
                     EXISTS(SELECT 1 FROM work_local p WHERE p.work_id=t.id AND p.paused_at IS NOT NULL)
-             FROM tasks t
+             FROM {source}
              LEFT JOIN workspaces c ON c.work_id=t.id AND c.repo_id=t.repository_id AND c.ended_at IS NULL
-             WHERE t.repository_id=?1 AND {TASK_VISIBLE} AND {scope}"
+             WHERE {TASK_VISIBLE} AND {scope}"
         ))?;
-        let mut rows = query.query(params![repository.as_str(), wave.map(WorkId::as_str)])?;
+        let mut rows = query.query(params![repo, wave.map(WorkId::as_str)])?;
         let mut tasks = Vec::new();
         while let Some(row) = rows.next()? {
             let state: String = row.get(5)?;
@@ -137,6 +138,7 @@ mod tests {
         let root = WorkId::new();
         let nested = WorkId::new();
         let started = WorkId::new();
+        let elsewhere = WorkId::new();
         {
             let conn = store.conn.lock().unwrap();
             conn.execute(
@@ -148,22 +150,30 @@ mod tests {
                         (?6,?1,?3,NULL,'FIX-4','Closed',1,0,'completed'),
                         (?7,?1,?1,NULL,'FIX-5','Elsewhere',1,3,NULL)",
                 rusqlite::params![
-                    repo.as_str(), root, nested, WorkId::new(), started, WorkId::new(), WorkId::new(),
+                    repo.as_str(), root, nested, WorkId::new(), started, WorkId::new(), elsewhere,
                 ],
             ).unwrap();
             conn.execute(
-                "INSERT INTO workspaces(work_id,repo_id,path) VALUES (?1,?2,'/repo/b')",
-                rusqlite::params![started, repo.as_str()],
+                "INSERT INTO workspaces(work_id,repo_id,path) VALUES (?1,?2,'/repo/b'),(?3,?2,'/repo/a')",
+                rusqlite::params![started, repo.as_str(), elsewhere],
             )
             .unwrap();
         }
-        let tasks = store.open_workspace_tasks(&repo, Some(&root)).unwrap();
+        crate::test_fixture::rebind_repository(&store, "/repo");
+        let tasks = store.open_workspace_tasks("/repo", Some(&root)).unwrap();
         assert_eq!(
             tasks.iter().map(|t| t.title.as_str()).collect::<Vec<_>>(),
             ["Started"]
         );
         assert_eq!(tasks[0].checkout.as_deref(), Some("/repo/b"));
-        assert!(store.open_workspace_tasks(&repo, None).unwrap().is_empty());
+        let overview = store.open_workspace_tasks("/repo", None).unwrap();
+        assert_eq!(
+            overview
+                .iter()
+                .map(|t| t.title.as_str())
+                .collect::<Vec<_>>(),
+            ["Elsewhere"]
+        );
     }
 
     #[test]

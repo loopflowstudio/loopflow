@@ -7,6 +7,8 @@ use loopflow_model::durable::{
 use loopflow_model::id::{WaveId, WorkId};
 use loopflow_storage::sqlite::scope_defaults::{PlacementScope, ScopeAddress};
 use loopflow_storage::sqlite::SqliteStore;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 
 fn field(setting: MachineSetting) -> &'static str {
     match setting {
@@ -49,16 +51,17 @@ fn scope_defaults(
     Ok(defaults)
 }
 
+type PlacementFiles = HashMap<Option<String>, Result<(PathBuf, serde_yaml_ng::Value), String>>;
+
 fn resolved_placement(
-    home: &std::path::Path,
+    home: &Path,
     saved: &PlacementScope,
+    files: &mut PlacementFiles,
 ) -> StoreResult<crate::config::settings::ResolvedSettings> {
-    use crate::config::settings::{work_locator, SettingScope};
+    use crate::config::settings::{work_locator, Position, SettingScope};
     use crate::config::{ConfigDeclarations, ConfigSource};
 
     let chain = &saved.chain;
-    use crate::config::settings::Position;
-    use loopflow_model::id::WorkId;
     let mut layers = Vec::new();
     let repo_depth = saved
         .work_machines
@@ -116,22 +119,31 @@ fn resolved_placement(
                     .map(|work| work.depth)
             })
             .unwrap_or(depth);
-        let (file, prefix) =
-            crate::config::placement::location_at(home, scope).map_err(preference_error)?;
-        let document = crate::config::placement::read_location(home, &file, &prefix)
-            .map_err(preference_error)?;
-        let path = file.path;
+        let repo = scope.map(|scope| scope.repo.as_str());
+        let (path, document) = files
+            .entry(repo.map(str::to_owned))
+            .or_insert_with(|| {
+                crate::config::placement::read_document(home, repo).map_err(|e| e.to_string())
+            })
+            .as_ref()
+            .map_err(|error| StoreError::InvalidData(error.clone()))?;
+        let prefix = crate::config::placement::prefix(scope.map(|s| &s.scope));
+        let Some(machine) = prefix
+            .iter()
+            .try_fold(document, |value, part| value.get(part.as_str()))
+            .and_then(|value| value.get("machine"))
+        else {
+            continue;
+        };
         let mut value = serde_yaml_ng::Value::Mapping(Default::default());
-        if let Some(machine) = document.get("machine") {
-            crate::config::settings::insert(&mut value, &["machine"], machine.clone());
-        }
-        layers.push(crate::config::ConfigDeclarations {
+        crate::config::settings::insert(&mut value, &["machine"], machine.clone());
+        layers.push(ConfigDeclarations {
             skipped_tracker: false,
             source: ConfigSource::Personal,
             position: if scope.is_some() {
-                crate::config::settings::Position::Work(depth, None)
+                Position::Work(depth, None)
             } else {
-                crate::config::settings::Position::PersonalGlobal
+                Position::PersonalGlobal
             },
             scope: match scope.map(|scope| &scope.scope) {
                 Some(DefaultScope::Wave(_)) => SettingScope::Work,
@@ -139,7 +151,7 @@ fn resolved_placement(
                 None => SettingScope::Global,
             },
             path: if prefix.is_empty() {
-                path
+                path.clone()
             } else {
                 format!("{}#{}", path.display(), prefix.join(".")).into()
             },
@@ -150,13 +162,45 @@ fn resolved_placement(
         .map_err(|error| StoreError::InvalidData(error.to_string()))
 }
 
-/// Placement is resolved once; existing Task claims remain independent of preferences.
+/// Resolve each distinct saved scope once per list, sharing private files across scopes.
+#[derive(Default)]
+pub(super) struct TaskPlacements<'a> {
+    files: PlacementFiles,
+    machines: HashMap<&'a PlacementScope, Result<MachineId, String>>,
+}
+
+impl<'a> TaskPlacements<'a> {
+    pub(super) fn machine(
+        &mut self,
+        home: &Path,
+        scope: &'a PlacementScope,
+    ) -> Result<MachineId, String> {
+        self.machines
+            .entry(scope)
+            .or_insert_with(|| {
+                resolve_machine(home, scope, MachineSetting::Tasks, &mut self.files)
+                    .map(|(machine, _)| machine)
+                    .map_err(|error| error.to_string())
+            })
+            .clone()
+    }
+}
+
 pub(crate) fn owning_machine(
-    home: &std::path::Path,
+    home: &Path,
     saved: &PlacementScope,
     setting: MachineSetting,
 ) -> StoreResult<(MachineId, OwningMachineSource)> {
-    let resolved = resolved_placement(home, saved)?;
+    resolve_machine(home, saved, setting, &mut PlacementFiles::new())
+}
+
+fn resolve_machine(
+    home: &Path,
+    saved: &PlacementScope,
+    setting: MachineSetting,
+    files: &mut PlacementFiles,
+) -> StoreResult<(MachineId, OwningMachineSource)> {
+    let resolved = resolved_placement(home, saved, files)?;
     let key = format!("machine.{}", field(setting));
     let Some(value) = resolved
         .settings
@@ -219,7 +263,7 @@ pub fn set_machine_default(
     machine: &MachineId,
 ) -> StoreResult<()> {
     let saved = store.scope_address(scope)?;
-    edit_placement(&store.home_dir()?, &saved, |placement| {
+    edit_placement(&saved, |placement| {
         placement[field(setting)] = machine.to_string().into();
         if setting == MachineSetting::Tasks {
             crate::config::files::remove(placement, &["capacity"]);
@@ -234,7 +278,7 @@ pub fn clear_machine_default(
     setting: MachineSetting,
 ) -> StoreResult<bool> {
     let saved = store.scope_address(scope)?;
-    edit_placement(&store.home_dir()?, &saved, |placement| {
+    edit_placement(&saved, |placement| {
         crate::config::files::remove(placement, &[field(setting)]);
         if setting == MachineSetting::Tasks {
             crate::config::files::remove(placement, &["capacity"]);
@@ -248,7 +292,7 @@ pub fn set_tasks_capacity(
     capacity: &str,
 ) -> StoreResult<()> {
     let saved = store.scope_address(scope)?;
-    edit_placement(&store.home_dir()?, &saved, |placement| {
+    edit_placement(&saved, |placement| {
         placement["capacity"] = capacity.into();
         crate::config::files::remove(placement, &["tasks"]);
     })?;
@@ -259,10 +303,14 @@ pub fn set_tasks_capacity(
 /// when a nearer scope names a Machine or none names either.
 pub fn task_capacity(store: &SqliteStore, task: &WorkId) -> StoreResult<Option<String>> {
     let saved = store.task_scope(task)?;
-    Ok(resolved_placement(&store.home_dir()?, &saved.placement)?
-        .config
-        .machine
-        .capacity)
+    Ok(resolved_placement(
+        &store.home_dir()?,
+        &saved.placement,
+        &mut PlacementFiles::new(),
+    )?
+    .config
+    .machine
+    .capacity)
 }
 
 /// Every scope whose new Tasks take a machine from a pool or on-demand.
@@ -303,12 +351,12 @@ pub fn machine_defaults(store: &SqliteStore) -> StoreResult<Vec<MachineDefault>>
 }
 
 fn edit_placement(
-    home: &std::path::Path,
     scope: &ScopeAddress,
     edit: impl FnOnce(&mut serde_yaml_ng::Value),
 ) -> StoreResult<bool> {
-    let (file, prefix) =
-        crate::config::placement::location_at(home, Some(scope)).map_err(preference_error)?;
+    let file =
+        crate::config::files::private_file(Path::new(&scope.repo)).map_err(preference_error)?;
+    let prefix = crate::config::placement::prefix(Some(&scope.scope));
     crate::config::files::update(&file.path, |document| {
         let path: Vec<_> = prefix
             .iter()

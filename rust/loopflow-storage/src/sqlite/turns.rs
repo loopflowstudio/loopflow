@@ -911,9 +911,9 @@ mod tests {
         let reading =
             json!({"provider":"claude","final":true,"usage":{"input_tokens":3,"output_tokens":4}});
         let complete = json!({"status":"completed"});
-        let repo = store.work_history_scope("/repo", None).unwrap();
+        let repo = store.work_history_scope("/repo", None, None).unwrap();
         let work = store
-            .work_history_scope("/repo", Some(task.id.as_str()))
+            .work_history_scope("/repo", Some(task.id.as_str()), None)
             .unwrap();
         let record = |session: &str, id, started_at| {
             store.record_transcript_turn(

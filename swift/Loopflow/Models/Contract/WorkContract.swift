@@ -1,19 +1,24 @@
 public struct WorkList: Codable, Equatable, Sendable {
     public let works: [Work]
+    /// Default Attend route per Work, falling back to the answering Machine.
+    /// An unresolved route has no entry. Routes can change independently of planning.
+    public let routes: [WorkId: String]
     public let revisions: Revisions
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
-        case works, revisions
+        case works, routes, revisions
     }
 
-    public init(works: [Work], revisions: Revisions) {
+    public init(works: [Work], routes: [WorkId: String], revisions: Revisions) {
         self.works = works
+        self.routes = routes
         self.revisions = revisions
     }
 
     public init(from decoder: Decoder) throws {
         let fields = try decoder.contractFields(CodingKeys.self)
         works = try fields.decode([Work].self, forKey: .works)
+        routes = try fields.decode([WorkId: String].self, forKey: .routes)
         revisions = try fields.decode(Revisions.self, forKey: .revisions)
     }
 }

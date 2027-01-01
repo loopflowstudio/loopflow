@@ -29,7 +29,7 @@ pub(super) fn work_dir(home: &Path, id: &str) -> Result<PathBuf> {
     Ok(home.join(relative))
 }
 
-pub(super) fn retain_from_checkout(id: &WorkId, checkout: &Path) {
+pub fn retain_from_checkout(id: &WorkId, checkout: &Path) {
     if let Err(error) = retain(&crate::store::lf_home_dir(), id, checkout) {
         tracing::warn!(%id, %error, "could not retain Review pages");
     }
@@ -47,9 +47,7 @@ fn retain(home: &Path, work: &WorkId, checkout: &Path) -> Result<()> {
     // Merge and pruning can overlap. Include earlier pages absent from this checkout.
     let destination = files::open_directory(&root)?;
     destination.lock()?;
-    let replies = read_work_replies_at(&home.join("loopflow.db"), work)
-        .inspect_err(|error| tracing::warn!(%id, %error, "could not read Review replies"))
-        .ok();
+    let replies = work_replies(home, work);
     let replies = replies.as_deref();
     let (existing, truncated) = scratch::paths(&root)?;
     ensure!(!truncated, "retained page index exceeds scratch scan limit");
@@ -88,6 +86,59 @@ fn retain(home: &Path, work: &WorkId, checkout: &Path) -> Result<()> {
     Ok(())
 }
 
+fn work_replies(home: &Path, work: &WorkId) -> Option<Vec<String>> {
+    read_work_replies_at(&home.join("loopflow.db"), work)
+        .inspect_err(|error| tracing::warn!(%work, %error, "could not read Review replies"))
+        .ok()
+}
+
+/// Copyable lines for controls with no answer that retention would recognize.
+pub fn open_reply_lines(work: &WorkId, checkout: &Path, page: &Path) -> Vec<String> {
+    open_reply_lines_at(&crate::store::lf_home_dir(), work, checkout, page)
+}
+
+fn open_reply_lines_at(home: &Path, work: &WorkId, checkout: &Path, page: &Path) -> Vec<String> {
+    let read = || -> Result<_> {
+        let source = files::open_directory(checkout)?;
+        scratch::read_review_page(&source, page, scratch::PAGE_BYTES)
+    };
+    let (html, _) = match read() {
+        Ok(page) => page,
+        Err(error) => {
+            if !error
+                .downcast_ref::<io::Error>()
+                .is_some_and(|e| e.kind() == io::ErrorKind::NotFound)
+            {
+                tracing::warn!(%work, path = %page.display(), %error, "could not read Review page");
+            }
+            return Vec::new();
+        }
+    };
+    let Some((_, _, stamp)) = compiled_stamp(&html, work.as_str(), page) else {
+        return Vec::new();
+    };
+    let entries = stamp.controls.unwrap_or_default();
+    let mut controls = unambiguous_controls(&entries).peekable();
+    if controls.peek().is_none() {
+        return Vec::new();
+    }
+    let replies = work_replies(home, work).unwrap_or_default();
+    let mut lines = Vec::new();
+    let mut remaining = scratch::PAGE_BYTES as usize;
+    for control in controls.filter(|c| c.latest_answer(&replies).is_none()) {
+        // A choice repeats its reference for every button. Bound the expansion too.
+        for line in control.reply_lines() {
+            let Some(left) = remaining.checked_sub(line.len()) else {
+                tracing::warn!(%work, path = %page.display(), "Review reply lines exceed page budget");
+                return Vec::new();
+            };
+            remaining = left;
+            lines.push(line);
+        }
+    }
+    lines
+}
+
 #[derive(Deserialize)]
 struct Stamp {
     images: Option<Vec<serde_json::Value>>,
@@ -123,6 +174,12 @@ fn recorded_answers<'a>(
     if replies.is_empty() {
         return Vec::new();
     }
+    unambiguous_controls(controls)
+        .filter_map(|c| c.latest_answer(replies))
+        .collect()
+}
+
+fn unambiguous_controls(controls: &[serde_json::Value]) -> impl Iterator<Item = Control<'_>> {
     // Replies identify controls by reference. Even a malformed sibling can make it ambiguous.
     let mut counts = HashMap::new();
     for reference in controls.iter().filter_map(|c| c.get("reference")?.as_str()) {
@@ -131,12 +188,36 @@ fn recorded_answers<'a>(
     controls
         .iter()
         .filter_map(|entry| Control::deserialize(entry).ok())
-        .filter(|c| !c.reference.is_empty() && counts.get(c.reference) == Some(&1))
-        .filter_map(|c| c.latest_answer(replies))
-        .collect()
+        .filter(move |c| !c.reference.is_empty() && counts.get(c.reference) == Some(&1))
 }
 
 impl<'a> Control<'a> {
+    fn reply_lines(self) -> impl Iterator<Item = String> + 'a {
+        let safe = |s: &str| !s.is_empty() && !s.contains(char::is_control);
+        let printable = safe(self.reference) && self.options.iter().all(|o| safe(o.reply));
+        let reference = self.reference;
+        let options = self.options;
+        let single = match self.kind {
+            "question" if printable => Some(format!("{reference}<answer on this line>")),
+            "multiselect" if printable && !options.is_empty() => Some(format!(
+                "{reference}{}",
+                options
+                    .iter()
+                    .map(|o| o.reply)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )),
+            _ => None,
+        };
+        let choices = (printable && self.kind == "choice").then_some(options);
+        single.into_iter().chain(
+            choices
+                .into_iter()
+                .flatten()
+                .map(move |option| format!("{reference}{}", option.reply)),
+        )
+    }
+
     fn latest_answer(&self, replies: &'a [String]) -> Option<Answer<'a>> {
         for reply in replies.iter().rev() {
             for (offset, reference) in reply.rmatch_indices(self.reference) {
@@ -218,6 +299,17 @@ impl Retained<'_> {
     }
 }
 
+const START: &str = r#"<script type="application/json" id="lf-page">"#;
+
+fn compiled_stamp<'a>(html: &'a str, id: &str, page: &Path) -> Option<(&'a str, &'a str, Stamp)> {
+    let (body, tail) = html.rsplit_once(START)?;
+    let (json, _) = tail.split_once("</script>")?;
+    let stamp = serde_json::from_str(json)
+        .inspect_err(|error| tracing::warn!(%id, path = %page.display(), %error, "invalid Review page stamp"))
+        .ok()?;
+    Some((body, json, stamp))
+}
+
 fn retain_compiled_page(
     source: &File,
     id: &str,
@@ -226,21 +318,9 @@ fn retain_compiled_page(
     limit: u64,
     replies: Option<&[String]>,
 ) {
-    const START: &str = r#"<script type="application/json" id="lf-page">"#;
-    let Some((body, tail)) = html.rsplit_once(START) else {
+    let Some((body, json, stamp)) = compiled_stamp(html, id, page) else {
         return;
     };
-    let Some((json, _)) = tail.split_once("</script>") else {
-        return;
-    };
-    let stamp = match serde_json::from_str::<Stamp>(json) {
-        Ok(stamp) => stamp,
-        Err(error) => {
-            tracing::warn!(%id, path = %page.display(), %error, "invalid Review page stamp");
-            return;
-        }
-    };
-
     let Some(fields) = json.trim_start().strip_prefix('{') else {
         return;
     };
@@ -395,6 +475,70 @@ mod tests {
     fn stamp(html: &str) -> serde_json::Value {
         let (_, tail) = html.rsplit_once(r#"id="lf-page">"#).unwrap();
         serde_json::from_str(tail.split_once("</script>").unwrap().0).unwrap()
+    }
+
+    #[test]
+    fn printed_reply_lines_round_trip_to_retained_values() {
+        let controls = [
+            serde_json::json!({"kind":"choice","id":"f1","reference":"`review` § Next: ","options":[
+                {"reply":"Fix here","value":"fix"},{"reply":"File Task","value":"file"}]}),
+            serde_json::json!({"kind":"multiselect","id":"areas","reference":"Areas: ","options":[
+                {"reply":"UI","value":"ui"},{"reply":"Store","value":"db"}]}),
+            serde_json::json!({"kind":"question","id":"why","reference":"Why: ","options":[]}),
+        ];
+        let mut lines = unambiguous_controls(&controls)
+            .flat_map(Control::reply_lines)
+            .collect::<Vec<_>>();
+        assert_eq!(
+            lines,
+            [
+                "`review` § Next: Fix here",
+                "`review` § Next: File Task",
+                "Areas: UI, Store",
+                "Why: <answer on this line>"
+            ]
+        );
+        lines[3] = lines[3].replace("<answer on this line>", "Keep it.");
+        let replies = [lines[1..].join("\n")];
+        let answers = recorded_answers(&controls, &replies);
+        assert_eq!(answers[0].values, ["file"]);
+        assert_eq!(answers[1].values, ["ui", "db"]);
+        assert_eq!(answers[2].values, ["Keep it."]);
+    }
+
+    #[test]
+    fn open_replies_skip_unsafe_or_ambiguous_controls_even_without_a_readable_store() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::write(root.join("loopflow.db"), "broken database").unwrap();
+        let work = WorkId::new();
+        let read = |path: &str| open_reply_lines_at(root, &work, root, Path::new(path));
+        let path = ".lf/scratch/review.html";
+        let file = root.join(path);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        assert!(read(path).is_empty());
+        fs::write(&file, format!(r#"{START}{{"controls":[
+            {{"kind":"question","id":"a","reference":"Q: ","options":[]}},
+            {{"reference":"Q: "}},
+            {{"kind":"question","id":"b","reference":"bad\nline","options":[]}},
+            {{"kind":"choice","id":"c","reference":"Pick: ","options":[{{"value":"x","reply":"\u001b[0m"}}]}},
+            {{"kind":"multiselect","id":"d","reference":"None: ","options":[]}},
+            {{"kind":"question","id":"e","reference":"Safe: ","options":[]}}
+        ]}}</script>"#)).unwrap();
+        assert_eq!(read(path), ["Safe: <answer on this line>"]);
+        symlink(&file, file.with_file_name("alias.html")).unwrap();
+        assert!(read(".lf/scratch/alias.html").is_empty());
+        fs::copy(&file, root.join("outside.html")).unwrap();
+        assert!(read(".lf/scratch/../../outside.html").is_empty());
+        File::options()
+            .write(true)
+            .open(&file)
+            .unwrap()
+            .set_len(scratch::PAGE_BYTES + 1)
+            .unwrap();
+        assert!(read(path).is_empty());
+        fs::write(&file, format!("{START}broken</script>")).unwrap();
+        assert!(read(path).is_empty());
     }
 
     #[test]

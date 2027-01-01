@@ -836,7 +836,7 @@ impl RunningGraph<'_> {
             _ => return report_outcome(outcome),
         };
         let review = matches!(current, Some(ConcreteStep::Breakpoint(_)))
-            .then(|| self.breakpoint_handoff(step, cursor))
+            .then(|| self.breakpoint_handoff(&task.id, step, cursor))
             .transpose()?;
         self.store.sqlite.arrive_task_graph(
             &task.id,
@@ -1169,8 +1169,28 @@ impl RunningGraph<'_> {
         }
     }
 
-    fn breakpoint_handoff(&self, step: &str, cursor: ExecutionCursor) -> Result<(String, String)> {
+    fn breakpoint_handoff(
+        &self,
+        work: &loopflow_model::id::WorkId,
+        step: &str,
+        cursor: ExecutionCursor,
+    ) -> Result<(String, String)> {
         let mut text = self.breakpoint_review(step, &cursor)?;
+        if let Some(producer) = &cursor.producer {
+            match self.store.sqlite.step_page_path(producer) {
+                Ok(Some(page)) => {
+                    if let Some(lines) =
+                        super::work::review_controls(work, work.as_str(), self.cwd, &page)
+                    {
+                        text.push_str(&format!("\n{lines}\nSend decided control lines in the steer first. Put the choice that continues the Flow in --reason."));
+                    }
+                }
+                Ok(None) => {}
+                Err(error) => {
+                    tracing::warn!(%work, %error, "could not locate breakpoint Review page")
+                }
+            }
+        }
         let (body, leaf) = cursor.current_body(self.steps);
         let arrival_id = &self.process;
         text.push_str(&format!("\nPresent the result, links, proposed next action and questions in this conversation. Discuss questions here. When the person chooses, continue with `lf run --at-arrival {arrival_id} --reason <their-reply-and-selected-option>`."));

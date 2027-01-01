@@ -20,7 +20,6 @@ use loopflow_model::contract::{
 };
 use loopflow_model::delivery::PrLandingState;
 use loopflow_model::durable::{DefaultScope, Machine, MachineDefault, MachineSetting};
-use loopflow_storage::sqlite::runs::CheckpointScope;
 use loopflow_storage::sqlite::SqliteStore;
 
 use super::read::Read;
@@ -192,26 +191,9 @@ fn print_state(
                 "  {label}{attended}: {} is waiting for your answer.",
                 checkpoint.question
             );
-            let label = shell_word(label);
+            let label = super::work::shell_word(label);
             println!("    inspect: lf work show {label}");
-            let generation = checkpoint.generation;
-            let stop = if let Some(store) = here {
-                let target = store
-                    .checkpoint_step(CheckpointScope::Work(&work.work_id), generation)?
-                    .reply_target(&checkpoint.run_step_id, &label);
-                format!("{target} --generation {generation}")
-            } else {
-                // A Run id routes to another Machine without a saved label here.
-                format!("{}@{generation}", checkpoint.run_id)
-            };
-            for option in &checkpoint.options {
-                let decision = if option.value == "continue" {
-                    String::new()
-                } else {
-                    format!(" --decision {}", option.value)
-                };
-                println!("    lf run {stop}{decision}");
-            }
+            super::work::print_checkpoint(checkpoint, &work.work_id, &label, here, None)?;
         }
         for landing in work
             .workspaces
@@ -224,16 +206,6 @@ fn print_state(
         }
     }
     Ok(())
-}
-
-/// A Work label as one shell argument.
-fn shell_word(label: &str) -> String {
-    let plain = |c: char| c.is_ascii_alphanumeric() || "-_./:".contains(c);
-    if !label.is_empty() && label.chars().all(plain) {
-        label.to_string()
-    } else {
-        format!("'{}'", label.replace('\'', r"'\''"))
-    }
 }
 
 pub fn disk(json: bool, apply: bool) -> anyhow::Result<()> {

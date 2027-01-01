@@ -1,0 +1,95 @@
+<h1>Concept review: confirming a Session take-over from Desktop and Mobile</h1>
+
+<p><strong>Area:</strong> opening a Session that an unshared client already runs (<code>lf -i</code> in a terminal), from a Loopflow Desktop TUI pane (local or remote Machine) and from Loopflow Mobile's terminal. <strong>Setup judged against:</strong> one laptop running Desktop and a terminal, one always-on Machine, one phone.</p>
+
+<p><strong>State of the branch:</strong> plan review. <code>HEAD</code> is the base commit; no code exists yet. Every excerpt below is code as it stands today; proposed work is labelled as proposed. The plan has no <code>## Review targets</code> section, so none are marked.</p>
+
+<h2>Domain vs code concepts</h2>
+
+<table>
+<thead><tr><th>Domain concept</th><th>Where it lives</th><th>Verdict on the plan</th></tr></thead>
+<tbody>
+<tr><td>Take-over needs consent; refusal is decided under the launch lock</td><td><code>ops::session::admit_resume</code>, <code>take_over_required</code></td><td>Matches. The plan keeps the server refusal as the only trigger and adds <code>data.cost</code>.</td></tr>
+<tr><td>Consent belongs to the invocation that was refused</td><td><code>ssh.rs:303</code> already says so for the remote CLI</td><td><strong>Mismatch on Desktop.</strong> The pane process is refused, but the plan has the app send consent on a second connection and then remount the pane. See below.</td></tr>
+<tr><td>A pane tells Desktop its state and takes one action back</td><td><code>transport::connection::Status</code> / <code>ServerConnection</code> (readings out, <code>Action::Retry</code> in)</td><td>Plan uses half of it: readings out, but not the action channel back.</td></tr>
+<tr><td>The sentence a person reads about the refusal</td><td>Rust <code>RUNNING_ELSEWHERE</code>, <code>TAKE_OVER_COST</code></td><td>Small mismatch: the plan adds a second, Swift-owned wording of the same sentence for Mobile (<code>runningElsewhereTitle</code>).</td></tr>
+<tr><td>Mobile's hold on one terminal</td><td><code>TerminalLink.State</code></td><td>Matches. <code>.takeOverRequired(String)</code> is a real state with its own action, like <code>.elsewhere</code> / <strong>Continue here</strong>.</td></tr>
+<tr><td>Session row action</td><td><code>SessionAction</code> via <code>ops::session::opening</code></td><td>Matches. No Swift view renders it; only the copy changes.</td></tr>
+</tbody>
+</table>
+
+<h2>Biggest mismatch: Desktop gets a second opener</h2>
+
+<p>On Desktop the thing that asks to open the Session is the pane's own process (<code>lf session resume &lt;id&gt;</code>, or <code>lf open --machine … --here</code>). It is refused, reports over its status socket, and exits. The plan then has the <em>app</em> open the Session itself with <code>take_over: true</code> on <code>ServerClient</code>, and start a fresh pane process afterwards to view the result. That makes two openers for one pane, and the second one has to reconstruct things the first already had.</p>
+
+<p>The status socket already carries an action from Desktop back to the pane process:</p>
+
+<lf-file path="rust/loopflow-execution/src/transport/connection.rs" lines="75-79"></lf-file>
+<lf-file path="swift/LoopflowMac/Services/ServerConnection.swift" lines="194-199"></lf-file>
+
+<p>And the pane process is where the refusal lands, with the real terminal size and a progress line to the bar already wired:</p>
+
+<lf-file path="rust/loopflow-execution/src/transport.rs" lines="293-309"></lf-file>
+
+<lf-component name="before-after">
+<div slot="before">
+<p><strong>Plan as written (proposed, not built)</strong></p>
+<ol>
+<li>Pane process is refused, publishes <code>ended</code> + <code>take_over</code>, exits.</li>
+<li>Person confirms in the sheet.</li>
+<li>Pane reads the grid off the Ghostty surface before releasing it (24×80 if unavailable), stores one-shot <code>pendingTakeOver</code>, calls <code>reattach()</code>.</li>
+<li><code>attach()</code> consumes it, calls <code>WorkStore.takeOver</code> → <code>WorkTransport.takeOver</code> → <code>ServerClient.request(.sessionOpen(takeOver: true), progress:)</code>.</li>
+<li><code>SessionOpeningView(step:)</code> shows progress.</li>
+<li>A new pane process starts and attaches as a viewer.</li>
+</ol>
+<p>New nouns: <code>WorkTransport.takeOver</code> (+ live, fixture, store), <code>GhosttySurfacePool.gridSize(for:)</code>, <code>pendingTakeOver</code>, <code>SessionOpeningView.step</code>, <code>ServerClient.request(_:progress:)</code>, a Desktop <code>takeOver: true</code> call site. Remote needs its own <code>machine:</code> routing in Swift.</p>
+</div>
+<div slot="after">
+<p><strong>Recommended (proposed, not built)</strong></p>
+<ol>
+<li>Pane process is refused, publishes <code>unavailable</code> + <code>take_over_cost</code>, and waits, as it already does for <strong>Retry connection</strong>.</li>
+<li>Person confirms in the sheet.</li>
+<li>Desktop writes <code>{"kind":"take_over"}</code> on the status socket.</li>
+<li>The same process repeats its own <code>session.open</code> with <code>take_over: true</code>, its real size, and progress in the bar, then relays.</li>
+</ol>
+<p>New nouns: <code>Action::TakeOver</code>, <code>ServerConnection.takeOver()</code>. Local and remote panes share one Rust helper. Swift never builds a <code>session.open(take_over: true)</code> on Desktop.</p>
+</div>
+</lf-component>
+
+<p>What a person sees is the same in both: the bar reads <em>This Session is running in another terminal.</em> with <strong>Take over…</strong>, then the sheet. The difference shows in failures. Under the plan a link loss mid-request lands on a different surface (<code>StateView("Terminal unavailable")</code>) than every other pane failure; under the recommendation it is an ordinary pane open failure on the bar with <strong>Reattach</strong>. The pane is also sized correctly from the first frame instead of starting at a guessed grid.</p>
+
+<p>Consent stays out of argv and out of <code>WorkSessionDeckStore.attachments</code> either way. The action is accepted only while the reading carries <code>take_over_cost</code>, so a stray line cannot consent. Closing the pane removes the status directory, which ends the waiting process through the existing <code>closed()</code> check.</p>
+
+<p><strong>Applied to <code>plan.md</code>.</strong> This is reversible (the status socket is Desktop-local and ships lockstep with <code>lf</code>) and it replaces kickoff assumption 5, which only weighed app-side <code>session.open</code> against <code>--take-over</code> in argv.</p>
+
+<h2>Findings</h2>
+
+<lf-component name="decision" id="f1" title="1. Desktop consent goes back through the pane's status socket" recommendation="Fix here">
+<p><em>This work.</em> Described above. Removes six planned nouns and the Desktop-side remote routing; adds one action variant and one Swift send. Plan updated.</p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2. One wording of “running in another terminal”" recommendation="Fix here">
+<p><em>This work.</em> The plan has Rust own <code>This Session is running in another terminal.</code> for Desktop and Swift own <code>Running in another terminal</code> for Mobile. Mobile's sibling states are already full sentences (<code>This terminal is open on another device.</code>, <code>The Session ended.</code>). Send the Rust sentence in the refusal's <code>data.summary</code> beside <code>data.cost</code>, show it as the Mobile <code>StateView</code> title, and drop <code>TakeOverConfirmation.runningElsewhereTitle</code>. Plan updated.</p>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="3. Name the status field for what it holds" recommendation="Fix here">
+<p><em>This work.</em> <code>Reading.take_over: Option&lt;String&gt;</code> reads as a flag but holds the cost sentence. Plan now calls it <code>take_over_cost</code> / <code>takeOverCost</code>, matching <code>ServerError.takeOverCost</code>.</p>
+</lf-component>
+
+<lf-component name="decision" id="f4" title="4. Mobile first says “saved, but not running” about a Session that is running" recommendation="File Task">
+<p><em>Separate outcome.</em> In the demo case the phone shows this first:</p>
+<lf-file path="swift/LoopflowiOS/TerminalView.swift" lines="99-100"></lf-file>
+<p>Only after <strong>Start it</strong> does the refusal arrive and the take-over prompt appear. The sentence is false for a live <code>lf -i</code>. The plan already excludes this. Fixing it means <code>session.attach</code> answering a live unshared client differently from a stopped one; <code>session.open(take_over: false)</code> cannot be used as a probe because it starts a stopped Session. Cost: one server answer shape, one <code>TerminalLink</code> arm, roughly a small Task. Kept as a deferred finding.</p>
+</lf-component>
+
+<lf-component name="decision" id="f5" title="5. Row action help avoids naming the command" recommendation="Drop">
+<p><em>Note.</em> <code>From a terminal, run lf resume with --take-over.</code> is phrased loosely so <code>ssh::localize_remote_session</code> does not rewrite it into <code>lf open … --take-over</code>, which does not exist. The loose phrasing is correct for both local and remote rows, and no app renders it. Leave as planned.</p>
+</lf-component>
+
+<lf-component name="decision" id="f6" title="6. A waiting pane does not notice the other client leaving" recommendation="Drop">
+<p><em>Note, speculative.</em> With finding 1 the pane process waits instead of exiting, so if the other terminal is closed by hand the bar still offers <strong>Take over…</strong>. Confirming then performs an ordinary resume, which is what the person wants. No polling added.</p>
+</lf-component>
+
+<h2>Open questions</h2>
+
+<p>None that block. Nothing here is irreversible: no migration, no protocol revision, and the status socket change ships with the <code>lf</code> binary Desktop launches.</p>

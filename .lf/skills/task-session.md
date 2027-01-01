@@ -17,7 +17,7 @@ chooses to include it here, update the brief and steer the run.
 ## Review answers that ask for building
 
 When answers to a blocked `concept-review` or a `ship-review` call for code changes,
-record them in the plan and run `lf work run <issue> --at-arrival <arrival> --decision iterate --reason "<direction>"` at the breakpoint after `ship-review`. Plain Run takes the worker’s proposed continuation.
+record them in the plan and run `lf run <issue> --generation <n> --decision iterate --reason "<direction>"` at the breakpoint after `ship-review`. Plain `lf run <issue>` takes the worker’s proposed continuation.
 
 ## Asking for a decision
 

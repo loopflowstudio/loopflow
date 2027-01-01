@@ -1,0 +1,16 @@
+warning: ignoring `registry.global-min-publish-age` without `-Zmin-publish-age`
+   Compiling loopflow v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/ae6928-never-close-held/rust/loopflow)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `loopflow` (bin "lf") generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 24.47s
+     Running tests/session_launch_contract.rs (target/debug/deps/session_launch_contract-7ad2218429994a60)
+
+running 2 tests
+test resume_switches_a_bound_agy_conversation_to_claude_in_its_original_worktree ... ok
+test live_taskless_provider_switch_preserves_identity_and_accepts_terminal_input ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 42 filtered out; finished in 8.44s
+

@@ -1,0 +1,20 @@
+warning: ignoring `registry.global-min-publish-age` without `-Zmin-publish-age`
+   Compiling loopflow v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/ae6928-never-close-held/rust/loopflow)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `loopflow` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 19.21s
+     Running unittests src/lib.rs (target/debug/deps/loopflow-2a256d5762033838)
+
+running 6 tests
+test server::wake::tests::wake_leaves_a_bound_unshared_client_and_its_steer_alone ... ok
+test graph_tests::breakpoint_runs_the_released_pending_worker_once ... ok
+test graph_tests::breakpoint_direct_graph_in_task_checkout_leaves_task_alone ... ok
+test graph_tests::breakpoint_feature_kickoff_receives_the_chosen_layout ... ok
+test graph_tests::breakpoint_feature_kickoff_receives_the_recommendation_on_continue ... ok
+test graph_tests::breakpoint_presents_finished_work ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 802 filtered out; finished in 11.18s
+

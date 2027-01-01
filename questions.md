@@ -21,3 +21,5 @@
 # Open, cannot be undone once released
 
 - **Server protocol `MIN_REVISION = 76`** (bumped from 75 after PR #2530 took 75 on `main`): older Desktop, Mobile and CLI builds stop talking to an upgraded server. Proceeding, since `SessionOpen.take_over` has no default by rule and the take-over refusal is recorded direction. Desktop and Mobile get the refusal sentence but no way to confirm until a `desktop`/`mobile` Task adds one.
+
+13. **CI fixture repair.** Keep breakpoint coverage by recording the stopped agent before linking it to the Session. Let startup pruning finish before the abandonment fixture makes its checkout eligible. Use the built CLI explicitly for the wake fixture and pass `--take-over` in the two tests that intentionally move a live Session.

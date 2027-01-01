@@ -1,0 +1,53 @@
+warning: ignoring `registry.global-min-publish-age` without `-Zmin-publish-age`
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `loopflow` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.48s
+     Running unittests src/lib.rs (target/debug/deps/loopflow-2a256d5762033838)
+
+running 4 tests
+test server::wake::tests::wake_leaves_a_bound_unshared_client_and_its_steer_alone ... ok
+test graph_tests::breakpoint_feature_kickoff_receives_the_recommendation_on_continue has been running for over 60 seconds
+test graph_tests::breakpoint_presents_finished_work has been running for over 60 seconds
+test graph_tests::breakpoint_runs_the_released_pending_worker_once has been running for over 60 seconds
+
+thread 'graph_tests::breakpoint_feature_kickoff_receives_the_recommendation_on_continue' (57216354) panicked at rust/loopflow/src/../tests/support/mod.rs:283:9:
+1 launches; saw ""
+2027-01-01T02:05:32.583479Z  INFO loopflow::server::maintenance: store retention report=RetentionReport { ended_owners: 0, moved_observations: 0, converted_turns: 0, forgotten_history: 0, vacuumed: false } pid=5927 lf=0.16.1+bb1243430 rev=bb1243430
+2027-01-01T02:05:32.594835Z  INFO loopflow::server::service: Loopflow server ready instance=42b7912f-117c-4746-b5a2-630bb9ff2074 socket=/private/tmp/lf-501-0ccc52be63b75f9d/machine.sock pid=5927 lf=0.16.1+bb1243430 rev=bb1243430
+2027-01-01T02:05:32.595176Z  INFO loopflow::server::loopback: Loopback review page listener ready port=57452 pid=5927 lf=0.16.1+bb1243430 rev=bb1243430
+2027-01-01T02:05:32.733307Z  WARN loopflow_execution::disk::report: /private/tmp/.tmpTuTfrG/loopflow.db: inspection failed or exceeded its deadline pid=5927 lf=0.16.1+bb1243430 rev=bb1243430
+
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test graph_tests::breakpoint_feature_kickoff_receives_the_recommendation_on_continue ... FAILED
+
+thread 'graph_tests::breakpoint_runs_the_released_pending_worker_once' (57216356) panicked at rust/loopflow/src/../tests/support/mod.rs:283:9:
+1 launches; saw ""
+2027-01-01T02:05:32.582944Z  INFO loopflow::server::maintenance: store retention report=RetentionReport { ended_owners: 0, moved_observations: 0, converted_turns: 0, forgotten_history: 0, vacuumed: false } pid=5943 lf=0.16.1+bb1243430 rev=bb1243430
+2027-01-01T02:05:32.593155Z  INFO loopflow::server::service: Loopflow server ready instance=7f9bd474-33e7-43a3-a5a6-a8839a8df86e socket=/private/tmp/lf-501-2839df9145e8c8fe/machine.sock pid=5943 lf=0.16.1+bb1243430 rev=bb1243430
+2027-01-01T02:05:32.593899Z  INFO loopflow::server::loopback: Loopback review page listener ready port=49942 pid=5943 lf=0.16.1+bb1243430 rev=bb1243430
+2027-01-01T02:05:32.783831Z  WARN loopflow_execution::disk::report: /private/tmp/.tmp6btcYp/loopflow.db: inspection failed or exceeded its deadline pid=5943 lf=0.16.1+bb1243430 rev=bb1243430
+
+test graph_tests::breakpoint_runs_the_released_pending_worker_once ... FAILED
+
+thread 'graph_tests::breakpoint_presents_finished_work' (57216355) panicked at rust/loopflow/src/../tests/support/mod.rs:283:9:
+1 launches; saw ""
+2027-01-01T02:05:32.584143Z  INFO loopflow::server::maintenance: store retention report=RetentionReport { ended_owners: 0, moved_observations: 0, converted_turns: 0, forgotten_history: 0, vacuumed: false } pid=5898 lf=0.16.1+bb1243430 rev=bb1243430
+2027-01-01T02:05:32.628718Z  INFO loopflow::server::service: Loopflow server ready instance=2185c013-cda9-4bc4-8137-445c62acfec1 socket=/private/tmp/lf-501-cb50bda6b9ab43b9/machine.sock pid=5898 lf=0.16.1+bb1243430 rev=bb1243430
+2027-01-01T02:05:32.628892Z  INFO loopflow::server::loopback: Loopback review page listener ready port=59607 pid=5898 lf=0.16.1+bb1243430 rev=bb1243430
+2027-01-01T02:05:32.744211Z  WARN loopflow_execution::disk::report: /private/tmp/.tmpVnIGrm/loopflow.db: inspection failed or exceeded its deadline pid=5898 lf=0.16.1+bb1243430 rev=bb1243430
+
+test graph_tests::breakpoint_presents_finished_work ... FAILED
+
+failures:
+
+failures:
+    graph_tests::breakpoint_feature_kickoff_receives_the_recommendation_on_continue
+    graph_tests::breakpoint_presents_finished_work
+    graph_tests::breakpoint_runs_the_released_pending_worker_once
+
+test result: FAILED. 1 passed; 3 failed; 0 ignored; 0 measured; 804 filtered out; finished in 70.67s
+
+error: test failed, to rerun pass `-p loopflow --lib`

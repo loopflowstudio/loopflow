@@ -1,0 +1,1102 @@
+﻿2027-01-01T01:58:47.1681520Z Current runner version: '2.338.2'
+2027-01-01T01:58:47.1702705Z ##[group]Runner Image Provisioner
+2027-01-01T01:58:47.1703607Z Hosted Compute Agent
+2027-01-01T01:58:47.1704126Z Version: 20261207.648
+2027-01-01T01:58:47.1704707Z Commit: 28fb6ac5947595b6550f32bd231881ac121b6eb5
+2027-01-01T01:58:47.1705353Z Build Date: 2026-12-07T12:11:09Z
+2027-01-01T01:58:47.1705924Z Worker ID: {73fd4f4e-7ec5-4df3-9e3c-bb530c68e05b}
+2027-01-01T01:58:47.1706507Z Region: westus2
+2027-01-01T01:58:47.1706954Z Cloud: Azure
+2027-01-01T01:58:47.1707420Z ##[endgroup]
+2027-01-01T01:58:47.1708576Z ##[group]Operating System
+2027-01-01T01:58:47.1709071Z Ubuntu
+2027-01-01T01:58:47.1709592Z 26.04.1
+2027-01-01T01:58:47.1710064Z LTS
+2027-01-01T01:58:47.1710524Z ##[endgroup]
+2027-01-01T01:58:47.1711006Z ##[group]Runner Image
+2027-01-01T01:58:47.1711491Z Image: ubuntu-26.04
+2027-01-01T01:58:47.1711998Z Version: 20261214.36.1
+2027-01-01T01:58:47.1713039Z Included Software: https://github.com/actions/runner-images/blob/ubuntu26/20261214.36/images/ubuntu/Ubuntu2604-Readme.md
+2027-01-01T01:58:47.1714476Z Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu26%2F20261214.36
+2027-01-01T01:58:47.1715289Z ##[endgroup]
+2027-01-01T01:58:47.1716381Z ##[group]GITHUB_TOKEN Permissions
+2027-01-01T01:58:47.1717931Z Contents: read
+2027-01-01T01:58:47.1718533Z Metadata: read
+2027-01-01T01:58:47.1718991Z Packages: read
+2027-01-01T01:58:47.1719465Z ##[endgroup]
+2027-01-01T01:58:47.1721212Z Secret source: Actions
+2027-01-01T01:58:47.1722036Z Cache mode: write
+2027-01-01T01:58:47.1722674Z Prepare workflow directory
+2027-01-01T01:58:47.2027641Z Prepare all required actions
+2027-01-01T01:58:47.2081487Z Getting action download info
+2027-01-01T01:58:47.6789186Z Download action repository 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1' (SHA:3d3c42e5aac5ba805825da76410c181273ba90b1)
+2027-01-01T01:58:48.0492536Z Download action repository 'dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca' (SHA:39008827e6b4319a349e9a42dfc90579dd25f1ca)
+2027-01-01T01:58:48.2040647Z Download action repository 'astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78' (SHA:37802adc94f370d6bfd71619e3f0bf239e1f3b78)
+2027-01-01T01:58:48.4413344Z Download action repository 'taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39' (SHA:cfdb7ed4ccc7c7dce37759eae89dc5674b469b39)
+2027-01-01T01:58:48.6729853Z Download action repository 'actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333' (SHA:9000827ccba6bdab643e8b6fd33ac0654aef8333)
+2027-01-01T01:58:49.1117111Z Complete job name: rust-test (integration, 1, 3)
+2027-01-01T01:58:49.2027339Z ##[group]Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+2027-01-01T01:58:49.2028736Z with:
+2027-01-01T01:58:49.2029474Z   repository: loopflowstudio/loopflow
+2027-01-01T01:58:49.2036131Z   token: ***
+2027-01-01T01:58:49.2036838Z   ssh-strict: true
+2027-01-01T01:58:49.2037565Z   ssh-user: git
+2027-01-01T01:58:49.2038287Z   persist-credentials: true
+2027-01-01T01:58:49.2039073Z   clean: true
+2027-01-01T01:58:49.2039854Z   sparse-checkout-cone-mode: true
+2027-01-01T01:58:49.2040709Z   fetch-depth: 1
+2027-01-01T01:58:49.2041414Z   fetch-tags: false
+2027-01-01T01:58:49.2042138Z   show-progress: true
+2027-01-01T01:58:49.2042862Z   lfs: false
+2027-01-01T01:58:49.2043628Z   submodules: false
+2027-01-01T01:58:49.2044362Z   set-safe-directory: true
+2027-01-01T01:58:49.2045182Z   allow-unsafe-pr-checkout: false
+2027-01-01T01:58:49.2046194Z env:
+2027-01-01T01:58:49.2046868Z   CARGO_PROFILE_DEV_DEBUG: 0
+2027-01-01T01:58:49.2047676Z   CARGO_PROFILE_TEST_DEBUG: 0
+2027-01-01T01:58:49.2048567Z ##[endgroup]
+2027-01-01T01:58:49.2907611Z Syncing repository: loopflowstudio/loopflow
+2027-01-01T01:58:49.2910626Z ##[group]Getting Git version info
+2027-01-01T01:58:49.2912281Z Working directory is '/home/runner/work/loopflow/loopflow'
+2027-01-01T01:58:49.2914998Z [command]/usr/bin/git version
+2027-01-01T01:58:49.2916309Z git version 2.56.1
+2027-01-01T01:58:49.2920444Z ##[endgroup]
+2027-01-01T01:58:49.2928071Z Temporarily overriding HOME='/home/runner/work/_temp/15346e74-64d1-4934-b909-54b2e2574919' before making global git config changes
+2027-01-01T01:58:49.2931197Z Adding repository directory to the temporary git global config as a safe directory
+2027-01-01T01:58:49.2934023Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/loopflow/loopflow
+2027-01-01T01:58:49.4832948Z Deleting the contents of '/home/runner/work/loopflow/loopflow'
+2027-01-01T01:58:49.4835750Z ##[group]Determining repository object format
+2027-01-01T01:58:49.4837474Z ##[endgroup]
+2027-01-01T01:58:49.4838709Z ##[group]Initializing the repository
+2027-01-01T01:58:49.4841104Z [command]/usr/bin/git init /home/runner/work/loopflow/loopflow
+2027-01-01T01:58:49.4925994Z hint: Using 'master' as the name for the initial branch. This default branch name
+2027-01-01T01:58:49.4927835Z hint: will change to "main" in Git 3.0. To configure the initial branch name
+2027-01-01T01:58:49.4929322Z hint: to use in all of your new repositories, which will suppress this warning,
+2027-01-01T01:58:49.4930548Z hint: call:
+2027-01-01T01:58:49.4931206Z hint:
+2027-01-01T01:58:49.4932332Z hint: 	git config --global init.defaultBranch <name>
+2027-01-01T01:58:49.4933880Z hint:
+2027-01-01T01:58:49.4935232Z hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+2027-01-01T01:58:49.4937517Z hint: 'development'. The just-created branch can be renamed via this command:
+2027-01-01T01:58:49.4939423Z hint:
+2027-01-01T01:58:49.4940363Z hint: 	git branch -m <name>
+2027-01-01T01:58:49.4941522Z hint:
+2027-01-01T01:58:49.4943084Z hint: Disable this message with "git config set advice.defaultBranchName false"
+2027-01-01T01:58:49.4945681Z Initialized empty Git repository in /home/runner/work/loopflow/loopflow/.git/
+2027-01-01T01:58:49.4949634Z [command]/usr/bin/git remote add origin https://github.com/loopflowstudio/loopflow
+2027-01-01T01:58:49.5019066Z ##[endgroup]
+2027-01-01T01:58:49.5020807Z ##[group]Disabling automatic garbage collection
+2027-01-01T01:58:49.5021950Z [command]/usr/bin/git config --local gc.auto 0
+2027-01-01T01:58:49.5052284Z ##[endgroup]
+2027-01-01T01:58:49.5054181Z ##[group]Setting up auth
+2027-01-01T01:58:49.5055495Z Removing SSH command configuration
+2027-01-01T01:58:49.5057007Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2027-01-01T01:58:49.5087083Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2027-01-01T01:58:49.5550887Z Removing HTTP extra header
+2027-01-01T01:58:49.5555822Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2027-01-01T01:58:49.5584530Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2027-01-01T01:58:49.5805856Z Removing includeIf entries pointing to credentials config files
+2027-01-01T01:58:49.5809601Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2027-01-01T01:58:49.5836215Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2027-01-01T01:58:49.6065918Z [command]/usr/bin/git config --file /home/runner/work/_temp/git-credentials-dd2e21c5-2084-427b-afc5-77f6e7ffb342.config http.https://github.com/.extraheader AUTHORIZATION: basic ***
+2027-01-01T01:58:49.6107859Z [command]/usr/bin/git config --local includeIf.gitdir:/home/runner/work/loopflow/loopflow/.git.path /home/runner/work/_temp/git-credentials-dd2e21c5-2084-427b-afc5-77f6e7ffb342.config
+2027-01-01T01:58:49.6137291Z [command]/usr/bin/git config --local includeIf.gitdir:/home/runner/work/loopflow/loopflow/.git/worktrees/*.path /home/runner/work/_temp/git-credentials-dd2e21c5-2084-427b-afc5-77f6e7ffb342.config
+2027-01-01T01:58:49.6167430Z [command]/usr/bin/git config --local includeIf.gitdir:/github/workspace/.git.path /github/runner_temp/git-credentials-dd2e21c5-2084-427b-afc5-77f6e7ffb342.config
+2027-01-01T01:58:49.6195088Z [command]/usr/bin/git config --local includeIf.gitdir:/github/workspace/.git/worktrees/*.path /github/runner_temp/git-credentials-dd2e21c5-2084-427b-afc5-77f6e7ffb342.config
+2027-01-01T01:58:49.6225139Z ##[endgroup]
+2027-01-01T01:58:49.6226341Z ##[group]Fetching the repository
+2027-01-01T01:58:49.6228472Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +67ecd9097f44a724e817dd5b083fb096548170ef:refs/remotes/pull/2531/merge
+2027-01-01T01:58:51.7761651Z From https://github.com/loopflowstudio/loopflow
+2027-01-01T01:58:51.7762234Z  * [new ref]         67ecd9097f44a724e817dd5b083fb096548170ef -> pull/2531/merge
+2027-01-01T01:58:51.7765270Z ##[endgroup]
+2027-01-01T01:58:51.7765813Z ##[group]Determining the checkout info
+2027-01-01T01:58:51.7766247Z ##[endgroup]
+2027-01-01T01:58:51.7771213Z [command]/usr/bin/git sparse-checkout disable
+2027-01-01T01:58:51.7851196Z [command]/usr/bin/git config --local --unset-all extensions.worktreeConfig
+2027-01-01T01:58:51.7877888Z ##[group]Checking out the ref
+2027-01-01T01:58:51.7880683Z [command]/usr/bin/git checkout --progress --force refs/remotes/pull/2531/merge
+2027-01-01T01:58:51.9880488Z Note: switching to 'refs/remotes/pull/2531/merge'.
+2027-01-01T01:58:51.9880924Z 
+2027-01-01T01:58:51.9881183Z You are in 'detached HEAD' state. You can look around, make experimental
+2027-01-01T01:58:51.9881900Z changes and commit them, and you can discard any commits you make in this
+2027-01-01T01:58:51.9882514Z state without impacting any branches by switching back to a branch.
+2027-01-01T01:58:51.9882853Z 
+2027-01-01T01:58:51.9883118Z If you want to create a new branch to retain commits you create, you may
+2027-01-01T01:58:51.9883865Z do so (now or later) by using -c with the switch command. Example:
+2027-01-01T01:58:51.9884184Z 
+2027-01-01T01:58:51.9884325Z   git switch -c <new-branch-name>
+2027-01-01T01:58:51.9884567Z 
+2027-01-01T01:58:51.9884707Z Or undo this operation with:
+2027-01-01T01:58:51.9884916Z 
+2027-01-01T01:58:51.9885032Z   git switch -
+2027-01-01T01:58:51.9885259Z 
+2027-01-01T01:58:51.9885519Z Turn off this advice by setting config variable advice.detachedHead to false
+2027-01-01T01:58:51.9885909Z 
+2027-01-01T01:58:51.9886340Z HEAD is now at 67ecd90 Merge bb124343007369028dddf80471d5ace6fb81922f into 045ea1eeb2f1fde06b7b62632f609882a1115479
+2027-01-01T01:58:51.9941858Z ##[endgroup]
+2027-01-01T01:58:51.9946229Z [command]/usr/bin/git log -1 --format=%H
+2027-01-01T01:58:51.9970923Z 67ecd9097f44a724e817dd5b083fb096548170ef
+2027-01-01T01:58:52.0165075Z ##[group]Run git config --global user.email ci@loopflow.invalid && git config --global user.name "Loopflow CI"
+2027-01-01T01:58:52.0165782Z [36;1mgit config --global user.email ci@loopflow.invalid && git config --global user.name "Loopflow CI"[0m
+2027-01-01T01:58:52.0203600Z shell: /usr/bin/bash -e {0}
+2027-01-01T01:58:52.0203888Z env:
+2027-01-01T01:58:52.0204076Z   CARGO_PROFILE_DEV_DEBUG: 0
+2027-01-01T01:58:52.0204290Z   CARGO_PROFILE_TEST_DEBUG: 0
+2027-01-01T01:58:52.0204502Z ##[endgroup]
+2027-01-01T01:58:52.0462240Z ##[group]Run dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca
+2027-01-01T01:58:52.0462607Z with:
+2027-01-01T01:58:52.0462791Z   toolchain: stable
+2027-01-01T01:58:52.0462974Z env:
+2027-01-01T01:58:52.0463166Z   CARGO_PROFILE_DEV_DEBUG: 0
+2027-01-01T01:58:52.0463516Z   CARGO_PROFILE_TEST_DEBUG: 0
+2027-01-01T01:58:52.0463731Z ##[endgroup]
+2027-01-01T01:58:52.0517065Z ##[start-action display=Parse toolchain version;id=__dtolnay_rust-toolchain.parse]
+2027-01-01T01:58:52.0601432Z ##[group]Run if [[ -z $toolchain ]]; then
+2027-01-01T01:58:52.0601770Z [36;1mif [[ -z $toolchain ]]; then[0m
+2027-01-01T01:58:52.0602227Z [36;1m  # GitHub does not enforce `required: true` inputs itself. https://github.com/actions/runner/issues/1070[0m
+2027-01-01T01:58:52.0602673Z [36;1m  echo "'toolchain' is a required input" >&2[0m
+2027-01-01T01:58:52.0603110Z [36;1m  exit 1[0m
+2027-01-01T01:58:52.0603659Z [36;1melif [[ $toolchain =~ ^stable' '[0-9]+' '(year|month|week|day)s?' 'ago$ ]]; then[0m
+2027-01-01T01:58:52.0604085Z [36;1m  if [[ Linux == macOS ]]; then[0m
+2027-01-01T01:58:52.0604534Z [36;1m    echo "toolchain=1.$((($(date -v-$(sed 's/stable \([0-9]*\) \(.\).*/\1\2/' <<< $toolchain) +%s)/60/60/24-16569)/7/6))" >> $GITHUB_OUTPUT[0m
+2027-01-01T01:58:52.0604981Z [36;1m  else[0m
+2027-01-01T01:58:52.0605332Z [36;1m    echo "toolchain=1.$((($(date --date "${toolchain#stable }" +%s)/60/60/24-16569)/7/6))" >> $GITHUB_OUTPUT[0m
+2027-01-01T01:58:52.0605700Z [36;1m  fi[0m
+2027-01-01T01:58:52.0605971Z [36;1melif [[ $toolchain =~ ^stable' 'minus' '[0-9]+' 'releases?$ ]]; then[0m
+2027-01-01T01:58:52.0606407Z [36;1m  echo "toolchain=1.$((($(date +%s)/60/60/24-16569)/7/6-${toolchain//[^0-9]/}))" >> $GITHUB_OUTPUT[0m
+2027-01-01T01:58:52.0606786Z [36;1melif [[ $toolchain =~ ^1\.[0-9]+$ ]]; then[0m
+2027-01-01T01:58:52.0607217Z [36;1m  echo "toolchain=1.$((i=${toolchain#1.}, c=($(date +%s)/60/60/24-16569)/7/6, i+9*i*(10*i<=c)+90*i*(100*i<=c)))" >> $GITHUB_OUTPUT[0m
+2027-01-01T01:58:52.0607620Z [36;1melse[0m
+2027-01-01T01:58:52.0607801Z [36;1m  delimiter=EOF[0m
+2027-01-01T01:58:52.0608068Z [36;1m  while [[ $toolchain == *$delimiter* ]]; do delimiter+=_; done[0m
+2027-01-01T01:58:52.0608489Z [36;1m  printf 'toolchain<<%s\n%s\n%s\n' "$delimiter" "$toolchain" "$delimiter" >> $GITHUB_OUTPUT[0m
+2027-01-01T01:58:52.0608827Z [36;1mfi[0m
+2027-01-01T01:58:52.0644672Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2027-01-01T01:58:52.0644976Z env:
+2027-01-01T01:58:52.0645163Z   CARGO_PROFILE_DEV_DEBUG: 0
+2027-01-01T01:58:52.0645382Z   CARGO_PROFILE_TEST_DEBUG: 0
+2027-01-01T01:58:52.0645597Z   toolchain: stable
+2027-01-01T01:58:52.0645787Z ##[endgroup]
+2027-01-01T01:58:52.0725462Z ##[end-action id=__dtolnay_rust-toolchain.parse;outcome=success;conclusion=success;duration_ms=20]
+2027-01-01T01:58:52.0729288Z ##[start-action display=Set $CARGO_HOME;id=__dtolnay_rust-toolchain.__run]
+2027-01-01T01:58:52.0763035Z ##[group]Run echo CARGO_HOME=${CARGO_HOME:-"$HOME/.cargo"} >> $GITHUB_ENV
+2027-01-01T01:58:52.0763661Z [36;1mecho CARGO_HOME=${CARGO_HOME:-"$HOME/.cargo"} >> $GITHUB_ENV[0m
+2027-01-01T01:58:52.0795354Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2027-01-01T01:58:52.0795651Z env:
+2027-01-01T01:58:52.0795834Z   CARGO_PROFILE_DEV_DEBUG: 0
+2027-01-01T01:58:52.0796056Z   CARGO_PROFILE_TEST_DEBUG: 0
+2027-01-01T01:58:52.0796264Z ##[endgroup]
+2027-01-01T01:58:52.0855739Z ##[end-action id=__dtolnay_rust-toolchain.__run;outcome=success;conclusion=success;duration_ms=12]
+2027-01-01T01:58:52.0857689Z ##[start-action display=Install rustup if needed;id=__dtolnay_rust-toolchain.__run_2]
+2027-01-01T01:58:52.0909651Z ##[group]Run if ! command -v rustup &>/dev/null; then
+2027-01-01T01:58:52.0909992Z [36;1mif ! command -v rustup &>/dev/null; then[0m
+2027-01-01T01:58:52.0910620Z [36;1m  curl --proto '=https' --tlsv1.2 --retry 10 --retry-connrefused --location --silent --show-error --fail https://sh.rustup.rs | sh -s -- --default-toolchain none -y[0m
+2027-01-01T01:58:52.0911401Z [36;1m  echo "$CARGO_HOME/bin" >> $GITHUB_PATH[0m
+2027-01-01T01:58:52.0911646Z [36;1mfi[0m
+2027-01-01T01:58:52.0945998Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2027-01-01T01:58:52.0946290Z env:
+2027-01-01T01:58:52.0946472Z   CARGO_PROFILE_DEV_DEBUG: 0
+2027-01-01T01:58:52.0946690Z   CARGO_PROFILE_TEST_DEBUG: 0
+2027-01-01T01:58:52.0946905Z   CARGO_HOME: /home/runner/.cargo
+2027-01-01T01:58:52.0947126Z ##[endgroup]
+2027-01-01T01:58:52.1006479Z ##[end-action id=__dtolnay_rust-toolchain.__run_2;outcome=success;conclusion=success;duration_ms=14]
+2027-01-01T01:58:52.1008528Z ##[start-action display=Install rustup if needed on windows;id=__dtolnay_rust-toolchain.__run_3]
+2027-01-01T01:58:52.1015627Z ##[end-action id=__dtolnay_rust-toolchain.__run_3;outcome=skipped;conclusion=skipped;duration_ms=0]
+2027-01-01T01:58:52.1028061Z ##[start-action display=rustup toolchain install stable;id=__dtolnay_rust-toolchain.__run_4]
+2027-01-01T01:58:52.1050552Z ##[group]Run set -f  # split targets and components on commas and whitespace, without glob expansion
+2027-01-01T01:58:52.1051096Z [36;1mset -f  # split targets and components on commas and whitespace, without glob expansion[0m
+2027-01-01T01:58:52.1051450Z [36;1mflags=()[0m
+2027-01-01T01:58:52.1051687Z [36;1mfor t in ${targets//,/ }; do flags+=(--target "$t"); done[0m
+2027-01-01T01:58:52.1052022Z [36;1mfor c in ${components//,/ }; do flags+=(--component "$c"); done[0m
+2027-01-01T01:58:52.1052440Z [36;1mif [[ $toolchain == nightly && -n $components ]]; then flags+=(--allow-downgrade); fi[0m
+2027-01-01T01:58:52.1052810Z [36;1mlog=$(mktemp)[0m
+2027-01-01T01:58:52.1053019Z [36;1mtrap 'rm -f "$log"' EXIT[0m
+2027-01-01T01:58:52.1053247Z [36;1mfor attempt in 1 2 3 4 5; do[0m
+2027-01-01T01:58:52.1053895Z [36;1m  if rustup toolchain install "$toolchain" "${flags[@]}" --profile minimal --no-self-update --force-non-host 2>&1 | tee "$log"; then[0m
+2027-01-01T01:58:52.1054358Z [36;1m    break[0m
+2027-01-01T01:58:52.1054540Z [36;1m  else[0m
+2027-01-01T01:58:52.1054722Z [36;1m    status=$?[0m
+2027-01-01T01:58:52.1054913Z [36;1m  fi[0m
+2027-01-01T01:58:52.1055166Z [36;1m  if [[ $attempt == 5 ]] || ! grep -Fq 'checksum failed for ' "$log" \[0m
+2027-01-01T01:58:52.1055614Z [36;1m      || ! grep -Fq 'this is likely due to an ongoing update of the official release server' "$log"; then[0m
+2027-01-01T01:58:52.1055993Z [36;1m    exit "$status"[0m
+2027-01-01T01:58:52.1056198Z [36;1m  fi[0m
+2027-01-01T01:58:52.1056499Z [36;1m  echo "Retrying rustup toolchain install in 30 seconds (retry $attempt of 4)" >&2[0m
+2027-01-01T01:58:52.1056843Z [36;1m  sleep 30[0m
+2027-01-01T01:58:52.1057022Z [36;1mdone[0m
+2027-01-01T01:58:52.1090277Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2027-01-01T01:58:52.1090567Z env:
+2027-01-01T01:58:52.1090755Z   CARGO_PROFILE_DEV_DEBUG: 0
+2027-01-01T01:58:52.1090987Z   CARGO_PROFILE_TEST_DEBUG: 0
+2027-01-01T01:58:52.1091204Z   CARGO_HOME: /home/runner/.cargo
+2027-01-01T01:58:52.1091420Z   toolchain: stable
+2027-01-01T01:58:52.1091618Z   targets: 
+2027-01-01T01:58:52.1091791Z   components: 
+2027-01-01T01:58:52.1091979Z   RUSTUP_PERMIT_COPY_RENAME: 1
+2027-01-01T01:58:52.1092190Z ##[endgroup]
+2027-01-01T01:58:52.2897159Z info: syncing channel updates for stable-x86_64-unknown-linux-gnu
+2027-01-01T01:58:52.4483996Z info: latest update on 2026-12-24 for version 1.101.0 (4fe83d837 2026-12-22)
+2027-01-01T01:58:52.4661562Z info: removing previous version of component rustfmt
+2027-01-01T01:58:52.4724511Z info: removing previous version of component clippy
+2027-01-01T01:58:52.4733592Z info: removing previous version of component cargo
+2027-01-01T01:58:52.4764775Z info: removing previous version of component rust-std
+2027-01-01T01:58:52.4851990Z info: removing previous version of component rustc
+2027-01-01T01:58:52.4887911Z info: downloading 5 components
+2027-01-01T01:59:00.2607590Z 
+2027-01-01T01:59:00.2670597Z   stable-x86_64-unknown-linux-gnu updated - rustc 1.101.0 (4fe83d837 2026-12-22) (from rustc 1.100.1 (20ddd0171 2026-11-25))
+2027-01-01T01:59:00.2671166Z 
+2027-01-01T01:59:00.2858704Z ##[end-action id=__dtolnay_rust-toolchain.__run_4;outcome=success;conclusion=success;duration_ms=8182]
+2027-01-01T01:59:00.2865103Z ##[start-action display=rustup default stable;id=__dtolnay_rust-toolchain.__run_5]
+2027-01-01T01:59:00.2882336Z ##[group]Run rustup default "$toolchain" --force-non-host
+2027-01-01T01:59:00.2882677Z [36;1mrustup default "$toolchain" --force-non-host[0m
+2027-01-01T01:59:00.2915582Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2027-01-01T01:59:00.2915856Z env:
+2027-01-01T01:59:00.2916034Z   CARGO_PROFILE_DEV_DEBUG: 0
+2027-01-01T01:59:00.2916248Z   CARGO_PROFILE_TEST_DEBUG: 0
+2027-01-01T01:59:00.2916468Z   CARGO_HOME: /home/runner/.cargo
+2027-01-01T01:59:00.2916679Z   toolchain: stable
+2027-01-01T01:59:00.2916858Z ##[endgroup]
+2027-01-01T01:59:00.3010936Z info: using existing install for stable-x86_64-unknown-linux-gnu
+2027-01-01T01:59:00.3018265Z info: default toolchain set to stable-x86_64-unknown-linux-gnu
+2027-01-01T01:59:00.3018618Z 
+2027-01-01T01:59:00.3077597Z   stable-x86_64-unknown-linux-gnu unchanged - rustc 1.101.0 (4fe83d837 2026-12-22)
+2027-01-01T01:59:00.3077915Z 
+2027-01-01T01:59:00.3095134Z ##[end-action id=__dtolnay_rust-toolchain.__run_5;outcome=success;conclusion=success;duration_ms=22]
+2027-01-01T01:59:00.3098624Z ##[start-action display=Create cachekey;id=__dtolnay_rust-toolchain.rustc-version]
+2027-01-01T01:59:00.3116109Z ##[group]Run DATE=$(rustc +"$toolchain" --version --verbose | sed -ne 's/^commit-date: \(20[0-9][0-9]\)-\([01][0-9]\)-\([0-3][0-9]\)$/\1\2\3/p')
+2027-01-01T01:59:00.3116791Z [36;1mDATE=$(rustc +"$toolchain" --version --verbose | sed -ne 's/^commit-date: \(20[0-9][0-9]\)-\([01][0-9]\)-\([0-3][0-9]\)$/\1\2\3/p')[0m
+2027-01-01T01:59:00.3117316Z [36;1mHASH=$(rustc +"$toolchain" --version --verbose | sed -ne 's/^commit-hash: //p')[0m
+2027-01-01T01:59:00.3117753Z [36;1mecho "cachekey=$(echo $DATE$HASH | head -c12)" >> $GITHUB_OUTPUT[0m
+2027-01-01T01:59:00.3150445Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2027-01-01T01:59:00.3150735Z env:
+2027-01-01T01:59:00.3150914Z   CARGO_PROFILE_DEV_DEBUG: 0
+2027-01-01T01:59:00.3151129Z   CARGO_PROFILE_TEST_DEBUG: 0
+2027-01-01T01:59:00.3151340Z   CARGO_HOME: /home/runner/.cargo
+2027-01-01T01:59:00.3151550Z   toolchain: stable
+2027-01-01T01:59:00.3151723Z ##[endgroup]
+2027-01-01T01:59:00.3457583Z ##[end-action id=__dtolnay_rust-toolchain.rustc-version;outcome=success;conclusion=success;duration_ms=35]
+2027-01-01T01:59:00.3459986Z ##[start-action display=Disable incremental compilation;id=__dtolnay_rust-toolchain.__run_6]
+2027-01-01T01:59:00.3477734Z ##[group]Run if [ -z "${CARGO_INCREMENTAL+set}" ]; then
+2027-01-01T01:59:00.3478054Z [36;1mif [ -z "${CARGO_INCREMENTAL+set}" ]; then[0m
+2027-01-01T01:59:00.3478323Z [36;1m  echo CARGO_INCREMENTAL=0 >> $GITHUB_ENV[0m
+2027-01-01T01:59:00.3478587Z [36;1mfi[0m
+2027-01-01T01:59:00.3511492Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2027-01-01T01:59:00.3511799Z env:
+2027-01-01T01:59:00.3511993Z   CARGO_PROFILE_DEV_DEBUG: 0
+2027-01-01T01:59:00.3512209Z   CARGO_PROFILE_TEST_DEBUG: 0
+2027-01-01T01:59:00.3512420Z   CARGO_HOME: /home/runner/.cargo
+2027-01-01T01:59:00.3512632Z ##[endgroup]
+2027-01-01T01:59:00.3567187Z ##[end-action id=__dtolnay_rust-toolchain.__run_6;outcome=success;conclusion=success;duration_ms=10]
+2027-01-01T01:59:00.3569189Z ##[start-action display=Enable colors in Cargo output;id=__dtolnay_rust-toolchain.__run_7]
+2027-01-01T01:59:00.3586606Z ##[group]Run if [ -z "${CARGO_TERM_COLOR+set}" ]; then
+2027-01-01T01:59:00.3586945Z [36;1mif [ -z "${CARGO_TERM_COLOR+set}" ]; then[0m
+2027-01-01T01:59:00.3587224Z [36;1m  echo CARGO_TERM_COLOR=always >> $GITHUB_ENV[0m
+2027-01-01T01:59:00.3587466Z [36;1mfi[0m
+2027-01-01T01:59:00.3616418Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2027-01-01T01:59:00.3616717Z env:
+2027-01-01T01:59:00.3616901Z   CARGO_PROFILE_DEV_DEBUG: 0
+2027-01-01T01:59:00.3617117Z   CARGO_PROFILE_TEST_DEBUG: 0
+2027-01-01T01:59:00.3617489Z   CARGO_HOME: /home/runner/.cargo
+2027-01-01T01:59:00.3617703Z   CARGO_INCREMENTAL: 0
+2027-01-01T01:59:00.3617891Z ##[endgroup]
+2027-01-01T01:59:00.3672077Z ##[end-action id=__dtolnay_rust-toolchain.__run_7;outcome=success;conclusion=success;duration_ms=10]
+2027-01-01T01:59:00.3675508Z ##[start-action display=Enable Cargo sparse registry;id=__dtolnay_rust-toolchain.__run_8]
+2027-01-01T01:59:00.3692969Z ##[group]Run # implemented in 1.66, stabilized in 1.68, made default in 1.70
+2027-01-01T01:59:00.3693605Z [36;1m# implemented in 1.66, stabilized in 1.68, made default in 1.70[0m
+2027-01-01T01:59:00.3694169Z [36;1mif [ -z "${CARGO_REGISTRIES_CRATES_IO_PROTOCOL+set}" -o -f "/home/runner/work/_temp"/.implicit_cargo_registries_crates_io_protocol ]; then[0m
+2027-01-01T01:59:00.3694771Z [36;1m  if rustc +"$toolchain" --version --verbose | grep -q '^release: 1\.6[89]\.'; then[0m
+2027-01-01T01:59:00.3695461Z [36;1m    touch "/home/runner/work/_temp"/.implicit_cargo_registries_crates_io_protocol || true[0m
+2027-01-01T01:59:00.3695920Z [36;1m    echo CARGO_REGISTRIES_CRATES_IO_PROTOCOL=sparse >> $GITHUB_ENV[0m
+2027-01-01T01:59:00.3696365Z [36;1m  elif rustc +"$toolchain" --version --verbose | grep -q '^release: 1\.6[67]\.'; then[0m
+2027-01-01T01:59:00.3696830Z [36;1m    touch "/home/runner/work/_temp"/.implicit_cargo_registries_crates_io_protocol || true[0m
+2027-01-01T01:59:00.3697247Z [36;1m    echo CARGO_REGISTRIES_CRATES_IO_PROTOCOL=git >> $GITHUB_ENV[0m
+2027-01-01T01:59:00.3697532Z [36;1m  fi[0m
+2027-01-01T01:59:00.3697703Z [36;1mfi[0m
+2027-01-01T01:59:00.3726673Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2027-01-01T01:59:00.3726955Z env:
+2027-01-01T01:59:00.3727133Z   CARGO_PROFILE_DEV_DEBUG: 0
+2027-01-01T01:59:00.3727346Z   CARGO_PROFILE_TEST_DEBUG: 0
+2027-01-01T01:59:00.3727571Z   CARGO_HOME: /home/runner/.cargo
+2027-01-01T01:59:00.3727785Z   CARGO_INCREMENTAL: 0
+2027-01-01T01:59:00.3727979Z   CARGO_TERM_COLOR: always
+2027-01-01T01:59:00.3728186Z   toolchain: stable
+2027-01-01T01:59:00.3728366Z ##[endgroup]
+2027-01-01T01:59:00.3990249Z ##[end-action id=__dtolnay_rust-toolchain.__run_8;outcome=success;conclusion=success;duration_ms=31]
+2027-01-01T01:59:00.3994099Z ##[start-action display=Work around spurious network errors in curl 8.0;id=__dtolnay_rust-toolchain.__run_9]
+2027-01-01T01:59:00.4024989Z ##[group]Run # https://rust-lang.zulipchat.com/#narrow/stream/246057-t-cargo/topic/timeout.20investigation
+2027-01-01T01:59:00.4025850Z [36;1m# https://rust-lang.zulipchat.com/#narrow/stream/246057-t-cargo/topic/timeout.20investigation[0m
+2027-01-01T01:59:00.4026396Z [36;1mif rustc +"$toolchain" --version --verbose | grep -q '^release: 1\.7[01]\.'; then[0m
+2027-01-01T01:59:00.4026788Z [36;1m  echo CARGO_HTTP_MULTIPLEXING=false >> $GITHUB_ENV[0m
+2027-01-01T01:59:00.4027053Z [36;1mfi[0m
+2027-01-01T01:59:00.4059868Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2027-01-01T01:59:00.4060143Z env:
+2027-01-01T01:59:00.4060335Z   CARGO_PROFILE_DEV_DEBUG: 0
+2027-01-01T01:59:00.4060550Z   CARGO_PROFILE_TEST_DEBUG: 0
+2027-01-01T01:59:00.4060754Z   CARGO_HOME: /home/runner/.cargo
+2027-01-01T01:59:00.4060973Z   CARGO_INCREMENTAL: 0
+2027-01-01T01:59:00.4061165Z   CARGO_TERM_COLOR: always
+2027-01-01T01:59:00.4061355Z   toolchain: stable
+2027-01-01T01:59:00.4061538Z ##[endgroup]
+2027-01-01T01:59:00.4223635Z ##[end-action id=__dtolnay_rust-toolchain.__run_9;outcome=success;conclusion=success;duration_ms=22]
+2027-01-01T01:59:00.4228140Z ##[start-action display=rustc +stable --version --verbose;id=__dtolnay_rust-toolchain.__run_10]
+2027-01-01T01:59:00.5474834Z ##[group]Run rustc +"$toolchain" --version --verbose
+2027-01-01T01:59:00.5475200Z [36;1mrustc +"$toolchain" --version --verbose[0m
+2027-01-01T01:59:00.5508161Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2027-01-01T01:59:00.5508466Z env:
+2027-01-01T01:59:00.5508650Z   CARGO_PROFILE_DEV_DEBUG: 0
+2027-01-01T01:59:00.5508864Z   CARGO_PROFILE_TEST_DEBUG: 0
+2027-01-01T01:59:00.5509235Z   CARGO_HOME: /home/runner/.cargo
+2027-01-01T01:59:00.5509446Z   CARGO_INCREMENTAL: 0
+2027-01-01T01:59:00.5509631Z   CARGO_TERM_COLOR: always
+2027-01-01T01:59:00.5509822Z   toolchain: stable
+2027-01-01T01:59:00.5510000Z ##[endgroup]
+2027-01-01T01:59:00.5653621Z rustc 1.101.0 (4fe83d837 2026-12-22)
+2027-01-01T01:59:00.5654362Z binary: rustc
+2027-01-01T01:59:00.5654927Z commit-hash: 4fe83d837d4fb63f0c49e9bf5c74ea07cb8ced25
+2027-01-01T01:59:00.5655351Z commit-date: 2026-12-22
+2027-01-01T01:59:00.5655638Z host: x86_64-unknown-linux-gnu
+2027-01-01T01:59:00.5655840Z release: 1.101.0
+2027-01-01T01:59:00.5656026Z LLVM version: 23.1.8
+2027-01-01T01:59:00.5671067Z ##[end-action id=__dtolnay_rust-toolchain.__run_10;outcome=success;conclusion=success;duration_ms=144]
+2027-01-01T01:59:00.5775551Z ##[group]Run astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78
+2027-01-01T01:59:00.5776038Z with:
+2027-01-01T01:59:00.5776229Z   activate-environment: false
+2027-01-01T01:59:00.5776493Z   working-directory: /home/runner/work/loopflow/loopflow
+2027-01-01T01:59:00.5778444Z   github-token: ***
+2027-01-01T01:59:00.5778640Z   enable-cache: auto
+2027-01-01T01:59:00.5779114Z   cache-dependency-glob: **/*requirements*.txt
+**/*requirements*.in
+**/*constraints*.txt
+**/*constraints*.in
+**/pyproject.toml
+**/uv.lock
+**/*.py.lock
+
+2027-01-01T01:59:00.5779599Z   restore-cache: true
+2027-01-01T01:59:00.5779786Z   save-cache: true
+2027-01-01T01:59:00.5779964Z   prune-cache: true
+2027-01-01T01:59:00.5780143Z   cache-python: false
+2027-01-01T01:59:00.5780334Z   ignore-nothing-to-cache: false
+2027-01-01T01:59:00.5780557Z   ignore-empty-workdir: false
+2027-01-01T01:59:00.5780778Z   add-problem-matchers: true
+2027-01-01T01:59:00.5780986Z   resolution-strategy: highest
+2027-01-01T01:59:00.5781217Z env:
+2027-01-01T01:59:00.5781384Z   CARGO_PROFILE_DEV_DEBUG: 0
+2027-01-01T01:59:00.5781593Z   CARGO_PROFILE_TEST_DEBUG: 0
+2027-01-01T01:59:00.5781800Z   CARGO_HOME: /home/runner/.cargo
+2027-01-01T01:59:00.5782010Z   CARGO_INCREMENTAL: 0
+2027-01-01T01:59:00.5782198Z   CARGO_TERM_COLOR: always
+2027-01-01T01:59:00.5782391Z ##[endgroup]
+2027-01-01T01:59:00.7182535Z Trying to find version for uv in: /home/runner/work/loopflow/loopflow/uv.toml
+2027-01-01T01:59:00.7183201Z Could not find file: /home/runner/work/loopflow/loopflow/uv.toml
+2027-01-01T01:59:00.7183768Z Trying to find version for uv in: /home/runner/work/loopflow/loopflow/pyproject.toml
+2027-01-01T01:59:00.7187549Z Could not determine uv version from uv.toml or pyproject.toml. Falling back to latest.
+2027-01-01T01:59:00.7189164Z Fetching version data from https://raw.githubusercontent.com/astral-sh/versions/main/v1/uv.ndjson ...
+2027-01-01T01:59:00.7949220Z Downloading uv from "https://releases.astral.sh/github/uv/releases/download/0.14.0/uv-x86_64-unknown-linux-gnu.tar.gz" ...
+2027-01-01T01:59:00.9214272Z [command]/usr/bin/tar xz --warning=no-unknown-keyword --overwrite -C /home/runner/work/_temp/b20b16e5-cadf-4486-b6f5-23cbbe127567 -f /home/runner/work/_temp/b34dee15-a6a7-4604-a95c-7d935a666bf1
+2027-01-01T01:59:01.1976244Z Added /home/runner/.local/bin to the path
+2027-01-01T01:59:01.1978667Z Added /opt/hostedtoolcache/uv/0.14.0/x86_64 to the path
+2027-01-01T01:59:01.1980282Z Set UV_PYTHON_INSTALL_DIR to /home/runner/work/_temp/uv-python-dir
+2027-01-01T01:59:01.1980848Z Added /home/runner/work/_temp/uv-python-dir to the path
+2027-01-01T01:59:01.1998686Z Set UV_CACHE_DIR to /home/runner/work/_temp/setup-uv-cache
+2027-01-01T01:59:01.1999014Z Successfully installed uv version 0.14.0
+2027-01-01T01:59:01.3213830Z Searching files using cache dependency glob: /home/runner/work/loopflow/loopflow/**/*requirements*.txt,/home/runner/work/loopflow/loopflow/**/*requirements*.in,/home/runner/work/loopflow/loopflow/**/*constraints*.txt,/home/runner/work/loopflow/loopflow/**/*constraints*.in,/home/runner/work/loopflow/loopflow/**/pyproject.toml,/home/runner/work/loopflow/loopflow/**/uv.lock,/home/runner/work/loopflow/loopflow/**/*.py.lock
+2027-01-01T01:59:01.3533140Z /home/runner/work/loopflow/loopflow/pyproject.toml
+2027-01-01T01:59:01.5520669Z /home/runner/work/loopflow/loopflow/uv.lock
+2027-01-01T01:59:01.5539681Z /home/runner/work/loopflow/loopflow/website/pyproject.toml
+2027-01-01T01:59:01.5562658Z /home/runner/work/loopflow/loopflow/website/uv.lock
+2027-01-01T01:59:01.5570097Z Found 4 files to hash.
+2027-01-01T01:59:01.5636308Z Trying to restore cache from GitHub Actions cache with key: setup-uv-2-x86_64-unknown-linux-gnu-ubuntu-26.04-3.14.4-pruned-c3a90ed0de32ecc7af43db325b7d7d34e10adaa701b80f307c432c159b58803b
+2027-01-01T01:59:01.7812129Z Cache hit for: setup-uv-2-x86_64-unknown-linux-gnu-ubuntu-26.04-3.14.4-pruned-c3a90ed0de32ecc7af43db325b7d7d34e10adaa701b80f307c432c159b58803b
+2027-01-01T01:59:03.0758557Z Received 8388608 of 40693571 (20.6%), 8.0 MBs/sec
+2027-01-01T01:59:03.3113864Z Received 40693571 of 40693571 (100.0%), 31.4 MBs/sec
+2027-01-01T01:59:03.3114369Z Cache Size: ~39 MB (40693571 B)
+2027-01-01T01:59:03.3138874Z [command]/usr/bin/tar -xf /home/runner/work/_temp/5d8db104-37d6-479e-b81a-b4b66474cf1b/cache.tzst -P -C /home/runner/work/loopflow/loopflow --use-compress-program unzstd
+2027-01-01T01:59:03.4924322Z Cache restored successfully
+2027-01-01T01:59:03.4946788Z cache restored from GitHub Actions cache with key: setup-uv-2-x86_64-unknown-linux-gnu-ubuntu-26.04-3.14.4-pruned-c3a90ed0de32ecc7af43db325b7d7d34e10adaa701b80f307c432c159b58803b
+2027-01-01T01:59:03.5618530Z ##[group]Run uv sync
+2027-01-01T01:59:03.5618852Z [36;1muv sync[0m
+2027-01-01T01:59:03.5654620Z shell: /usr/bin/bash -e {0}
+2027-01-01T01:59:03.5654844Z env:
+2027-01-01T01:59:03.5655032Z   CARGO_PROFILE_DEV_DEBUG: 0
+2027-01-01T01:59:03.5655249Z   CARGO_PROFILE_TEST_DEBUG: 0
+2027-01-01T01:59:03.5655473Z   CARGO_HOME: /home/runner/.cargo
+2027-01-01T01:59:03.5655694Z   CARGO_INCREMENTAL: 0
+2027-01-01T01:59:03.5655887Z   CARGO_TERM_COLOR: always
+2027-01-01T01:59:03.5656148Z   UV_PYTHON_INSTALL_DIR: /home/runner/work/_temp/uv-python-dir
+2027-01-01T01:59:03.5656490Z   UV_CACHE_DIR: /home/runner/work/_temp/setup-uv-cache
+2027-01-01T01:59:03.5656745Z ##[endgroup]
+2027-01-01T01:59:03.5796905Z Using CPython 3.14.4 interpreter at: /usr/bin/python3
+2027-01-01T01:59:03.5797436Z Creating virtual environment at: .venv
+2027-01-01T01:59:03.5824866Z Resolved 55 packages in 0.91ms
+2027-01-01T01:59:03.6763623Z Downloading ruff (10.1MiB)
+2027-01-01T01:59:03.6767148Z Downloading pygments (1.2MiB)
+2027-01-01T01:59:03.6772870Z Downloading cryptography (4.5MiB)
+2027-01-01T01:59:03.6773491Z Downloading pillow (6.8MiB)
+2027-01-01T01:59:03.6775323Z Downloading botocore (13.9MiB)
+2027-01-01T01:59:03.9068262Z  Downloaded pygments
+2027-01-01T01:59:03.9987147Z  Downloaded cryptography
+2027-01-01T01:59:04.0188904Z  Downloaded pillow
+2027-01-01T01:59:04.0414648Z  Downloaded ruff
+2027-01-01T01:59:04.0828775Z  Downloaded botocore
+2027-01-01T01:59:04.0830269Z Prepared 28 packages in 499ms
+2027-01-01T01:59:04.1454211Z Installed 28 packages in 62ms
+2027-01-01T01:59:04.1454704Z  + boto3==1.42.44
+2027-01-01T01:59:04.1455055Z  + botocore==1.42.44
+2027-01-01T01:59:04.1455391Z  + cffi==2.1.1
+2027-01-01T01:59:04.1455861Z  + click==8.3.1
+2027-01-01T01:59:04.1456180Z  + cryptography==50.0.2
+2027-01-01T01:59:04.1456515Z  + iniconfig==2.3.0
+2027-01-01T01:59:04.1456846Z  + jmespath==1.1.0
+2027-01-01T01:59:04.1457193Z  + markdown-it-py==4.0.0
+2027-01-01T01:59:04.1457548Z  + mdurl==0.1.2
+2027-01-01T01:59:04.1457894Z  + packaging==26.0
+2027-01-01T01:59:04.1458210Z  + pillow==13.0.0
+2027-01-01T01:59:04.1458550Z  + pluggy==1.6.0
+2027-01-01T01:59:04.1458871Z  + pycparser==3.12
+2027-01-01T01:59:04.1459193Z  + pygments==2.19.2
+2027-01-01T01:59:04.1459514Z  + pyte==0.8.2
+2027-01-01T01:59:04.1459839Z  + pytest==9.0.2
+2027-01-01T01:59:04.1460165Z  + python-dateutil==2.9.0.post0
+2027-01-01T01:59:04.1460516Z  + pyyaml==6.0.3
+2027-01-01T01:59:04.1460818Z  + rich==14.3.2
+2027-01-01T01:59:04.1461123Z  + ruff==0.17.5
+2027-01-01T01:59:04.1461469Z  + s3transfer==0.16.0
+2027-01-01T01:59:04.1461755Z  + shellingham==1.5.4
+2027-01-01T01:59:04.1462019Z  + six==1.17.0
+2027-01-01T01:59:04.1462271Z  + tomlkit==0.15.2
+2027-01-01T01:59:04.1462529Z  + typer==0.21.1
+2027-01-01T01:59:04.1462793Z  + typing-extensions==4.15.0
+2027-01-01T01:59:04.1463064Z  + urllib3==2.6.3
+2027-01-01T01:59:04.1463305Z  + wcwidth==0.9.2
+2027-01-01T01:59:04.1640657Z ##[group]Run taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39
+2027-01-01T01:59:04.1641014Z with:
+2027-01-01T01:59:04.1641190Z   tool: nextest
+2027-01-01T01:59:04.1641376Z   checksum: true
+2027-01-01T01:59:04.1641564Z   fallback: cargo-binstall
+2027-01-01T01:59:04.1641758Z env:
+2027-01-01T01:59:04.1641930Z   CARGO_PROFILE_DEV_DEBUG: 0
+2027-01-01T01:59:04.1642152Z   CARGO_PROFILE_TEST_DEBUG: 0
+2027-01-01T01:59:04.1642368Z   CARGO_HOME: /home/runner/.cargo
+2027-01-01T01:59:04.1642584Z   CARGO_INCREMENTAL: 0
+2027-01-01T01:59:04.1642775Z   CARGO_TERM_COLOR: always
+2027-01-01T01:59:04.1643037Z   UV_PYTHON_INSTALL_DIR: /home/runner/work/_temp/uv-python-dir
+2027-01-01T01:59:04.1643740Z   UV_CACHE_DIR: /home/runner/work/_temp/setup-uv-cache
+2027-01-01T01:59:04.1643993Z ##[endgroup]
+2027-01-01T01:59:04.1649358Z ##[start-action display=Run bail() {;id=__taiki-e_install-action.__run]
+2027-01-01T01:59:04.1720798Z ##[group]Run bail() {
+2027-01-01T01:59:04.1721081Z [36;1mbail() {[0m
+2027-01-01T01:59:04.1721307Z [36;1m  printf '::error::install-action: %s\n' "$*"[0m
+2027-01-01T01:59:04.1721559Z [36;1m  exit 1[0m
+2027-01-01T01:59:04.1721736Z [36;1m}[0m
+2027-01-01T01:59:04.1722029Z [36;1m# If /bin/sh is dash, environment variable containing % is not imported, but is fine[0m
+2027-01-01T01:59:04.1722467Z [36;1m# because it also means that it will not be exposed to subprocess.[0m
+2027-01-01T01:59:04.1722813Z [36;1mif /usr/bin/env | grep -Eq '^BASH_FUNC_'; then[0m
+2027-01-01T01:59:04.1723250Z [36;1m  bail 'bash function injection via BASH_FUNC_ environment variable is not allowed for security reasons'[0m
+2027-01-01T01:59:04.1723918Z [36;1mfi[0m
+2027-01-01T01:59:04.1724120Z [36;1mif ! command -v bash >/dev/null; then[0m
+2027-01-01T01:59:04.1724404Z [36;1m  if grep -Eq '^ID=alpine' /etc/os-release; then[0m
+2027-01-01T01:59:04.1724765Z [36;1m    printf '::group::Install packages required for install-action (bash)\n'[0m
+2027-01-01T01:59:04.1725123Z [36;1m    # NB: sync with apk_install in main.sh[0m
+2027-01-01T01:59:04.1725388Z [36;1m    if command -v sudo >/dev/null; then[0m
+2027-01-01T01:59:04.1725650Z [36;1m      sudo apk --no-cache add bash[0m
+2027-01-01T01:59:04.1725908Z [36;1m    elif command -v doas >/dev/null; then[0m
+2027-01-01T01:59:04.1726160Z [36;1m      doas apk --no-cache add bash[0m
+2027-01-01T01:59:04.1726384Z [36;1m    else[0m
+2027-01-01T01:59:04.1726580Z [36;1m      apk --no-cache add bash[0m
+2027-01-01T01:59:04.1726798Z [36;1m    fi[0m
+2027-01-01T01:59:04.1726984Z [36;1m    printf '::endgroup::\n'[0m
+2027-01-01T01:59:04.1727196Z [36;1m  else[0m
+2027-01-01T01:59:04.1727399Z [36;1m    bail 'this action requires bash'[0m
+2027-01-01T01:59:04.1727637Z [36;1m  fi[0m
+2027-01-01T01:59:04.1727805Z [36;1mfi[0m
+2027-01-01T01:59:04.1728041Z [36;1mbash --noprofile --norc "${GITHUB_ACTION_PATH:?}/main.sh"[0m
+2027-01-01T01:59:04.1728939Z shell: /usr/bin/env -u ENV -u BASH_ENV -u CDPATH -u SHELLOPTS -u BASHOPTS /bin/sh -eu {0}
+2027-01-01T01:59:04.1729272Z env:
+2027-01-01T01:59:04.1729450Z   CARGO_PROFILE_DEV_DEBUG: 0
+2027-01-01T01:59:04.1729671Z   CARGO_PROFILE_TEST_DEBUG: 0
+2027-01-01T01:59:04.1729887Z   CARGO_HOME: /home/runner/.cargo
+2027-01-01T01:59:04.1730111Z   CARGO_INCREMENTAL: 0
+2027-01-01T01:59:04.1730303Z   CARGO_TERM_COLOR: always
+2027-01-01T01:59:04.1730554Z   UV_PYTHON_INSTALL_DIR: /home/runner/work/_temp/uv-python-dir
+2027-01-01T01:59:04.1730868Z   UV_CACHE_DIR: /home/runner/work/_temp/setup-uv-cache
+2027-01-01T01:59:04.1731121Z   INPUT_TOOL: nextest
+2027-01-01T01:59:04.1731307Z   INPUT_CHECKSUM: true
+2027-01-01T01:59:04.1731499Z   INPUT_FALLBACK: cargo-binstall
+2027-01-01T01:59:04.1733606Z   DEFAULT_GITHUB_TOKEN: ***
+2027-01-01T01:59:04.1733955Z   ACTION_USER_AGENT: taiki-e/install-action (cfdb7ed4ccc7c7dce37759eae89dc5674b469b39)
+2027-01-01T01:59:04.1734315Z   RUNNER_OS: Linux
+2027-01-01T01:59:04.1734499Z   RUNNER_ARCH: X64
+2027-01-01T01:59:04.1734675Z ##[endgroup]
+2027-01-01T01:59:04.1890866Z info: host platform: x86_64_linux
+2027-01-01T01:59:04.2138931Z info: installing cargo-nextest@latest
+2027-01-01T01:59:04.2337891Z info: downloading https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-0.9.151/cargo-nextest-0.9.151-x86_64-unknown-linux-gnu.tar.gz
+2027-01-01T01:59:04.3787930Z info: verifying sha256 checksum for cargo-nextest-0.9.151-x86_64-unknown-linux-gnu.tar.gz
+2027-01-01T01:59:04.5244716Z info: cargo-nextest installed at /home/runner/.cargo/bin/cargo-nextest
+2027-01-01T01:59:04.5247684Z + cargo-nextest nextest --version
+2027-01-01T01:59:04.5274732Z cargo-nextest 0.9.151 (6b3f99457 2026-11-02)
+2027-01-01T01:59:04.5275130Z release: 0.9.151
+2027-01-01T01:59:04.5275848Z commit-hash: 6b3f994577a98874a2e0ea5bef77fbbab3434044
+2027-01-01T01:59:04.5276270Z commit-date: 2026-11-02
+2027-01-01T01:59:04.5276578Z host: x86_64-unknown-linux-gnu
+2027-01-01T01:59:04.5279210Z 
+2027-01-01T01:59:04.5290669Z ##[end-action id=__taiki-e_install-action.__run;outcome=success;conclusion=success;duration_ms=364]
+2027-01-01T01:59:04.5295564Z ##[start-action display=Run Set-StrictMode -Version Latest;id=__taiki-e_install-action.__run_2]
+2027-01-01T01:59:04.5299026Z ##[end-action id=__taiki-e_install-action.__run_2;outcome=skipped;conclusion=skipped;duration_ms=0]
+2027-01-01T01:59:04.5341523Z ##[group]Run actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+2027-01-01T01:59:04.5341860Z with:
+2027-01-01T01:59:04.5342039Z   name: rust-integration
+2027-01-01T01:59:04.5342252Z   path: /home/runner/work/_temp
+2027-01-01T01:59:04.5342480Z   merge-multiple: false
+2027-01-01T01:59:04.5342692Z   repository: loopflowstudio/loopflow
+2027-01-01T01:59:04.5342916Z   run-id: 53072095539
+2027-01-01T01:59:04.5343120Z   skip-decompress: false
+2027-01-01T01:59:04.5343329Z   digest-mismatch: error
+2027-01-01T01:59:04.5343739Z env:
+2027-01-01T01:59:04.5343921Z   CARGO_PROFILE_DEV_DEBUG: 0
+2027-01-01T01:59:04.5344138Z   CARGO_PROFILE_TEST_DEBUG: 0
+2027-01-01T01:59:04.5344350Z   CARGO_HOME: /home/runner/.cargo
+2027-01-01T01:59:04.5344575Z   CARGO_INCREMENTAL: 0
+2027-01-01T01:59:04.5344772Z   CARGO_TERM_COLOR: always
+2027-01-01T01:59:04.5345033Z   UV_PYTHON_INSTALL_DIR: /home/runner/work/_temp/uv-python-dir
+2027-01-01T01:59:04.5345381Z   UV_CACHE_DIR: /home/runner/work/_temp/setup-uv-cache
+2027-01-01T01:59:04.5345639Z ##[endgroup]
+2027-01-01T01:59:04.6526094Z Downloading single artifact
+2027-01-01T01:59:04.9468367Z Preparing to download the following artifacts:
+2027-01-01T01:59:04.9469184Z - rust-integration (ID: 18374024295, Size: 418926641, Expected Digest: sha256:719b2ed84bb7a96d69290f59a2d752a17f5f4bb98b9c9988639759606b840ae2)
+2027-01-01T01:59:05.4804517Z Redirecting to blob download url: https://productionresultssa4.blob.core.windows.net/actions-results/279a0e2e-bbbc-8124-9ad0-9e977289e666/workflow-job-run-5cca06da-0f2b-596f-a819-4d433217ce67/artifacts/883d2dec3421ac12029f4b11bf54e9fde9e8a30daab0a94dd1c9adabc2e64aaa.zip
+2027-01-01T01:59:05.4805881Z Starting download of artifact to: /home/runner/work/_temp
+2027-01-01T01:59:05.8277020Z (node:2856) [DEP0005] DeprecationWarning: Buffer() is deprecated due to security and usability issues. Please use the Buffer.alloc(), Buffer.allocUnsafe(), or Buffer.from() methods instead.
+2027-01-01T01:59:05.8278226Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2027-01-01T01:59:27.8034186Z SHA256 digest of downloaded artifact is 719b2ed84bb7a96d69290f59a2d752a17f5f4bb98b9c9988639759606b840ae2
+2027-01-01T01:59:27.8034691Z Artifact download completed successfully.
+2027-01-01T01:59:27.8034967Z Total of 1 artifact(s) downloaded
+2027-01-01T01:59:27.8039629Z Download artifact has finished successfully
+2027-01-01T01:59:27.8165689Z ##[group]Run sudo apt-get update -qq
+2027-01-01T01:59:27.8166012Z [36;1msudo apt-get update -qq[0m
+2027-01-01T01:59:27.8166277Z [36;1msudo apt-get install -y openssh-server[0m
+2027-01-01T01:59:27.8166552Z [36;1msudo mkdir -p /run/sshd[0m
+2027-01-01T01:59:27.8205066Z shell: /usr/bin/bash -e {0}
+2027-01-01T01:59:27.8205325Z env:
+2027-01-01T01:59:27.8205519Z   CARGO_PROFILE_DEV_DEBUG: 0
+2027-01-01T01:59:27.8205751Z   CARGO_PROFILE_TEST_DEBUG: 0
+2027-01-01T01:59:27.8205993Z   CARGO_HOME: /home/runner/.cargo
+2027-01-01T01:59:27.8206231Z   CARGO_INCREMENTAL: 0
+2027-01-01T01:59:27.8206433Z   CARGO_TERM_COLOR: always
+2027-01-01T01:59:27.8206727Z   UV_PYTHON_INSTALL_DIR: /home/runner/work/_temp/uv-python-dir
+2027-01-01T01:59:27.8207055Z   UV_CACHE_DIR: /home/runner/work/_temp/setup-uv-cache
+2027-01-01T01:59:27.8207320Z ##[endgroup]
+2027-01-01T01:59:32.1830043Z Reading package lists...
+2027-01-01T01:59:32.3866610Z Building dependency tree...
+2027-01-01T01:59:32.3873545Z Reading state information...
+2027-01-01T01:59:32.4240408Z openssh-server is already the newest version (1:10.2p1-2ubuntu3.8).
+2027-01-01T01:59:32.4947281Z Solving dependencies...
+2027-01-01T01:59:32.6241310Z 0 upgraded, 0 newly installed, 0 to remove and 115 not upgraded.
+2027-01-01T01:59:32.6371509Z ##[group]Run /usr/bin/time -v tar --zstd -xf "$RUNNER_TEMP/rust-integration.tar.zst"
+2027-01-01T01:59:32.6371999Z [36;1m/usr/bin/time -v tar --zstd -xf "$RUNNER_TEMP/rust-integration.tar.zst"[0m
+2027-01-01T01:59:32.6404867Z shell: /usr/bin/bash -e {0}
+2027-01-01T01:59:32.6405099Z env:
+2027-01-01T01:59:32.6405286Z   CARGO_PROFILE_DEV_DEBUG: 0
+2027-01-01T01:59:32.6405513Z   CARGO_PROFILE_TEST_DEBUG: 0
+2027-01-01T01:59:32.6405746Z   CARGO_HOME: /home/runner/.cargo
+2027-01-01T01:59:32.6405971Z   CARGO_INCREMENTAL: 0
+2027-01-01T01:59:32.6406178Z   CARGO_TERM_COLOR: always
+2027-01-01T01:59:32.6406455Z   UV_PYTHON_INSTALL_DIR: /home/runner/work/_temp/uv-python-dir
+2027-01-01T01:59:32.6406783Z   UV_CACHE_DIR: /home/runner/work/_temp/setup-uv-cache
+2027-01-01T01:59:32.6407049Z ##[endgroup]
+2027-01-01T01:59:38.2917694Z 	Command being timed: "tar --zstd -xf /home/runner/work/_temp/rust-integration.tar.zst"
+2027-01-01T01:59:38.2918439Z 	User time (seconds): 2.62
+2027-01-01T01:59:38.2918906Z 	System time (seconds): 5.68
+2027-01-01T01:59:38.2919279Z 	Percent of CPU this job got: 147%
+2027-01-01T01:59:38.2919686Z 	Elapsed (wall clock) time (h:mm:ss or m:ss): 0:05.61
+2027-01-01T01:59:38.2920093Z 	Average shared text size (kbytes): 0
+2027-01-01T01:59:38.2920476Z 	Average unshared data size (kbytes): 0
+2027-01-01T01:59:38.2920899Z 	Average stack size (kbytes): 0
+2027-01-01T01:59:38.2921284Z 	Average total size (kbytes): 0
+2027-01-01T01:59:38.2921676Z 	Maximum resident set size (kbytes): 7596
+2027-01-01T01:59:38.2922064Z 	Average resident set size (kbytes): 0
+2027-01-01T01:59:38.2922400Z 	Major (requiring I/O) page faults: 0
+2027-01-01T01:59:38.2922771Z 	Minor (reclaiming a frame) page faults: 1593
+2027-01-01T01:59:38.2924018Z 	Voluntary context switches: 214516
+2027-01-01T01:59:38.2924364Z 	Involuntary context switches: 434
+2027-01-01T01:59:38.2924731Z 	Swaps: 0
+2027-01-01T01:59:38.2924985Z 	File system inputs: 0
+2027-01-01T01:59:38.2925307Z 	File system outputs: 3961712
+2027-01-01T01:59:38.2925675Z 	Socket messages sent: 0
+2027-01-01T01:59:38.2926002Z 	Socket messages received: 0
+2027-01-01T01:59:38.2926317Z 	Signals delivered: 0
+2027-01-01T01:59:38.2926608Z 	Page size (bytes): 4096
+2027-01-01T01:59:38.2926815Z 	Exit status: 0
+2027-01-01T01:59:38.3174428Z ##[group]Run LOOPFLOW_TEST_LF="$PWD/target/debug/lf" /usr/bin/time -v cargo --config "target.\"cfg(all())\".runner = [\"uv\", \"run\", \"--no-sync\", \"python\", \"$PWD/scripts/test_network.py\"]" nextest run \
+2027-01-01T01:59:38.3175584Z [36;1mLOOPFLOW_TEST_LF="$PWD/target/debug/lf" /usr/bin/time -v cargo --config "target.\"cfg(all())\".runner = [\"uv\", \"run\", \"--no-sync\", \"python\", \"$PWD/scripts/test_network.py\"]" nextest run \[0m
+2027-01-01T01:59:38.3176319Z [36;1m  --profile pr \[0m
+2027-01-01T01:59:38.3176765Z [36;1m  --binaries-metadata target/nextest/binaries-metadata.json \[0m
+2027-01-01T01:59:38.3177228Z [36;1m  --cargo-metadata target/nextest/cargo-metadata.json \[0m
+2027-01-01T01:59:38.3177751Z [36;1m  -E 'not test(native_runner_is_quiet_until_its_turn_ends)' \[0m
+2027-01-01T01:59:38.3190701Z [36;1m  --partition hash:1/3 --test-threads 6 --no-tests fail --no-fail-fast[0m
+2027-01-01T01:59:38.3225306Z shell: /usr/bin/bash -e {0}
+2027-01-01T01:59:38.3225580Z env:
+2027-01-01T01:59:38.3225785Z   CARGO_PROFILE_DEV_DEBUG: 0
+2027-01-01T01:59:38.3226010Z   CARGO_PROFILE_TEST_DEBUG: 0
+2027-01-01T01:59:38.3226234Z   CARGO_HOME: /home/runner/.cargo
+2027-01-01T01:59:38.3226460Z   CARGO_INCREMENTAL: 0
+2027-01-01T01:59:38.3226777Z   CARGO_TERM_COLOR: always
+2027-01-01T01:59:38.3227055Z   UV_PYTHON_INSTALL_DIR: /home/runner/work/_temp/uv-python-dir
+2027-01-01T01:59:38.3227377Z   UV_CACHE_DIR: /home/runner/work/_temp/setup-uv-cache
+2027-01-01T01:59:38.3227640Z ##[endgroup]
+2027-01-01T01:59:38.5717023Z ────────────
+2027-01-01T01:59:38.5718881Z [32;1m Nextest run[0m ID [1mc4f0d7eb-eca6-4038-ad16-fc39881a1f8b[0m with nextest profile: [1mpr[0m
+2027-01-01T01:59:38.5719789Z [32;1m    Starting[0m [1m347[0m tests across [1m20[0m binaries ([1m719[0m tests [33;1mskipped[0m)
+2027-01-01T01:59:42.2484228Z [32;1m        PASS[0m [   3.675s] (  1/347) [35;1mloopflow::agent_tests[0m [34;1mcodex_startup_stops_after_initialize_rejection[0m
+2027-01-01T01:59:45.4725511Z [32;1m        PASS[0m [   6.898s] (  2/347) [35;1mloopflow::agent_tests[0m [34;1mcodex_startup_retries_disconnected_thread_start[0m
+2027-01-01T01:59:46.0875558Z [32;1m        PASS[0m [   7.510s] (  3/347) [35;1mloopflow::agent_tests[0m [34;1mlaunch_missing_binary_returns_error[0m
+2027-01-01T01:59:46.0965600Z [32;1m        PASS[0m [   0.009s] (  4/347) [35;1mloopflow::discovery_tests[0m [34;1mbuiltin_catalog_uses_portable_dashes_and_never_slashes_or_underscores[0m
+2027-01-01T01:59:46.1325186Z [32;1m        PASS[0m [   0.037s] (  5/347) [35;1mloopflow::discovery_tests[0m [34;1mdiscover_repo_graphs[0m
+2027-01-01T01:59:46.1535373Z [32;1m        PASS[0m [   0.022s] (  6/347) [35;1mloopflow::discovery_tests[0m [34;1mevery_builtin_graph_is_categorized_and_loadable[0m
+2027-01-01T01:59:46.1752887Z [32;1m        PASS[0m [   0.021s] (  7/347) [35;1mloopflow::discovery_tests[0m [34;1mevery_builtin_skill_is_categorized_and_discoverable[0m
+2027-01-01T01:59:46.1853310Z [32;1m        PASS[0m [   0.009s] (  8/347) [35;1mloopflow::discovery_tests[0m [34;1mresolve_target_errors_for_unknown[0m
+2027-01-01T01:59:46.1955194Z [32;1m        PASS[0m [   0.011s] (  9/347) [35;1mloopflow::discovery_tests[0m [34;1mresolve_target_finds_graph[0m
+2027-01-01T01:59:46.2065320Z [32;1m        PASS[0m [   0.010s] ( 10/347) [35;1mloopflow::discovery_tests[0m [34;1mtech_review_is_one_skill_extended_by_the_repo[0m
+2027-01-01T01:59:46.2525546Z [32;1m        PASS[0m [   0.046s] ( 11/347) [35;1mloopflow::global_commands[0m [34;1mcontext_explanation_works_outside_git_and_preserves_unavailable_registry[0m
+2027-01-01T01:59:47.5215456Z [32;1m        PASS[0m [   8.947s] ( 12/347) [35;1mloopflow::agent_tests[0m [34;1mlaunch_returns_exit_code[0m
+2027-01-01T01:59:54.0235626Z [32;1m        PASS[0m [  15.448s] ( 13/347) [35;1mloopflow::agent_tests[0m [34;1mcodex_startup_retries_disconnected_thread_resume[0m
+2027-01-01T01:59:54.0981225Z [32;1m        PASS[0m [  11.850s] ( 14/347) [35;1mloopflow::agent_tests[0m [34;1mlaunch_streaming_times_out[0m
+2027-01-01T01:59:54.4655409Z [32;1m        PASS[0m [   0.442s] ( 15/347) [35;1mloopflow::global_commands[0m [34;1mopen_explain_reads_a_plain_repository_without_initializing_or_launching[0m
+2027-01-01T01:59:55.3405597Z [32;1m        PASS[0m [   9.085s] ( 16/347) [35;1mloopflow::global_commands[0m [34;1mexplicit_home_ignores_retired_control_home_pins[0m
+2027-01-01T01:59:56.0155412Z [32;1m        PASS[0m [  10.539s] ( 17/347) [35;1mloopflow::agent_tests[0m [34;1mlibrary_launch_reuses_the_enclosing_invocation[0m
+2027-01-01T01:59:56.0365493Z [32;1m        PASS[0m [   8.515s] ( 18/347) [35;1mloopflow::global_commands[0m [34;1mmachine_commands_and_catalog_work_without_git_or_a_repository[0m
+2027-01-01T02:00:01.9145450Z [32;1m        PASS[0m [   5.877s] ( 19/347) [35;1mloopflow::global_commands[0m [34;1mrepository_upgrade_enrolls_retained_linked_work_without_manual_binding[0m
+2027-01-01T02:00:02.3759655Z [32;1m        PASS[0m [   0.462s] ( 20/347) [35;1mloopflow::global_commands[0m [34;1mscheduled_install_preserves_the_account_schedule_from_a_private_home[0m
+2027-01-01T02:00:04.3415957Z [32;1m        PASS[0m [   9.875s] ( 21/347) [35;1mloopflow::global_commands[0m [34;1mrepository_concurrent_reconciliation_retains_one_identity[0m
+2027-01-01T02:00:06.2117398Z [32;1m        PASS[0m [  10.201s] ( 22/347) [35;1mloopflow::global_commands[0m [34;1mrepository_reuse_before_reopening_cannot_steal_work[0m
+2027-01-01T02:00:07.2655525Z [32;1m        PASS[0m [  13.164s] ( 23/347) [35;1mloopflow::global_commands[0m [34;1mrepo_selection_carries_scoped_task_prefix_through_reads_and_writes[0m
+2027-01-01T02:00:07.9155728Z [32;1m        PASS[0m [   1.703s] ( 24/347) [35;1mloopflow::global_commands[0m [34;1mtask_planning_explain_create_uses_piped_input_and_previews_the_project_joined[0m
+2027-01-01T02:00:08.8905580Z [32;1m        PASS[0m [   1.625s] ( 25/347) [35;1mloopflow::global_commands[0m [34;1mtask_planning_explain_validates_mutations_without_changing_checkpointed_storage[0m
+2027-01-01T02:00:11.5445616Z [32;1m        PASS[0m [   9.167s] ( 26/347) [35;1mloopflow::global_commands[0m [34;1msession_resume_explain_observes_takeover_without_signaling_owned_client[0m
+2027-01-01T02:00:13.1795715Z [32;1m        PASS[0m [  17.841s] ( 27/347) [35;1mloopflow::global_commands[0m [34;1mrepository_locators_isolate_machines_and_collapse_symlink_aliases[0m
+2027-01-01T02:00:13.6005645Z [32;1m        PASS[0m [   9.260s] ( 28/347) [35;1mloopflow::global_commands[0m [34;1msession_resume_explain_preserves_missing_and_stale_evidence[0m
+2027-01-01T02:00:15.7675680Z [32;1m        PASS[0m [   2.590s] ( 29/347) [35;1mloopflow::integration[0m [36mbuild_cleanup[0m[36m::[0m[34;1mbuild_cleanup_normal_python_recovery_uses_same_owner_without_pressure[0m
+2027-01-01T02:00:16.6428781Z [32;1m        PASS[0m [   3.043s] ( 30/347) [35;1mloopflow::integration[0m [36mbuild_cleanup[0m[36m::[0m[34;1mbuild_cleanup_requires_completion_grace_and_budget[0m
+2027-01-01T02:00:16.9095455Z [32;1m        PASS[0m [   8.992s] ( 31/347) [35;1mloopflow::global_commands[0m [34;1mwork_ls_all_set_aside[0m
+2027-01-01T02:00:17.0712380Z [32;1m        PASS[0m [   1.304s] ( 32/347) [35;1mloopflow::integration[0m [36mbuild_cleanup[0m[36m::[0m[34;1mbuild_cleanup_retains_durable_state_inside_ignored_output[0m
+2027-01-01T02:00:18.2216296Z [32;1m        PASS[0m [   9.332s] ( 33/347) [35;1mloopflow::global_commands[0m [34;1mwork_show_prints_the_auto_mark[0m
+2027-01-01T02:00:19.1835613Z [32;1m        PASS[0m [   2.109s] ( 34/347) [35;1mloopflow::integration[0m [36mbuild_cleanup[0m[36m::[0m[34;1mnested_target_is_retained_until_artifact_closes[0m
+2027-01-01T02:00:19.2841358Z [32;1m        PASS[0m [   2.377s] ( 35/347) [35;1mloopflow::integration[0m [36mbuild_cleanup[0m[36m::[0m[34;1mbuild_cleanup_retains_running_binary_from_elsewhere[0m
+2027-01-01T02:00:19.6066003Z [32;1m        PASS[0m [   0.320s] ( 36/347) [35;1mloopflow::integration[0m [36mcli_discovery[0m[36m::[0m[34;1minstallation_configuration_and_app_commands_have_distinct_owners[0m
+2027-01-01T02:00:19.6205361Z [32;1m        PASS[0m [   0.015s] ( 37/347) [35;1mloopflow::integration[0m [36mcli_discovery[0m[36m::[0m[34;1mnested_global_flags_have_distinct_ids[0m
+2027-01-01T02:00:20.1806115Z [32;1m        PASS[0m [   3.535s] ( 38/347) [35;1mloopflow::integration[0m [36mbuild_cleanup[0m[36m::[0m[34;1mbuild_cleanup_retains_primary_persistent_and_caps_actual_removal[0m
+2027-01-01T02:00:20.1835059Z [32;1m        PASS[0m [   0.564s] ( 39/347) [35;1mloopflow::integration[0m [36mcli_discovery[0m[36m::[0m[34;1mremoved_options_and_aliases_report_usage_errors_without_effects[0m
+2027-01-01T02:00:20.2254949Z [32;1m        PASS[0m [   0.042s] ( 40/347) [35;1mloopflow::integration[0m [36mcli_discovery[0m[36m::[0m[34;1msession_owns_recorded_reads_and_replay[0m
+2027-01-01T02:00:20.2645729Z [32;1m        PASS[0m [   0.037s] ( 41/347) [35;1mloopflow::integration[0m [36mcli_discovery[0m[36m::[0m[34;1mtransitive_lookup_prefers_exact_names_and_derives_unique_prefixes[0m
+2027-01-01T02:00:20.3125822Z [32;1m        PASS[0m [   0.049s] ( 42/347) [35;1mloopflow::integration[0m [36mcli_discovery[0m[36m::[0m[34;1mwork_diff_files_parses_through_the_task_alias_and_worktree_create_drops_handoff_flags[0m
+2027-01-01T02:00:20.3957470Z [32;1m        PASS[0m [   0.083s] ( 43/347) [35;1mloopflow::integration[0m [36mcommit_tests[0m[36m::[0m[34;1mcommit_skips_empty[0m
+2027-01-01T02:00:20.6005667Z [32;1m        PASS[0m [   0.202s] ( 44/347) [35;1mloopflow::integration[0m [36mcommit_tests[0m[36m::[0m[34;1mnew_loopflow_worktrees_keep_scratch_out_of_raw_git_commits[0m
+2027-01-01T02:00:20.6075423Z [32;1m        PASS[0m [   0.426s] ( 45/347) [35;1mloopflow::integration[0m [36mcli_discovery[0m[36m::[0m[34;1mretired_installation_and_capture_paths_do_not_resolve[0m
+2027-01-01T02:00:20.6295431Z [32;1m        PASS[0m [   0.023s] ( 46/347) [35;1mloopflow::integration[0m [36mconfig_tests[0m[36m::[0m[34;1mconfig_land_defaults_to_gh[0m
+2027-01-01T02:00:20.6355054Z [32;1m        PASS[0m [   0.034s] ( 47/347) [35;1mloopflow::integration[0m [36mconfig_tests[0m[36m::[0m[34;1mconfig_context_as_list[0m
+2027-01-01T02:00:21.2135761Z [32;1m        PASS[0m [   0.578s] ( 48/347) [35;1mloopflow::integration[0m [36mconfig_tests[0m[36m::[0m[34;1mconfig_prefer_replaces_only_the_private_skill_pin_and_preserves_yaml_strings[0m
+2027-01-01T02:00:21.3110781Z [32;1m        PASS[0m [   9.768s] ( 49/347) [35;1mloopflow::integration[0m [36magent_startup_tests[0m[36m::[0m[34;1mbare_and_connect_reach_provider_with_bounded_work_without_credentials[0m
+2027-01-01T02:00:21.3898387Z [32;1m        PASS[0m [   0.179s] ( 50/347) [35;1mloopflow::integration[0m [36mconfig_tests[0m[36m::[0m[34;1mconfig_reports_symlinked_private_settings_and_directories[0m
+2027-01-01T02:00:22.0235511Z [32;1m        PASS[0m [   3.802s] ( 51/347) [35;1mloopflow::integration[0m [36mbuild_cleanup[0m[36m::[0m[34;1mpreview_and_remove_both_tracked_cargo_workspaces[0m
+2027-01-01T02:00:22.1295653Z [32;1m        PASS[0m [   0.817s] ( 52/347) [35;1mloopflow::integration[0m [36mconfig_tests[0m[36m::[0m[34;1mconfig_reports_tracked_private_settings_without_applying_or_editing_them[0m
+2027-01-01T02:00:22.8355626Z [32;1m        PASS[0m [   0.706s] ( 53/347) [35;1mloopflow::integration[0m [36mconfig_tests[0m[36m::[0m[34;1mrepositories_and_repo_root_round_trip_through_config[0m
+2027-01-01T02:00:27.4205475Z [32;1m        PASS[0m [   8.240s] ( 54/347) [35;1mloopflow::integration[0m [36mcli_discovery[0m[36m::[0m[34;1mconfig_user_reports_the_forwarded_participant[0m
+2027-01-01T02:00:32.0696151Z [32;1m        PASS[0m [  10.680s] ( 55/347) [35;1mloopflow::integration[0m [36mconfig_tests[0m[36m::[0m[34;1mgit_config_stays_byte_unchanged_across_mutating_cli[0m
+2027-01-01T02:00:33.5874944Z [32;1m        PASS[0m [  11.565s] ( 56/347) [35;1mloopflow::integration[0m [36mconfig_tests[0m[36m::[0m[34;1mgraph_defaults_name_the_same_layer_in_config_and_run_errors[0m
+2027-01-01T02:00:37.1425755Z [32;1m        PASS[0m [  14.307s] ( 57/347) [35;1mloopflow::integration[0m [36mcontext_launch_tests[0m[36m::[0m[34;1ma_task_run_leaves_its_conversation_prepared_until_steered_and_abandon_stops_it[0m
+2027-01-01T02:00:38.5755586Z [33;1m        SLOW[0m [> 60.000s] (───────) [35;1mloopflow::agent_tests[0m [34;1mcodex_graph_persistent_disconnect_moves_after_retries_without_recording_a_usage_refusal[0m
+2027-01-01T02:00:38.8780236Z [32;1m        PASS[0m [  18.251s] ( 58/347) [35;1mloopflow::integration[0m [36mconfig_tests[0m[36m::[0m[34;1mconfig_matrix_joins_scoped_rollups_and_edits_the_same_route_in_a_terminal[0m
+2027-01-01T02:00:41.9505380Z [32;1m        PASS[0m [   9.877s] ( 59/347) [35;1mloopflow::integration[0m [36mcontext_launch_tests[0m[36m::[0m[34;1mclaude_dialog_in_a_checkout_lf_did_not_create_makes_the_session_available[0m
+2027-01-01T02:00:42.3905758Z [32;1m        PASS[0m [  63.814s] ( 60/347) [35;1mloopflow::agent_tests[0m [34;1mcodex_graph_persistent_disconnect_moves_after_retries_without_recording_a_usage_refusal[0m
+2027-01-01T02:00:45.2326009Z [32;1m        PASS[0m [  11.644s] ( 61/347) [35;1mloopflow::integration[0m [36mcontext_launch_tests[0m[36m::[0m[34;1mclaude_opens_a_task_checkout_already_trusted[0m
+2027-01-01T02:00:46.8390168Z [32;1m        PASS[0m [  19.419s] ( 62/347) [35;1mloopflow::integration[0m [36mcontext_launch_tests[0m[36m::[0m[34;1mbare_codex_with_context_hooks_follows_new_thread_without_server[0m
+2027-01-01T02:00:49.9537339Z [32;1m        PASS[0m [  12.811s] ( 63/347) [35;1mloopflow::integration[0m [36mcontext_launch_tests[0m[36m::[0m[34;1mclaude_terminal_delivers_large_first_turn_without_prompt_arguments[0m
+2027-01-01T02:00:55.3736033Z [32;1m        PASS[0m [  16.495s] ( 64/347) [35;1mloopflow::integration[0m [36mcontext_launch_tests[0m[36m::[0m[34;1mcodex_service_tier_native_inherits_provider_default[0m
+2027-01-01T02:00:58.4247594Z [32;1m        PASS[0m [   3.051s] ( 65/347) [35;1mloopflow::integration[0m [36mcontext_launch_tests[0m[36m::[0m[34;1mwork_context_walk_unifies_config_prompt_memory_and_workspace_scratch[0m
+2027-01-01T02:00:58.9365559Z [32;1m        PASS[0m [   0.513s] ( 66/347) [35;1mloopflow::integration[0m [36mcontext_tests[0m[36m::[0m[34;1mcontext_delivery_repository_memory_is_included_once_without_a_wave[0m
+2027-01-01T02:00:59.0426498Z [32;1m        PASS[0m [   0.104s] ( 67/347) [35;1mloopflow::integration[0m [36mcontext_tests[0m[36m::[0m[34;1mformat_prompt_includes_skill_content[0m
+2027-01-01T02:00:59.1110648Z [32;1m        PASS[0m [   0.070s] ( 68/347) [35;1mloopflow::integration[0m [36mcontext_tests[0m[36m::[0m[34;1mgather_context_includes_scratch_docs[0m
+2027-01-01T02:00:59.1955801Z [32;1m        PASS[0m [   0.082s] ( 69/347) [35;1mloopflow::integration[0m [36mcontext_tests[0m[36m::[0m[34;1mgather_context_with_skill[0m
+2027-01-01T02:00:59.2247233Z [32;1m        PASS[0m [   0.030s] ( 70/347) [35;1mloopflow::integration[0m [36mcontext_tests[0m[36m::[0m[34;1mwave_filtering_excludes_waves_without_a_matching_selection[0m
+2027-01-01T02:00:59.2495765Z [32;1m        PASS[0m [   0.026s] ( 71/347) [35;1mloopflow::integration[0m [36mcontext_tests[0m[36m::[0m[34;1mwave_filtering_includes_all_markdown_in_path_order[0m
+2027-01-01T02:01:00.2093308Z [32;1m        PASS[0m [  18.262s] ( 72/347) [35;1mloopflow::integration[0m [36mcontext_launch_tests[0m[36m::[0m[34;1mcodex_service_tier_native_uses_standard[0m
+2027-01-01T02:01:00.2385677Z [32;1m        PASS[0m [   0.025s] ( 73/347) [35;1mloopflow::integration[0m [36mdoctor_tests[0m[36m::[0m[34;1mdisk_report_wire[0m
+2027-01-01T02:01:00.4216073Z [32;1m        PASS[0m [   0.186s] ( 74/347) [35;1mloopflow::integration[0m [36mdoctor_tests[0m[36m::[0m[34;1mdoctor_keeps_reporting_when_the_database_is_corrupt[0m
+2027-01-01T02:01:01.1861238Z [32;1m        PASS[0m [  11.233s] ( 75/347) [35;1mloopflow::integration[0m [36mcontext_launch_tests[0m[36m::[0m[34;1mheadless_codex_keeps_large_first_turn_separate_from_additive_instructions[0m
+2027-01-01T02:01:01.3038561Z [32;1m        PASS[0m [   0.118s] ( 76/347) [35;1mloopflow::integration[0m [36mdocumented_commands[0m[36m::[0m[34;1mmaintained_copy_uses_availability_not_obligation[0m
+2027-01-01T02:01:01.3217164Z [32;1m        PASS[0m [   0.015s] ( 77/347) [35;1mloopflow::integration[0m [36mdto_fixtures[0m[36m::[0m[34;1mabandon_outcome_requires_label_and_cleaned[0m
+2027-01-01T02:01:01.3353941Z [32;1m        PASS[0m [   0.016s] ( 78/347) [35;1mloopflow::integration[0m [36mdto_fixtures[0m[36m::[0m[34;1mcreation_recovery_dispositions_round_trip[0m
+2027-01-01T02:01:01.3617672Z [32;1m        PASS[0m [   0.026s] ( 79/347) [35;1mloopflow::integration[0m [36mdto_fixtures[0m[36m::[0m[34;1mprepared_checkout_retains_owning_home_without_starting_execution[0m
+2027-01-01T02:01:01.3875382Z [32;1m        PASS[0m [   0.022s] ( 80/347) [35;1mloopflow::integration[0m [36mdto_fixtures[0m[36m::[0m[34;1mretention_summary_keeps_states_expiries_and_policies_exactly[0m
+2027-01-01T02:01:01.4199581Z [32;1m        PASS[0m [   0.032s] ( 81/347) [35;1mloopflow::integration[0m [36mdto_fixtures[0m[36m::[0m[34;1mroadmap_round_trips_and_keeps_workspace_facts[0m
+2027-01-01T02:01:01.4465506Z [32;1m        PASS[0m [   0.026s] ( 82/347) [35;1mloopflow::integration[0m [36mdto_fixtures[0m[36m::[0m[34;1msession_draft_writes_require_a_nullable_id[0m
+2027-01-01T02:01:01.4750251Z [32;1m        PASS[0m [   0.027s] ( 83/347) [35;1mloopflow::integration[0m [36mdto_fixtures[0m[36m::[0m[34;1msession_steers_say_when_each_was_read[0m
+2027-01-01T02:01:01.4942821Z [32;1m        PASS[0m [   0.021s] ( 84/347) [35;1mloopflow::integration[0m [36mdto_fixtures[0m[36m::[0m[34;1msubscribe_frames_carry_each_reads_json_result[0m
+2027-01-01T02:01:01.5195522Z [32;1m        PASS[0m [   0.025s] ( 85/347) [35;1mloopflow::integration[0m [36mdto_fixtures[0m[36m::[0m[34;1mtask_comments_keep_authorship_and_require_every_field[0m
+2027-01-01T02:01:01.5567373Z [32;1m        PASS[0m [   0.037s] ( 86/347) [35;1mloopflow::integration[0m [36mdto_fixtures[0m[36m::[0m[34;1mtask_delivery_preserves_execution_and_due_unstarted_tasks[0m
+2027-01-01T02:01:01.5825496Z [32;1m        PASS[0m [   0.025s] ( 87/347) [35;1mloopflow::integration[0m [36mdto_fixtures[0m[36m::[0m[34;1mtask_detail_requires_where_it_runs_and_whose_reading_it_is[0m
+2027-01-01T02:01:01.5954546Z [32;1m        PASS[0m [   0.013s] ( 88/347) [35;1mloopflow::integration[0m [36mdto_fixtures[0m[36m::[0m[34;1mtask_detail_says_each_fact_once[0m
+2027-01-01T02:01:01.6108382Z [32;1m        PASS[0m [   0.015s] ( 89/347) [35;1mloopflow::integration[0m [36mdto_fixtures[0m[36m::[0m[34;1mtask_locations_preserve_owner_freshness_and_unavailable_evidence[0m
+2027-01-01T02:01:01.6285588Z [32;1m        PASS[0m [   0.015s] ( 90/347) [35;1mloopflow::integration[0m [36mdto_fixtures[0m[36m::[0m[34;1mtask_planning_explanations_preserve_intent_and_effects[0m
+2027-01-01T02:01:01.6475444Z [32;1m        PASS[0m [   0.021s] ( 91/347) [35;1mloopflow::integration[0m [36mdto_fixtures[0m[36m::[0m[34;1mtracker_connect_requires_the_key_even_for_asana[0m
+2027-01-01T02:01:01.6658879Z [32;1m        PASS[0m [   0.019s] ( 92/347) [35;1mloopflow::integration[0m [36mdto_fixtures[0m[36m::[0m[34;1mtracker_sync_preserves_sent_actions_and_retirement_notices[0m
+2027-01-01T02:01:01.6935480Z [32;1m        PASS[0m [   0.025s] ( 93/347) [35;1mloopflow::integration[0m [36mdto_fixtures[0m[36m::[0m[34;1mwave_added_receipt_round_trips[0m
+2027-01-01T02:01:01.7135996Z [32;1m        PASS[0m [   0.020s] ( 94/347) [35;1mloopflow::integration[0m [36mdto_fixtures[0m[36m::[0m[34;1mwork_completed_requires_pending_even_when_done[0m
+2027-01-01T02:01:01.7285865Z [32;1m        PASS[0m [   0.017s] ( 95/347) [35;1mloopflow::integration[0m [36mdto_fixtures[0m[36m::[0m[34;1mwork_creation_receipt_carries_one_work_row[0m
+2027-01-01T02:01:01.7525327Z [32;1m        PASS[0m [   0.023s] ( 96/347) [35;1mloopflow::integration[0m [36mdto_fixtures[0m[36m::[0m[34;1mwork_list_area_section_round_trips[0m
+2027-01-01T02:01:01.8605644Z [32;1m        PASS[0m [   0.109s] ( 97/347) [35;1mloopflow::integration[0m [36mgit_tests[0m[36m::[0m[34;1mclean_repo_reports_clean[0m
+2027-01-01T02:01:01.9901224Z [32;1m        PASS[0m [   0.124s] ( 98/347) [35;1mloopflow::integration[0m [36mgit_tests[0m[36m::[0m[34;1mcurrent_branch_returns_branch_name[0m
+2027-01-01T02:01:02.0956369Z [32;1m        PASS[0m [   0.109s] ( 99/347) [35;1mloopflow::integration[0m [36mgit_tests[0m[36m::[0m[34;1mget_default_branch_returns_main_or_master[0m
+2027-01-01T02:01:02.4365814Z [32;1m        PASS[0m [   0.343s] (100/347) [35;1mloopflow::integration[0m [36mgraph_discovery_tests[0m[36m::[0m[34;1ma_killed_graph_run_lists_as_stopped_and_a_live_one_as_current[0m
+2027-01-01T02:01:02.4595868Z [32;1m        PASS[0m [   0.024s] (101/347) [35;1mloopflow::integration[0m [36mgraph_discovery_tests[0m[36m::[0m[34;1mgraph_inventory_wire_keeps_unknowns_and_requires_metadata[0m
+2027-01-01T02:01:05.3722197Z [32;1m        PASS[0m [   4.952s] (102/347) [35;1mloopflow::integration[0m [36mdoctor_tests[0m[36m::[0m[34;1mprune_reports_sizing_warnings_without_failing_and_counts_home_worktrees_once[0m
+2027-01-01T02:01:05.6800724Z [32;1m        PASS[0m [   6.431s] (103/347) [35;1mloopflow::integration[0m [36mdoctor_tests[0m[36m::[0m[34;1mdisk_preview_and_prune[0m
+2027-01-01T02:01:06.1883148Z [32;1m        PASS[0m [   0.816s] (104/347) [35;1mloopflow::integration[0m [36mland_tests[0m[36m::[0m[34;1mland_does_not_push_when_target_already_contains_the_authored_patch[0m
+2027-01-01T02:01:11.6100059Z [32;1m        PASS[0m [  26.378s] (105/347) [35;1mloopflow::integration[0m [36mcontext_launch_tests[0m[36m::[0m[34;1mcodex_terminal_delivers_large_input_and_approvals_then_reconnects_without_replay[0m
+2027-01-01T02:01:12.6741178Z [32;1m        PASS[0m [  25.835s] (106/347) [35;1mloopflow::integration[0m [36mcontext_launch_tests[0m[36m::[0m[34;1mforwarding_a_rotated_login_resumes_only_the_selected_conversation[0m
+2027-01-01T02:01:12.8257779Z [32;1m        PASS[0m [   1.216s] (107/347) [35;1mloopflow::integration[0m [36mland_tests[0m[36m::[0m[34;1mrepeated_identical_land_preserves_the_armed_task_request[0m
+2027-01-01T02:01:13.6244989Z [32;1m        PASS[0m [   7.436s] (108/347) [35;1mloopflow::integration[0m [36mland_tests[0m[36m::[0m[34;1mpersistent_submit_keeps_scratch_and_post_commit_edits[0m
+2027-01-01T02:01:14.0037064Z [32;1m        PASS[0m [   1.328s] (109/347) [35;1mloopflow::integration[0m [36mland_tests[0m[36m::[0m[34;1mstacked_child_lands_after_recorded_parent_squash[0m
+2027-01-01T02:01:14.1505565Z [32;1m        PASS[0m [   1.323s] (110/347) [35;1mloopflow::integration[0m [36mland_tests[0m[36m::[0m[34;1mstacked_child_lands_when_parent_merge_is_not_yet_recorded[0m
+2027-01-01T02:01:14.6990335Z [32;1m        PASS[0m [   0.697s] (111/347) [35;1mloopflow::integration[0m [36mland_tests[0m[36m::[0m[34;1msubmit_records_user_merge_for_a_managed_task[0m
+2027-01-01T02:01:16.8762650Z [32;1m        PASS[0m [   2.177s] (112/347) [35;1mloopflow::integration[0m [36mmachine_commands[0m[36m::[0m[34;1ma_failed_conversation_import_keeps_the_move_available_for_retry[0m
+2027-01-01T02:01:20.3112317Z [32;1m        PASS[0m [   6.162s] (113/347) [35;1mloopflow::integration[0m [36mlocal_promotion[0m[36m::[0m[34;1mpromotion_preview_is_schema_evidence_not_run_control[0m
+2027-01-01T02:01:20.7257846Z [32;1m        PASS[0m [   3.849s] (114/347) [35;1mloopflow::integration[0m [36mmachine_commands[0m[36m::[0m[34;1ma_move_that_did_not_arrive_shows_in_status_and_the_same_command_delivers_it[0m
+2027-01-01T02:01:21.0005957Z [32;1m        PASS[0m [   7.377s] (115/347) [35;1mloopflow::integration[0m [36mland_tests[0m[36m::[0m[34;1msubmit_does_not_rotate_worktree[0m
+2027-01-01T02:01:22.2735752Z [32;1m        PASS[0m [   1.961s] (116/347) [35;1mloopflow::integration[0m [36mmachine_commands[0m[36m::[0m[34;1ma_moved_session_clones_its_repository_where_none_is_checked_out[0m
+2027-01-01T02:01:22.8261010Z [32;1m        PASS[0m [   1.823s] (117/347) [35;1mloopflow::integration[0m [36mmachine_commands[0m[36m::[0m[34;1ma_status_read_and_steer_for_unowned_work_ignore_wave_placement[0m
+2027-01-01T02:01:24.5895747Z [32;1m        PASS[0m [   1.764s] (118/347) [35;1mloopflow::integration[0m [36mmachine_commands[0m[36m::[0m[34;1man_lf_that_dies_before_answering_says_so_and_what_it_printed[0m
+2027-01-01T02:01:25.4266238Z [32;1m        PASS[0m [   3.152s] (119/347) [35;1mloopflow::integration[0m [36mmachine_commands[0m[36m::[0m[34;1ma_status_read_for_a_task_mini_runs_shows_a_rename_made_there[0m
+2027-01-01T02:01:25.7888099Z [32;1m        PASS[0m [   5.062s] (120/347) [35;1mloopflow::integration[0m [36mmachine_commands[0m[36m::[0m[34;1ma_published_pull_request_reaches_the_laptop_through_the_hub[0m
+2027-01-01T02:01:26.1236079Z [32;1m        PASS[0m [   1.535s] (121/347) [35;1mloopflow::integration[0m [36mmachine_commands[0m[36m::[0m[34;1man_lf_without_the_entry_names_its_version_and_update[0m
+2027-01-01T02:01:27.0526747Z [32;1m        PASS[0m [   1.627s] (122/347) [35;1mloopflow::integration[0m [36mmachine_commands[0m[36m::[0m[34;1man_unreachable_destination_names_the_ssh_check_not_its_server[0m
+2027-01-01T02:01:27.8247090Z [32;1m        PASS[0m [  25.360s] (123/347) [35;1mloopflow::integration[0m [36mland_tests[0m[36m::[0m[34;1mfinal_preparation_keeps_published_history_and_merges_main_only_on_conflict[0m
+2027-01-01T02:01:28.3856177Z [32;1m        PASS[0m [   2.597s] (124/347) [35;1mloopflow::integration[0m [36mmachine_commands[0m[36m::[0m[34;1mcheckout_missing_refuses_before_launch_and_recovers_after_relocation[0m
+2027-01-01T02:01:29.2176742Z [32;1m        PASS[0m [   0.832s] (125/347) [35;1mloopflow::integration[0m [36mmachine_commands[0m[36m::[0m[34;1mfailures_name_the_recovery_without_prompting_or_registering[0m
+2027-01-01T02:01:29.7395553Z [32;1m        PASS[0m [   3.615s] (126/347) [35;1mloopflow::integration[0m [36mmachine_commands[0m[36m::[0m[34;1mclaiming_a_task_back_ends_a_move_that_never_arrived[0m
+2027-01-01T02:01:30.1785880Z [32;1m        PASS[0m [   3.125s] (127/347) [35;1mloopflow::integration[0m [36mmachine_commands[0m[36m::[0m[34;1mcreation_without_an_agent_can_start_after_the_phone_saves_a_default[0m
+2027-01-01T02:01:30.2887868Z [32;1m        PASS[0m [   1.070s] (128/347) [35;1mloopflow::integration[0m [36mmachine_commands[0m[36m::[0m[34;1minteractive_transcript_usage_includes_open_sessions_in_repo_and_task_reports[0m
+2027-01-01T02:01:31.2865433Z [32;1m        PASS[0m [   1.107s] (129/347) [35;1mloopflow::integration[0m [36mmachine_commands[0m[36m::[0m[34;1mlistings_skip_blank_aliases_and_checks_can_still_target_the_id[0m
+2027-01-01T02:01:32.5793661Z [32;1m        PASS[0m [   2.291s] (130/347) [35;1mloopflow::integration[0m [36mmachine_commands[0m[36m::[0m[34;1mmachine_add_on_the_remote_updates_only_its_registry[0m
+2027-01-01T02:01:33.4755766Z [32;1m        PASS[0m [   0.894s] (131/347) [35;1mloopflow::integration[0m [36mmachine_commands[0m[36m::[0m[34;1mmodal_ondemand_list_records_the_sizing_mode_before_any_rental[0m
+2027-01-01T02:01:34.7382249Z [32;1m        PASS[0m [   1.265s] (132/347) [35;1mloopflow::integration[0m [36mmachine_commands[0m[36m::[0m[34;1mmoving_from_an_unregistered_machine_names_the_owner_and_recovery_commands[0m
+2027-01-01T02:01:36.1825630Z [32;1m        PASS[0m [   4.897s] (133/347) [35;1mloopflow::integration[0m [36mmachine_commands[0m[36m::[0m[34;1mmissing_agent_refusal_precedes_launch_and_admission[0m
+2027-01-01T02:01:39.6296129Z [32;1m        PASS[0m [  11.804s] (134/347) [35;1mloopflow::integration[0m [36mmachine_commands[0m[36m::[0m[34;1mexplicit_machine_dispatch_requires_registration_but_does_not_preflight_identity[0m
+2027-01-01T02:01:40.8805932Z [32;1m        PASS[0m [  11.140s] (135/347) [35;1mloopflow::integration[0m [36mmachine_commands[0m[36m::[0m[34;1mlinked_workspace_holdings_protect_rental_give_back[0m
+2027-01-01T02:01:42.3914718Z [33;1m        SLOW[0m [> 60.000s] (───────) [35;1mloopflow::integration[0m [36mcontext_launch_tests[0m[36m::[0m[34;1mcodex_startup_failures_preserve_input_and_allow_reconnect[0m
+2027-01-01T02:01:46.1272687Z [32;1m        PASS[0m [  11.388s] (136/347) [35;1mloopflow::integration[0m [36mmachine_commands[0m[36m::[0m[34;1mnaming_a_hub_leaves_task_runs_chats_and_graph_steps_on_this_machine[0m
+2027-01-01T02:01:48.2026737Z [32;1m        PASS[0m [   7.322s] (137/347) [35;1mloopflow::integration[0m [36mmachine_commands[0m[36m::[0m[34;1mpooled_tasks_reach_the_hub_before_launch[0m
+2027-01-01T02:01:49.0555753Z [32;1m        PASS[0m [   0.852s] (138/347) [35;1mloopflow::integration[0m [36mmachine_commands[0m[36m::[0m[34;1mremote_command_exit_reaches_the_local_caller[0m
+2027-01-01T02:01:51.0317359Z [32;1m        PASS[0m [  11.406s] (139/347) [35;1mloopflow::integration[0m [36mmachine_commands[0m[36m::[0m[34;1mpause_during_move_arrives_with_the_stopped_build_cursor[0m
+2027-01-01T02:01:51.8247641Z [32;1m        PASS[0m [   2.770s] (140/347) [35;1mloopflow::integration[0m [36mmachine_commands[0m[36m::[0m[34;1mremote_session_open_returns_a_local_viewer_of_the_owners_session[0m
+2027-01-01T02:01:51.8453075Z [32;1m        PASS[0m [  15.664s] (141/347) [35;1mloopflow::integration[0m [36mmachine_commands[0m[36m::[0m[34;1mopen_remote_workspace[0m
+2027-01-01T02:01:53.8172113Z [32;1m        PASS[0m [   2.786s] (142/347) [35;1mloopflow::integration[0m [36mmachine_commands[0m[36m::[0m[34;1mretrying_a_move_after_a_run_keeps_the_destination_running[0m
+2027-01-01T02:01:54.3586060Z [32;1m        PASS[0m [   0.540s] (143/347) [35;1mloopflow::integration[0m [36mmachine_commands[0m[36m::[0m[34;1mselecting_the_current_machine_executes_locally[0m
+2027-01-01T02:01:55.7857202Z [32;1m        PASS[0m [   3.959s] (144/347) [35;1mloopflow::integration[0m [36mmachine_commands[0m[36m::[0m[34;1mscratch_notes_move_with_a_task_in_both_directions[0m
+2027-01-01T02:01:57.4375669Z [32;1m        PASS[0m [   5.591s] (145/347) [35;1mloopflow::integration[0m [36mmachine_commands[0m[36m::[0m[34;1mscratch_notes_seed_a_rental_and_are_copied_before_give_back[0m
+2027-01-01T02:01:57.6145553Z [32;1m        PASS[0m [   3.253s] (146/347) [35;1mloopflow::integration[0m [36mmachine_commands[0m[36m::[0m[34;1mserved_ownership_routes_to_its_writer_and_never_falls_back_locally[0m
+2027-01-01T02:01:58.3715639Z [32;1m        PASS[0m [   0.932s] (147/347) [35;1mloopflow::integration[0m [36mmachine_commands[0m[36m::[0m[34;1mservices_that_sign_in_here_only_never_reach_another_machine[0m
+2027-01-01T02:01:59.8156880Z [32;1m        PASS[0m [   1.447s] (148/347) [35;1mloopflow::integration[0m [36mmachine_commands[0m[36m::[0m[34;1mstatus_reports_version_mismatch_and_unreachable_without_prompting[0m
+2027-01-01T02:02:00.7181567Z [32;1m        PASS[0m [   3.106s] (149/347) [35;1mloopflow::integration[0m [36mmachine_commands[0m[36m::[0m[34;1msession_image_save_uploads_from_phone_to_the_work_owner[0m
+2027-01-01T02:02:00.9469987Z [32;1m        PASS[0m [  14.820s] (150/347) [35;1mloopflow::integration[0m [36mmachine_commands[0m[36m::[0m[34;1mpooled_tasks_run_from_base_release_failed_launches_and_honor_slots[0m
+2027-01-01T02:02:01.4915694Z [32;1m        PASS[0m [  79.104s] (151/347) [35;1mloopflow::integration[0m [36mcontext_launch_tests[0m[36m::[0m[34;1mcodex_startup_failures_preserve_input_and_allow_reconnect[0m
+2027-01-01T02:02:01.8597271Z [32;1m        PASS[0m [   1.138s] (152/347) [35;1mloopflow::integration[0m [36mmachine_commands[0m[36m::[0m[34;1mtask_move_hands_nothing_off_when_mini_cannot_receive_it[0m
+2027-01-01T02:02:01.9465904Z [32;1m        PASS[0m [   0.998s] (153/347) [35;1mloopflow::integration[0m [36mmachine_commands[0m[36m::[0m[34;1mtask_move_refuses_a_mid_merge_worktree[0m
+2027-01-01T02:02:02.8931502Z [32;1m        PASS[0m [   3.078s] (154/347) [35;1mloopflow::integration[0m [36mmachine_commands[0m[36m::[0m[34;1mtask_move_carries_unread_ancestor_direction[0m
+2027-01-01T02:02:05.3402386Z [32;1m        PASS[0m [   3.849s] (155/347) [35;1mloopflow::integration[0m [36mmachine_commands[0m[36m::[0m[34;1mtask_move_to_a_mini_without_the_repository_takes_it_in_from_planning[0m
+2027-01-01T02:02:05.6824208Z [33;1m        SLOW[0m [> 60.000s] (───────) [35;1mloopflow::integration[0m [36mland_tests[0m[36m::[0m[34;1mlanding_hands_repair_to_holding_session_and_defers_behind_a_run[0m
+2027-01-01T02:02:07.7813502Z [32;1m        PASS[0m [   5.836s] (156/347) [35;1mloopflow::integration[0m [36mmachine_commands[0m[36m::[0m[34;1mthe_last_publication_survives_pairing_with_a_hub_and_changes_on_reconnect[0m
+2027-01-01T02:02:08.9037801Z [32;1m        PASS[0m [   6.011s] (157/347) [35;1mloopflow::integration[0m [36mmachine_commands[0m[36m::[0m[34;1mthe_terminal_showing_a_moved_task_says_how_to_open_it_on_mini[0m
+2027-01-01T02:02:08.9731896Z [32;1m        PASS[0m [   0.067s] (158/347) [35;1mloopflow::integration[0m [36mmachine_credentials[0m[36m::[0m[34;1munadded_machine_is_rejected_before_any_local_credential_command[0m
+2027-01-01T02:02:09.2737636Z [32;1m        PASS[0m [   0.302s] (159/347) [35;1mloopflow::integration[0m [36mpage_tests[0m[36m::[0m[34;1mpage_build_marks_changes_without_a_local_default_branch_and_refuses_a_non_commit_base[0m
+2027-01-01T02:02:09.5431144Z [32;1m        PASS[0m [   7.686s] (160/347) [35;1mloopflow::integration[0m [36mmachine_commands[0m[36m::[0m[34;1mteammate_held_task_refuses_run_until_claimed[0m
+2027-01-01T02:02:09.5438815Z [32;1m        PASS[0m [   4.204s] (161/347) [35;1mloopflow::integration[0m [36mmachine_credentials[0m[36m::[0m[34;1madmitted_creation_publishes_through_the_machine_server[0m
+2027-01-01T02:02:09.5595217Z [32;1m        PASS[0m [  63.880s] (162/347) [35;1mloopflow::integration[0m [36mland_tests[0m[36m::[0m[34;1mlanding_hands_repair_to_holding_session_and_defers_behind_a_run[0m
+2027-01-01T02:02:09.7409830Z [32;1m        PASS[0m [   0.467s] (163/347) [35;1mloopflow::integration[0m [36mpage_tests[0m[36m::[0m[34;1mpage_build_rejects_duplicate_control_references[0m
+2027-01-01T02:02:10.1635794Z [32;1m        PASS[0m [   0.619s] (164/347) [35;1mloopflow::integration[0m [36mpage_tests[0m[36m::[0m[34;1mpage_build_shows_a_file_as_it_was_at_the_base[0m
+2027-01-01T02:02:10.1875881Z [32;1m        PASS[0m [   2.403s] (165/347) [35;1mloopflow::integration[0m [36mmachine_credentials[0m[36m::[0m[34;1mtracker_connect_asana_reads_only_the_selected_team[0m
+2027-01-01T02:02:10.7006220Z [32;1m        PASS[0m [   0.960s] (166/347) [35;1mloopflow::integration[0m [36mplanning_setup_tests[0m[36m::[0m[34;1ma_linear_repository_reports_its_tracker_and_memory_carrier[0m
+2027-01-01T02:02:10.9025816Z [32;1m        PASS[0m [   0.738s] (167/347) [35;1mloopflow::integration[0m [36mrepo_reconcile_cli[0m[36m::[0m[34;1mmissing_proof_explains_which_peer_to_supply[0m
+2027-01-01T02:02:12.0432306Z [32;1m        PASS[0m [   1.143s] (168/347) [35;1mloopflow::integration[0m [36mrepo_reconcile_cli[0m[36m::[0m[34;1mrepair_never_routes_to_a_machine_or_runs_as_a_preview_of_work_selection[0m
+2027-01-01T02:02:12.6215717Z [32;1m        PASS[0m [   1.920s] (169/347) [35;1mloopflow::integration[0m [36mrepo_reconcile_cli[0m[36m::[0m[34;1mpreview_repair_and_repeat_without_initializing_a_machine[0m
+2027-01-01T02:02:12.8061243Z [32;1m        PASS[0m [   2.621s] (170/347) [35;1mloopflow::integration[0m [36mrepo_reconcile_cli[0m[36m::[0m[34;1mmoved_cancellation_requires_the_exact_work_and_unchanged_delivery_evidence[0m
+2027-01-01T02:02:14.9335776Z [32;1m        PASS[0m [   2.887s] (171/347) [35;1mloopflow::integration[0m [36mrepo_reconcile_cli[0m[36m::[0m[34;1mspoke_recovery_requires_the_original_mapping_and_current_hub_and_can_be_undone[0m
+2027-01-01T02:02:16.3285547Z [32;1m        PASS[0m [  20.538s] (172/347) [35;1mloopflow::integration[0m [36mmachine_commands[0m[36m::[0m[34;1mserver_routed_task_workspace[0m
+2027-01-01T02:02:19.3195552Z [32;1m        PASS[0m [   9.775s] (173/347) [35;1mloopflow::integration[0m [36mpage_tests[0m[36m::[0m[34;1mpage_open_routes_interactive_plain_terminal_to_browser_and_headless_worker_quietly[0m
+2027-01-01T02:02:21.7940385Z [32;1m        PASS[0m [  12.234s] (174/347) [35;1mloopflow::integration[0m [36mperformance_tests[0m[36m::[0m[34;1mtask_wait_reuses_its_store_and_builds_status_only_on_return[0m
+2027-01-01T02:02:23.7815526Z [32;1m        PASS[0m [  10.973s] (175/347) [35;1mloopflow::integration[0m [36msession_cli_tests[0m[36m::[0m[34;1ma_closed_terminal_finishes_a_bare_launchs_agent[0m
+2027-01-01T02:02:25.6076179Z [32;1m        PASS[0m [  12.984s] (176/347) [35;1mloopflow::integration[0m [36msession_cli_tests[0m[36m::[0m[34;1ma_closed_tasks_conversation_resumes_in_the_main_checkout[0m
+2027-01-01T02:02:28.0807671Z [32;1m        PASS[0m [  13.147s] (177/347) [35;1mloopflow::integration[0m [36msession_cli_tests[0m[36m::[0m[34;1ma_headless_steer_reads_the_saved_workspace_and_names_its_caller[0m
+2027-01-01T02:02:32.6515702Z [32;1m        PASS[0m [  10.856s] (178/347) [35;1mloopflow::integration[0m [36msession_cli_tests[0m[36m::[0m[34;1minstruction_inspection_reports_recorded_reasons_and_missing_evidence[0m
+2027-01-01T02:02:33.1055602Z [32;1m        PASS[0m [   9.325s] (179/347) [35;1mloopflow::integration[0m [36msession_cli_tests[0m[36m::[0m[34;1mmissing_checkout_leaves_closed_session_list_unchanged[0m
+2027-01-01T02:02:34.0015703Z [32;1m        PASS[0m [   0.894s] (180/347) [35;1mloopflow::integration[0m [36msession_cli_tests[0m[36m::[0m[34;1msession_subscription_headless_filter_excludes_completed_conversations[0m
+2027-01-01T02:02:34.2835626Z [32;1m        PASS[0m [  14.964s] (181/347) [35;1mloopflow::integration[0m [36msession_cli_tests[0m[36m::[0m[34;1mexplicit_parent_shows_under_parent_and_update_reparents_without_cycles[0m
+2027-01-01T02:02:36.7865514Z [32;1m        PASS[0m [  11.177s] (182/347) [35;1mloopflow::integration[0m [36msession_cli_tests[0m[36m::[0m[34;1msession_cli_uses_one_truthful_resolution_contract[0m
+2027-01-01T02:02:38.5715589Z [32;1m        PASS[0m [   4.286s] (183/347) [35;1mloopflow::integration[0m [36msession_steers[0m[36m::[0m[34;1ma_prepared_task_resume_opens_managed_and_fails_naming_a_missing_server[0m
+2027-01-01T02:02:38.5915655Z [32;1m        PASS[0m [  10.512s] (184/347) [35;1mloopflow::integration[0m [36msession_cli_tests[0m[36m::[0m[34;1msession_inventory_pages_are_explicit_bounded_and_complete[0m
+2027-01-01T02:02:39.4965063Z [32;1m        PASS[0m [  23.172s] (185/347) [35;1mloopflow::integration[0m [36msession_cli_tests[0m[36m::[0m[34;1mboundary_launch_and_resume_remain_openable_while_provider_waits[0m
+2027-01-01T02:02:40.2865757Z [32;1m        PASS[0m [   6.286s] (186/347) [35;1mloopflow::integration[0m [36msession_steers[0m[36m::[0m[34;1ma_bare_skill_in_a_task_checkout_takes_a_steer_and_asks_no_server[0m
+2027-01-01T02:02:40.4825805Z [32;1m        PASS[0m [   1.913s] (187/347) [35;1mloopflow::integration[0m [36msession_steers[0m[36m::[0m[34;1man_interactive_task_attributed_launch_needs_no_machine_server[0m
+2027-01-01T02:02:40.5066020Z [32;1m        PASS[0m [   1.010s] (188/347) [35;1mloopflow::integration[0m [36msettings_launch_tests[0m[36m::[0m[34;1mbad_config_lines_do_not_stop_skill_and_flow_settings_reads[0m
+2027-01-01T02:02:42.1956162Z [32;1m        PASS[0m [   9.544s] (189/347) [35;1mloopflow::integration[0m [36msession_cli_tests[0m[36m::[0m[34;1msession_new_restarts_the_same_conversation_on_a_seeded_thread[0m
+2027-01-01T02:02:42.2535917Z [32;1m        PASS[0m [   5.471s] (190/347) [35;1mloopflow::integration[0m [36msession_steers[0m[36m::[0m[34;1ma_task_attributed_skill_launch_needs_no_machine_server[0m
+2027-01-01T02:02:46.9596600Z [32;1m        PASS[0m [   6.455s] (191/347) [35;1mloopflow::integration[0m [36msettings_launch_tests[0m[36m::[0m[34;1mtab_indented_skill_entry_keeps_sibling_routes[0m
+2027-01-01T02:02:48.4785917Z [32;1m        PASS[0m [   8.194s] (192/347) [35;1mloopflow::integration[0m [36msettings_launch_tests[0m[36m::[0m[34;1mcontext_namespace_agrees_across_files_and_preparation[0m
+2027-01-01T02:02:51.4941145Z [32;1m        PASS[0m [   9.300s] (193/347) [35;1mloopflow::integration[0m [36msettings_launch_tests[0m[36m::[0m[34;1mwork_settings_reach_tasks_and_keep_explicit_local_values_on_the_machine[0m
+2027-01-01T02:02:53.1964437Z [32;1m        PASS[0m [  12.714s] (194/347) [35;1mloopflow::integration[0m [36msettings_launch_tests[0m[36m::[0m[34;1mexplicit_graph_selection_stays_with_steps_and_child_commands_choose_their_own_agent[0m
+2027-01-01T02:02:54.2185790Z [32;1m        PASS[0m [  15.628s] (195/347) [35;1mloopflow::integration[0m [36msession_steers[0m[36m::[0m[34;1mclose_and_auto_on_retire_idle_task_conversations_without_completing_them[0m
+2027-01-01T02:03:03.9129132Z [32;1m        PASS[0m [   9.694s] (196/347) [35;1mloopflow::integration[0m [36mstore_contention[0m[36m::[0m[34;1mevery_receipt_at_fleet_fanout_is_recorded_exactly_once[0m
+2027-01-01T02:03:04.0340379Z [32;1m        PASS[0m [   0.121s] (197/347) [35;1mloopflow::integration[0m [36msync_tests[0m[36m::[0m[34;1mdotted_branch_names_do_not_imply_a_parent[0m
+2027-01-01T02:03:04.1142845Z [32;1m        PASS[0m [   0.201s] (198/347) [35;1mloopflow::integration[0m [36msync_tests[0m[36m::[0m[34;1ma_commit_after_planning_is_never_reset_away[0m
+2027-01-01T02:03:04.4105465Z [32;1m        PASS[0m [   0.293s] (199/347) [35;1mloopflow::integration[0m [36msync_tests[0m[36m::[0m[34;1mmodified_scratch_file_keeps_its_leading_path_character[0m
+2027-01-01T02:03:04.5756681Z [32;1m        PASS[0m [   0.165s] (200/347) [35;1mloopflow::integration[0m [36msync_tests[0m[36m::[0m[34;1mordinary_scratch_changes_are_authored_work[0m
+2027-01-01T02:03:04.5855716Z [32;1m        PASS[0m [   0.671s] (201/347) [35;1mloopflow::integration[0m [36msync_tests[0m[36m::[0m[34;1mgraph_sync_keeps_an_unpublished_scratch_commit_and_its_edits[0m
+2027-01-01T02:03:04.7406546Z [32;1m        PASS[0m [   0.825s] (202/347) [35;1mloopflow::integration[0m [36msync_tests::dirty_unarmed_task_pr[0m[36m::[0m[34;1mconcurrent_mutation_blocks_github_read[0m
+2027-01-01T02:03:04.9227427Z [32;1m        PASS[0m [   0.337s] (203/347) [35;1mloopflow::integration[0m [36msync_tests[0m[36m::[0m[34;1mpreexisting_sync_is_refused_without_abort_or_head_movement[0m
+2027-01-01T02:03:05.3575695Z [32;1m        PASS[0m [   0.435s] (204/347) [35;1mloopflow::integration[0m [36msync_tests[0m[36m::[0m[34;1mrecovery_with_detached_head_cannot_masquerade_as_success[0m
+2027-01-01T02:03:06.5040082Z [32;1m        PASS[0m [   1.148s] (205/347) [35;1mloopflow::integration[0m [36msync_tests[0m[36m::[0m[34;1msquash_parent_conflict_retains_real_target_and_can_abort_or_continue[0m
+2027-01-01T02:03:06.7736426Z [32;1m        PASS[0m [   2.860s] (206/347) [35;1mloopflow::integration[0m [36msync_tests::dirty_unarmed_task_pr[0m[36m::[0m[34;1mhand_merge_settles_queued_completion_once[0m
+2027-01-01T02:03:07.1375441Z [32;1m        PASS[0m [   0.364s] (207/347) [35;1mloopflow::integration[0m [36msync_tests[0m[36m::[0m[34;1mstacked_sync_refuses_when_base_is_not_an_ancestor[0m
+2027-01-01T02:03:07.5466037Z [32;1m        PASS[0m [   1.040s] (208/347) [35;1mloopflow::integration[0m [36msync_tests[0m[36m::[0m[34;1mstacked_child_targets_main_after_merged_parent_checkout_is_removed[0m
+2027-01-01T02:03:08.0514790Z [32;1m        PASS[0m [   3.307s] (209/347) [35;1mloopflow::integration[0m [36msync_tests[0m[36m::[0m[34;1mpublish_keeps_the_prs_base_and_names_a_disagreement[0m
+2027-01-01T02:03:08.3057266Z [32;1m        PASS[0m [   0.761s] (210/347) [35;1mloopflow::integration[0m [36msync_tests[0m[36m::[0m[34;1msync_onto_main_succeeds[0m
+2027-01-01T02:03:08.5578302Z [32;1m        PASS[0m [   0.512s] (211/347) [35;1mloopflow::integration[0m [36msync_tests[0m[36m::[0m[34;1msync_preserves_branch_recreated_during_push[0m
+2027-01-01T02:03:08.9004843Z [32;1m        PASS[0m [   0.595s] (212/347) [35;1mloopflow::integration[0m [36msync_tests[0m[36m::[0m[34;1msync_preserves_unseen_remote_work[0m
+2027-01-01T02:03:09.4215702Z [32;1m        PASS[0m [   5.386s] (213/347) [35;1mloopflow::integration[0m [36msync_tests[0m[36m::[0m[34;1mlong_branch_resolves_one_merge_and_keeps_the_resolution[0m
+2027-01-01T02:03:09.5089758Z [32;1m        PASS[0m [   0.606s] (214/347) [35;1mloopflow::integration[0m [36msync_tests[0m[36m::[0m[34;1msync_preserves_work_with_whitespace_only_filename[0m
+2027-01-01T02:03:09.7981800Z [32;1m        PASS[0m [   0.291s] (215/347) [35;1mloopflow::integration[0m [36msync_tests[0m[36m::[0m[34;1muntracked_scratch_is_not_assumed_to_be_disposable[0m
+2027-01-01T02:03:10.0699082Z [32;1m        PASS[0m [   0.270s] (216/347) [35;1mloopflow::integration[0m [36msync_tests[0m[36m::[0m[34;1mwave_changes_are_protected[0m
+2027-01-01T02:03:10.2146553Z [32;1m        PASS[0m [   0.791s] (217/347) [35;1mloopflow::integration[0m [36msync_tests[0m[36m::[0m[34;1msync_runs_the_strategy_it_records_for_a_dirty_branch[0m
+2027-01-01T02:03:11.4685880Z [32;1m        PASS[0m [   2.908s] (218/347) [35;1mloopflow::integration[0m [36msync_tests[0m[36m::[0m[34;1msync_preserves_work_with_missing_or_only_telemetry_without_checkpoint[0m
+2027-01-01T02:03:13.1095837Z [32;1m        PASS[0m [   8.535s] (219/347) [35;1mloopflow::integration[0m [36msync_tests[0m[36m::[0m[34;1mpersistent_memory_conflict_keeps_private_scratch_and_recovery[0m
+2027-01-01T02:03:15.9745599Z [32;1m        PASS[0m [  12.058s] (220/347) [35;1mloopflow::integration[0m [36msync_tests::dirty_unarmed_task_pr[0m[36m::[0m[34;1mhands_back_each_failed_head_once[0m
+2027-01-01T02:03:19.2015479Z [32;1m        PASS[0m [  12.061s] (221/347) [35;1mloopflow::integration[0m [36msync_tests[0m[36m::[0m[34;1mstacking_retry_replaces_an_abandoned_parent_and_syncs[0m
+2027-01-01T02:03:20.0345621Z [32;1m        PASS[0m [   9.965s] (222/347) [35;1mloopflow::integration[0m [36mtask_create_tests[0m[36m::[0m[34;1mbatch_launch_failure_prints_the_filed_work[0m
+2027-01-01T02:03:20.9556149Z [32;1m        PASS[0m [  10.743s] (223/347) [35;1mloopflow::integration[0m [36mtask_create_tests[0m[36m::[0m[34;1mstopped_server_prints_the_saved_work_before_the_launch_error[0m
+2027-01-01T02:03:21.6925653Z [32;1m        PASS[0m [   0.732s] (224/347) [35;1mloopflow::integration[0m [36mtask_diff_tests[0m[36m::[0m[34;1mwork_diff_reports_an_unstarted_work_when_its_workspace_has_ended[0m
+2027-01-01T02:03:22.3235484Z [32;1m        PASS[0m [   2.289s] (225/347) [35;1mloopflow::integration[0m [36mtask_diff_tests[0m[36m::[0m[34;1mdiff_displays_the_task_comparison_through_git_tools_or_a_pipe[0m
+2027-01-01T02:03:22.6506487Z [32;1m        PASS[0m [   0.962s] (226/347) [35;1mloopflow::integration[0m [36mtask_github_cache_tests[0m[36m::[0m[34;1mcheckout_observation_leaves_other_retained_work_untouched[0m
+2027-01-01T02:03:23.1616515Z [32;1m        PASS[0m [   0.839s] (227/347) [35;1mloopflow::integration[0m [36mtask_github_cache_tests[0m[36m::[0m[34;1mrest_failure_is_retained_while_local_controls_continue[0m
+2027-01-01T02:03:24.3178659Z [32;1m        PASS[0m [   1.155s] (228/347) [35;1mloopflow::integration[0m [36mtask_initialization_tests[0m[36m::[0m[34;1mmissing_worktree_status_is_actionable_and_read_only[0m
+2027-01-01T02:03:24.7532764Z [32;1m        PASS[0m [  13.286s] (229/347) [35;1mloopflow::integration[0m [36mtask_create_tests[0m[36m::[0m[34;1mtask_create_answers_and_its_conversation_checks_out_without_the_network[0m
+2027-01-01T02:03:25.2192253Z [32;1m        PASS[0m [   2.570s] (230/347) [35;1mloopflow::integration[0m [36mtask_handoff_tests[0m[36m::[0m[34;1mconflicting_design_retains_both_versions_and_repeated_conflict_stays_failed[0m
+2027-01-01T02:03:26.1494255Z [32;1m        PASS[0m [   1.396s] (231/347) [35;1mloopflow::integration[0m [36mtask_initialization_tests[0m[36m::[0m[34;1mstacked_checkout_preserves_inherited_scratch_and_edits[0m
+2027-01-01T02:03:26.7229943Z [32;1m        PASS[0m [   1.504s] (232/347) [35;1mloopflow::integration[0m [36mtask_list_cli[0m[36m::[0m[34;1ma_remote_claim_does_not_pass_a_local_execution_filter[0m
+2027-01-01T02:03:26.9965984Z [32;1m        PASS[0m [   2.678s] (233/347) [35;1mloopflow::integration[0m [36mtask_initialization_tests[0m[36m::[0m[34;1mreopen_archives_the_closed_pr_and_checks_out_from_current_main[0m
+2027-01-01T02:03:27.7382448Z [32;1m        PASS[0m [  14.631s] (234/347) [35;1mloopflow::integration[0m [36mtask_create_tests[0m[36m::[0m[34;1mtask_create_answers_and_its_conversation_starts_the_graph_across_a_server_restart[0m
+2027-01-01T02:03:28.0178647Z [32;1m        PASS[0m [   1.869s] (235/347) [35;1mloopflow::integration[0m [36mtask_list_cli[0m[36m::[0m[34;1mopen_search_and_done_pages_read_the_same_backlog[0m
+2027-01-01T02:03:28.1881570Z [32;1m        PASS[0m [   0.450s] (236/347) [35;1mloopflow::integration[0m [36mtoken_tests[0m[36m::[0m[34;1mtoken_counting[0m
+2027-01-01T02:03:28.4656875Z [32;1m        PASS[0m [   1.469s] (237/347) [35;1mloopflow::integration[0m [36mtask_list_cli[0m[36m::[0m[34;1mtask_and_session_subscriptions_answer_numbered_requests[0m
+2027-01-01T02:03:29.6055215Z [32;1m        PASS[0m [  13.634s] (238/347) [35;1mloopflow::integration[0m [36mtask_create_tests[0m[36m::[0m[34;1mtask_create_request_preserves_a_filed_task_after_start_failure[0m
+2027-01-01T02:03:30.6321339Z [32;1m        PASS[0m [   2.168s] (239/347) [35;1mloopflow::integration[0m [36mwork_open_tests[0m[36m::[0m[34;1ma_task_identifier_connects_and_a_viewerless_terminal_reads_detached[0m
+2027-01-01T02:03:30.7400869Z [32;1m        PASS[0m [   4.017s] (240/347) [35;1mloopflow::integration[0m [36mtask_list_cli[0m[36m::[0m[34;1msubscription_sends_changed_rows_and_answers_a_new_query[0m
+2027-01-01T02:03:31.9586236Z [32;1m        PASS[0m [   2.350s] (241/347) [35;1mloopflow::integration[0m [36mwork_open_tests[0m[36m::[0m[34;1mavailable_conversations_need_no_question_and_are_never_taken_over[0m
+2027-01-01T02:03:32.4645729Z [32;1m        PASS[0m [   1.826s] (242/347) [35;1mloopflow::integration[0m [36mwork_open_tests[0m[36m::[0m[34;1mcmux_task_tab_launches_its_conversation_each_time[0m
+2027-01-01T02:03:32.9115846Z [32;1m        PASS[0m [   0.953s] (243/347) [35;1mloopflow::integration[0m [36mwork_open_tests[0m[36m::[0m[34;1mopening_a_task_without_a_harness_reports_it_instead_of_an_empty_tab[0m
+2027-01-01T02:03:33.1805626Z [32;1m        PASS[0m [  13.981s] (244/347) [35;1mloopflow::integration[0m [36mtask_create_tests[0m[36m::[0m[34;1mtask_create_runs_its_provider_in_the_held_session_resume[0m
+2027-01-01T02:03:34.2125652Z [32;1m        PASS[0m [   1.030s] (245/347) [35;1mloopflow::integration[0m [36mwork_open_tests[0m[36m::[0m[34;1mrex_unavailable_context_never_falls_through_to_desktop[0m
+2027-01-01T02:03:34.3775663Z [32;1m        PASS[0m [   0.166s] (246/347) [35;1mloopflow::integration[0m [36mwork_open_tests[0m[36m::[0m[34;1mscope_preview_rejects_unsupported_hosts[0m
+2027-01-01T02:03:34.7785787Z [32;1m        PASS[0m [   1.866s] (247/347) [35;1mloopflow::integration[0m [36mwork_open_tests[0m[36m::[0m[34;1mrex_each_open_launches_a_fresh_task_tab_without_finding_earlier_ones[0m
+2027-01-01T02:03:34.7925992Z [32;1m        PASS[0m [   2.332s] (248/347) [35;1mloopflow::integration[0m [36mwork_open_tests[0m[36m::[0m[34;1mrex_agent_tool_open_uses_the_moved_viewer_instead_of_startup_context[0m
+2027-01-01T02:03:35.9080354Z [32;1m        PASS[0m [   1.118s] (249/347) [35;1mloopflow::integration[0m [36mwork_open_tests[0m[36m::[0m[34;1mtask_location_uses_the_named_plan_outside_a_checkout[0m
+2027-01-01T02:03:36.2005527Z [32;1m        PASS[0m [   1.423s] (250/347) [35;1mloopflow::integration[0m [36mwork_open_tests[0m[36m::[0m[34;1mtab_attachment_failure_keeps_the_created_tab_and_destination[0m
+2027-01-01T02:03:36.3985487Z [32;1m        PASS[0m [   0.199s] (251/347) [35;1mloopflow::integration[0m [36mworktree_tests[0m[36m::[0m[34;1mlinked_worktree_finds_its_main_checkout[0m
+2027-01-01T02:03:36.4435790Z [32;1m        PASS[0m [   8.252s] (252/347) [35;1mloopflow::integration[0m [36mwave_setup_tests[0m[36m::[0m[34;1ma_wave_file_skips_repository_settings_with_a_warning[0m
+2027-01-01T02:03:36.9260199Z [32;1m        PASS[0m [   0.529s] (253/347) [35;1mloopflow::integration[0m [36mworktree_tests[0m[36m::[0m[34;1mprune_keeps_an_old_checkout_with_a_recent_note[0m
+2027-01-01T02:03:37.8190695Z [32;1m        PASS[0m [   1.378s] (254/347) [35;1mloopflow::integration[0m [36mworktree_tests[0m[36m::[0m[34;1mprune_removes_old_checkout_whose_only_changes_are_notes[0m
+2027-01-01T02:03:38.1458029Z [32;1m        PASS[0m [  10.128s] (255/347) [35;1mloopflow::integration[0m [36mwave_lifecycle[0m[36m::[0m[34;1mselecting_a_repository_registers_its_authored_waves_but_not_removed_ones[0m
+2027-01-01T02:03:38.5777249Z [32;1m        PASS[0m [   0.431s] (256/347) [35;1mloopflow::integration[0m [36mworktree_tests[0m[36m::[0m[34;1mupstream_sync_replaces_base_tracking_with_the_own_remote_branch[0m
+2027-01-01T02:03:39.5735540Z [32;1m        PASS[0m [   0.995s] (257/347) [35;1mloopflow::integration[0m [36mworktree_tests[0m[36m::[0m[34;1mworkspace_guardrails_refuse_detached_and_bare_callers_without_placing[0m
+2027-01-01T02:03:40.1875507Z [32;1m        PASS[0m [   0.614s] (258/347) [35;1mloopflow::integration[0m [36mworktree_tests[0m[36m::[0m[34;1mws_ls_sync_flag_owns_the_fast_forward[0m
+2027-01-01T02:03:41.3537400Z [32;1m        PASS[0m [   1.166s] (259/347) [35;1mloopflow::integration[0m [36mwt_prune_branches[0m[36m::[0m[34;1ma_low_graphql_budget_skips_the_run[0m
+2027-01-01T02:03:42.3665529Z [32;1m        PASS[0m [   1.013s] (260/347) [35;1mloopflow::integration[0m [36mwt_prune_branches[0m[36m::[0m[34;1mrate_limited_github_deletes_nothing_and_fails[0m
+2027-01-01T02:03:43.3335480Z [32;1m        PASS[0m [   8.955s] (261/347) [35;1mloopflow::integration[0m [36mwork_open_tests[0m[36m::[0m[34;1mstandalone_task_link_resolves_by_folder_name[0m
+2027-01-01T02:03:43.4955255Z [32;1m        PASS[0m [   1.130s] (262/347) [35;1mloopflow::integration[0m [36mwt_prune_branches[0m[36m::[0m[34;1mworktree_prune_keeps_a_commit_made_while_github_answers[0m
+2027-01-01T02:03:44.0585378Z [32;1m        PASS[0m [   0.727s] (263/347) [35;1mloopflow::integration[0m [36mwt_prune_branches[0m[36m::[0m[34;1mworktree_prune_preserves_a_live_process_checkout[0m
+2027-01-01T02:03:45.3885435Z [32;1m        PASS[0m [   9.480s] (264/347) [35;1mloopflow::integration[0m [36mworktree_tests[0m[36m::[0m[34;1mcli_reuses_dirty_worktree_when_origin_is_unavailable[0m
+2027-01-01T02:03:46.5033916Z [32;1m        PASS[0m [   1.116s] (265/347) [35;1mloopflow::process_ownership_tests[0m [34;1mhistorical_sessions_are_not_live_availability[0m
+2027-01-01T02:03:47.1394584Z [32;1m        PASS[0m [  16.399s] (266/347) [35;1mloopflow::integration[0m [36mwork_open_tests[0m[36m::[0m[34;1mnamed_work_without_checkout_keeps_its_primary_after_rename[0m
+2027-01-01T02:03:47.2645472Z [32;1m        PASS[0m [   0.123s] (267/347) [35;1mloopflow::process_ownership_tests[0m [34;1mparser_returns_exact_status_without_admitting_an_early_store[0m
+2027-01-01T02:03:47.2755995Z [32;1m        PASS[0m [   0.012s] (268/347) [35;1mloopflow::served_reads[0m [34;1mconfiguration_readiness_recognizes_an_older_server_for_replacement[0m
+2027-01-01T02:03:47.9116019Z [32;1m        PASS[0m [   1.408s] (269/347) [35;1mloopflow::process_ownership_tests[0m [34;1minspection_starts_no_work[0m
+2027-01-01T02:03:49.2916391Z [32;1m        PASS[0m [  11.469s] (270/347) [35;1mloopflow::integration[0m [36mworktree_tests[0m[36m::[0m[34;1mtask_placement_restores_scratch_from_the_branch_fetch[0m
+2027-01-01T02:03:49.6275653Z [32;1m        PASS[0m [   5.566s] (271/347) [35;1mloopflow::one_machine_tests[0m [34;1mprivate_install_promotes_only_the_cli_and_skips_global_commands[0m
+2027-01-01T02:03:49.8135941Z [32;1m        PASS[0m [   0.524s] (272/347) [35;1mloopflow::served_reads[0m [34;1mdescribe_prints_the_protocol_with_no_server_and_no_store[0m
+2027-01-01T02:03:49.9735658Z [32;1m        PASS[0m [  13.045s] (273/347) [35;1mloopflow::integration[0m [36mworktree_tests[0m[36m::[0m[34;1mtask_checkout_restores_pruned_scratch_after_fetch[0m
+2027-01-01T02:03:52.3015388Z [32;1m        PASS[0m [   2.676s] (274/347) [35;1mloopflow::served_reads[0m [34;1mscreen_reads_are_compact_passive_and_match_cli[0m
+2027-01-01T02:03:53.6016123Z [32;1m        PASS[0m [  10.104s] (275/347) [35;1mloopflow::integration[0m [36mwt_prune_branches[0m[36m::[0m[34;1mwt_placement_uses_workspace_registry_and_lists_legacy_worktrees_unregistered[0m
+2027-01-01T02:03:58.7085387Z [32;1m        PASS[0m [  11.429s] (276/347) [35;1mloopflow::served_reads[0m [34;1mcontainer_connects_share_one_server_and_restart_it_after_exit[0m
+2027-01-01T02:04:00.2485399Z [32;1m        PASS[0m [  12.334s] (277/347) [35;1mloopflow::served_reads[0m [34;1mdefinitions_memory_budget_and_work_settings_are_served_by_id[0m
+2027-01-01T02:04:02.5881859Z [32;1m        PASS[0m [  12.774s] (278/347) [35;1mloopflow::served_reads[0m [34;1mserved_binding_keeps_the_conversation_in_its_directory[0m
+2027-01-01T02:04:04.2326279Z [32;1m        PASS[0m [   3.986s] (279/347) [35;1mloopflow::served_reads[0m [34;1mturn_patch_and_fork_survive_removing_the_last_workspace[0m
+2027-01-01T02:04:06.9206222Z [32;1m        PASS[0m [  14.619s] (280/347) [35;1mloopflow::served_reads[0m [34;1mserver_operations_match_their_lf_commands[0m
+2027-01-01T02:04:07.2905471Z [32;1m        PASS[0m [  17.314s] (281/347) [35;1mloopflow::served_reads[0m [34;1mserved_session_adoption_matches_cli_without_new_execution[0m
+2027-01-01T02:04:07.6611866Z [32;1m        PASS[0m [  14.057s] (282/347) [35;1mloopflow::served_reads[0m [34;1msession_continuity_transfers_only_on_claim_and_leaves_no_durable_answer[0m
+2027-01-01T02:04:09.3586507Z [32;1m        PASS[0m [   5.124s] (283/347) [35;1mloopflow::session_launch_contract[0m [34;1ma_turn_the_provider_finishes_succeeds_despite_a_rejected_rate_limit_event[0m
+2027-01-01T02:04:10.6506753Z [32;1m        PASS[0m [   8.056s] (284/347) [35;1mloopflow::served_reads[0m [34;1mwork_review_retains_review_pages_and_fetches_remote_pr_body[0m
+2027-01-01T02:04:11.9740005Z [32;1m        PASS[0m [   4.315s] (285/347) [35;1mloopflow::session_launch_contract[0m [34;1mantigravity_chat_wake_reexecs_upgraded_lf_after_reader_floor_upgrade[0m
+2027-01-01T02:04:13.1990454Z [32;1m        PASS[0m [  14.494s] (286/347) [35;1mloopflow::served_reads[0m [34;1msession_transcript_cli_and_server_keep_live_keys_and_read_cut_text[0m
+2027-01-01T02:04:13.7821077Z [32;1m        PASS[0m [   6.496s] (287/347) [35;1mloopflow::session_launch_contract[0m [34;1man_unviewed_antigravity_task_conversation_takes_its_steer_in_the_same_terminal[0m
+2027-01-01T02:04:14.7249256Z [32;1m        PASS[0m [   2.753s] (288/347) [35;1mloopflow::session_launch_contract[0m [34;1minvalid_captured_step_does_not_start_a_provider[0m
+2027-01-01T02:04:14.9603985Z [32;1m        PASS[0m [   1.761s] (289/347) [35;1mloopflow::session_launch_contract[0m [34;1mopencode_diagnostics_stay_off_the_terminal_on_launch_and_resume[0m
+2027-01-01T02:04:16.9946282Z [32;1m        PASS[0m [   3.210s] (290/347) [35;1mloopflow::session_launch_contract[0m [34;1mpi_native_callbacks_retain_identity_final_output_and_usage[0m
+2027-01-01T02:04:18.6646336Z [32;1m        PASS[0m [   3.937s] (291/347) [35;1mloopflow::session_launch_contract[0m [34;1mpi_native_failed_start_reopens_without_replacing_the_loopflow_session[0m
+2027-01-01T02:04:19.0315521Z [32;1m        PASS[0m [   8.387s] (292/347) [35;1mloopflow::session_launch_contract[0m [34;1mheadless_launch_and_graph_keep_current_options[0m
+2027-01-01T02:04:19.1376737Z [32;1m        PASS[0m [   2.140s] (293/347) [35;1mloopflow::session_launch_contract[0m [34;1mprovider_rejected_resume_keeps_the_selected_conversation[0m
+2027-01-01T02:04:22.1865600Z [31;1m        FAIL[0m [   3.523s] (294/347) [35;1mloopflow::session_launch_contract[0m [34;1mresume_switches_a_bound_agy_conversation_to_claude_in_its_original_worktree[0m
+2027-01-01T02:04:22.1870801Z [31;1m [0m [31;1mstdout[0m [31;1m───[0m
+2027-01-01T02:04:22.1871137Z 
+2027-01-01T02:04:22.1871626Z     running 1 test
+2027-01-01T02:04:22.1872265Z     test resume_switches_a_bound_agy_conversation_to_claude_in_its_original_worktree ... FAILED
+2027-01-01T02:04:22.1872838Z 
+2027-01-01T02:04:22.1873032Z     failures:
+2027-01-01T02:04:22.1873272Z 
+2027-01-01T02:04:22.1873619Z     failures:
+2027-01-01T02:04:22.1874159Z         resume_switches_a_bound_agy_conversation_to_claude_in_its_original_worktree
+2027-01-01T02:04:22.1874653Z 
+2027-01-01T02:04:22.1875093Z     test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 43 filtered out; finished in 3.51s
+2027-01-01T02:04:22.1876151Z     [0m
+2027-01-01T02:04:22.1876584Z [31;1m [0m [31;1mstderr[0m [31;1m───[0m
+2027-01-01T02:04:22.1876933Z 
+2027-01-01T02:04:22.1877857Z     [0m[31;1mthread 'resume_switches_a_bound_agy_conversation_to_claude_in_its_original_worktree' (43112) panicked at rust/loopflow/tests/session_launch_contract.rs:434:5:[0m
+2027-01-01T02:04:22.1878905Z     [31;1mexit status: 1[0m
+2027-01-01T02:04:22.1879206Z 
+2027-01-01T02:04:22.1880431Z     Error: Session session_b2634f0ecdeb42be8740c0bfa3bde86b is running in another terminal. Run lf resume session_b2634f0ecdeb42be8740c0bfa3bde86b --take-over to stop it and continue here, or lf resume session_b2634f0ecdeb42be8740c0bfa3bde86b --fork to start a new Session.
+2027-01-01T02:04:22.1881762Z 
+2027-01-01T02:04:22.1882227Z     note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace[0m
+2027-01-01T02:04:22.1882766Z 
+2027-01-01T02:04:23.7267108Z [32;1m        PASS[0m [   8.766s] (295/347) [35;1mloopflow::session_launch_contract[0m [34;1mpi_unsaved_start_allows_a_headless_turn_but_a_deleted_file_refuses_it[0m
+2027-01-01T02:04:24.3689491Z [32;1m        PASS[0m [   5.234s] (296/347) [35;1mloopflow::session_lifecycle_tests[0m [34;1mbinding_keeps_the_conversation_in_its_worktree[0m
+2027-01-01T02:04:25.3506789Z [32;1m        PASS[0m [  15.994s] (297/347) [35;1mloopflow::session_launch_contract[0m [34;1mforwarded_secrets_reach_a_remote_launch_only_by_name[0m
+2027-01-01T02:04:26.8336860Z [32;1m        PASS[0m [   4.645s] (298/347) [35;1mloopflow::session_lifecycle_tests[0m [34;1mconversation_keeps_its_name_and_identity_until_completed[0m
+2027-01-01T02:04:27.6495956Z [32;1m        PASS[0m [   3.280s] (299/347) [35;1mloopflow::session_lifecycle_tests[0m [34;1mdeclared_agent_tools_use_their_checkout[0m
+2027-01-01T02:04:29.2139808Z [32;1m        PASS[0m [   3.863s] (300/347) [35;1mloopflow::session_lifecycle_tests[0m [34;1mensured_conversation_recovers_native_exit_before_history_is_published[0m
+2027-01-01T02:04:30.7975702Z [32;1m        PASS[0m [   3.963s] (301/347) [35;1mloopflow::session_lifecycle_tests[0m [34;1mensured_task_conversation_opens_and_recovers_unrecorded_native_exits[0m
+2027-01-01T02:04:31.5418502Z [32;1m        PASS[0m [  12.512s] (302/347) [35;1mloopflow::session_lifecycle_tests[0m [34;1ma_task_primary_is_one_of_its_own_conversations[0m
+2027-01-01T02:04:32.2006257Z [32;1m        PASS[0m [  25.281s] (303/347) [35;1mloopflow::session_launch_contract[0m [34;1man_antigravity_chat_that_ignores_sigterm_is_replaced_and_can_quit[0m
+2027-01-01T02:04:32.4029029Z [32;1m        PASS[0m [   8.675s] (304/347) [35;1mloopflow::session_lifecycle_tests[0m [34;1mcustom_router_returns_a_captured_path_without_an_in_turn_command[0m
+2027-01-01T02:04:35.0148419Z [32;1m        PASS[0m [   5.799s] (305/347) [35;1mloopflow::session_lifecycle_tests[0m [34;1mstandalone_graph_launches_in_a_completed_tasks_checkout[0m
+2027-01-01T02:04:35.7629344Z [32;1m        PASS[0m [   8.112s] (306/347) [35;1mloopflow::session_lifecycle_tests[0m [34;1mpi_managed_graph_routes_one_branch_and_nested_lf_retains_task_and_checkout[0m
+2027-01-01T02:04:35.8393757Z [32;1m        PASS[0m [   5.044s] (307/347) [35;1mloopflow::session_lifecycle_tests[0m [34;1mtask_conversation_reopens_after_terminal_startup_failure[0m
+2027-01-01T02:04:36.2095914Z [32;1m        PASS[0m [   4.662s] (308/347) [35;1mloopflow::step4_single_writer_e2e[0m [34;1ma_closed_childs_checkpoint_is_its_open_parent_sessions_until_opened[0m
+2027-01-01T02:04:36.9295605Z [32;1m        PASS[0m [   1.085s] (309/347) [35;1mloopflow::task_pr_authority_tests[0m [34;1mordinary_pr_publishes_when_worktree_is_not_a_task_worktree[0m
+2027-01-01T02:04:37.1590810Z [32;1m        PASS[0m [   0.955s] (310/347) [35;1mloopflow::task_pr_authority_tests[0m [34;1mpublish_refuses_when_registry_inaccessible_before_any_push[0m
+2027-01-01T02:04:39.7737818Z [32;1m        PASS[0m [   7.372s] (311/347) [35;1mloopflow::step4_single_writer_e2e[0m [34;1mcheckpoint_page_is_served_on_the_run_and_its_workspace[0m
+2027-01-01T02:04:40.5806210Z [32;1m        PASS[0m [   3.656s] (312/347) [35;1mloopflow::task_pr_range_tests[0m [34;1mcontinued_publication_keeps_a_completed_task_complete[0m
+2027-01-01T02:04:40.7636489Z [32;1m        PASS[0m [   3.604s] (313/347) [35;1mloopflow::task_pr_range_tests[0m [34;1mcontinued_publication_preserves_already_pushed_followup_commits[0m
+2027-01-01T02:04:41.2746954Z [32;1m        PASS[0m [   5.513s] (314/347) [35;1mloopflow::step4_single_writer_e2e[0m [34;1mtwo_replies_to_one_checkpoint_advance_the_run_once[0m
+2027-01-01T02:04:42.4615746Z [32;1m        PASS[0m [   1.693s] (315/347) [35;1mloopflow::task_pr_range_tests[0m [34;1mpublish_uses_managed_worktree_even_with_unknown_ambient_run[0m
+2027-01-01T02:04:42.7080900Z [32;1m        PASS[0m [   1.433s] (316/347) [35;1mloopflow::task_pr_range_tests[0m [34;1mpublish_without_shared_history_keeps_work_and_reports_a_short_error[0m
+2027-01-01T02:04:42.7190674Z [32;1m        PASS[0m [   0.011s] (317/347) [35;1mloopflow::test_environment_tests[0m [34;1minherited_provider_homes_never_reach_tests[0m
+2027-01-01T02:04:42.7339364Z [32;1m        PASS[0m [   0.014s] (318/347) [35;1mloopflow::test_environment_tests[0m [34;1mprovider_home_probe[0m
+2027-01-01T02:04:43.1298562Z [32;1m        PASS[0m [   3.356s] (319/347) [35;1mloopflow::task_pr_range_tests[0m [34;1mcontinued_publication_through_land[0m
+2027-01-01T02:04:43.6657314Z [32;1m        PASS[0m [   3.085s] (320/347) [35;1mloopflow::task_pr_range_tests[0m [34;1mcontinued_publication_through_submit[0m
+2027-01-01T02:04:43.9577553Z [32;1m        PASS[0m [   1.499s] (321/347) [35;1mloopflow::task_pr_range_tests[0m [34;1mpublishing_after_parent_squash_preserves_the_fork_for_sync[0m
+2027-01-01T02:04:45.4316675Z [32;1m        PASS[0m [  13.231s] (322/347) [35;1mloopflow::step4_single_writer_e2e[0m [34;1ma_session_binds_once_resumes_and_owns_its_threads_without_history[0m
+2027-01-01T02:04:46.1705767Z [31;1m        FAIL[0m [   3.037s] (323/347) [35;1mloopflow::transport_tests[0m [34;1mabandoned_task_cleanup_waits_for_the_shell_viewer_and_its_jobs[0m
+2027-01-01T02:04:46.1726616Z [31;1m [0m [31;1mstdout[0m [31;1m───[0m
+2027-01-01T02:04:46.1753657Z 
+2027-01-01T02:04:46.1754125Z     running 1 test
+2027-01-01T02:04:46.1755107Z     test abandoned_task_cleanup_waits_for_the_shell_viewer_and_its_jobs ... FAILED
+2027-01-01T02:04:46.1755571Z 
+2027-01-01T02:04:46.1860577Z     failures:
+2027-01-01T02:04:46.1904297Z 
+2027-01-01T02:04:46.1918389Z     failures:
+2027-01-01T02:04:46.1959893Z         abandoned_task_cleanup_waits_for_the_shell_viewer_and_its_jobs
+2027-01-01T02:04:46.1961016Z 
+2027-01-01T02:04:46.1961552Z     test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 74 filtered out; finished in 3.02s
+2027-01-01T02:04:46.1962536Z     [0m
+2027-01-01T02:04:46.1963079Z [31;1m [0m [31;1mstderr[0m [31;1m───[0m
+2027-01-01T02:04:46.1963710Z 
+2027-01-01T02:04:46.1964579Z     [0m[31;1mthread 'abandoned_task_cleanup_waits_for_the_shell_viewer_and_its_jobs' (50377) panicked at rust/loopflow/tests/transport_tests.rs:6509:9:[0m
+2027-01-01T02:04:46.1966464Z     [31;1mOutput { status: ExitStatus(unix_wait_status(256, "exit status: 1")), stdout: "", stderr: "Error: task_5e55105e000040008000000000000008: acquire worktree lease: /tmp/.tmpRsxPsw.task is owned by worktree pruning\n" }[0m
+2027-01-01T02:04:46.1967991Z     note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace[0m
+2027-01-01T02:04:46.1968541Z 
+2027-01-01T02:04:46.7923298Z [32;1m        PASS[0m [   2.837s] (324/347) [35;1mloopflow::transport_tests[0m [34;1mdesktop_shell_reconnect_keeps_the_same_process_and_reports_exit[0m
+2027-01-01T02:04:46.9285487Z [32;1m        PASS[0m [   3.262s] (325/347) [35;1mloopflow::transport_tests[0m [34;1mcompleted_task_cleanup_ends_its_held_shell_and_settles_jobs[0m
+2027-01-01T02:04:47.6619159Z [32;1m        PASS[0m [   2.230s] (326/347) [35;1mloopflow::transport_tests[0m [34;1mdesktop_shell_reopens_an_unbound_workspace_without_title_commands[0m
+2027-01-01T02:04:48.5541474Z [32;1m        PASS[0m [   5.820s] (327/347) [35;1mloopflow::transport_tests[0m [34;1ma_resumed_relay_keeps_focus_across_server_restarts[0m
+2027-01-01T02:04:50.0077039Z [32;1m        PASS[0m [   3.212s] (328/347) [35;1mloopflow::transport_tests[0m [34;1mheld_session_placement_follows_the_new_viewer[0m
+2027-01-01T02:04:50.6886175Z [32;1m        PASS[0m [   4.518s] (329/347) [35;1mloopflow::transport_tests[0m [34;1mheadless_graph_settles_its_original_step[0m
+2027-01-01T02:04:51.2617918Z [32;1m        PASS[0m [   1.255s] (330/347) [35;1mloopflow::transport_tests[0m [34;1mserver_status_close_reason_for_retired_shell[0m
+2027-01-01T02:04:52.2776496Z [32;1m        PASS[0m [   3.724s] (331/347) [35;1mloopflow::transport_tests[0m [34;1mserver_close_replaced_reattaches_by_session_then_finished_stops[0m
+2027-01-01T02:04:52.8830253Z [32;1m        PASS[0m [   5.221s] (332/347) [35;1mloopflow::transport_tests[0m [34;1mremote_tmux_and_local_cmux_follow_held_titles[0m
+2027-01-01T02:04:53.3531881Z [32;1m        PASS[0m [   6.424s] (333/347) [35;1mloopflow::transport_tests[0m [34;1midle_shutdown_stops_both_codex_processes_only_after_the_viewer_leaves[0m
+2027-01-01T02:04:54.8947682Z [32;1m        PASS[0m [   3.635s] (334/347) [35;1mloopflow::transport_tests[0m [34;1munviewed_held_session_is_not_resized_during_server_recovery[0m
+2027-01-01T02:04:55.0106981Z [32;1m        PASS[0m [   0.113s] (335/347) [35;1mloopflow::bin/lf[0m [36mtests[0m[36m::[0m[34;1mdefinition_execution_stays_explicit[0m
+2027-01-01T02:04:55.0380085Z [32;1m        PASS[0m [   0.030s] (336/347) [35;1mloopflow::bin/lf[0m [36mtests[0m[36m::[0m[34;1mold_serve_surface_is_no_longer_a_builtin_command[0m
+2027-01-01T02:04:55.0626596Z [32;1m        PASS[0m [   0.023s] (337/347) [35;1mloopflow::bin/lf[0m [36mtests[0m[36m::[0m[34;1monly_bare_lf_selects_the_default_agent_surface[0m
+2027-01-01T02:04:55.1071158Z [32;1m        PASS[0m [   0.045s] (338/347) [35;1mloopflow::bin/lf[0m [36mtests[0m[36m::[0m[34;1mreorder_args_no_skill[0m
+2027-01-01T02:04:55.1495569Z [32;1m        PASS[0m [   0.042s] (339/347) [35;1mloopflow::bin/lf[0m [36mtests[0m[36m::[0m[34;1mreorder_args_places_global_flags_before_skills[0m
+2027-01-01T02:04:55.1970161Z [32;1m        PASS[0m [   0.048s] (340/347) [35;1mloopflow::bin/lf[0m [36mtests[0m[36m::[0m[34;1mreorder_args_preserves_supplied_and_optional_values[0m
+2027-01-01T02:04:55.2236806Z [32;1m        PASS[0m [   0.026s] (341/347) [35;1mloopflow::bin/lf[0m [36mtests[0m[36m::[0m[34;1mreorder_args_stops_at_double_dash[0m
+2027-01-01T02:04:55.2591064Z [32;1m        PASS[0m [   0.036s] (342/347) [35;1mloopflow::bin/lf[0m [36mtests[0m[36m::[0m[34;1mtask_run_open_skips_reads_and_plain_runs[0m
+2027-01-01T02:04:55.7098713Z [32;1m        PASS[0m [   5.022s] (343/347) [35;1mloopflow::transport_tests[0m [34;1msimultaneous_resumes_share_one_provider_and_leave_no_view_behind[0m
+2027-01-01T02:04:55.8087975Z [32;1m        PASS[0m [   3.531s] (344/347) [35;1mloopflow::transport_tests[0m [34;1mwrapped_alt_screen_redraws_and_leaves_a_bounded_preview[0m
+2027-01-01T02:04:56.3101940Z [32;1m        PASS[0m [   2.957s] (345/347) [35;1mloopflow::work_admission_vertical_slice[0m [34;1mserved_work_show_matches_the_cli_without_local_history[0m
+2027-01-01T02:04:59.4384162Z [32;1m        PASS[0m [   6.555s] (346/347) [35;1mloopflow::work_admission_vertical_slice[0m [34;1mmachine_preference_explains_the_inherited_destination_by_id[0m
+2027-01-01T02:04:59.9504267Z [32;1m        PASS[0m [  24.937s] (347/347) [35;1mloopflow::step4_single_writer_e2e[0m [34;1mmulti_machine_reads_and_forwarded_replies[0m
+2027-01-01T02:04:59.9505025Z ────────────
+2027-01-01T02:04:59.9505859Z [31;1m     Summary[0m [ 321.379s] [1m347[0m tests run: [1m345[0m [32;1mpassed[0m ([1m3[0m [33;1mslow[0m), [1m2[0m [31;1mfailed[0m, [1m719[0m [33;1mskipped[0m
+2027-01-01T02:04:59.9507172Z [31;1m        FAIL[0m [   3.523s] (294/347) [35;1mloopflow::session_launch_contract[0m [34;1mresume_switches_a_bound_agy_conversation_to_claude_in_its_original_worktree[0m
+2027-01-01T02:04:59.9508114Z [31;1m        FAIL[0m [   3.037s] (323/347) [35;1mloopflow::transport_tests[0m [34;1mabandoned_task_cleanup_waits_for_the_shell_viewer_and_its_jobs[0m
+2027-01-01T02:04:59.9529853Z [31;1merror[0m: test run failed
+2027-01-01T02:04:59.9543621Z Command exited with non-zero status 100
+2027-01-01T02:04:59.9545644Z 	Command being timed: "cargo --config target."cfg(all())".runner = ["uv", "run", "--no-sync", "python", "/home/runner/work/loopflow/loopflow/scripts/test_network.py"] nextest run --profile pr --binaries-metadata target/nextest/binaries-metadata.json --cargo-metadata target/nextest/cargo-metadata.json -E not test(native_runner_is_quiet_until_its_turn_ends) --partition hash:1/3 --test-threads 6 --no-tests fail --no-fail-fast"
+2027-01-01T02:04:59.9547608Z 	User time (seconds): 914.32
+2027-01-01T02:04:59.9547949Z 	System time (seconds): 190.93
+2027-01-01T02:04:59.9548274Z 	Percent of CPU this job got: 343%
+2027-01-01T02:04:59.9548682Z 	Elapsed (wall clock) time (h:mm:ss or m:ss): 5:21.49
+2027-01-01T02:04:59.9549089Z 	Average shared text size (kbytes): 0
+2027-01-01T02:04:59.9549371Z 	Average unshared data size (kbytes): 0
+2027-01-01T02:04:59.9549630Z 	Average stack size (kbytes): 0
+2027-01-01T02:04:59.9549860Z 	Average total size (kbytes): 0
+2027-01-01T02:04:59.9550099Z 	Maximum resident set size (kbytes): 357668
+2027-01-01T02:04:59.9550354Z 	Average resident set size (kbytes): 0
+2027-01-01T02:04:59.9550645Z 	Major (requiring I/O) page faults: 1575
+2027-01-01T02:04:59.9551028Z 	Minor (reclaiming a frame) page faults: 24844102
+2027-01-01T02:04:59.9551387Z 	Voluntary context switches: 1435496
+2027-01-01T02:04:59.9551708Z 	Involuntary context switches: 678948
+2027-01-01T02:04:59.9552027Z 	Swaps: 0
+2027-01-01T02:04:59.9552293Z 	File system inputs: 193512
+2027-01-01T02:04:59.9552604Z 	File system outputs: 5912544
+2027-01-01T02:04:59.9552923Z 	Socket messages sent: 0
+2027-01-01T02:04:59.9553231Z 	Socket messages received: 0
+2027-01-01T02:04:59.9553686Z 	Signals delivered: 0
+2027-01-01T02:04:59.9553976Z 	Page size (bytes): 4096
+2027-01-01T02:04:59.9554250Z 	Exit status: 100
+2027-01-01T02:04:59.9570437Z ##[error]Process completed with exit code 100.
+2027-01-01T02:04:59.9670708Z Post job cleanup.
+2027-01-01T02:05:00.0392010Z [command]/usr/bin/git version
+2027-01-01T02:05:00.0429043Z git version 2.56.1
+2027-01-01T02:05:00.0452722Z Copying '/home/runner/.gitconfig' to '/home/runner/work/_temp/a9d9be2b-ee88-4f81-aa6b-cd6e368e76ac/.gitconfig'
+2027-01-01T02:05:00.0460409Z Temporarily overriding HOME='/home/runner/work/_temp/a9d9be2b-ee88-4f81-aa6b-cd6e368e76ac' before making global git config changes
+2027-01-01T02:05:00.0461393Z Adding repository directory to the temporary git global config as a safe directory
+2027-01-01T02:05:00.0465312Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/loopflow/loopflow
+2027-01-01T02:05:00.0502659Z Removing SSH command configuration
+2027-01-01T02:05:00.0508485Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2027-01-01T02:05:00.0543887Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2027-01-01T02:05:00.0799877Z Removing HTTP extra header
+2027-01-01T02:05:00.0804924Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2027-01-01T02:05:00.0840409Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2027-01-01T02:05:00.1092532Z Removing includeIf entries pointing to credentials config files
+2027-01-01T02:05:00.1098493Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2027-01-01T02:05:00.1159208Z includeif.gitdir:/home/runner/work/loopflow/loopflow/.git.path
+2027-01-01T02:05:00.1159891Z includeif.gitdir:/home/runner/work/loopflow/loopflow/.git/worktrees/*.path
+2027-01-01T02:05:00.1160418Z includeif.gitdir:/github/workspace/.git.path
+2027-01-01T02:05:00.1160895Z includeif.gitdir:/github/workspace/.git/worktrees/*.path
+2027-01-01T02:05:00.1168217Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/home/runner/work/loopflow/loopflow/.git.path
+2027-01-01T02:05:00.1193616Z /home/runner/work/_temp/git-credentials-dd2e21c5-2084-427b-afc5-77f6e7ffb342.config
+2027-01-01T02:05:00.1202911Z [command]/usr/bin/git config --local --unset includeif.gitdir:/home/runner/work/loopflow/loopflow/.git.path \/home\/runner\/work\/_temp\/git\-credentials\-dd2e21c5\-2084\-427b\-afc5\-77f6e7ffb342\.config
+2027-01-01T02:05:00.1248417Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/home/runner/work/loopflow/loopflow/.git/worktrees/*.path
+2027-01-01T02:05:00.1275125Z /home/runner/work/_temp/git-credentials-dd2e21c5-2084-427b-afc5-77f6e7ffb342.config
+2027-01-01T02:05:00.1284722Z [command]/usr/bin/git config --local --unset includeif.gitdir:/home/runner/work/loopflow/loopflow/.git/worktrees/*.path \/home\/runner\/work\/_temp\/git\-credentials\-dd2e21c5\-2084\-427b\-afc5\-77f6e7ffb342\.config
+2027-01-01T02:05:00.1320897Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/github/workspace/.git.path
+2027-01-01T02:05:00.1345476Z /github/runner_temp/git-credentials-dd2e21c5-2084-427b-afc5-77f6e7ffb342.config
+2027-01-01T02:05:00.1353050Z [command]/usr/bin/git config --local --unset includeif.gitdir:/github/workspace/.git.path \/github\/runner_temp\/git\-credentials\-dd2e21c5\-2084\-427b\-afc5\-77f6e7ffb342\.config
+2027-01-01T02:05:00.1387683Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/github/workspace/.git/worktrees/*.path
+2027-01-01T02:05:00.1411552Z /github/runner_temp/git-credentials-dd2e21c5-2084-427b-afc5-77f6e7ffb342.config
+2027-01-01T02:05:00.1418705Z [command]/usr/bin/git config --local --unset includeif.gitdir:/github/workspace/.git/worktrees/*.path \/github\/runner_temp\/git\-credentials\-dd2e21c5\-2084\-427b\-afc5\-77f6e7ffb342\.config
+2027-01-01T02:05:00.1452691Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2027-01-01T02:05:00.1714882Z Removing credentials config '/home/runner/work/_temp/git-credentials-dd2e21c5-2084-427b-afc5-77f6e7ffb342.config'
+2027-01-01T02:05:00.1858274Z Cleaning up orphan processes

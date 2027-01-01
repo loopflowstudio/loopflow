@@ -1,0 +1,21 @@
+
+running 1 test
+test graph_tests::breakpoint_feature_kickoff_receives_the_recommendation_on_continue has been running for over 60 seconds
+
+thread 'graph_tests::breakpoint_feature_kickoff_receives_the_recommendation_on_continue' (57254573) panicked at rust/loopflow/src/../tests/support/mod.rs:283:9:
+1 launches; saw ""
+2027-01-01T02:06:48.825132Z  INFO loopflow::server::maintenance: store retention report=RetentionReport { ended_owners: 0, moved_observations: 0, converted_turns: 0, forgotten_history: 0, vacuumed: false } pid=24671 lf=0.16.1+bb1243430 rev=bb1243430
+2027-01-01T02:06:48.852249Z  INFO loopflow::server::service: Loopflow server ready instance=688a7550-bf84-4a10-9629-48feda4483bb socket=/private/tmp/lf-501-56696acd7ec97461/machine.sock pid=24671 lf=0.16.1+bb1243430 rev=bb1243430
+2027-01-01T02:06:48.855069Z  INFO loopflow::server::loopback: Loopback review page listener ready port=64919 pid=24671 lf=0.16.1+bb1243430 rev=bb1243430
+2027-01-01T02:06:48.937069Z  WARN loopflow_execution::disk::report: /private/tmp/.tmpdxGQgq/loopflow.db: inspection failed or exceeded its deadline pid=24671 lf=0.16.1+bb1243430 rev=bb1243430
+
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test graph_tests::breakpoint_feature_kickoff_receives_the_recommendation_on_continue ... FAILED
+
+failures:
+
+failures:
+    graph_tests::breakpoint_feature_kickoff_receives_the_recommendation_on_continue
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 807 filtered out; finished in 61.71s
+

@@ -339,6 +339,7 @@ pub(super) fn abandon_task_in(
     )? == 1;
     if abandoned {
         super::task_pause::clear_in(conn, task)?;
+        super::work_local::clear_completion_in(conn, task)?;
         super::task_state::decide_in(conn, task, "canceled")?;
         super::plan_carriers::record_change(
             conn,
@@ -469,6 +470,40 @@ mod durable_store_tests {
 
     use crate::work::task::TaskEventKind;
     use crate::work::wave::Wave;
+
+    #[test]
+    fn abandon_clears_the_request_and_error_and_refuses_requeueing() {
+        let (_dir, store, task) = store_with_task();
+        let request = store.request_task_completion(&task, None).unwrap().unwrap();
+        store
+            .set_completion_error(&task, request, Some("Merge required"))
+            .unwrap();
+        assert_eq!(
+            store.task_completion_pending(&task).unwrap(),
+            Some((request, Some("Merge required".into())))
+        );
+        store
+            .abandon(&super::WorkRef::Task(task.clone()), "Canceled")
+            .unwrap();
+        assert_eq!(store.task_completion_pending(&task).unwrap(), None);
+        assert_eq!(store.request_task_completion(&task, None).unwrap(), None);
+    }
+
+    #[test]
+    fn abandon_without_a_request_creates_no_local_row() {
+        let (_dir, store, task) = store_with_task();
+        crate::query_plans::assert_no_empty_writes(&store, || {
+            store
+                .abandon(&super::WorkRef::Task(task.clone()), "Canceled")
+                .unwrap();
+        });
+        let conn = store.conn.lock().unwrap();
+        assert!(!conn
+            .prepare("SELECT 1 FROM work_local WHERE work_id=?1")
+            .unwrap()
+            .exists([&task])
+            .unwrap());
+    }
 
     #[test]
     fn local_public_name_only_updates_the_row_when_it_changes() {

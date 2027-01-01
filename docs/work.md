@@ -688,9 +688,9 @@ PR allows completion, and always ask before abandoning Work—including parents
 whose PR is still open.
 
 Completing or abandoning a Task closes any waiting stop, ends its live primary
-Run, clears `attended` on its Machine, and removes its waiting checkpoints from
-`lf ready`. A Workspace or Session can still keep the Task in
-`lf machine state`. See [Execution reads and writes](server.md#execution-reads-and-writes).
+Run, clears `attended` and any queued completion on its Machine, and removes
+its waiting checkpoints from `lf ready`. A Workspace or Session can still keep
+the Task in `lf machine state`. See [Execution reads and writes](server.md#execution-reads-and-writes).
 
 `lf work reopen` reopens done or abandoned Tasks and cancels queued completion
 requests. It turns auto off and restores owned Tasks to `started` and unowned

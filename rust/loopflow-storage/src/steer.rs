@@ -32,7 +32,8 @@ pub enum NativeBoundary<'a> {
 /// The live launch and its activity immediately before a native turn hook.
 #[derive(Debug, Clone, Copy)]
 pub struct NativeTurn {
-    pub agy_server: bool,
+    /// Other clients can start a turn without the viewer submitting.
+    pub shared: bool,
     pub was_active: bool,
 }
 
@@ -123,7 +124,7 @@ pub enum SteerRetraction {
 #[derive(Debug)]
 pub struct Endpoints {
     /// The interactive launch attached to the selected server conversation.
-    pub agy_server: Option<Vec<String>>,
+    pub agy_server: bool,
     pub endpoint: Option<std::path::PathBuf>,
     pub inbox: Option<std::path::PathBuf>,
     pub socket: Option<std::path::PathBuf>,

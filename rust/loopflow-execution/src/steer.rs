@@ -284,7 +284,7 @@ pub enum Reach {
     /// What the provider's own code listens on.
     Inbox(Inbox),
     /// Replay the launch in a disposable client of the same conversation.
-    AntigravityServer(Vec<String>),
+    AntigravityServer,
     /// The held terminal whose child takes a new turn at launch.
     Terminal(loopflow_model::id::TerminalId),
     /// The parent waiting for Antigravity in the person's terminal.

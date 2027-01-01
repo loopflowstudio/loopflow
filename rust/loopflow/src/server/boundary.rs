@@ -154,7 +154,7 @@ pub(super) fn answer_with(
             boundary,
             callback["turn_id"].as_str(),
         );
-        if turn.agy_server {
+        if turn.shared {
             // record_woken reserves a turn before the disposable client starts.
             // Even an unreserved prompt may be a timer. Only a viewer submit
             // consumes the held draft, and Stop says nothing about the editor.

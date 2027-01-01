@@ -582,29 +582,22 @@ on every headless step, nothing is sandboxed and nothing asks.
 one you switch to gets the context block and your steers from its first
 prompt, and `lf resume` reopens the one you quit in.
 
-Interactive Antigravity launches start the shared local CLI server
-(`agy server start`) when supported and attach with `agy --server`; headless
-steps (`lf -b`, Flow workers) stay standalone. Once a conversation has run its
-first turn, `lf steer` wakes it in place without restarting `agy`: the open TUI
-live-renders the turn while leaving unsent drafts, in-TUI toggles, and active
-schedule timers untouched:
+Interactive launches try `agy server start` and attach with `agy --server`.
+If startup fails or takes more than five seconds, `agy` opens standalone.
+Headless steps always run standalone.
+
+After the first turn, you can steer a server conversation from another
+terminal without disturbing a draft or a running timer.
 
 ```console
-$ lf -a agy -i : "Summarize open issues"        # terminal 1: type a draft or start a timer
-$ lf steer <session> "Focus on timeout bugs"    # terminal 2: delivers into the open TUI
+$ lf -a agy -i : "Summarize open issues"
+$ lf steer <session> "Focus on timeout bugs"
 Saved 0199a2f1 · "Summarize open issues" is set to wake in its terminal
 ```
 
-Reopen an Antigravity Task conversation with `lf resume LOO-12`; waiting steers
-or Task updates arrive on the opening turn before you type.
-
-The daemon supplies the [tool environment](sessions.md#four-kinds-of-launch).
-Run `doppler run` or `uv run` inside tool commands that need them.
-Each interactive launch tries to start the server, even after `agy server stop`.
-If startup fails or takes more than five seconds, the terminal opens standalone.
-Standalone sessions and sessions without a conversation ID wake by restarting
-`agy` in the same terminal. Held terminals wait for active timers to finish
-and for you to submit any draft.
+The shared daemon supplies the [tool environment](sessions.md#work-session-environment-and-launch-flags).
+Use `lf resume LOO-12` to reopen a Task with waiting steers or updates on
+the first turn. See [how standalone wake handles drafts](sessions.md#steer-and-wake-idle-conversations).
 
 Usage counts the conversation lf started, not its subagents. A plain `agy`
 conversation is not listed in `lf session ls`. Headless question detection,

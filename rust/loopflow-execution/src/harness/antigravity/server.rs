@@ -44,7 +44,13 @@ fn command(program: &str, cwd: &Path, env: &BTreeMap<String, String>) -> Command
     command
 }
 
-pub(super) fn start(client: &ProviderLaunch) -> bool {
+/// Attach only after all hook and caller bindings are known. Either failure
+/// leaves the standalone command intact.
+pub(in crate::harness) fn attach(
+    home: &Path,
+    launch: &crate::harness::Launch<'_>,
+    client: &mut ProviderLaunch,
+) -> Option<PathBuf> {
     let mut command = command(&client.argv[0], &client.cwd, &client.env);
     command
         .args(["server", "start"])
@@ -54,16 +60,21 @@ pub(super) fn start(client: &ProviderLaunch) -> bool {
     let started = command.spawn().and_then(|mut child| {
         crate::os_process::wait_for_exit(&mut child, Some(Duration::from_secs(5)), || {})
     });
-    match started {
-        Ok((status, false)) if status.success() => true,
-        result => {
-            tracing::debug!(?result, "agy server unavailable, starting standalone");
-            false
-        }
+    if !matches!(&started, Ok((status, false)) if status.success()) {
+        tracing::debug!(?started, "agy server unavailable, starting standalone");
+        return None;
     }
+    let path = write_environment(home, launch, client)
+        .inspect_err(|error| {
+            tracing::warn!(%error, "cannot share the Antigravity launch environment, starting standalone");
+        })
+        .ok()?;
+    // The stored launch identifies server clients by argv[1].
+    client.argv.insert(1, "--server".into());
+    Some(path)
 }
 
-pub(in crate::harness) fn environment_path(home: &Path, agent: &AgentProcessId) -> PathBuf {
+pub(super) fn environment_path(home: &Path, agent: &AgentProcessId) -> PathBuf {
     home.join("context-deliveries")
         .join(format!("agy-{agent}.env"))
 }
@@ -78,7 +89,7 @@ pub(in crate::harness) fn remove_environment(home: &Path, agent: &AgentProcessId
 
 /// One shell declaration per binding. Only lf's additions go in the file,
 /// never the terminal's entire environment or the daemon's authentication.
-pub(in crate::harness) fn write_environment(
+fn write_environment(
     home: &Path,
     launch: &crate::harness::Launch<'_>,
     client: &ProviderLaunch,
@@ -167,7 +178,6 @@ pub(crate) fn restore_tool_environment() -> Result<()> {
 pub fn wake(
     store: &SqliteStore,
     conversation: &IdleConversation,
-    argv: &[String],
     thread: &str,
     env: Option<BTreeMap<String, String>>,
     timeout: Duration,
@@ -175,7 +185,13 @@ pub fn wake(
     let IdleConversation {
         adapter, cwd, chat, ..
     } = conversation;
-    let (program, args) = argv.split_first().context("missing Antigravity launch")?;
+    // Decode the original argv only for a pending wake, never on idle scans.
+    let launch = store
+        .agent_process(&adapter.agent_process_id)?
+        .and_then(|agent| agent.command)
+        .context("missing Antigravity launch")?;
+    let argv: Vec<String> = serde_json::from_str(&launch)?;
+    let (program, args) = argv.split_first().context("empty Antigravity launch")?;
     let env = env.unwrap_or_else(|| crate::os_process::current_environment().collect());
     let client = || command(program, cwd, &env);
     // An inactive server also exits successfully.

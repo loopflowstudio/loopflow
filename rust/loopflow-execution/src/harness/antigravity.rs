@@ -391,11 +391,13 @@ impl StreamDriver for Driver {
 
 impl super::Launcher for loopflow_harness::Antigravity {
     fn reach(&self, endpoints: &Endpoints) -> Option<Reach> {
+        if endpoints.agy_server {
+            return Some(Reach::AntigravityServer);
+        }
         endpoints
-            .agy_server
+            .held_terminal
             .clone()
-            .map(Reach::AntigravityServer)
-            .or_else(|| endpoints.held_terminal.clone().map(Reach::Terminal))
+            .map(Reach::Terminal)
             .or_else(|| endpoints.socket.clone().map(Reach::AntigravityChat))
     }
 
@@ -629,9 +631,6 @@ impl super::Launcher for loopflow_harness::Antigravity {
                 .launch
                 .env(crate::context_block::CONTEXT_DELIVERY_ENV, delivery);
         }
-        if launch.kind.mode() == super::Mode::Interactive && server::start(&client.launch) {
-            client.launch.argv.push("--server".into());
-        }
         client.launch.args(args);
         Ok(client)
     }
@@ -751,7 +750,6 @@ impl ChatWake {
         }
         let target = match owner.store.check_reader_floor() {
             Ok(()) => {
-                super::task_updates::write(&owner.store, &owner.session)?;
                 let thread = owner.store.session_thread(&owner.session)?;
                 let Some(steers) = crate::steer::claim_chat_wake(
                     &owner.store,
@@ -814,10 +812,7 @@ fn main_git_dir(cwd: &Path) -> Option<PathBuf> {
     (git.as_os_str() > cwd.canonicalize().ok()?.as_os_str()).then_some(git)
 }
 
-/// Settings for one session that let the TUI start in a worktree lf created
-/// without asking whether its folder is trusted. Nothing is saved; a main
-/// checkout and a hand-made worktree keep the dialog. `agy` was seen to
-/// accept the folder with both spellings of its path given, so both go.
+/// Session-only trust. Antigravity may use either spelling of the cwd.
 fn trust(cwd: &Path) -> String {
     let mut folders = vec![cwd.to_owned()];
     folders.extend(cwd.canonicalize().ok().filter(|real| real != cwd));
@@ -975,7 +970,6 @@ mod tests {
     #[test]
     fn a_terminal_starts_the_prompt_and_resumes_by_conversation() {
         let ledger = crate::journal::TestLedgerGuard::new();
-        let _path = stand_in(ledger.home());
         let recording = super::super::admit_for_test(ledger.home());
         let cwd = tempfile::tempdir().unwrap();
         let config = AgentConfig {
@@ -990,7 +984,6 @@ mod tests {
             terminal_args(&config, &recording),
             ["--model", "gemini-fixture", "-i", "-start here"]
         );
-        std::fs::write(ledger.home().join("agy-server-mode"), "").unwrap();
         let resumed = AgentConfig {
             resume_token: Some("conversation-1".into()),
             task_prompt: String::new(),
@@ -1000,7 +993,6 @@ mod tests {
         assert_eq!(
             terminal_args(&resumed, &recording),
             [
-                "--server",
                 "--model",
                 "gemini-fixture",
                 "--conversation",
@@ -1013,7 +1005,6 @@ mod tests {
     #[test]
     fn a_terminal_in_a_worktree_lf_created_is_trusted_for_that_session() {
         let ledger = crate::journal::TestLedgerGuard::new();
-        let _path = stand_in(ledger.home());
         let recording = super::super::admit_for_test(ledger.home());
         let root = tempfile::tempdir().unwrap();
         let repo = root.path().join("kata");

@@ -4765,88 +4765,55 @@ fn antigravity_steer_keeps_the_draft_and_timer_on_a_cold_server_thread() {
             .unwrap()
     };
     let thread = timer_thread();
-    age_antigravity_thread(home, &session, &thread);
     std::fs::remove_file(home.join("tui-new")).unwrap();
     std::fs::write(home.join("agy-check-wake"), "").unwrap();
+    let json = |args: &[&str]| -> Value {
+        let output = fixture.command(args).arg("--json").output().unwrap();
+        assert!(output.status.success(), "{output:?}");
+        serde_json::from_slice(&output.stdout).unwrap()
+    };
+    let cold_wake = |view: &mut Terminal, message: &str| {
+        age_antigravity_thread(home, &session, &thread);
+        let receipt = json(&["steer", &session, message]);
+        view.wait_text(message);
+        receipt
+    };
 
-    view.keyboard
-        .as_mut()
-        .unwrap()
-        .write_all(b"unsent ")
-        .unwrap();
+    let mut keyboard = view.keyboard.take().unwrap();
+    keyboard.write_all(b"unsent ").unwrap();
     view.wait_text("unsent ");
-    let steer = fixture
-        .command(&["steer", &session, "PELICAN", "--json"])
-        .output()
-        .unwrap();
-    assert!(steer.status.success(), "{steer:?}");
-    let receipt: Value = serde_json::from_slice(&steer.stdout).unwrap();
-    assert!(
-        receipt["delivery"]["sentence"]
-            .as_str()
-            .unwrap()
-            .contains("is set to wake"),
-        "{receipt}"
-    );
-    view.wait_text("PELICAN");
-    let transient = fixture.wait_file("wake-pid").parse().unwrap();
-    assert!(!alive(transient));
-    assert_eq!(timer_thread(), thread);
-    let page = fixture
-        .command(&["session", "steers", &session, "--json"])
-        .output()
-        .unwrap();
-    assert!(page.status.success(), "{page:?}");
-    let page: Value = serde_json::from_slice(&page.stdout).unwrap();
-    assert_eq!(page["pending"], 0);
-    assert!(
-        page["items"]
+    // Neither the wake's prompt nor its Stop should consume the draft.
+    for message in ["PELICAN", "HERON"] {
+        let receipt = cold_wake(&mut view, message);
+        assert!(
+            receipt["delivery"]["sentence"]
+                .as_str()
+                .unwrap()
+                .contains("is set to wake"),
+            "{receipt}"
+        );
+        assert!(!alive(fixture.wait_file("wake-pid").parse().unwrap()));
+        assert!(alive(pid), "{message} restarted a drafted terminal");
+        assert_eq!(timer_thread(), thread);
+        let page = json(&["session", "steers", &session]);
+        assert_eq!(page["pending"], 0);
+        assert!(page["items"]
             .as_array()
             .unwrap()
             .iter()
             .any(|item| item["steer"]["id"] == receipt["steer_id"]
-                && item["delivered_at"].is_number())
-    );
+                && item["delivered_at"].is_number()));
+    }
 
-    // The first disposable client's hooks did not submit the viewer's draft.
-    // A later cold wake must still leave the same prompt editor alive.
-    age_antigravity_thread(home, &session, &thread);
-    let again = fixture
-        .command(&["steer", &session, "HERON"])
-        .output()
-        .unwrap();
-    assert!(again.status.success(), "{again:?}");
-    view.wait_text("HERON");
-    assert!(
-        alive(pid),
-        "the second cold wake restarted a drafted terminal"
-    );
-    assert_eq!(timer_thread(), thread);
-
-    view.keyboard
-        .as_mut()
-        .unwrap()
-        .write_all(b"draft\n")
-        .unwrap();
+    keyboard.write_all(b"draft\n").unwrap();
     view.wait_text("answer to: unsent draft");
     assert_eq!(timer_thread(), thread);
 
-    // Once the viewer submits, the next cold wake can roll over again.
-    age_antigravity_thread(home, &session, &thread);
-    let rollover = fixture
-        .command(&["steer", &session, "EGRET"])
-        .output()
-        .unwrap();
-    assert!(rollover.status.success(), "{rollover:?}");
-    view.wait_text("EGRET");
+    cold_wake(&mut view, "EGRET");
     assert!(!alive(pid), "viewer submission should allow cold rollover");
     view.wait_text("steer opened in the same terminal");
     assert_eq!(fixture.terminal_of(&session), terminal);
-    view.keyboard
-        .as_mut()
-        .unwrap()
-        .write_all(b"/exit\n")
-        .unwrap();
+    keyboard.write_all(b"/exit\n").unwrap();
     assert!(view.wait_exit().success());
     fixture.held_ends(&terminal);
 }

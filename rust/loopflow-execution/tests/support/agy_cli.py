@@ -165,13 +165,27 @@ def _terminal():
     resumed = _option("--conversation")
     conversation = resumed or str(uuid.uuid4())
     heard = []
-    server = "--server" in sys.argv
+    server = sys.argv[1:2] == ["--server"]
     inbox = HOME / "agy-inbox"
-    if server and resumed and (HOME / "agy-check-wake").exists() and (HOME / "tui-ready").exists():
-        _write_atomic(inbox, json.dumps([os.getpid(), resumed, opening]))
-        _wait(lambda: False, "disposable client's detachment")
+    if server:
+        # Hooks and tools inherit the daemon's environment.
+        for name in list(os.environ):
+            if name.startswith("LF_") or name == "LOOPFLOW_DIRECTIVE_FILE":
+                del os.environ[name]
+    if server and resumed and (HOME / "agy-check-wake").exists():
+        assert all(os.isatty(fd) for fd in range(3))
+        assert os.tcgetpgrp(0) == os.getpgrp() == os.getpid()
+        _write_atomic(HOME / "wake-pid", str(os.getpid()))
+        # The wake client must drain the PTY while waiting for admission.
+        print("x" * 131072, flush=True)
+        if (HOME / "agy-refuse").exists():
+            _keep(resumed, [(0, "SYSTEM_MESSAGE", {"content": "timer"})])
+            sys.exit(1)
+        if (HOME / "tui-ready").exists():
+            _write_atomic(inbox, json.dumps([os.getpid(), resumed, opening]))
+            _wait(lambda: False, "disposable client's detachment")
 
-    def turn(conversation, prompt, client=None):
+    def turn(prompt, client=None):
         transcript = _transcript(conversation)
         previous = transcript.read_text().splitlines() if transcript.exists() else []
         step = len(previous)
@@ -206,10 +220,10 @@ def _terminal():
             print(f"answer to: {prompt}", flush=True)
 
     if opening:
-        turn(conversation, opening)
+        turn(opening)
     if (HOME / "tui-new").exists():
         conversation = str(uuid.uuid4())
-        turn(conversation, (HOME / "tui-new").read_text())
+        turn((HOME / "tui-new").read_text())
     _write_atomic(HOME / "tui-heard.json", json.dumps(heard))
     if (HOME / "tui-hold").exists():
         term = HOME / "tui-term-once"
@@ -241,14 +255,14 @@ def _terminal():
                 client, thread, prompt = json.loads(inbox.read_text())
                 inbox.unlink()
                 assert thread == conversation
-                turn(conversation, prompt, client)
+                turn(prompt, client)
             else:
                 line = sys.stdin.readline()
                 if not line or line.strip() == "/exit":
                     break
                 if not line.strip():
                     continue
-                turn(conversation, line.rstrip())
+                turn(line.rstrip())
             _write_atomic(HOME / "tui-heard.json", json.dumps(heard))
 
 
@@ -262,20 +276,6 @@ def main():
             sys.exit(1)
         _write_atomic(HOME / "agy-server-env.json", json.dumps(sorted(os.environ)))
         sys.exit(0)
-    if "--server" in sys.argv:
-        # The shared server runs hooks and commands without client bindings.
-        for name in list(os.environ):
-            if name.startswith("LF_") or name == "LOOPFLOW_DIRECTIVE_FILE":
-                del os.environ[name]
-        if _option("--conversation") and (HOME / "agy-check-wake").exists():
-            assert all(os.isatty(fd) for fd in range(3))
-            assert os.tcgetpgrp(0) == os.getpgrp() == os.getpid()
-            _write_atomic(HOME / "wake-pid", str(os.getpid()))
-            # A client must drain the PTY while waiting for admission.
-            print("x" * 131072, flush=True)
-            if (HOME / "agy-refuse").exists():
-                _keep(_option("--conversation"), [(0, "SYSTEM_MESSAGE", {"content": "timer"})])
-                sys.exit(1)
     if "--output-format" not in sys.argv:
         return _terminal()
     line = sys.stdin.readline()

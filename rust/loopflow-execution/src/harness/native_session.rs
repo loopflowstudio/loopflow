@@ -46,30 +46,29 @@ impl Prepared {
     /// Returns the private environment to remove when this process exits.
     fn configure_context(&mut self, launch: &Launch<'_>, home: &Path) -> Result<Option<PathBuf>> {
         // A remote client uses the context of its surviving provider.
-        if self.remote.is_none() {
-            let delivery = self
-                .launch
-                .env
-                .get(crate::context_block::CONTEXT_DELIVERY_ENV);
-            for (name, value) in super::agent_process::context_environment(
-                delivery.map(Path::new),
+        if self.remote.is_some() {
+            return Ok(None);
+        }
+        let delivery = self
+            .launch
+            .env
+            .get(crate::context_block::CONTEXT_DELIVERY_ENV);
+        for (name, value) in super::agent_process::context_environment(
+            delivery.map(Path::new),
+            home,
+            launch.recording,
+            launch.kind,
+        )? {
+            self.launch.env(name, value);
+        }
+        if launch.harness.kind() == loopflow_harness::HarnessKind::Antigravity
+            && launch.kind.mode() == Mode::Interactive
+        {
+            return Ok(super::antigravity::server::attach(
                 home,
-                launch.recording,
-                launch.kind,
-            )? {
-                self.launch.env(name, value);
-            }
-            if launch.harness.kind() == loopflow_harness::HarnessKind::Antigravity
-                && self.launch.argv.get(1).is_some_and(|arg| arg == "--server")
-            {
-                match super::antigravity::server::write_environment(home, launch, &self.launch) {
-                    Ok(path) => return Ok(Some(path)),
-                    Err(error) => {
-                        tracing::warn!(%error, "cannot share the Antigravity launch environment, starting standalone");
-                        self.launch.argv.remove(1);
-                    }
-                }
-            }
+                launch,
+                &mut self.launch,
+            ));
         }
         Ok(None)
     }
@@ -701,7 +700,6 @@ fn run_client(
 ) -> Result<NativeOutcome> {
     let mut wake = if launch.harness.kind() == loopflow_harness::HarnessKind::Antigravity
         && launch.kind.mode() == Mode::Interactive
-        && launch.kind.reports_turns()
         && launch.config.conversation_context.is_some()
     {
         ChatWake::listen()

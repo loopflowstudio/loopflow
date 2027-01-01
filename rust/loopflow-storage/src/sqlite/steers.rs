@@ -16,8 +16,10 @@ use crate::steer::{
 };
 use crate::{StoreError, StoreResult};
 
-const AGY_SERVER_ATTACHED: &str = "s.provider='agy' AND s.provider_thread IS NOT NULL
-    AND CASE WHEN json_valid(s.agent_command) THEN json_extract(s.agent_command,'$[1]')='--server' ELSE 0 END";
+// Keep JSON parsing off the other harnesses' idle and turn reads.
+const AGY_SERVER_ATTACHED: &str = "CASE
+    WHEN s.provider='agy' AND s.provider_thread IS NOT NULL AND json_valid(s.agent_command)
+    THEN json_extract(s.agent_command,'$[1]') IS '--server' ELSE 0 END";
 
 impl SqliteStore {
     /// A daemon tool names only its root conversation. Never guess between
@@ -25,13 +27,11 @@ impl SqliteStore {
     pub fn antigravity_server_agent(&self, thread: &str) -> StoreResult<Option<AgentProcessId>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         let mut query = conn.prepare_cached(&format!(
-            "SELECT s.agent_process_id FROM agent_sessions s
-             WHERE s.provider_thread=?1 AND s.agent_process_id IS NOT NULL
-               AND s.agent_ended_at IS NULL AND {AGY_SERVER_ATTACHED} LIMIT 2"
+            "SELECT CASE WHEN count(*)=1 THEN min(s.agent_process_id) END
+             FROM agent_sessions s WHERE s.provider_thread=?1 AND s.agent_process_id IS NOT NULL
+               AND s.agent_ended_at IS NULL AND {AGY_SERVER_ATTACHED}"
         ))?;
-        let mut rows = query.query([thread])?;
-        let first = rows.next()?.map(|row| row.get(0)).transpose()?;
-        Ok(if rows.next()?.is_none() { first } else { None })
+        Ok(query.query_row([thread], |row| row.get(0))?)
     }
 
     pub fn reserve_steer_adapter(
@@ -201,23 +201,24 @@ impl SqliteStore {
         open_tools: Option<usize>,
     ) -> StoreResult<NativeTurn> {
         self.with_provider_context(adapter, thread, NativeBoundary::SavedTurn, || {
-            let (native, previous_work, reset_recovery, turn): (bool, i64, bool, NativeTurn) =
+            let sql = format!(
+                "SELECT s.interactive, COALESCE(act.open_tools,0),
+                        s.starts_since_turn>0 OR s.last_started_at IS NOT NULL OR s.start_failure IS NOT NULL,
+                        {AGY_SERVER_ATTACHED}, COALESCE(act.observed_at<>0 AND act.yielded=0,0)
+                 FROM agent_sessions s {READER_ACTIVITY}
+                 WHERE s.id=?1 AND s.agent_process_id=?2"
+            );
+            let (native, previous_work, reset_recovery, turn): (bool, usize, bool, NativeTurn) =
                 self.conn.lock().expect("store mutex poisoned").query_row(
-                    &format!(
-                    "SELECT s.interactive, COALESCE(act.open_tools,0),
-                            s.starts_since_turn>0 OR s.last_started_at IS NOT NULL
-                                OR s.start_failure IS NOT NULL,
-                            CASE WHEN {AGY_SERVER_ATTACHED} THEN 1 ELSE 0 END,
-                            act.observed_at IS NOT NULL AND act.observed_at<>0 AND act.yielded=0
-                     FROM agent_sessions s
-                     LEFT JOIN session_activity act
-                       ON act.agent_process_id=s.agent_process_id AND act.session_id=s.id
-                     WHERE s.id=?2 AND s.agent_process_id=?1"),
-                    params![adapter.agent_process_id, adapter.session],
-                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, NativeTurn {
-                        agy_server: row.get(3)?,
-                        was_active: row.get(4)?,
-                    })),
+                    &sql,
+                    params![adapter.session, adapter.agent_process_id],
+                    |row| {
+                        let turn = NativeTurn {
+                            shared: row.get(3)?,
+                            was_active: row.get(4)?,
+                        };
+                        Ok((row.get(0)?, row.get(1)?, row.get(2)?, turn))
+                    },
                 )?;
             // A headless run reports through the stream lf owns. A person's
             // conversation reports here, Codex's included: its AgentProcess is
@@ -245,7 +246,7 @@ impl SqliteStore {
                     preview: None,
                     observed_at: time::OffsetDateTime::now_utc().unix_timestamp(),
                     // An unavailable task registry cannot settle known work.
-                    open_tools: open_tools.unwrap_or(previous_work as usize),
+                    open_tools: open_tools.unwrap_or(previous_work),
                     pending_input: 0,
                     yielded,
                 },
@@ -362,7 +363,7 @@ impl SqliteStore {
             "SELECT s.id,s.agent_process_id,a.capability,s.provider_thread,s.cwd,
                 s.provider,s.agent_endpoint,s.agent_inbox,s.agent_socket,t.id,
                 s.agent_pid,s.agent_os_started_at,s.attached_pid,
-                CASE WHEN {AGY_SERVER_ATTACHED} THEN s.agent_command END
+                {AGY_SERVER_ATTACHED}
              FROM agent_sessions s {index}
              JOIN steer_adapters a ON a.agent_process_id=s.agent_process_id
              JOIN session_activity act ON act.session_id=s.id AND act.agent_process_id=s.agent_process_id
@@ -388,18 +389,7 @@ impl SqliteStore {
                 cwd: row.get::<_, String>(4)?.into(),
                 provider: row.get(5)?,
                 endpoints: Endpoints {
-                    agy_server: row
-                        .get::<_, Option<String>>(13)?
-                        .map(|argv| {
-                            serde_json::from_str(&argv).map_err(|error| {
-                                rusqlite::Error::FromSqlConversionFailure(
-                                    13,
-                                    rusqlite::types::Type::Text,
-                                    Box::new(error),
-                                )
-                            })
-                        })
-                        .transpose()?,
+                    agy_server: row.get(13)?,
                     endpoint: path(6)?,
                     inbox: path(7)?,
                     socket: path(8)?,

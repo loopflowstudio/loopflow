@@ -333,11 +333,10 @@ fn wake(
     // news for its next boundary.
     let (thread, reach) = match (reach, thread.as_deref()) {
         (Reach::Terminal(_), _) => return Ok(()),
-        (Reach::AntigravityServer(argv), Some(thread)) => {
+        (Reach::AntigravityServer, Some(thread)) => {
             return loopflow_execution::harness::antigravity::server::wake(
                 store,
                 conversation,
-                argv,
                 thread,
                 terminals.map(Registry::terminal_environment),
                 TURN_START_DEADLINE,

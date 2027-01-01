@@ -25,19 +25,25 @@ public enum WorkEnding: String, Codable, Sendable {
 
 public struct AbandonOutcome: Codable, Sendable {
     public let label: String
-    public let cleaned: Bool
+    public let retained: String?
 
-    private enum CodingKeys: String, CodingKey, CaseIterable { case label, cleaned }
+    private enum CodingKeys: String, CodingKey, CaseIterable { case label, retained }
 
-    public init(label: String, cleaned: Bool) {
+    public init(label: String, retained: String?) {
         self.label = label
-        self.cleaned = cleaned
+        self.retained = retained
     }
 
     public init(from decoder: Decoder) throws {
         let fields = try decoder.contractFields(CodingKeys.self)
         label = try fields.decode(String.self, forKey: .label)
-        cleaned = try fields.decode(Bool.self, forKey: .cleaned)
+        retained = try fields.decode(String?.self, forKey: .retained)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        try fields.encode(label, forKey: .label)
+        try fields.encode(retained, forKey: .retained)
     }
 }
 

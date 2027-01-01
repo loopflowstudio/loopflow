@@ -433,7 +433,8 @@ actor WorkFixtureTransport: WorkTransport {
         -> (revisions: Revisions?, receipt: AbandonOutcome) {
         try await recordTriage("abandon", work, children: children)
         guard let node = works[work] else { throw FixtureError.missingWork }
-        let receipt = AbandonOutcome(label: node.displayName, cleaned: !retainedAbandons.contains(work))
+        let retained = retainedAbandons.contains(work) ? "Server retained \(node.displayName)" : nil
+        let receipt = AbandonOutcome(label: node.displayName, retained: retained)
         return (try setWorkEnded(work, reason: .abandoned), receipt)
     }
 

@@ -3,7 +3,7 @@ use loopflow::lf::commands::waves::{Evidence, RoadmapSnapshot};
 const ROADMAP: &str = include_str!("../../../tests/fixtures/dto/roadmap_snapshot.json");
 
 #[test]
-fn abandon_outcome_requires_label_and_cleaned() {
+fn abandon_outcome_requires_label_and_nullable_retained() {
     use loopflow_execution::ops::task::AbandonOutcome;
     use serde_json::{from_str, from_value, json, to_value, Value};
 
@@ -14,13 +14,14 @@ fn abandon_outcome_requires_label_and_cleaned() {
     for (case, cleaned) in [("cleaned", true), ("retained", false)] {
         let wire = &cases[case];
         let outcome: AbandonOutcome = from_value(wire.clone()).unwrap();
-        assert_eq!(outcome.cleaned, cleaned);
+        assert_eq!(outcome.retained.is_none(), cleaned);
         assert_eq!(to_value(outcome).unwrap(), *wire);
     }
     for invalid in [
         json!({"label": "LOO-19"}),
-        json!({"cleaned": false}),
-        json!({"label": "LOO-19", "cleaned": false, "reason": null}),
+        json!({"retained": null}),
+        json!({"label": "LOO-19", "retained": false}),
+        json!({"label": "LOO-19", "cleaned": false, "retained": null}),
     ] {
         assert!(from_value::<AbandonOutcome>(invalid).is_err());
     }

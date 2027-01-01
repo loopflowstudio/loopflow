@@ -9,6 +9,7 @@ use loopflow_model::durable::{WorkRef, WorkStatus};
 use loopflow_storage::sqlite::children::ChildChoice;
 use loopflow_storage::sqlite::TaskRetirement;
 use loopflow_storage::work::task::{Task, TaskPr};
+use serde::Deserialize;
 
 use super::{block_on_task, repository_for_task, task_error, task_store};
 
@@ -67,11 +68,18 @@ async fn historical_branch_task(store: &SharedStore, branch: &str) -> OpsResult<
         .map_err(task_error)
 }
 
-#[derive(Debug, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[derive(Debug, serde::Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AbandonOutcome {
     pub label: String,
-    pub cleaned: bool,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub retained: Option<String>,
+}
+
+impl AbandonOutcome {
+    fn retained_sentence(label: &str) -> String {
+        format!("{label} is canceled, but cleanup didn’t finish. Its checkout, branch or PR may remain.")
+    }
 }
 
 pub fn task_abandon(
@@ -125,16 +133,16 @@ async fn abandon(
         tracing::warn!(%error, "could not sync abandoned Task");
     }
     // Failed cleanup cannot undo the decision or grant control over live work.
-    let cleanup = finish_abandon(&store, &task, force).await;
-    if let Err(error) = &cleanup {
-        crate::journal::request::diagnostic(format_args!(
-            "{label} is canceled; retained checkout/PR: {error}"
-        ));
-    }
-    Ok(AbandonOutcome {
-        label,
-        cleaned: cleanup.is_ok(),
-    })
+    let retained = finish_abandon(&store, &task, force)
+        .await
+        .err()
+        .map(|error| {
+            crate::journal::request::diagnostic(format_args!(
+                "{label} is canceled; retained checkout/PR: {error}"
+            ));
+            AbandonOutcome::retained_sentence(&label)
+        });
+    Ok(AbandonOutcome { label, retained })
 }
 
 pub(super) async fn cleanup_abandoned(

@@ -860,7 +860,8 @@ mod tests {
         for case in ["cleaned", "retained"] {
             assert!(result.is_valid(&cases[case]));
         }
-        assert!(!result.is_valid(&cases["retained"]["label"]));
+        assert!(!result.is_valid(&serde_json::json!({"label": "LOO-19"})));
+        assert!(!result.is_valid(&serde_json::json!({"label": "LOO-19", "cleaned": false})));
     }
 
     #[test]

@@ -214,12 +214,10 @@ fn task(repo: &Path, command: &TaskCommand, io: &mut CommandIo<'_>, json: bool) 
                 let work = super::work::lookup(repo, work.id.as_str())?.context("unknown Work")?;
                 return super::work::print(&work, true, io);
             }
-            let cleanup = if outcome.cleaned {
-                "PRs and branches removed"
-            } else {
-                "checkout and branches retained"
-            };
-            writeln!(io.output, "{}: canceled; {cleanup}", outcome.label)?;
+            match outcome.retained {
+                Some(sentence) => writeln!(io.output, "{sentence}")?,
+                None => writeln!(io.output, "{}: canceled", outcome.label)?,
+            }
             Ok(())
         }
         TaskCommand::Link {

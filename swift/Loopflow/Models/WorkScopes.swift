@@ -10,11 +10,8 @@ public extension Work {
 }
 
 public extension WorkEnding {
-    static func retained(_ names: [String]) -> String {
-        if names.count == 1 {
-            return "\(names[0]) is canceled, but cleanup didn’t finish. Its checkout, branch or PR may remain."
-        }
-        return "Canceled, but cleanup didn’t finish for \(names.count) Work. Checkouts, branches or PRs may remain."
+    static func retained(count: Int) -> String {
+        "Canceled, but cleanup didn’t finish for \(count) Work. Checkouts, branches or PRs may remain."
     }
 
     var consequence: String? {

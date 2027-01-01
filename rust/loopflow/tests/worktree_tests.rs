@@ -1354,13 +1354,15 @@ cat "$HOME/prs"
             .output()
             .unwrap();
         assert!(output.status.success(), "{output:?}");
-        assert!(
-            String::from_utf8_lossy(&output.stdout).contains(expected),
-            "{output:?}"
+        let label = &id.trim_start_matches("task_")[..6];
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            format!("{label}{expected}\n")
         );
         String::from_utf8(output.stderr).unwrap()
     };
-    abandon(&create("Unstarted"), &[], "canceled");
+    let canceled = ": canceled";
+    assert!(abandon(&create("Unstarted"), &[], canceled).is_empty());
     assert!(!home.join("gh.log").exists());
 
     for blocked in [false, true] {
@@ -1417,9 +1419,14 @@ cat "$HOME/prs"
                 "headRepository": {"nameWithOwner": owner.as_str()}
             }]);
             fs::write(home.join("prs"), merged.to_string()).unwrap();
-            let retained = "canceled; checkout and branches retained";
+            let retained =
+                " is canceled, but cleanup didn’t finish. Its checkout, branch or PR may remain.";
             let error = abandon(&id, &[], retained);
-            assert!(error.contains("merged outside Loopflow"), "{error}");
+            assert!(
+                error.contains("retained checkout/PR:")
+                    && error.contains("merged outside Loopflow"),
+                "{error}"
+            );
             assert_present(true);
             fs::write(checkout.join("dirty"), "pending").unwrap();
             let error = abandon(&id, &[], retained);
@@ -1427,8 +1434,7 @@ cat "$HOME/prs"
             assert_present(true);
         }
         fs::write(home.join("prs"), "[]").unwrap();
-        let removed = "canceled; PRs and branches removed";
-        abandon(&id, if blocked { &["--force"] } else { &[] }, removed);
+        abandon(&id, if blocked { &["--force"] } else { &[] }, canceled);
         assert_present(false);
         let db = rusqlite::Connection::open(home.join("loopflow.db")).unwrap();
         let retired: bool = db
@@ -1443,7 +1449,7 @@ cat "$HOME/prs"
         assert!(retired);
         // Retry can still find the pinned branch after the Workspace has ended.
         git_stdout(repo.path(), &["push", "origin", &format!("HEAD:{scratch}")]);
-        abandon(&id, &[], removed);
+        abandon(&id, &[], canceled);
         assert_present(false);
     }
 }

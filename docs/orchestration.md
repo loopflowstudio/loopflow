@@ -370,9 +370,9 @@ recorded answer are omitted.
 ```console
 $ lf work show API-12
 API-12 · Retry budget
-Waiting at ship-review · auto: off
+Waiting for your reply at ship-review.
   Run run_8f2a
-  Workspace api-12 · /Users/you/.lf/workspaces/repo/api-12
+  Workspace you/api-12 · /Users/you/.lf/workspaces/repo/api-12
   Waiting checkpoint · ship-review
     page: .lf/scratch/ship-review.html
     Open review controls — send chosen lines with: lf steer API-12 - <<'EOF'

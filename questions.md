@@ -7,3 +7,7 @@
 # Open, needs a person at a terminal
 
 - What does an open `agy --server` TUI do when the daemon is stopped and started again — reattach, error, or sit on a dead connection? Decides f1.
+
+# QA run (headless)
+
+Acceptance commands from the plan: 4 `harness::antigravity::tests::` (fixture `Recording` → "capture does not belong to a recorded Session"), `wake::tests::antigravity_server_wakes_a_yielded_turn…` (same error) and `antigravity_server_keeps_the_chat_open_after_a_typed_initial_prompt` (`--add-dir` vs `--server` under parallel load; passes alone) fail. All three reproduce identically with `rust/` and `docs/` checked out from `main`, so they predate this branch. The branch's own new tests (`server_hooks_and_tools_recover_only_the_live_launch`, `antigravity_server_wakes_a_direct_work_session_after_opening_steers`, `antigravity_chat_wake` server variant) pass. Not driven against a real `agy` daemon (needs a person at a terminal; see Open above).

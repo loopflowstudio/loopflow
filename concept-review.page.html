@@ -5,9 +5,25 @@
 <code>lf ready</code>, <code>lf work show</code>, Desktop and Mobile. <strong>Setup:</strong> one laptop
 running Tasks whose Flows end in <code>land</code>, read from the CLI, Desktop and a phone.</p>
 
-<p><strong>Pass:</strong> plan review. No code exists on the branch yet; <code>HEAD</code> is the checkout base.
-<strong>Verdict:</strong> the plan is the right change and is buildable as written. One sentence it leaves
-alone is the biggest remaining mismatch and is deferred, not blocking.</p>
+<p><strong>Pass:</strong> built review at <code>478843a547</code> (three commits over <code>main</code>,
+13 files, +53 −54). <strong>Verdict:</strong> advance. The code is the plan: both non-PR arms of
+<code>QueuedCompletion::of</code> carry the new copy, the <code>strip_prefix</code> branch in
+<code>print_state</code> is gone, and no old string survives anywhere in the tree. The PR-wait sentence is
+the one remaining mismatch and stays deferred.</p>
+
+<h3>Checked at HEAD</h3>
+<ul>
+  <li><code>git grep -i "ready to complete\|could not complete"</code> outside <code>.lf/</code>: only the new
+    <code>Could not complete:</code> sentence, in source, fixtures, tests and docs.</li>
+  <li><code>git diff main...HEAD -- tests/fixtures/dto/server_schema.json</code> is empty; no Swift production file changed.</li>
+  <li>Rerun after the last commit, all passing: <code>loopflow-model delivery::</code> (2),
+    <code>loopflow-storage machine_facts_cover</code> (1), <code>loopflow-execution ops::machine_state::</code> (17),
+    <code>integration failed_queued_completion</code> (1), <code>integration task_delivery_preserves</code> (1).</li>
+  <li>The CLI test now holds the stored label and asserts the whole line <code>"  {label}: {sentence}"</code>,
+    so a returning prefix or strip branch fails it (finding 2 below is met).</li>
+  <li>Not rerun here: the Desktop and Mobile Swift tests and screenshots recorded in <code>plan.md</code>
+    (they predate only a Rust-test and docs commit). Left to the gate and CI.</li>
+</ul>
 
 <h2>Domain vs code concepts</h2>
 
@@ -27,12 +43,12 @@ alone is the biggest remaining mismatch and is deferred, not blocking.</p>
     <tr>
       <td>The sentence sits beside the Work it describes</td>
       <td>Two of four sentences lead with the label; <code>lf ready</code> strips it back out</td>
-      <td><strong>No.</strong> The plan fixes one of the two (settlement error). The PR-wait sentence keeps its label.</td>
+      <td><strong>Partly.</strong> Settlement error fixed and the strip removed. The PR-wait sentence keeps its label (deferred).</td>
     </tr>
     <tr>
       <td>A request with nothing holding it is already queued</td>
-      <td><code>"Ready to complete"</code> / <code>"&lt;label&gt; is ready to complete; run lf work complete &lt;label&gt;"</code></td>
-      <td><strong>No.</strong> It tells someone to ask for what is recorded. The plan fixes it.</td>
+      <td>The <code>(None, None)</code> arm of <code>QueuedCompletion::of</code></td>
+      <td>Yes, now: <code>"Completion queued"</code> / <code>Completion is queued. Finish now: lf work complete &lt;label&gt;</code>.</td>
     </tr>
     <tr>
       <td>The reply to <code>lf work complete</code> while a PR is open</td>
@@ -57,8 +73,8 @@ alone is the biggest remaining mismatch and is deferred, not blocking.</p>
 <code>--children</code> choice in the narrow parent case.</p>
 
 <h2>Review targets</h2>
-<p><code>plan.md</code> has no <code>## Review targets</code> section and this pass adds none. Nothing found
-blocks the outcome or contradicts recorded direction.</p>
+<p><code>plan.md</code> has no <code>## Review targets</code> section and this pass adds none. Nothing built
+blocks the outcome, contradicts recorded direction, or shows the model wrong.</p>
 
 <h2>Biggest mismatch: one string, two jobs</h2>
 
@@ -75,7 +91,7 @@ Desktop <strong>Brief → Workflow</strong> still reads the label twice for the 
 
 <lf-component name="before-after">
   <div slot="before">
-    <p><strong>After this plan (Desktop, Brief → Workflow under the title "LOO-12 Publish notes")</strong></p>
+    <p><strong>At HEAD (Desktop, Brief → Workflow under the title "LOO-12 Publish notes")</strong></p>
     <pre>Completes on merge
 LOO-12 will complete when PR #1979 merges
 
@@ -85,7 +101,7 @@ Could not complete: tracker offline. Retry: lf work complete LOO-12</pre>
     <pre>LOO-12 will complete when PR #1979 merges</pre>
   </div>
   <div slot="after">
-    <p><strong>Proposed, separate outcome (not in this plan)</strong></p>
+    <p><strong>Proposed, separate outcome (not on this branch)</strong></p>
     <pre>Completes on merge
 Completes when PR #1979 merges
 
@@ -96,23 +112,20 @@ Could not complete: tracker offline. Retry: lf work complete LOO-12</pre>
   </div>
 </lf-component>
 
-<p><strong>Recommendation:</strong> ship this plan as scoped, then file the wait sentence as its own Task.
+<p><strong>Recommendation:</strong> ship this branch as built, then file the wait sentence as its own Task.
 <code>wait()</code> would return the predicate alone; the CLI reply and the Desktop/Mobile Notice would add
 the label where they print. That removes the exception from the rule and makes the CLI reply use the same
 <code>{label}: {sentence}</code> shape <code>lf ready</code> gets here. It changes the text of a CLI reply and
 about 27 pinned lines across tests, fixtures and docs, which is why it does not ride along.</p>
 
-<h3>What this plan does fix</h3>
+<h3>What this branch fixed</h3>
 
 <p>The settlement-error arm and the workaround that undoes it:</p>
 
 <lf-file path="rust/loopflow-model/src/delivery.rs" lines="71-96"></lf-file>
-<lf-file path="rust/loopflow/src/lf/commands/machine.rs" lines="208-219"></lf-file>
+<lf-file path="rust/loopflow/src/lf/commands/machine.rs" lines="208-215"></lf-file>
 
-<p>Proposed by the plan (not yet written): the two non-PR arms become
-<code>Could not complete: &lt;error&gt;. Retry: lf work complete &lt;label&gt;</code> and
-<code>"Completion queued"</code> / <code>Completion is queued. Finish now: lf work complete &lt;label&gt;</code>;
-the <code>strip_prefix</code> branch goes, leaving one print path.</p>
+<lf-diff path="rust/loopflow/src/lf/commands/machine.rs"></lf-diff>
 
 <p>Consumers checked, all verbatim, none parse the sentence:
 <code>WorkDetailView</code>, <code>CheckpointCard</code> (title is the Work title, question is the sentence),
@@ -129,18 +142,20 @@ the <code>strip_prefix</code> branch goes, leaving one print path.</p>
   Already recorded as question 2; this review's read is that the exception should not be permanent.</p>
 </lf-component>
 
-<lf-component name="decision" id="f2" title="The CLI test in the plan could not tell the label from the sentence" recommendation="Fix here">
-  <p><em>This work, applied to <code>plan.md</code>.</em> The Task in
-  <code>failed_queued_completion</code> has no tracker identifier, so its label is a path name or short ID the
-  test does not hold. The plan now asserts that the sentence starts with <code>Could not complete:</code>
-  and that one <code>lf ready</code> line ends with <code>: {sentence}</code>. A returning label prefix fails
-  the first; a returning strip branch fails the second.</p>
+<lf-component name="decision" id="f2" title="The CLI test could not tell the label from the sentence" recommendation="Done">
+  <p><em>This work, met.</em> <code>TaskList::insert</code> returns the stored label and
+  <code>failed_queued_completion</code> asserts the full JSON sentence and the exact <code>lf ready</code> line.</p>
 </lf-component>
 
 <lf-component name="decision" id="f3" title="The word 'Completion queued' names one state of a type called QueuedCompletion" recommendation="Drop">
   <p><em>Note.</em> <strong>Completes on merge</strong> is also a queued completion, so the word marks the
   base case, not a distinct kind. It is still true on every row that shows it, and the alternatives in
   question 1 are worse. A string; reversible.</p>
+</lf-component>
+
+<lf-component name="decision" id="f5" title="The two docs examples give the same error to different labels" recommendation="Drop">
+  <p><em>Note.</em> <code>docs/work.md</code> shows the tracker error on <code>LOO-14</code>; the plan's demo shows it
+  on <code>LOO-12</code>. Both are illustrations and each is self-consistent.</p>
 </lf-component>
 
 <lf-component name="decision" id="f4" title="Recorded errors are spliced in unedited" recommendation="Drop">

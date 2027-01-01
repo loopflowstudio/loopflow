@@ -1224,9 +1224,25 @@ button.lf-mark-number {
 <code>lf ready</code>, <code>lf work show</code>, Desktop and Mobile. <strong>Setup:</strong> one laptop
 running Tasks whose Flows end in <code>land</code>, read from the CLI, Desktop and a phone.</p>
 
-<p><strong>Pass:</strong> plan review. No code exists on the branch yet; <code>HEAD</code> is the checkout base.
-<strong>Verdict:</strong> the plan is the right change and is buildable as written. One sentence it leaves
-alone is the biggest remaining mismatch and is deferred, not blocking.</p>
+<p><strong>Pass:</strong> built review at <code>478843a547</code> (three commits over <code>main</code>,
+13 files, +53 −54). <strong>Verdict:</strong> advance. The code is the plan: both non-PR arms of
+<code>QueuedCompletion::of</code> carry the new copy, the <code>strip_prefix</code> branch in
+<code>print_state</code> is gone, and no old string survives anywhere in the tree. The PR-wait sentence is
+the one remaining mismatch and stays deferred.</p>
+
+<h3>Checked at HEAD</h3>
+<ul>
+  <li><code>git grep -i "ready to complete\|could not complete"</code> outside <code>.lf/</code>: only the new
+    <code>Could not complete:</code> sentence, in source, fixtures, tests and docs.</li>
+  <li><code>git diff main...HEAD -- tests/fixtures/dto/server_schema.json</code> is empty; no Swift production file changed.</li>
+  <li>Rerun after the last commit, all passing: <code>loopflow-model delivery::</code> (2),
+    <code>loopflow-storage machine_facts_cover</code> (1), <code>loopflow-execution ops::machine_state::</code> (17),
+    <code>integration failed_queued_completion</code> (1), <code>integration task_delivery_preserves</code> (1).</li>
+  <li>The CLI test now holds the stored label and asserts the whole line <code>"  {label}: {sentence}"</code>,
+    so a returning prefix or strip branch fails it (finding 2 below is met).</li>
+  <li>Not rerun here: the Desktop and Mobile Swift tests and screenshots recorded in <code>plan.md</code>
+    (they predate only a Rust-test and docs commit). Left to the gate and CI.</li>
+</ul>
 
 <h2>Domain vs code concepts</h2>
 
@@ -1246,12 +1262,12 @@ alone is the biggest remaining mismatch and is deferred, not blocking.</p>
     <tr>
       <td>The sentence sits beside the Work it describes</td>
       <td>Two of four sentences lead with the label; <code>lf ready</code> strips it back out</td>
-      <td><strong>No.</strong> The plan fixes one of the two (settlement error). The PR-wait sentence keeps its label.</td>
+      <td><strong>Partly.</strong> Settlement error fixed and the strip removed. The PR-wait sentence keeps its label (deferred).</td>
     </tr>
     <tr>
       <td>A request with nothing holding it is already queued</td>
-      <td><code>"Ready to complete"</code> / <code>"&lt;label&gt; is ready to complete; run lf work complete &lt;label&gt;"</code></td>
-      <td><strong>No.</strong> It tells someone to ask for what is recorded. The plan fixes it.</td>
+      <td>The <code>(None, None)</code> arm of <code>QueuedCompletion::of</code></td>
+      <td>Yes, now: <code>"Completion queued"</code> / <code>Completion is queued. Finish now: lf work complete &lt;label&gt;</code>.</td>
     </tr>
     <tr>
       <td>The reply to <code>lf work complete</code> while a PR is open</td>
@@ -1276,8 +1292,8 @@ alone is the biggest remaining mismatch and is deferred, not blocking.</p>
 <code>--children</code> choice in the narrow parent case.</p>
 
 <h2>Review targets</h2>
-<p><code>plan.md</code> has no <code>## Review targets</code> section and this pass adds none. Nothing found
-blocks the outcome or contradicts recorded direction.</p>
+<p><code>plan.md</code> has no <code>## Review targets</code> section and this pass adds none. Nothing built
+blocks the outcome, contradicts recorded direction, or shows the model wrong.</p>
 
 <h2>Biggest mismatch: one string, two jobs</h2>
 
@@ -1313,7 +1329,7 @@ Desktop <strong>Brief → Workflow</strong> still reads the label twice for the 
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-    <p><strong>After this plan (Desktop, Brief → Workflow under the title "LOO-12 Publish notes")</strong></p>
+    <p><strong>At HEAD (Desktop, Brief → Workflow under the title "LOO-12 Publish notes")</strong></p>
     <pre>Completes on merge
 LOO-12 will complete when PR #1979 merges
 
@@ -1326,7 +1342,7 @@ Could not complete: tracker offline. Retry: lf work complete LOO-12</pre>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-    <p><strong>Proposed, separate outcome (not in this plan)</strong></p>
+    <p><strong>Proposed, separate outcome (not on this branch)</strong></p>
     <pre>Completes on merge
 Completes when PR #1979 merges
 
@@ -1339,13 +1355,13 @@ Could not complete: tracker offline. Retry: lf work complete LOO-12</pre>
 </div>
 
 
-<p><strong>Recommendation:</strong> ship this plan as scoped, then file the wait sentence as its own Task.
+<p><strong>Recommendation:</strong> ship this branch as built, then file the wait sentence as its own Task.
 <code>wait()</code> would return the predicate alone; the CLI reply and the Desktop/Mobile Notice would add
 the label where they print. That removes the exception from the rule and makes the CLI reply use the same
 <code>{label}: {sentence}</code> shape <code>lf ready</code> gets here. It changes the text of a CLI reply and
 about 27 pinned lines across tests, fixtures and docs, which is why it does not ride along.</p>
 
-<h3>What this plan does fix</h3>
+<h3>What this branch fixed</h3>
 
 <p>The settlement-error arm and the workaround that undoes it:</p>
 
@@ -1362,12 +1378,12 @@ about 27 pinned lines across tests, fixtures and docs, which is why it does not 
 <tr class="lf-code-row" data-line="80"><td class="lf-ln lf-ln-single">80</td><td>            (None, Some(reason)) =&gt; (</td></tr>
 <tr class="lf-code-row" data-line="81"><td class="lf-ln lf-ln-single">81</td><td>                Failed,</td></tr>
 <tr class="lf-code-row" data-line="82"><td class="lf-ln lf-ln-single">82</td><td>                &quot;Completion failed&quot;,</td></tr>
-<tr class="lf-code-row" data-line="83"><td class="lf-ln lf-ln-single">83</td><td>                format!(&quot;{label} could not complete: {reason}. Retry: lf work complete {label}&quot;),</td></tr>
+<tr class="lf-code-row" data-line="83"><td class="lf-ln lf-ln-single">83</td><td>                format!(&quot;Could not complete: {reason}. Retry: lf work complete {label}&quot;),</td></tr>
 <tr class="lf-code-row" data-line="84"><td class="lf-ln lf-ln-single">84</td><td>            ),</td></tr>
 <tr class="lf-code-row" data-line="85"><td class="lf-ln lf-ln-single">85</td><td>            (None, None) =&gt; (</td></tr>
 <tr class="lf-code-row" data-line="86"><td class="lf-ln lf-ln-single">86</td><td>                Waiting,</td></tr>
-<tr class="lf-code-row" data-line="87"><td class="lf-ln lf-ln-single">87</td><td>                &quot;Ready to complete&quot;,</td></tr>
-<tr class="lf-code-row" data-line="88"><td class="lf-ln lf-ln-single">88</td><td>                format!(&quot;{label} is ready to complete; run lf work complete {label}&quot;),</td></tr>
+<tr class="lf-code-row" data-line="87"><td class="lf-ln lf-ln-single">87</td><td>                &quot;Completion queued&quot;,</td></tr>
+<tr class="lf-code-row" data-line="88"><td class="lf-ln lf-ln-single">88</td><td>                format!(&quot;Completion is queued. Finish now: lf work complete {label}&quot;),</td></tr>
 <tr class="lf-code-row" data-line="89"><td class="lf-ln lf-ln-single">89</td><td>            ),</td></tr>
 <tr class="lf-code-row" data-line="90"><td class="lf-ln lf-ln-single">90</td><td>        };</td></tr>
 <tr class="lf-code-row" data-line="91"><td class="lf-ln lf-ln-single">91</td><td>        Self {</td></tr>
@@ -1377,25 +1393,33 @@ about 27 pinned lines across tests, fixtures and docs, which is why it does not 
 <tr class="lf-code-row" data-line="95"><td class="lf-ln lf-ln-single">95</td><td>        }</td></tr>
 <tr class="lf-code-row" data-line="96"><td class="lf-ln lf-ln-single">96</td><td>    }</td></tr>
 </tbody></table></div></div>
-<div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/machine.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/machine.rs</span><span class="lf-codeblock-range">:208-219</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/machine.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/machine.rs</span><span class="lf-codeblock-range">:208-215</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-code-row" data-line="208"><td class="lf-ln lf-ln-single">208</td><td>        if let Some(completion) = work</td></tr>
 <tr class="lf-code-row" data-line="209"><td class="lf-ln lf-ln-single">209</td><td>            .completion</td></tr>
 <tr class="lf-code-row" data-line="210"><td class="lf-ln lf-ln-single">210</td><td>            .as_ref()</td></tr>
 <tr class="lf-code-row" data-line="211"><td class="lf-ln lf-ln-single">211</td><td>            .filter(|c| c.status == QueuedCompletionStatus::Failed)</td></tr>
 <tr class="lf-code-row" data-line="212"><td class="lf-ln lf-ln-single">212</td><td>        {</td></tr>
-<tr class="lf-code-row" data-line="213"><td class="lf-ln lf-ln-single">213</td><td>            // Settlement errors already name the Work. Closed PRs name the PR.</td></tr>
-<tr class="lf-code-row" data-line="214"><td class="lf-ln lf-ln-single">214</td><td>            if let Some(detail) = completion.sentence.strip_prefix(&amp;format!(&quot;{label} &quot;)) {</td></tr>
-<tr class="lf-code-row" data-line="215"><td class="lf-ln lf-ln-single">215</td><td>                println!(&quot;  {label}{attended} {detail}&quot;);</td></tr>
-<tr class="lf-code-row" data-line="216"><td class="lf-ln lf-ln-single">216</td><td>            } else {</td></tr>
-<tr class="lf-code-row" data-line="217"><td class="lf-ln lf-ln-single">217</td><td>                println!(&quot;  {label}{attended}: {}&quot;, completion.sentence);</td></tr>
-<tr class="lf-code-row" data-line="218"><td class="lf-ln lf-ln-single">218</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="219"><td class="lf-ln lf-ln-single">219</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="213"><td class="lf-ln lf-ln-single">213</td><td>            println!(&quot;  {label}{attended}: {}&quot;, completion.sentence);</td></tr>
+<tr class="lf-code-row" data-line="214"><td class="lf-ln lf-ln-single">214</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="215"><td class="lf-ln lf-ln-single">215</td><td>    }</td></tr>
 </tbody></table></div></div>
 
-<p>Proposed by the plan (not yet written): the two non-PR arms become
-<code>Could not complete: &lt;error&gt;. Retry: lf work complete &lt;label&gt;</code> and
-<code>"Completion queued"</code> / <code>Completion is queued. Finish now: lf work complete &lt;label&gt;</code>;
-the <code>strip_prefix</code> branch goes, leaving one print path.</p>
+<div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/machine.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/machine.rs</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -210,12 +210,7 @@ fn print_state(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="210" data-line="210"><td class="lf-ln lf-ln-old">210</td><td class="lf-ln lf-ln-new">210</td><td class="lf-sign"> </td><td>            .as_ref()</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="211" data-line="211"><td class="lf-ln lf-ln-old">211</td><td class="lf-ln lf-ln-new">211</td><td class="lf-sign"> </td><td>            .filter(|c| c.status == QueuedCompletionStatus::Failed)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="212" data-line="212"><td class="lf-ln lf-ln-old">212</td><td class="lf-ln lf-ln-new">212</td><td class="lf-sign"> </td><td>        {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="213"><td class="lf-ln lf-ln-old">213</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            // Settlement errors already name the Work. Closed PRs name the PR.</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="214"><td class="lf-ln lf-ln-old">214</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            if let Some(detail) = completion.sentence.strip_prefix(&amp;format!(&quot;{label} &quot;)) {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="215"><td class="lf-ln lf-ln-old">215</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                println!(&quot;  {label}{attended} {detail}&quot;);</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="216"><td class="lf-ln lf-ln-old">216</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            } else {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="217"><td class="lf-ln lf-ln-old">217</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                println!(&quot;  {label}{attended}: {}&quot;, completion.sentence);</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="218"><td class="lf-ln lf-ln-old">218</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            }</td></tr>
+<tr class="lf-add lf-code-row" data-line="213"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">213</td><td class="lf-sign">+</td><td>            println!(&quot;  {label}{attended}: {}&quot;, completion.sentence);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="219" data-line="214"><td class="lf-ln lf-ln-old">219</td><td class="lf-ln lf-ln-new">214</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="220" data-line="215"><td class="lf-ln lf-ln-old">220</td><td class="lf-ln lf-ln-new">215</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="221" data-line="216"><td class="lf-ln lf-ln-old">221</td><td class="lf-ln lf-ln-new">216</td><td class="lf-sign"> </td><td>    Ok(())</td></tr>
+</tbody></table></div></div>
 
 <p>Consumers checked, all verbatim, none parse the sentence:
 <code>WorkDetailView</code>, <code>CheckpointCard</code> (title is the Work title, question is the sentence),
@@ -1426,17 +1450,14 @@ the <code>strip_prefix</code> branch goes, leaving one print path.</p>
 
 <div class="lf-decision" data-decision-id="f2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">The CLI test in the plan could not tell the label from the sentence</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">The CLI test could not tell the label from the sentence</span>
+    <span class="lf-decision-rec">Recommended: Done</span>
   </div>
   <div class="lf-decision-body">
-  <p><em>This work, applied to <code>plan.md</code>.</em> The Task in
-  <code>failed_queued_completion</code> has no tracker identifier, so its label is a path name or short ID the
-  test does not hold. The plan now asserts that the sentence starts with <code>Could not complete:</code>
-  and that one <code>lf ready</code> line ends with <code>: {sentence}</code>. A returning label prefix fails
-  the first; a returning strip branch fails the second.</p>
+  <p><em>This work, met.</em> <code>TaskList::insert</code> returns the stored label and
+  <code>failed_queued_completion</code> asserts the full JSON sentence and the exact <code>lf ready</code> line.</p>
 </div>
-  <div data-choice="f2" data-label="The CLI test in the plan could not tell the label from the sentence">
+  <div data-choice="f2" data-label="The CLI test could not tell the label from the sentence">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1455,6 +1476,23 @@ the <code>strip_prefix</code> branch goes, leaving one print path.</p>
   question 1 are worse. A string; reversible.</p>
 </div>
   <div data-choice="f3" data-label="The word &#39;Completion queued&#39; names one state of a type called QueuedCompletion">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+
+<div class="lf-decision" data-decision-id="f5">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">The two docs examples give the same error to different labels</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
+  </div>
+  <div class="lf-decision-body">
+  <p><em>Note.</em> <code>docs/work.md</code> shows the tracker error on <code>LOO-14</code>; the plan's demo shows it
+  on <code>LOO-12</code>. Both are illustrations and each is self-consistent.</p>
+</div>
+  <div data-choice="f5" data-label="The two docs examples give the same error to different labels">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1486,7 +1524,7 @@ the <code>strip_prefix</code> branch goes, leaving one print path.</p>
 <p>None that cannot be undone. Every choice here is a string on the wire with no schema change, and older
 clients print whatever arrives. Questions 1 to 5 in <code>.lf/scratch/questions.md</code> stand as taken.</p>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"e4fdfa"},"steer":{"kind":"work","work_id":"e4fdfa40-8c82-8954-aef8-fca96c667700"},"operations":[],"images":[],"base":"5579ca6bf414fab3bd38d4ff158cfc3c7f352395","head":"5579ca6bf4","path":".lf/scratch/concept-review.html","build_id":"16abeff7e39b3763","controls":[{"kind":"choice","id":"f1","label":"PR-wait sentence still names the Work under its own title","reference":"`.lf/scratch/concept-review.html` § PR-wait sentence still names the Work under its own title: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"The CLI test in the plan could not tell the label from the sentence","reference":"`.lf/scratch/concept-review.html` § The CLI test in the plan could not tell the label from the sentence: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"The word 'Completion queued' names one state of a type called QueuedCompletion","reference":"`.lf/scratch/concept-review.html` § The word 'Completion queued' names one state of a type called QueuedCompletion: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"Recorded errors are spliced in unedited","reference":"`.lf/scratch/concept-review.html` § Recorded errors are spliced in unedited: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":80,"min_revision":80}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"e4fdfa"},"steer":{"kind":"work","work_id":"e4fdfa40-8c82-8954-aef8-fca96c667700"},"operations":[],"images":[],"base":"5579ca6bf414fab3bd38d4ff158cfc3c7f352395","head":"478843a547","path":".lf/scratch/concept-review.html","build_id":"0b88318b863abfb6","controls":[{"kind":"choice","id":"f1","label":"PR-wait sentence still names the Work under its own title","reference":"`.lf/scratch/concept-review.html` § PR-wait sentence still names the Work under its own title: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"The CLI test could not tell the label from the sentence","reference":"`.lf/scratch/concept-review.html` § The CLI test could not tell the label from the sentence: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"The word 'Completion queued' names one state of a type called QueuedCompletion","reference":"`.lf/scratch/concept-review.html` § The word 'Completion queued' names one state of a type called QueuedCompletion: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f5","label":"The two docs examples give the same error to different labels","reference":"`.lf/scratch/concept-review.html` § The two docs examples give the same error to different labels: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"Recorded errors are spliced in unedited","reference":"`.lf/scratch/concept-review.html` § Recorded errors are spliced in unedited: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":80,"min_revision":80}}</script>
 <script>
 (function () {
   "use strict";

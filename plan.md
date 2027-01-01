@@ -138,13 +138,15 @@ change).
 
 Built in `3b6ff3daec` with docs in `a332cb8b6d`. Six Rust tests, four Desktop tests, the Mobile Waiting test on iOS 26.2, and the isolated parent demo passed. Both CLI and DTO tests use Cargo’s `integration` target.
 
+Built concept review at `478843a547` (`.lf/scratch/concept-review.html`): no review targets; the code matches this plan, no old string remains outside `.lf/`, and the five focused Rust checks pass after the compress commit.
+
 ## Visual verification
 
 Inspected 21 captures in `.lf/scratch/screenshots/` across Loopflow Dark, Loopflow Light and Terracotta. The narrow sidebar hides the label beside “Publish the migration guide” as documented, so the original fixture alone could not establish fit. The same row titled “Guide” shows **Completion queued** in full (`short-guide/`). State and Children show the full label in `queued/`. Mobile Waiting list and detail show the settlement error once with the label only in the retry command (`ios/`).
 
 ## Deferred findings
 
-From the plan-stage concept review (`.lf/scratch/concept-review.html`). None
+From the plan-stage and built concept reviews (`.lf/scratch/concept-review.html`). None
 blocks this change; `ship-review` decides each.
 
 - **PR-wait sentence still names the Work under its own title.** The rule's one

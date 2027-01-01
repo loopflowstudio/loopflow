@@ -1,8 +1,8 @@
-# Update clients and servers together for protocol 74
+# Update clients and servers together for protocol 75
 
 Update Loopflow Desktop, Loopflow Mobile, the CLI, and all connected Machine
-servers together. Protocol revision 74 requires an exact match
-(`x-revision: 74`, `x-min-revision: 74`). Older clients receive `incompatible`
+servers together. Protocol revision 75 requires an exact match
+(`x-revision: 75`, `x-min-revision: 75`). Older clients receive `incompatible`
 at handshake. No SQLite migration or manual cleanup is required.
 
 - `session.open` now requires `take_over` (`true` or `false`, no default).

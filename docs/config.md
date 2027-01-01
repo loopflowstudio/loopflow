@@ -578,10 +578,28 @@ on every headless step, nothing is sandboxed and nothing asks.
 one you switch to gets the context block and your steers from its first
 prompt, and `lf resume` reopens the one you quit in.
 
-Reopen an Antigravity Task conversation with `lf resume --work LOO-12`.
-If steers or Task updates are waiting, the first turn reads them before you
-type. An already open, idle conversation wakes once its prompt is empty,
-leaving drafts, menus, and dialogs untouched.
+Interactive Antigravity launches start the shared local CLI server
+(`agy server start`) when supported and attach with `agy --server`; headless
+steps (`lf -b`, Flow workers) stay standalone. Once a conversation has run its
+first turn, `lf steer` wakes it in place without restarting `agy`: the open TUI
+live-renders the turn while leaving unsent drafts, in-TUI toggles, and active
+schedule timers untouched:
+
+```console
+$ lf -a agy -i : "Summarize open issues"        # terminal 1: type a draft or start a timer
+$ lf steer <session> "Focus on timeout bugs"    # terminal 2: delivers into the open TUI
+Saved 0199a2f1 · "Summarize open issues" is set to wake in its terminal
+```
+
+Reopen an Antigravity Task conversation with `lf resume LOO-12`; waiting steers
+or Task updates arrive on the opening turn before you type. Because commands
+the agent runs under `agy --server` inherit the shared daemon's environment
+rather than the launching terminal's, per-shell exports (`doppler run`,
+activated virtualenvs, `direnv`) do not reach tool commands (Loopflow restores
+its own Session context so agent-run `lf` commands still resolve the Session).
+When `agy server` is unavailable or before the first turn, `lf` falls back to
+standalone `agy`, which restarts in place only once the prompt is empty and
+active timers finish.
 
 Usage counts the conversation lf started, not its subagents. A plain `agy`
 conversation is not listed in `lf session ls`. Headless question detection,

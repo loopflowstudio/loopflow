@@ -1865,17 +1865,26 @@ steering and switching Work preserve the terminal grid on your Machine.
   **Turn Auto on/off**, **Attend** or **Unattend**, **Complete Work**,
   **Start from…**, and **Abandon Work…** (along with any refusal reason)
   alongside Chat activity, **Live tail**, and Session switching. **Auto** runs
-  through checkpoints and merges without waiting. **Attend** routes checkpoints
-  to you. Repository Work omits **Complete Work** and **Abandon Work…** (and has
-  no **Complete** swipe in the list). On a parent with open children, both
-  **Complete Work** and **Abandon Work…**
-  [check the Machine for open children](#changes-show-at-once) before settling.
+  through checkpoints and merges without waiting. Repository Work omits
+  **Complete Work** and **Abandon Work…** (and has no **Complete** swipe in the
+  list). On a parent with open children, both **Complete Work** and
+  **Abandon Work…** [check the Machine for open children](#changes-show-at-once)
+  before settling.
 
   Tap **Pause** and the Work row and **Agents** tile show **Pausing…** without
   a dot. Run controls stay disabled while the request is pending. The Work
   stays under **Working** with its agent label and count until the Machine
   reports a new status. A refusal restores the prior status. If the link
   drops, the row shows the last report time.
+
+  **Attend** routes checkpoints to you. The server chooses a Machine for
+  unowned Work. **Unattend** clears attendance on every Machine holding it.
+  The menu item stays disabled until each successful change appears in a
+  live report from that Machine.
+
+  If a peer is offline, refuses, or doesn’t confirm the change, a Notice
+  names it. Other Machines can still clear attendance. Tap **Unattend**
+  again to retry only the Machines that still show the Work as attended.
 - **Undo a completion.** Swipe left on a Work, tap **Complete**, then tap
   **Undo** (or **Reopen** for a parent whose children moved or ended).
   The row returns immediately. If the connection drops, Mobile waits for the

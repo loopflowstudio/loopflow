@@ -1,0 +1,299 @@
+<h1>Ship review: settle hand-merged and closed PRs during background re-sync</h1>
+
+<p>
+  <strong>PR:</strong> <a href="https://github.com/loopflowstudio/loopflow/pull/2527">#2527</a>
+  · <strong>Task:</strong> <code>5b8fc1</code>
+  · <strong>Commits:</strong> <code>876ab30e3</code> (docs), <code>203770ead</code> (implementation), <code>8870aa33b</code> (compress).
+  No storage tables, columns, migrations, or wire enum variants changed.
+</p>
+
+<section data-region="what-changes">
+  <h2>What changes</h2>
+  <p>
+    Before this change, the five-minute <code>lf server</code> PR re-sync pass asked GitHub for
+    the PR over GraphQL and threw away <code>merged</code> and <code>closed</code> states as
+    <code>not_actionable</code>, leaving queued <code>lf work complete</code> requests waiting until
+    someone ran <code>lf work complete</code> by hand.
+  </p>
+  <p>
+    Now, for an idle, unpaused, locally assigned Task with a clean checkout, re-sync passes that
+    same GraphQL reading into Loopflow’s canonical PR reconciler:
+  </p>
+  <ul>
+    <li>
+      <strong>Hand-merged with queued completion:</strong> records <code>PrPhase::Merged</code>
+      with a fresh observation stamp, retains review pages, appends <code>PrMerged</code> and
+      <code>Completed</code>, marks the Task <code>Done</code>, syncs tracker and hub, and
+      schedules checkout cleanup (retaining the checkout if local commits differ from the merged
+      head) — all from one GraphQL call.
+    </li>
+    <li>
+      <strong>Hand-merged without queued completion:</strong> records <code>PrPhase::Merged</code>
+      and leaves the Task open.
+    </li>
+    <li>
+      <strong>Hand-closed:</strong> records <code>PrPhase::Abandoned</code>, leaves the Task open,
+      and removes the PR from the resync candidate pool on the next tick.
+    </li>
+  </ul>
+
+  <pre>$ lf machine resync LOO-12 --json
+[{"work":"0199a2f1-7c2b-4a8e-9b10-3e4f5a6b7c8d","number":1972,"status":"skipped","reason":"merged"}]
+
+# Next run drops out before any GitHub call:
+$ lf machine resync LOO-12 --json
+[{"work":"0199a2f1-7c2b-4a8e-9b10-3e4f5a6b7c8d","number":1972,"status":"skipped","reason":"ineligible"}]</pre>
+
+  <p>
+    Try it immediately against an idle Task with a hand-merged PR:
+  </p>
+  <pre>lf machine resync &lt;task-id&gt; --json</pre>
+  <p>
+    Or run the headless acceptance suite covering queued completion, changed PR head + lagging
+    auto-merge field, unqueued merge/close, missing <code>mergeCommit</code> retry, and
+    concurrent mutation-lock contention:
+  </p>
+  <pre>env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow --test integration sync_tests::dirty_unarmed_task_pr &lt; /dev/null</pre>
+  <p>
+    <strong>Verification boundary:</strong> QA ran the <code>dirty_unarmed_task_pr</code>
+    integration suite; a live <code>lf server</code> tick against a real hand-merged GitHub PR with
+    a queued completion was not run before merge.
+  </p>
+</section>
+
+<section data-region="how-it-works">
+  <h2>How it works</h2>
+
+  <div class="lf-split">
+    <div class="lf-sticky">
+      <lf-map group="node">
+        <lf-node key="scheduler" title="server::pr_resync" kicker="5-min tick · unchanged">
+          One <code>ls-remote</code> per repo; spawns <code>lf machine resync</code> when target tip or local <code>HEAD</code> moves.
+        </lf-node>
+        <lf-node key="resync" title="ops::pr_resync::attempt" kicker="1 GraphQL read" delta="takes mutation lock, routes merged/closed" diff="changed">
+          Holds <code>lf-pr-landing.lock</code> then <code>lf-pr-mutation.lock</code> across <code>observe_pr_merge</code>.
+        </lf-node>
+        <lf-node key="reconcile" title="delivery::reconcile_task_pr_from" kicker="pub(in crate::ops)" delta="new entry for pre-fetched PrInfo" diff="added">
+          Verifies worktree + PR number under lock, applies observation, drops lock before settlement.
+        </lf-node>
+        <lf-node key="apply" title="delivery::apply_task_pr_observation" kicker="single PR writer" delta="extracted from observe_task_pr" diff="changed">
+          Stamps freshness, invalidates stale merge requests, settles phase, retains review pages, appends events.
+        </lf-node>
+        <lf-node key="settle" title="delivery::settle_merged_task_pr" kicker="after lock drop" delta="shared by REST and GraphQL paths" diff="added">
+          Calls <code>settle_request(..., CompletionTrigger::Merged)</code>; logs warning on transient failure.
+        </lf-node>
+
+        <lf-tier label="Scheduler">scheduler</lf-tier>
+        <lf-tier label="Observer">resync</lf-tier>
+        <lf-tier label="Entry">reconcile</lf-tier>
+        <lf-tier label="Persistence &amp; settlement">apply settle</lf-tier>
+
+        <lf-edge from="scheduler" to="resync"/>
+        <lf-edge from="resync" to="reconcile" diff="added"/>
+        <lf-edge from="reconcile" to="apply" diff="added"/>
+        <lf-edge from="reconcile" to="settle" diff="added"/>
+      </lf-map>
+    </div>
+
+    <div>
+      <section data-panel="node:scheduler">
+        <h3>Scheduler (unchanged)</h3>
+        <p>
+          <code>Revision::check</code> treats <code>Outcome::Skipped</code> via
+          <code>_ =&gt; return Ok(None)</code>, dropping the PR from <code>settled</code>. On the
+          next tick, <code>unarmed</code> filters it out because <code>pr.phase() != PrPhase::Open</code>.
+        </p>
+        <lf-file path="rust/loopflow/src/server/pr_resync.rs" lines="73-90">
+          <lf-note line="85">Skipped ("merged" or "closed") returns Ok(None), evicting the entry from settled.</lf-note>
+        </lf-file>
+      </section>
+
+      <section data-panel="node:resync">
+        <h3>Observer: lock, read once, branch before head check</h3>
+        <p>
+          <code>pr_resync::observe</code> is deleted and replaced by pure
+          <code>open_unarmed_merge_state</code> so <code>attempt</code> keeps the full
+          <code>PrInfo</code>.
+        </p>
+        <lf-diff path="rust/loopflow-execution/src/ops/pr_resync.rs" lines="205-240">
+          <lf-note line="214">Lock order matches pr_landing: landing lock first, then non-blocking mutation lock.</lf-note>
+          <lf-note line="216">Routes merged/closed before checking head_sha or observation.request, so web-edited merges still settle.</lf-note>
+          <lf-note line="232">Mutation lock is released before open-PR sync starts its own lock.</lf-note>
+        </lf-diff>
+      </section>
+
+      <section data-panel="node:reconcile">
+        <h3>Entry: reconcile an already-fetched <code>PrInfo</code></h3>
+        <p>
+          <code>reconcile_task_pr_from</code> takes ownership of <code>TaskPrMutationGuard</code> so
+          callers cannot pass an unlocked read, checks that the checkout still owns the Task and PR
+          number, and drops the guard before network I/O in settlement.
+        </p>
+        <lf-diff path="rust/loopflow-execution/src/ops/task/delivery.rs" lines="1037-1089">
+          <lf-note line="1058">Guard against stale observations if the Task moved checkouts or opened a newer PR.</lf-note>
+          <lf-note line="1063">Idempotent if another command already settled Merged before the read; still runs settlement.</lf-note>
+          <lf-note line="1076">Lock drops before tracker/hub network calls and retirement scheduling.</lf-note>
+        </lf-diff>
+      </section>
+
+      <section data-panel="node:apply">
+        <h3>Single writer: <code>apply_task_pr_observation</code></h3>
+        <p>
+          Extracted from <code>observe_task_pr</code> so REST reads and GraphQL reads share the
+          exact same freshness stamp, stale merge-request invalidation, merge-commit requirement,
+          review-evidence retention, and event emission. Commit <code>8870aa33b</code> also
+          simplified <code>PrOpened</code> gating to where the event is built (both callers already
+          short-circuit <code>PrPhase::Merged</code>).
+        </p>
+        <lf-diff path="rust/loopflow-execution/src/ops/task/delivery.rs" lines="1161-1309">
+          <lf-note line="1268">Decides PrOpened inline where built; both callers skip apply_task_pr_observation once Merged.</lf-note>
+        </lf-diff>
+      </section>
+
+      <section data-panel="node:settle">
+        <h3>Settlement: <code>settle_merged_task_pr</code></h3>
+        <p>
+          Shared by <code>reconcile_task_pr_observation</code> and
+          <code>reconcile_task_pr_from</code>. A transient tracker or hub error logs a warning and
+          leaves <code>completion_request</code> with <code>completion_error</code> (same contract
+          as PR #2522).
+        </p>
+        <lf-file path="rust/loopflow-execution/src/ops/task/delivery.rs" lines="1081-1089"></lf-file>
+      </section>
+    </div>
+  </div>
+
+  <h3>Contracts future work builds on</h3>
+  <ul>
+    <li>
+      <code>delivery::reconcile_task_pr_from(store, work, repo, github_pr, mutation)</code>
+      (<code>pub(in crate::ops)</code>): canonical way for any <code>ops</code> caller that
+      already fetched a <code>PrInfo</code> under <code>TaskPrMutationGuard</code> to settle
+      <code>task_prs</code> and queued completions without a second GitHub call.
+    </li>
+    <li>
+      <code>pr_resync::Outcome</code> (<code>#[non_exhaustive]</code>): wire JSON unchanged;
+      non-open reconciliations emit <code>{"status":"skipped","reason":"merged"|"closed"}</code>.
+    </li>
+    <li>
+      <strong>Lock ordering:</strong> <code>lf-pr-landing.lock</code> →
+      <code>lf-pr-mutation.lock</code> (both non-blocking); drop mutation lock before
+      <code>settle_request</code> or <code>sync::start_owned_sync</code>.
+    </li>
+  </ul>
+</section>
+
+<section data-region="tradeoffs">
+  <h2>Trade-offs &amp; security</h2>
+  <ul>
+    <li>
+      <strong>Reuse GraphQL <code>PrInfo</code> under <code>TaskPrMutationGuard</code> vs calling
+      <code>reconcile_task_pr</code>:</strong> <code>Cached</code> can miss a merge inside the
+      60s TTL, and <code>Fresh</code> adds a redundant REST call plus split-brain failure modes.
+      Holding the mutation lock across <code>observe_pr_merge</code> keeps a stale
+      <code>closed</code> read from racing a concurrent reopen + push.
+    </li>
+    <li>
+      <strong><code>status: "skipped", reason: "merged" | "closed"</code> vs a new
+      <code>Outcome::Reconciled</code> variant:</strong> keeps the JSON schema untouched and fits
+      <code>server/pr_resync.rs</code> as-is. Trade-off: <code>skipped</code> now covers passes
+      that completed a Task; <code>docs/ops.md</code> documents <code>skipped</code> as “no
+      checkout sync was needed”, so renaming it after merge would be a wire change.
+    </li>
+    <li>
+      <strong>Re-sync keeps its checkout-safety gates:</strong> paused, checkout-less, dirty, and
+      already-handed-back Tasks still need <code>lf work complete</code> or a status read. Closing
+      a PR without merging also leaves the base branch tip unchanged, so the 5-minute
+      <code>ls-remote</code> detector may not revisit a closed PR until the base tip or checkout
+      head moves.
+    </li>
+    <li>
+      <strong>Contended <code>lf-pr-mutation.lock</code> reports <code>failed</code>, not
+      <code>skipped/busy</code>:</strong> avoids adding a <code>try_lock_task_pr_mutation</code>
+      helper; both paths make zero GitHub calls and retry on the next tick.
+    </li>
+    <li>
+      <strong>Security:</strong> no auth, credentials, telemetry, outbound data, mobile/Tailscale
+      surfaces, or release/install code changed. Neither <code>lf security-review</code> nor
+      <code>lf tech-review</code> is needed.
+    </li>
+  </ul>
+</section>
+
+<section data-region="outside-findings">
+  <h2>Outside findings</h2>
+
+  <lf-component
+    name="decision"
+    id="f1"
+    title="1. Watch queued completions independently of pr_resync checkout gates"
+    recommendation="File Task"
+  >
+    <p>
+      <em>Bundles concept-review findings 4 and 7.</em> <code>pr_resync</code> only inspects idle,
+      unpaused, locally assigned Tasks with clean checkouts because its gates guard checkout
+      rewrites — none of which recording a merge needs. It also stops watching once a PR is
+      <code>Merged</code>, so a transient tracker/hub error in <code>settle_request</code> has no
+      timer retry beyond <code>lf work show</code>’s retry hint.
+    </p>
+    <p>
+      A server watcher keyed on <code>task_completion_pending</code> rows (reusing the per-repo
+      <code>ls-remote</code> detector, without checkout-rewrite gates) would settle paused,
+      checkout-less, dirty, and handed-back Tasks and retry failed settlements automatically.
+    </p>
+    <p>
+      <button data-lf='{"kind":"work.create","title":"Watch queued completions independently of pr_resync checkout gates"}'>File Task</button>
+    </p>
+  </lf-component>
+
+  <lf-component
+    name="decision"
+    id="f2"
+    title="2. Reuse GraphQL observation in pr_landing settlement"
+    recommendation="File Task"
+  >
+    <p>
+      <em>Concept-review finding 3 (small).</em> <code>pr_landing.rs</code> reads merge state via
+      GraphQL (<code>observe_pr_merge</code>), then <code>settle_task_landing</code> calls
+      <code>observe_task_pr(Fresh)</code> over REST for the same merge fact. Now that
+      <code>delivery::reconcile_task_pr_from</code> accepts a pre-fetched <code>PrInfo</code>
+      under <code>TaskPrMutationGuard</code>, landing can reuse its GraphQL read and drop the
+      redundant REST call.
+    </p>
+    <p>
+      <button data-lf='{"kind":"work.create","title":"Reuse GraphQL PR observation in pr_landing settlement"}'>File Task</button>
+    </p>
+  </lf-component>
+
+  <h3>Clear drops</h3>
+  <ul>
+    <li>
+      <strong><code>already_handed_back</code> checked before GitHub read (finding 2) — Drop:</strong>
+      speculative (conflict resolved and merged in GitHub’s web UI leaves local <code>HEAD</code>
+      unchanged); no recorded case, and <code>lf work complete</code> / status reads still settle it.
+    </li>
+    <li>
+      <strong>Mutation lock held across open-PR GraphQL reads (finding 5) — Drop:</strong> status
+      reads already hold the same lock across REST; taking the lock only after a non-open reading
+      would require a second GitHub call to preserve the push-race invariant.
+    </li>
+    <li>
+      <strong>Two checkout-ownership checks (finding 6) — Drop:</strong>
+      <code>reconcile_task_pr_from</code> compares <code>task.worktree == repo</code> while the
+      sync branch checks IDs via <code>WorkspaceDelivery::resolve</code>; both read
+      <code>workspaces.path</code>, and collapsing them would resolve delivery before GitHub on
+      every tick.
+    </li>
+  </ul>
+
+  <h3>Open questions</h3>
+  <div data-choice="q3" data-label="3. Wire status for reconciled PRs in lf machine resync --json">
+    <p>
+      3. Keep <code>{"status":"skipped","reason":"merged"|"closed"}</code> as now documented in
+      <code>docs/ops.md</code>, or add a dedicated <code>Outcome::Reconciled</code> variant before
+      PR #2527 merges (avoiding a later wire rename)?
+    </p>
+    <button data-value="keep-skipped">Keep skipped/merged (recommended — no consumer distinguishes them)</button>
+    <button data-value="add-reconciled">Add Outcome::Reconciled before merging</button>
+  </div>
+</section>

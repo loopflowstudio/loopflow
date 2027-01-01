@@ -9,3 +9,8 @@ Assumptions taken headless; each is reversible by editing one string or one line
 3. **Notice label is the Work label, not the title.** Unchanged from today (`LOO-12`, or the path name, or the short ID). A Notice reading `Docs: Completes when…` would match what Desktop shows as the row title, but that is a different change and was not asked for.
 
 4. **`docs/work.md:624`** currently promises `lf work show` "lists the same line" as the reply. After this it lists the sentence without the label; the plan rewords that sentence rather than preserving the promise.
+
+5. **`TaskCompletion::Waiting.wait` renamed to `reply`** (concept review). `CompletionHold::wait()` returns the bare sentence after this change, so the labelled string stopped being "the wait". Costs two destructures the plan otherwise left untouched (`mutation.rs:174`, `waves.rs:1219`); still one format string in `task_complete`. Revert by renaming the field back.
+
+6. **`pending` doc comment reworded**, which regenerates one `description` in `tests/fixtures/dto/server_schema.json`. Annotation only; wire shape and revision stay.
+

@@ -16,7 +16,7 @@ public protocol WorkTransport: Sendable {
     func observeFleet() async -> AsyncThrowingStream<Reading<FleetState>, any Error>
     func localMachine() async throws -> String
     func attendWork(_ work: WorkId, attended: Bool, on machine: String, requestID: String) async throws -> AttendReceipt
-    func pauseWork(_ work: WorkId, run: RunId) async throws
+    func pauseWork(_ work: WorkId, run: RunId, on machine: String) async throws
     func completionPreview(_ works: [WorkId], ending: WorkEnding) async throws -> CompletionPreview
     func completeWork(_ work: WorkId, children: TaskChildChoice?) async throws
         -> (revisions: Revisions?, receipt: TaskCompletionReceipt)

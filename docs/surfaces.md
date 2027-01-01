@@ -556,35 +556,34 @@ workflow alongside it.
 - **Triage and scoped Undo.** Toggle sidebar rows with **⌘-click** or press
   `Space` on the focused row, and use **⇧-click** to select a range. The bottom
   bar offers **Unattend**, **Pause**, **Complete**, **Abandon…**, and
-  **Clear**. Each action enables based on the Machine that runs it:
+  **Clear**. Each action depends on the Machine that runs it.
 
   - **Unattend** runs on every Machine currently holding attendance, letting
     idle, unviewed Task conversations shut down cleanly while leaving branches
     and PRs intact.
-  - **Pause** follows the same Machine as **Attend** (your claim, else
-    `machine.tasks`, else this Mac). It enables when that Machine is online and
-    reports a live active Run for the Work, and pins the pause to that Machine.
-    For example, with `lf config set machine.tasks mini` in a repository and a
-    Run active on Mini, **Pause** pauses it on Mini; if Mini goes offline—or if
-    only another Machine reports the Run—**Pause** stays disabled. If the Task
-    moved before you clicked, Mini refuses and Desktop posts a Notice.
+  - **Pause** follows the same Machine as **Attend** (your claim, then
+    `machine.tasks`, then this Mac). That Machine must be online and report
+    a current Run that hasn’t ended. For example, after you run
+    `lf config set machine.tasks mini` in a repository, **Pause** sends the
+    request for an unclaimed Task to Mini. It stays disabled if only another
+    Machine reports the Run. If the Task moves and Mini refuses the request,
+    Desktop posts a Notice.
   - **Complete** writes planning state on this Mac and needs only this Mac
     online, so Work merged from a released rental, an offline Machine, or a
     teammate’s claim stays completable from the sidebar and Review’s **Open
     merged** list.
-  - **Abandon…** also runs on this Mac and needs only this Mac online, without
-    requiring an owning Machine. When reporting Machines have only cached
-    reports for the Work, Abandon stays disabled until a reporting Machine is
-    live.
+  - **Abandon…** also requires this Mac online. If Desktop has reports for
+    the Work and all are cached, **Abandon…** stays disabled until a Machine
+    reports the Work live.
 
   To abandon one open Work inside a repository, right-click its sidebar or
   table row and choose **Abandon Work…**. This targets only that row, even
   when others are marked. On the Work page, press **⌘K** and type `abandon`.
   The command shows the Work’s name. If **Abandon Work…** is disabled in the
-  row menu, **⌘K** omits it. Hover over the disabled item to see why: this Mac
-  may be offline, the Work may have only cached reports (naming the offline
-  Machine when all cached reports come from one, or `No live Machine reports
-  this Work.` across several), or another triage action may be in progress.
+  row menu, **⌘K** omits it. Hover over the disabled item to see whether this
+  Mac is offline, the Work has only cached reports, or another triage action
+  is in progress. For cached reports, the tooltip names a single offline
+  Machine or says `No live Machine reports this Work.` across several.
   Abandon always [asks for confirmation](#changes-show-at-once).
   Press `Esc` to keep your selection and write nothing.
 

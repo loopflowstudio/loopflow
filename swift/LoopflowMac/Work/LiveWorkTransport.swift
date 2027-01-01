@@ -55,8 +55,8 @@ actor LiveWorkTransport: WorkTransport {
         return AttendReceipt(attendance: try answer.result.decode(), revisions: revisions)
     }
 
-    func pauseWork(_ work: WorkId, run: RunId) async throws {
-        _ = try await write(.runPause(work: work, run: run, machine: nil), requestID: UUID().uuidString)
+    func pauseWork(_ work: WorkId, run: RunId, on machine: String) async throws {
+        _ = try await write(.runPause(work: work, run: run, machine: machine), requestID: UUID().uuidString)
     }
 
     func completionPreview(_ works: [WorkId], ending: WorkEnding) async throws -> CompletionPreview {

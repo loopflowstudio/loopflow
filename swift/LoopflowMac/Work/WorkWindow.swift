@@ -179,8 +179,8 @@ final class WorkWindow {
                     undoable.append(.attend(id, on: confirmed))
                     if store.isAttended(id) { continue }
                 case .pause:
-                    guard let run = store.currentRun(of: id) else { continue }
-                    try await store.transport.pauseWork(id, run: run)
+                    guard let target = store.pauseTarget(for: id) else { throw Self.triageUnavailable }
+                    try await store.transport.pauseWork(id, run: target.status.id, on: target.machine)
                 case .end(.abandon):
                     let (revisions, receipt) = try await store.transport.abandonWork(id, children: children)
                     if let sentence = receipt.retained { retained.append(sentence) }

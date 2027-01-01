@@ -45,6 +45,7 @@ actor WorkFixtureTransport: WorkTransport {
         let requestID: String
     }
     private(set) var attendWrites: [AttendWrite] = []
+    private(set) var pauseWrites: [(work: WorkId, run: RunId, machine: String)] = []
     private var attendWrite: (@Sendable (AttendWrite) async throws -> AttendReceipt)?
     private var retainedAbandons: Set<WorkId> = []
     private var triageWrite: (@Sendable (String, WorkId) async throws -> Void)?
@@ -373,7 +374,10 @@ actor WorkFixtureTransport: WorkTransport {
         triageWrite = write
     }
 
-    func pauseWork(_ work: WorkId, run: RunId) async throws { try await recordTriage("pause", work) }
+    func pauseWork(_ work: WorkId, run: RunId, on machine: String) async throws {
+        try await recordTriage("pause", work)
+        pauseWrites.append((work, run, machine))
+    }
 
     private var prPhases: [WorkId: PrPhase] = [:]
 

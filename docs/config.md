@@ -19,37 +19,36 @@ lf config --global --window 7d # My Work across repositories, last seven UTC day
 ```text
 Scope: Repository (loopflow)   Window: 30d
 Total: $142.80   Avg/Work: $4.46   Priced Work: 32/34
-Skill             Agent          Source        Turns   Tokens    Spend   Share  Fallbacks
-commit-message    claude:haiku   Synced Work     190   400000    $0.85    0.6%          0
-concept-review    claude:opus    Shared project   61  2700000   $24.90   17.4%          1
-design            claude:opus    Synced Work      48  1900000   $28.40   19.9%          0
-implement         codex          Shared project  312 14200000   $64.10   44.9%          3
+Skill             Agent                  Source           Turns   Tokens    Spend   Share  Fallbacks
+commit-message    claude:haiku           loopflow           190   400000    $0.85    0.6%          0
+concept-review    claude:opus (pinned)   .lf/config.yaml     61  2700000   $24.90   17.4%          1
+design            claude:opus            My Work             48  1900000   $28.40   19.9%          0
+implement         codex                  .lf/config.yaml    312 14200000   $64.10   44.9%          3
 ```
 
-Bare `lf config` pairs each Skill's effective agent and winning layer with its
-usage from `usage_hourly_rollups` — per-Skill turns, tokens, spend, share, and
-fallback counts, plus total spend, average spend per Work, and the ten highest-spend Works
-in the selected window (`7d`, `30d`, or `all`).
+**Agent** shows the first launch choice and marks pins with `(pinned)`.
+**Source** names the deciding layer, such as a Work, `My Work`,
+`.lf/config.yaml`, or `Built-in`. The remaining columns show usage in the
+selected window. Press `t` for the ten highest-spend Works.
 
-- **Interactive edits in place:** use the arrow keys to select a Skill, then
-  press `Enter` to set its preferred agent (`skill.<name>.default_agent`,
-  clearing any same-scope `skill.<name>.agent` pin so edits keep fallback), `p`
-  to pin its required agent (`skill.<name>.agent`), `u` to clear both at the
-  current scope, or `x` to explain its route. Clearing records a tombstone so
-  the Skill inherits from the next layer. Press `t` for the top Work by spend,
-  `w` to cycle the window, and `s` to enter a Work selector (`*` for My Work,
-  blank for the repository). Press `q` to quit.
-- **Deterministic non-TTY and JSON output:** when stdout/stdin is not a TTY,
-  or the terminal is smaller than 80×24, `lf config` prints a plain table.
+- **Edit a route.** Select a Skill with the arrow keys. Press `Enter` to save
+  `skill.<name>.default_agent` and clear the pin at this scope, or `p` to pin
+  `skill.<name>.agent`. Press `u` to clear both and inherit from the next layer.
+  Press `x` to see the full launch order and each layer's contribution.
+- **Change the view.** Press `w` to cycle windows or `s` to choose a Work
+  (`*` for My Work, blank for the repository). Press `q` to quit.
+- **Plain text and JSON.** When stdin or stdout is redirected, or the terminal
+  is smaller than 80×24, `lf config` prints a plain table.
   `lf config --json` returns `routes` keyed by Skill, a `usage` report
   (`skills`, `total_cost_usd`, `top_works`, `average_work_cost_usd`,
   `priced_work_count`, `work_count`), and `ignored_private_file` (`null`, or
   `{ path, reason, message }` when `.lf/config.local.yaml` is
-  [ignored as untrusted](#untrusted-local-settings-files)). Each entry in
-  `skills` and `top_works`
-  carries a shared `usage` object (`{ input_tokens, cached_input_tokens,
-  output_tokens, cost_usd }`). A removed Skill can still appear in usage
-  without a current route.
+  [ignored as untrusted](#untrusted-local-settings-files)).
+  The [`config.routes` example](server.md#skill-routing-and-preferences) shows
+  all three route states (`resolved`, `unselected`, `invalid`). Each entry
+  in `skills` and `top_works` carries a shared `usage` object (`{ input_tokens,
+  cached_input_tokens, output_tokens, cost_usd }`). A removed Skill can still
+  appear in usage without a current route.
 - **Rollup-backed and honest about missing data:** `lf config` reads
   `usage_hourly_rollups` alone, so a missing or locked `history.db` cannot stall
   it and spend + fallbacks cover every synced Machine. Unpriced turns report
@@ -253,10 +252,15 @@ lf config explain --work platform/sync agent --json # same layers with stable Wo
 lf config show --skill implement                    # effective values and where they came from (`settings` is an alias)
 lf config show --skill implement --explain          # every candidate, file, and why it won
 lf config show --skill implement --all              # include built-in defaults
+lf config show --skill implement --json | jq '.[0].agent_order'
+# {"order":["claude:fable","claude:opus","claude:sonnet","claude:haiku"],"pinned":false}
 lf config show --graph release --step write-code --json
 lf config catalog --json                            # every supported key, type, and scope
 lf memory budget --json                             # active memory and scratch against authoring budgets
 ```
+
+Each entry in `lf config show --json` includes the launch order and pin status
+shown by `lf config show`. When no agent is selected, `agent_order` is `null`.
 
 `lf config explain` uses the exact same positional resolver as launches, showing
 every layer from highest to lowest (`set`, `cleared`, or `inherited`) with

@@ -90,6 +90,77 @@ public enum MachineReadingValue<Value: Codable>: Codable {
 extension MachineReadingValue: Equatable where Value: Equatable {}
 extension MachineReadingValue: Sendable where Value: Sendable {}
 
+public struct AgentOrder: Codable, Equatable, Sendable {
+    public let order: [String]
+    public let pinned: Bool
+
+    private enum CodingKeys: String, CodingKey, CaseIterable {
+        case order, pinned
+    }
+
+    public init(order: [String], pinned: Bool) {
+        self.order = order
+        self.pinned = pinned
+    }
+
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.contractFields(CodingKeys.self)
+        order = try fields.decode([String].self, forKey: .order)
+        guard !order.isEmpty else {
+            throw DecodingError.dataCorruptedError(forKey: .order, in: fields, debugDescription: "Missing first agent")
+        }
+        pinned = try fields.decode(Bool.self, forKey: .pinned)
+    }
+}
+
+public enum SkillRoute: Codable, Equatable, Sendable {
+    case resolved(agentOrder: AgentOrder, source: ConfigLayerSource?)
+    case unselected
+    case invalid(error: String)
+
+    private enum CodingKeys: String, CodingKey {
+        case kind, source, error
+        case agentOrder = "agent_order"
+    }
+
+    private enum Kind: String, Codable {
+        case resolved, unselected, invalid
+    }
+
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        switch try fields.decode(Kind.self, forKey: .kind) {
+        case .resolved:
+            try decoder.rejectUnknownContractFields(except: [CodingKeys.kind, .agentOrder, .source])
+            self = .resolved(
+                agentOrder: try fields.decode(AgentOrder.self, forKey: .agentOrder),
+                source: try fields.decode(ConfigLayerSource?.self, forKey: .source)
+            )
+        case .unselected:
+            try decoder.rejectUnknownContractFields(except: [CodingKeys.kind])
+            self = .unselected
+        case .invalid:
+            try decoder.rejectUnknownContractFields(except: [CodingKeys.kind, .error])
+            self = .invalid(error: try fields.decode(String.self, forKey: .error))
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case let .resolved(agentOrder, source):
+            try fields.encode(Kind.resolved, forKey: .kind)
+            try fields.encode(agentOrder, forKey: .agentOrder)
+            try fields.encode(source, forKey: .source)
+        case .unselected:
+            try fields.encode(Kind.unselected, forKey: .kind)
+        case let .invalid(error):
+            try fields.encode(Kind.invalid, forKey: .kind)
+            try fields.encode(error, forKey: .error)
+        }
+    }
+}
+
 public struct ConfigExplain: Codable, Equatable, Sendable {
     public let key: String
     public let value: JSONValue?

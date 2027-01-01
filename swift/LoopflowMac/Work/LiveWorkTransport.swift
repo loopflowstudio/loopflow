@@ -6,7 +6,6 @@ actor LiveWorkTransport: WorkTransport {
     let location: ServerLocation
     private let runLf: RegistryRunner
     private var catalogRead: Task<HarnessCatalog, any Error>?
-    private var repositoryPaths: [WorkId: String] = [:]
 
     init(location: ServerLocation = .shared, runLf: @escaping RegistryRunner = { args, cwd in
         try await LocalWaveAgentLauncher.queryLf(args, cwd: cwd)
@@ -92,18 +91,13 @@ actor LiveWorkTransport: WorkTransport {
         }
     }
 
-    func routing(for work: WorkId) async throws -> [ConfigExplain] {
-        let detail = try await workDetail(work)
-        // Skills are listed from a repository; Work outside one has none to route.
-        guard let repository = detail.lineage.first(where: \.isRepository)?.id else { return [] }
-        let directory = try await repositoryPath(repository)
-        struct Entry: Decodable, Sendable { let kind: String; let name: String }
-        let entries: [Entry] = try await read(.skillLs(directory: directory, path: ["skill"]))
-        var explanations: [ConfigExplain] = []
-        for key in Set(entries.filter { $0.kind == "skill" }.map { "agents.\($0.name)" }).sorted() {
-            explanations.append(try await setting(key, in: work))
-        }
-        return explanations
+    func routing(for work: WorkId) async throws -> [String: SkillRoute] {
+        try await read(.configRoutes(destination: workSettings(work)))
+    }
+
+    func preferAgent(_ agent: String?, for skill: String, in work: WorkId) async throws {
+        let change = ConfigOperation.configPrefer(destination: workSettings(work), skill: skill, agent: agent)
+        _ = try await ServerClient.configuration(change, location: location)
     }
 
     func usage(for work: WorkId) async throws -> UsageReport? {
@@ -145,28 +139,21 @@ actor LiveWorkTransport: WorkTransport {
     func setSetting(_ value: String?, for key: String, in work: WorkId) async throws -> ConfigExplain {
         let destination = workSettings(work)
         let change: ConfigOperation = if let value {
-            .configSet(destination: destination, key: configurationKey(key),
+            .configSet(destination: destination, key: key,
                        value: String(decoding: try JSONEncoder().encode(value), as: UTF8.self))
         } else {
-            .configUnset(destination: destination, key: configurationKey(key))
+            .configUnset(destination: destination, key: key)
         }
         _ = try await ServerClient.configuration(change, location: location)
         return try await setting(key, in: work)
     }
 
     func setting(_ key: String, in work: WorkId) async throws -> ConfigExplain {
-        let route: ConfigExplain = try await read(
-            .configExplain(destination: workSettings(work), key: configurationKey(key)))
-        return ConfigExplain(key: key, value: route.value, layers: route.layers)
+        try await read(.configExplain(destination: workSettings(work), key: key))
     }
 
     private func workSettings(_ work: WorkId) -> JSONValue {
         .object(["kind": .string("work"), "work_id": .string(work.rawValue)])
-    }
-
-    private func configurationKey(_ key: String) -> String {
-        guard key.hasPrefix("agents.") else { return key }
-        return "skill.\(key.dropFirst("agents.".count)).agent"
     }
 
     func previewSteer(_ target: SteerTarget, on machine: String?) async throws -> SteerReaders? {
@@ -292,13 +279,6 @@ actor LiveWorkTransport: WorkTransport {
         guard try await localMachine() == machine else {
             throw WorkTransportUnavailable(action: action, target: machine)
         }
-    }
-
-    private func repositoryPath(_ repository: WorkId) async throws -> String {
-        if let path = repositoryPaths[repository] { return path }
-        let path: String = try await read(.repoPath(id: repository))
-        repositoryPaths[repository] = path
-        return path
     }
 
     private nonisolated func read<Value: Decodable & Sendable>(_ query: ServedRead, as type: Value.Type = Value.self) async throws -> Value {

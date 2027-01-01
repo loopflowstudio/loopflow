@@ -33,7 +33,7 @@ impl MachineAgents {
             if let Some(reason) = self.failure(agent.harness) {
                 return Err(LoadError::HarnessUnavailable(reason.to_owned()));
             }
-            if let Some(first) = config.agent_order().first() {
+            if let Some(first) = config.agent_entries().next() {
                 let first = Agent::parse(first)?;
                 if let Some(reason) = self.failure(first.harness) {
                     let error = super::_single_line_evidence(

@@ -102,7 +102,7 @@ private struct WaitingPopover: View {
                 let machine = window.store.machineName(item.machine)
                 let detail = switch item {
                 case .stop(let stop): "\(machine) · \(stop.checkpoint.runStepId.rawValue)"
-                case .landing: machine
+                case .landing, .completion: machine
                 }
                 CheckpointCard(title: window.store.projection.title(for: .work(item.work)),
                                question: item.sentence, detail: detail) {

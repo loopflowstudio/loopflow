@@ -121,21 +121,23 @@ final class WorkFeed {
         guard let tree else { return ([], []) }
         let term = self.term
         let candidates = browsingTree ? tree.rows(in: scope) : tree.descendants(of: scope)
-        let rows = pendingChanges.apply(to: candidates, readAt: works.readAt).filter { row in
+        let revisions = tree.machineRevisions
+        let rows = pendingChanges.apply(to: candidates, readAt: works.readAt, machines: revisions).filter { row in
             row.belongs(to: filter) && (term.isEmpty || row.title.localizedStandardContains(term)
                 || row.shortName?.localizedStandardContains(term) == true
                 || row.identifier?.localizedStandardContains(term) == true
                 || row.location?.worktree.localizedStandardContains(term) == true)
         }
         guard term.isEmpty else { return ([], rows) }
-        let agents = pendingChanges.apply(to: tree.agents(under: scope), readAt: works.readAt)
+        let agents = pendingChanges.apply(to: tree.agents(under: scope), readAt: works.readAt, machines: revisions)
             .filter { !$0.ended && !$0.placements.isEmpty }
         return (agents, rows)
     }
 
     /// A row with this phone’s pending changes applied.
     func row(_ id: WorkId) -> MobileWorkRow? {
-        tree?.rows[id].flatMap { pendingChanges.apply(to: [$0], readAt: works.readAt).first }
+        guard let tree, let row = tree.rows[id] else { return nil }
+        return pendingChanges.apply(to: [row], readAt: works.readAt, machines: tree.machineRevisions).first
     }
 
     struct EndingQuestion {
@@ -292,14 +294,14 @@ final class WorkFeed {
                 guard let self, current == self.generation else { return }
                 switch result {
                 case .success(let update):
-                    self.pendingChanges.read("tasks", update)
+                    guard self.works.yields(to: update) else { return }
+                    self.pendingChanges.read("tasks", update, machines: update.current?.machineRevisions ?? [:])
                     if let reason = update.failure {
                         self.waiting?.finish(.failed)
                         self.waiting = nil
                         self.works = self.works.failed(reason)
                         return
                     }
-                    guard self.works.yields(to: update) else { return }
                     self.readingLink = self.pendingChanges.linkGeneration
                     if update != self.works { self.works = update }
                     if let tree = update.current {

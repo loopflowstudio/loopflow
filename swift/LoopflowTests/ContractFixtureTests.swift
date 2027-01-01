@@ -200,12 +200,14 @@ struct ContractFixtureTests {
         #expect(readings[3].subject == .unknown)
     }
 
-    @Test func executionsKeepQueuedCompletionSeparateFromRunStatus() throws {
+    @Test func failedCompletionWaitsWithoutMarkingTheRunFailed() throws {
         let rows = try check([WorkExecution].self, "work_executions")
-        #expect(rows.map(\.statusWord) == ["Failed", nil, nil, nil])
+        #expect(rows.map(\.statusWord) == ["Failed", nil, nil, "Waiting"])
         #expect(rows.map(\.completion?.status) == [nil, nil, .waiting, .failed])
+        #expect(rows[2].status == .idle && rows[2].failedCompletion == nil)
+        #expect(rows[3].status == .waiting && rows[3].failedCompletion == rows[3].completion)
         for row in rows where row.completion != nil {
-            #expect(row.status == .idle && !row.failed)
+            #expect(!row.failed)
             #expect(row.sentence == row.completion?.sentence)
         }
     }

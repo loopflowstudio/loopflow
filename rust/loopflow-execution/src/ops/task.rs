@@ -1249,6 +1249,45 @@ fn validate_preparation_status(task: &Task, status: WorkStatus) -> OpsResult<()>
     }
 }
 
+pub(super) fn preview_stack_sync(
+    worktree: &Path,
+    requested: &str,
+    managed: &ManagedTask,
+) -> OpsResult<(String, String)> {
+    block_on_task(async move {
+        let ManagedTask::Managed { store, task } = managed.reload().await? else {
+            return Err(task_error(
+                "only a Task's checkout can stack on another Task",
+            ));
+        };
+        let main = crate::git::worktrees::main_repo_root(worktree).map_err(task_error)?;
+        let parent = select_stack_parent(&store, &task, requested).await?;
+        let target = match stack_parent_branch(&main, &parent)? {
+            // Stacking would push this tip before merging it.
+            StackParentBranch::Behind => parent.branch().to_owned(),
+            StackParentBranch::Current | StackParentBranch::LeftOut { .. } => {
+                format!("origin/{}", parent.branch())
+            }
+        };
+        let fork = if changes_stack_parent(&task, parent.pr.as_ref().map(|pr| &pr.id))
+            || !crate::git::commit_exists(worktree, &task.base_commit)?
+        {
+            merge_base(worktree, "HEAD", &target)?
+        } else {
+            task.base_commit.clone()
+        };
+        Ok((target, fork))
+    })
+}
+
+// On a restack the old fork makes inherited files look deleted on the new
+// parent. Start from shared history so those files stay child work.
+fn changes_stack_parent(task: &Task, parent: Option<&TaskPrId>) -> bool {
+    task.parent_pr_id
+        .as_ref()
+        .is_some_and(|id| Some(id) != parent)
+}
+
 /// Stack the Task checked out at `worktree` on the open Task `parent`, moving
 /// its PR's base, and say so. Merging the parent is the caller's sync.
 pub(super) fn stack_task(
@@ -1279,13 +1318,7 @@ async fn stack_existing_task(
     let (parent, parent_label, note) =
         record_stack_parent(store, main_repo, task, requested).await?;
     let _mutation = lock_task_pr_mutation(task.worktree()?)?;
-    let base_commit = if task
-        .parent_pr_id
-        .as_ref()
-        .is_some_and(|id| id != &parent.id)
-    {
-        // The old parent's fork makes its inherited files look deleted on the
-        // new parent. Compare from shared history so those files stay child work.
+    let base_commit = if changes_stack_parent(task, Some(&parent.id)) {
         let (_, upstream) = resolve_upstream_base(main_repo, &parent.branch)?;
         merge_base(task.worktree()?, "HEAD", &upstream).map_err(task_error)?
     } else {

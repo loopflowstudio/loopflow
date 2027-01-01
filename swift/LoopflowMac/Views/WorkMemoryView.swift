@@ -125,7 +125,7 @@ struct WorkMemoryView: View {
                 guard !Task.isCancelled, observation == id else { break }
                 if let value = frame.body {
                     reading = .available(value, readAt: frame.readAt)
-                    pending.read(key, reading)
+                    pending.read(key, reading, machines: [:])
                     pending.linkReturned()
                 } else if let message = frame.unavailable {
                     reading = reading.failed(message)

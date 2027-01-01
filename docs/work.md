@@ -314,8 +314,9 @@ With `--all`, or from outside Git, `lf work ls` prints a plain indented
 (`--named`, `--attended`, `--project`, `--state`, `--since`, `--after`) require
 a repository checkout.
 
-`lf ready` shows Work with a checkpoint you can answer or
-a blocked PR landing on one of its live Workspaces. Attended Work appears too.
+`lf ready` shows Work with a checkpoint you can answer, a blocked PR landing
+on a live Workspace, or a [failed queued completion](#finish).
+Attended Work appears too.
 Paused Work has `held` status until resumed. Active provider waits appear under
 the Machine that reported them. Open the Task's conversation to read the
 finished step's result and run the `lf run` command printed by `lf ready`.
@@ -629,12 +630,26 @@ background [PR re-sync](ops.md#keep-open-prs-mergeable) for eligible idle
 checkouts. Run `lf work complete LOO-12` to check immediately.
 
 If Loopflow observes that the PR closed without merging or records a
-settlement error, the label changes to **Completion failed**. If the PR
-is already closed without merging or GitHub is unreachable when you first
-request completion, `lf work complete` returns an error and queues nothing.
+settlement error, the label changes to **Completion failed**. If no hold
+applies and the Run has ended or never started, the Task counts as **Waiting**
+in `lf ready`, `lf work ls`, Loopflow Desktop, and Loopflow Mobile.
 
-Use `lf work reopen LOO-12` to cancel the request and clear the label, or
-`lf work wait LOO-12` to wait for the Task to end.
+```text
+$ lf ready
+Laptop
+  LOO-12: PR #1979 was closed without merging; publish again or abandon the Task
+```
+
+Starting a Run keeps the **Completion failed** label but clears the wait.
+If completion still fails at Run end, the Task returns to **Waiting**.
+**Completes on merge** and **Ready to complete** leave Work status unchanged.
+
+If the PR is already closed without merging or GitHub is unreachable when
+you first request completion, `lf work complete` returns an error and queues
+nothing.
+
+Use `lf work reopen LOO-12` to cancel the request and clear both the label
+and the Waiting item, or `lf work wait LOO-12` to wait for the Task to end.
 
 A parent with open children stays open after its PR merges
 (`Merged · 3 children open`) or it reaches `end` without a published PR

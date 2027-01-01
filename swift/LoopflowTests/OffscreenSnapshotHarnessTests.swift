@@ -705,7 +705,7 @@ struct OffscreenSnapshotHarnessTests {
                         bitmap = try renderPortfolio(view, row: "loopflow", size: size, theme: theme, density: density)
                     } else if surface.scene == .queuedTable {
                         let view = WorkWindowView(window: try #require(fixture.page))
-                        bitmap = try renderPortfolio(view, row: "Completion failed", size: size, theme: theme, density: density)
+                        bitmap = try renderPortfolio(view, row: "Waiting · Completion failed", size: size, theme: theme, density: density)
                     } else if [.queuedWaiting, .queuedFailed, .queuedChildren].contains(surface.scene) {
                         let window = try #require(fixture.page)
                         let work = try #require(window.store.projection.workID(for: window.canvas))

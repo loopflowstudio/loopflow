@@ -356,6 +356,7 @@ pub fn inventory_in(
                         || !state.sessions.is_empty()
                         || state.primary_run.is_some()
                         || !state.checkpoints.is_empty()
+                        || state.status == WorkExecutionStatus::Waiting
                 })
                 .map(|state| (state.status, state.failed))
         };

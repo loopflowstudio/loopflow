@@ -63,14 +63,14 @@
     "work_id": "00000000-0000-4000-8000-000000000084",
     "attended": false,
     "auto": false,
-    "status": "idle",
+    "status": "waiting",
     "failed": false,
     "completion": {
       "status": "failed",
       "word": "Completion failed",
       "sentence": "PR #1980 was closed without merging; publish again or abandon the Task"
     },
-    "status_word": null,
+    "status_word": "Waiting",
     "primary_run": {
       "id": "run_00000000000000000000000000000084",
       "state": "ended",

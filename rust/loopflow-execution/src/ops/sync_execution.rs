@@ -73,9 +73,15 @@ pub(super) fn run_sync_in(
     // Another open Task as the target stacks this Task on it; the stacked sync
     // below then merges the parent the record now names.
     if let Some(target) =
-        onto.filter(|target| !plan_only && !on_main && *target != default && *target != upstream)
+        onto.filter(|target| !on_main && *target != default && *target != upstream)
     {
         if let Some(parent) = crate::ops::task::open_task_named(repo_root, target)? {
+            if plan_only {
+                let (target, fork_base) =
+                    crate::ops::task::preview_stack_sync(repo_root, &parent, &delivery.task)?;
+                let plan = plan_sync(repo_root, Some(&target), Some(fork_base))?;
+                return Ok(Sync::Planned { plan });
+            }
             progress.status(&crate::ops::task::stack_task(
                 repo_root,
                 &parent,

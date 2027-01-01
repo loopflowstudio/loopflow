@@ -345,6 +345,7 @@ lands or even opens a PR:
 
 ```bash
 lf run LOO-13 --stack-on LOO-12        # new Task forked from LOO-12's branch
+lf sync LOO-12 --plan                  # preview the merge onto LOO-12
 lf sync LOO-12                         # stack an existing Task on LOO-12 from its Workspace
 lf sync main                           # detach LOO-13 and deliver it independently on main
 ```
@@ -356,6 +357,10 @@ Merging origin/jack/loo-12-retry-budget...
 Synced onto origin/jack/loo-12-retry-budget.
 ```
 
+- From a Task Workspace, `lf sync <ID> --plan` previews the merge onto another
+  open Task by tracker ID, Work ID, or branch. It reads local refs without
+  fetching, pushing, recording a parent, or editing PRs. If sync would push
+  the parent first, the plan uses its local branch.
 - `lf sync` records the stack parent, retargets the child PR's base to the
   parent branch, and carries the child cleanly through the parent's updates and
   squash merge without replaying parent commits.

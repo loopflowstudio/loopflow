@@ -811,7 +811,7 @@ Writing rules:
         #[command(subcommand)]
         cmd: HolderCommand,
     },
-    /// List checkpoints addressed to you across registered Machines
+    /// List your checkpoints, blocked landings, and failed queued completions across Machines
     Ready {
         /// Print a JSON line now and each time the list changes, until stdin closes
         #[arg(short = 's', long)]

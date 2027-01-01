@@ -24,6 +24,9 @@ Session or provider conversation ID, or a `loopflow://` URL positionally
 (defaulting to the current Workspace's ongoing conversation).
 Opening creates a first conversation if none exists and continues ended
 Sessions from saved history, without advancing a Flow or replaying prompts.
+If a Session is already running in an unshared terminal (`lf <skill>` or
+`lf -i`), `lf open` refuses without ending it and points to
+`lf resume <session> --take-over` or `--fork`.
 
 ## Choose where it appears
 
@@ -195,14 +198,18 @@ tab, splits follow that shell's current `cd` directory. After detaching with
 
 - **Finished Task worktrees.** About 15 minutes after completion, Loopflow
   deletes the merged worktree and any uncommitted files once no running
-  Session or held terminal uses it. Other processes do not delay retirement.
-  A completed Task that never published a PR keeps its checkout so local
-  commits and edits survive.
+  Session or held terminal uses it. An open viewer on a Task's Session or
+  Workspace shell holds retirement and prevents automatic completion or
+  abandonment cleanup from closing that terminal or deleting the checkout, even
+  after your Mac wakes from sleep. Once every viewer leaves, the 15-minute
+  completion grace (or abandonment cleanup) runs. Other processes do not delay
+  retirement. A completed Task that never published a PR keeps its checkout so
+  local commits and edits survive.
   [Abandoning Work](work.md#end-work) retires the Workspace immediately
   when checkout cleanup succeeds, even if no PR was opened.
   [Unassigning a Task](work.md#unassign-a-task) commits and pushes its branch
-  first, then removes the local worktree and local branch while keeping the
-  remote branch and any open PR intact.
+  first, then closes held terminals and removes the local worktree and local
+  branch while keeping the remote branch and any open PR intact.
   If a finished Task's checkout is already missing, the next retirement pass
   releases its Workspace even during the grace period.
   Task and conversation history always remain.

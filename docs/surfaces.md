@@ -670,7 +670,9 @@ workflow alongside it.
   one when prompted or switch using the Machine and branch in the Shell header.
   **⌘J** brings Shell forward in a narrow or zoomed window. When Shell is
   visible, **⌘J** hides it and keeps it running. Closing the last tab removes
-  the dock. Desktop remembers tabs per Workspace. **New shell** replaces
+  the dock. Desktop remembers tabs per Workspace. An open Shell viewer holds
+  automatic completion and abandonment cleanup for its Task so the shell and
+  checkout stay alive until you close or leave the viewer. **New shell** replaces
   an ended tab in place. To reconnect to a running shell after losing its
   viewer, choose **Reattach**.
 - **Session panes.** At rest, a Work shows one primary Session pane in

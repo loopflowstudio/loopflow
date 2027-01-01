@@ -36,11 +36,25 @@ support (`desktop`, `rex`, `cmux`, `herdr`, `tmux`, `terminal`).
 | Running in a held terminal (shown or hidden) | Attaches another view here; existing views stay open |
 | Ended or crashed | Continues the provider thread it saved (paints last screen while reopening), or starts again from its first request |
 | Stopped, in a directory that is gone (a done Task's retired checkout or deleted worktree) | Continues it in the repository's main checkout |
-| Running in an unshared terminal (`lf <skill>` elsewhere) | Takes it over: ends the other client and continues here |
+| Running in an unshared terminal (`lf <skill>` elsewhere) | Refuses without touching the other client; pass `--take-over` to stop it and continue here, or `--fork` to start a new Session |
 
-While the server prepares a work session—creating a checkout, taking over an
-unshared terminal, or starting the provider—`lf resume`, Desktop panes, and the
-phone display startup progress and any error directly from the server:
+```console
+$ lf resume session_675c…
+Session session_675c… is running in another terminal. Use `lf resume session_675c… --take-over` to stop it and continue here, or `lf resume session_675c… --fork` to start a new Session.
+
+$ lf resume session_675c… --take-over
+Stopped the claude client that had this conversation; continuing here.
+```
+
+`lf open`, Desktop, and Mobile also refuse instead of ending a live unshared
+client (including a bare chat bound to a Task). Use `lf resume <session> --take-over`
+from a terminal to stop the other client and continue there, or `--fork` to
+leave it running. `--take-over` cannot be combined with `--fork`.
+
+While the server prepares a work session—creating a checkout, starting the
+provider, or taking over an unshared terminal with `--take-over`—`lf resume`,
+Desktop panes, and the phone display startup progress and any error directly
+from the server:
 
 ```console
 $ lf resume LOO-12
@@ -55,6 +69,7 @@ Need a parallel branch of the same conversation, or a fresh context window?
 
 ```bash
 lf resume <session> --fork         # new Session in the same Work from this conversation's log
+lf resume <session> --take-over    # stop an unshared live client and continue that Session here
 lf restart                         # fresh provider thread for this scope, seeded with what the last one knew (`lf session restart`)
 ```
 
@@ -65,9 +80,13 @@ Unattending a Task (`lf unattend`) or turning on `auto` (`lf work update <WORK> 
 shuts down an idle, unviewed Task conversation cleanly once any active turn,
 tool call, or unsent draft clears—leaving it dormant until you message it in
 Chat, switch to **TUI**, or run `lf resume`. Once a Task completes, its unviewed
-conversation closes about 15 minutes after live work settles (returning later
-continues from saved history without reopening the Task). Abandoning a Task
-stops unviewed conversations immediately.
+conversation and Workspace shells close about 15 minutes after live work settles
+(returning later continues from saved history without reopening the Task).
+Abandoning a Task stops unviewed conversations and shells immediately. While any
+viewer is attached to a Task conversation or Workspace shell, automatic
+completion and abandonment cleanup never closes that terminal or deletes its
+checkout—even after your Mac wakes from sleep. Closing a shell tab or
+unassigning the Task still ends its held terminal right away.
 
 Use `lf resume platform/sync` for named Work. A Work with a
 checkout opens its checkout conversation. Named Work without one opens
@@ -208,9 +227,11 @@ recorded activity and the last terminal viewer’s departure. Time asleep counts
 
 Both the timer and the optional resident cap keep a Session running while it has
 an attached viewer, an unsent terminal draft, a pending harness switch, or
-unread direction. A provider must have yielded with no open tools, background
-tasks, crons, pending input, or working Program Status. Bare CLI chats and
-headless workers have separate lifetimes.
+unread direction. After a server restart (`lf install` or `lf server restart`),
+a previously-viewed held terminal keeps a 10-second reconnect grace so idle
+shutdown and Task cleanup wait for viewers to reattach. A provider must have
+yielded with no open tools, background tasks, crons, pending input, or working
+Program Status. Bare CLI chats and headless workers have separate lifetimes.
 
 Set `session.max_resident` to evict eligible Sessions in order of oldest
 activity whenever this Machine exceeds the cap. A recent viewer departure

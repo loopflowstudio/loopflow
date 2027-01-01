@@ -109,3 +109,8 @@ proceed.
     The compile-time assertion in `write.rs` required deleting the revision 77
     workaround when raising the minimum. The resident route still passes the
     idempotency key through to storage. No Desktop rendering changes.
+
+18. **Compression after sync.** Keep a Task’s finished reason separate from
+    its recommended action because a hold or a live Run can override that
+    action. Derive them together for the roadmap. The protocol and Desktop
+    rendering stay unchanged.

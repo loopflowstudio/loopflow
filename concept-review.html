@@ -1168,8 +1168,20 @@ button.lf-mark-number {
 
 <p>Area: the queued completion request on a Task, from <code>lf work complete</code> through storage, the
 Rust projections, the wire, and Desktop rows. Setup: one laptop running Desktop and one always-on Machine
-holding the Task's Workspace. This is a built review of <code>76dbcf116f</code> (four build passes plus one
-compress pass). Decision: <strong>advance</strong>. Nothing below blocks the outcome.</p>
+holding the Task's Workspace. This is a built review of <code>851169ca65</code>: four build passes, the sync through #2539 that moved
+the wire to protocol 79, and two compress passes. It refreshes the review of <code>76dbcf116f</code>.
+Decision: <strong>advance</strong>. Nothing below blocks the outcome.</p>
+
+<h3>What changed since the last review</h3>
+<ul>
+<li><strong>#2537 landed on main</strong> and clears the request when a Task is abandoned, ended by sync or
+deleted. The old finding 3 is retired. The reader's open-Work filter survives: #2537 has no backfill, so the
+four requests already sitting on abandoned Tasks in the local store are still hidden by it.</li>
+<li><strong><code>derive_task_actions</code> returns the finished reason beside the action</strong>, from one
+evaluation. A hold or a live Run can still override the action while the finished reason stays the queued
+sentence.</li>
+<li><strong>Protocol 79</strong>, exact match, because #2536 took 78.</li>
+</ul>
 
 <h2>Domain vs code concepts</h2>
 
@@ -1193,7 +1205,7 @@ sentence with a different PR read.</td></tr>
 now agree for a path-named Work.</td></tr>
 <tr><td>Only a leaf that is still open can be queued</td>
 <td>Reader filters on open Work and undeleted planning rows. <code>complete_task</code> clears the request
-when it finds open children</td>
+when it finds open children; abandon, sync end and delete clear it too (#2537)</td>
 <td><strong>Matches.</strong> Checked because <code>Ready to complete</code> would be wrong on a parent
 waiting for children; that state cannot stand.</td></tr>
 <tr><td>Run state and completion state are separate</td>
@@ -1202,7 +1214,8 @@ waiting for children; that state cannot stand.</td></tr>
 <td>Matches recorded direction. Still challenged (finding 1).</td></tr>
 <tr><td>At Run end there is one sentence</td>
 <td><code>project_execution</code> swaps the ended-Run, checkout and idle sentences for the queued one;
-<code>CompletionReason</code> does the same for paused and finished Tasks</td>
+<code>CompletionReason</code> does the same for paused and finished Tasks, and
+<code>derive_task_actions</code> hands the finished reason and the action back together</td>
 <td><strong>Matches in Rust.</strong> Three clients then compare two Rust strings to avoid printing the
 sentence twice (finding 2).</td></tr>
 <tr><td>The request lives on one Machine</td>
@@ -1224,7 +1237,8 @@ passes are built; the demo's behaviors are pinned by tests at each layer:</p>
 <code>queuedCompletionSurvivesNoticeExpiryAndStaysOnItsLeaf</code>, and 12 PNGs in
 <code>.lf/scratch/screenshots/</code>.</li>
 </ul>
-<p>Not checked here, left to gate and CI: the full Rust and Swift suites, and demo steps 3–4 against a real
+<p>Rerun at this HEAD: the <code>delivery::</code>, <code>ops::task_actions::</code> and queued
+<code>ops::machine_state::</code> tests pass. Not checked here, left to gate and CI: the full Rust and Swift suites, and demo steps 3–4 against a real
 GitHub PR with a display.</p>
 
 <h2>Biggest mismatch, now closed: one fact, one read</h2>
@@ -1337,17 +1351,17 @@ GitHub PR with a display.</p>
 <h3>What is left: who owns the sentence is asked three times</h3>
 <p>Rust decides when the queued sentence replaces the state sentence. Each client that prints both then
 asks "are these the same string?" so it prints once.</p>
-<div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/work.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/work.rs</span><span class="lf-codeblock-range">:296-305</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="296"><td class="lf-ln lf-ln-single">296</td><td>    if let Some(state) = detail.execution {</td></tr>
-<tr class="lf-code-row" data-line="297"><td class="lf-ln lf-ln-single">297</td><td>        let completion = state.completion.as_ref();</td></tr>
-<tr class="lf-code-row" data-line="298"><td class="lf-ln lf-ln-single">298</td><td>        if completion.is_some_and(|queued| queued.sentence == state.sentence) {</td></tr>
-<tr class="lf-code-row" data-line="299"><td class="lf-ln lf-ln-single">299</td><td>            println!(&quot;  completion: {}{auto}&quot;, state.sentence);</td></tr>
-<tr class="lf-code-row" data-line="300"><td class="lf-ln lf-ln-single">300</td><td>        } else {</td></tr>
-<tr class="lf-code-row" data-line="301"><td class="lf-ln lf-ln-single">301</td><td>            println!(&quot;{}{auto}&quot;, execution_line(&amp;state));</td></tr>
-<tr class="lf-code-row" data-line="302"><td class="lf-ln lf-ln-single">302</td><td>            if let Some(queued) = completion {</td></tr>
-<tr class="lf-code-row" data-line="303"><td class="lf-ln lf-ln-single">303</td><td>                println!(&quot;  completion: {}&quot;, queued.sentence);</td></tr>
-<tr class="lf-code-row" data-line="304"><td class="lf-ln lf-ln-single">304</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="305"><td class="lf-ln lf-ln-single">305</td><td>        }</td></tr>
+<div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/work.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/work.rs</span><span class="lf-codeblock-range">:281-290</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="281"><td class="lf-ln lf-ln-single">281</td><td>    if let Some(state) = detail.execution {</td></tr>
+<tr class="lf-code-row" data-line="282"><td class="lf-ln lf-ln-single">282</td><td>        let completion = state.completion.as_ref();</td></tr>
+<tr class="lf-code-row" data-line="283"><td class="lf-ln lf-ln-single">283</td><td>        if completion.is_some_and(|queued| queued.sentence == state.sentence) {</td></tr>
+<tr class="lf-code-row" data-line="284"><td class="lf-ln lf-ln-single">284</td><td>            println!(&quot;  completion: {}{auto}&quot;, state.sentence);</td></tr>
+<tr class="lf-code-row" data-line="285"><td class="lf-ln lf-ln-single">285</td><td>        } else {</td></tr>
+<tr class="lf-code-row" data-line="286"><td class="lf-ln lf-ln-single">286</td><td>            println!(&quot;{}{auto}&quot;, execution_line(&amp;state));</td></tr>
+<tr class="lf-code-row" data-line="287"><td class="lf-ln lf-ln-single">287</td><td>            if let Some(queued) = completion {</td></tr>
+<tr class="lf-code-row" data-line="288"><td class="lf-ln lf-ln-single">288</td><td>                println!(&quot;  completion: {}&quot;, queued.sentence);</td></tr>
+<tr class="lf-code-row" data-line="289"><td class="lf-ln lf-ln-single">289</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="290"><td class="lf-ln lf-ln-single">290</td><td>        }</td></tr>
 </tbody></table></div></div>
 <div class="lf-codeblock" data-path="rust/loopflow/src/bin/lf.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/bin/lf.rs</span><span class="lf-codeblock-range">:826-836</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-code-row" data-line="826"><td class="lf-ln lf-ln-single">826</td><td>        let actions = &amp;snapshot.actions;</td></tr>
@@ -1421,25 +1435,7 @@ two DTOs, send the answer on the wire instead. Cost then: one field and a protoc
 
 <div class="lf-decision" data-decision-id="f3">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">3. Abandoning a Task leaves its queued request behind</span>
-    <span class="lf-decision-rec">Recommended: File Task</span>
-  </div>
-  <div class="lf-decision-body">
-<p><em>Separate outcome, small.</em> Four of the five requests in the local store sit on abandoned Tasks.
-The reader hides them. The root fix is to clear the request in the abandon write
-(<code>rust/loopflow-storage/src/sqlite/durable.rs</code>), the way reopen and complete already do.</p>
-</div>
-  <div data-choice="f3" data-label="3. Abandoning a Task leaves its queued request behind">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f4">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">4. MetaLine gained a mode for one caller</span>
+    <span class="lf-decision-title">3. MetaLine gained a mode for one caller</span>
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
@@ -1490,7 +1486,7 @@ it, ask whether dropping whole should be the only behavior.</p>
 <tr class="lf-ctx lf-code-row" data-old-line="118" data-line="120"><td class="lf-ln lf-ln-old">118</td><td class="lf-ln lf-ln-new">120</td><td class="lf-sign"> </td><td>                if next &gt; limit { break }</td></tr>
 </tbody></table></div></div>
 </div>
-  <div data-choice="f4" data-label="4. MetaLine gained a mode for one caller">
+  <div data-choice="f3" data-label="3. MetaLine gained a mode for one caller">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1512,10 +1508,10 @@ not complete: … Retry:". Ages out as those requests settle.</li>
 no queued word.</li>
 </ul>
 
-<p>Nothing here is irreversible. Protocol 78 is an exact-match bump, so Desktop, Mobile, the CLI and every
-Machine server update together; <code>release/unreleased/protocol-78-queued-completion.md</code> says so.</p>
+<p>Nothing here is irreversible. Protocol 79 is an exact-match bump, so Desktop, Mobile, the CLI and every
+Machine server update together; <code>release/unreleased/protocol-79-queued-completion.md</code> says so.</p>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"482414"},"steer":{"kind":"work","work_id":"4824146c-b4ff-882d-8120-84dd6c667700"},"operations":[],"images":[],"base":"main","head":"76dbcf116f","path":".lf/scratch/concept-review.html","build_id":"e128f10df3241197","controls":[{"kind":"choice","id":"f1","label":"1. A stuck completion is not Waiting, but a blocked landing is","reference":"`.lf/scratch/concept-review.html` § 1. A stuck completion is not Waiting, but a blocked landing is: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"2. Three clients dedupe the queued sentence by string equality","reference":"`.lf/scratch/concept-review.html` § 2. Three clients dedupe the queued sentence by string equality: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"3. Abandoning a Task leaves its queued request behind","reference":"`.lf/scratch/concept-review.html` § 3. Abandoning a Task leaves its queued request behind: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"4. MetaLine gained a mode for one caller","reference":"`.lf/scratch/concept-review.html` § 4. MetaLine gained a mode for one caller: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":77,"min_revision":77}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"482414"},"steer":{"kind":"work","work_id":"4824146c-b4ff-882d-8120-84dd6c667700"},"operations":[],"images":[],"base":"d6695e4ceb6826500dd90c9460201f55b47b4e02","head":"851169ca65","path":".lf/scratch/concept-review.html","build_id":"1817af3e7e03e0c5","controls":[{"kind":"choice","id":"f1","label":"1. A stuck completion is not Waiting, but a blocked landing is","reference":"`.lf/scratch/concept-review.html` § 1. A stuck completion is not Waiting, but a blocked landing is: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"2. Three clients dedupe the queued sentence by string equality","reference":"`.lf/scratch/concept-review.html` § 2. Three clients dedupe the queued sentence by string equality: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"3. MetaLine gained a mode for one caller","reference":"`.lf/scratch/concept-review.html` § 3. MetaLine gained a mode for one caller: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":78,"min_revision":77}}</script>
 <script>
 (function () {
   "use strict";

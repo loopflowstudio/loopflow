@@ -1,16 +1,16 @@
 <h1>Ship review — queued completion as one standing state (482414)</h1>
 
-<p>Branch <code>jack-heart/482414-show-queued-completion</code> at <code>76dbcf116f</code> (base
-<code>d0ce16e9b6</code>). Concept review of <code>76dbcf116f</code> returned <strong>advance</strong> with no
-review targets; QA inspected all 12 rendered Desktop PNGs across <strong>Loopflow Dark</strong>,
-<strong>Loopflow Light</strong>, and <strong>Terracotta</strong> with no issues found;
-<code>scripts/check_repo_rules.py</code> passed.</p>
+<p>Branch <code>jack-heart/482414-show-queued-completion</code> at <code>851169ca65</code> (base
+<code>d6695e4ceb</code>, protocol 79). Concept review of <code>851169ca65</code> returned
+<strong>advance</strong> with no review targets; QA verified all 12 rendered Desktop PNGs across
+<strong>Loopflow Dark</strong>, <strong>Loopflow Light</strong>, and <strong>Terracotta</strong> and
+re-checked the Rust paths touched by <code>851169ca65</code>.</p>
 
 <p><strong>Publish &amp; CI status (deferred):</strong> <code>origin/jack-heart/482414-show-queued-completion</code>
-is 5 commits behind <code>HEAD</code> (at <code>3c93404bb2</code>), and no GitHub PR exists yet because SSH
-push to GitHub timed out in this headless shell. Run <code>lf publish</code> from a shell with GitHub push
-access so the PR opens and CI runs before <code>land</code>. Live GitHub PR close/reopen (demo steps 3–4)
-remains deferred to review/CI.</p>
+is 1 commit behind <code>HEAD</code> (at <code>a2af78eafa</code>), and no GitHub PR is open yet because
+SSH push/signing is unavailable in headless shells here. Push and open the PR via <code>lf publish</code>
+(using the HTTPS credential-helper prefix noted in <code>.lf/scratch/questions.md</code> #17 if SSH refuses)
+so CI runs before landing. Live GitHub PR close/reopen (demo steps 3–4) remains deferred to review/CI.</p>
 
 <h2>What changes for the person</h2>
 
@@ -22,7 +22,7 @@ visible once the six-second Desktop Notice fades — and at Run end, one queued 
   <li><strong>Desktop sidebar rows, All Work table State column, and parent Brief children list</strong>
     show <strong>Completes on merge</strong> (neutral), <strong>Ready to complete</strong> (neutral), or
     <strong>Completion failed</strong> (<code>warning</code> ink). Hovering shows the full Rust sentence and
-    Machine; narrow sidebars drop the word whole before truncating the title.</li>
+    Machine; narrow sidebars drop the label whole before truncating the title.</li>
   <li><strong>Brief → Workflow</strong> replaces the ended-Run sentence with the queued completion sentence
     (or prints it beneath an active Run or hold), painting failed completions in <code>warning</code> ink.</li>
   <li><strong>CLI &amp; wire</strong> carry the same typed <code>QueuedCompletion</code>
@@ -40,23 +40,25 @@ lf work reopen LOO-12</code></pre>
 
 <h3>Desktop screenshots across Loopflow Dark, Loopflow Light, and Terracotta</h3>
 
-<p>Verified in all three themes from <code>.lf/scratch/screenshots/</code> (identical byte-for-byte to the
-post-compress captures in <code>.lf/scratch/compressed-shots/</code>):</p>
+<p>Inspected all 12 rendered PNGs in <code>.lf/scratch/screenshots/</code> (byte-identical to
+<code>.lf/scratch/compressed-shots/</code>; commit <code>851169ca65</code> changed no Swift files):</p>
 
 <ul>
-  <li><strong>Hierarchy &amp; pane alignment:</strong> titles keep layout priority in <code>WorkRow</code>.
-    In the narrow <strong>All Work</strong> captures, <em>Publish the migration guide</em> drops
-    <em>Ready to complete</em> whole from the sidebar rather than truncating its title, while the table
-    <strong>State</strong> column and parent <strong>Brief → Children</strong> still display it.</li>
+  <li><strong>Pane alignment &amp; hierarchy:</strong> sidebar, header bar, All Work table, and Brief pane
+    align cleanly with no clipping. Titles keep layout priority in <code>WorkRow</code>: in both wide and
+    narrow captures, <em>Publish the migration guide</em> drops <em>Ready to complete</em> whole from the
+    sidebar rather than truncating its title, while the <strong>All Work</strong> table <strong>State</strong>
+    column and parent <strong>Brief → Children</strong> list still show it.</li>
   <li><strong>Controls from <code>LoopflowDesign/</code>:</strong> zero new chrome, pills, chips, borders, or
     dots; reuses <code>MetaLine</code> (<code>truncatesLastFact: false</code>), <code>WorkRow</code>,
     <code>OutlinerCell</code>/<code>OutlinerTablePalette</code>, and <code>WorkFacet</code>. Waiting rows stay
     neutral <code>textSecondary</code>; only <strong>Completion failed</strong> uses <code>warning</code> ink
-    paired with explicit wording and stays legible over <code>selectionFill</code> in Dark, Light, and Terracotta.</li>
-  <li><strong>Content hygiene:</strong> zero leaked internal IDs or raw paths; Run-end <strong>Workflow</strong>
-    renders <code>LOO-12 will complete when PR #1979 merges</code> and
-    <code>PR #1980 was closed without merging; publish again or abandon the Task</code> cleanly without repeating
-    <code>Reached the end of …</code>.</li>
+    paired with explicit wording, remaining legible both unselected and selected over
+    <code>selectionFill</code> in Loopflow Dark, Loopflow Light, and Terracotta.</li>
+  <li><strong>Content hygiene:</strong> zero leaked internal IDs or raw paths. Run-end
+    <strong>Workflow</strong> renders <code>LOO-12 will complete when PR #1979 merges</code> (neutral) and
+    <code>PR #1980 was closed without merging; publish again or abandon the Task</code> (<code>warning</code>
+    ink) without repeating <code>Reached the end of …</code>.</li>
 </ul>
 
 <div>
@@ -92,7 +94,7 @@ post-compress captures in <code>.lf/scratch/compressed-shots/</code>):</p>
 <h2>How it works</h2>
 
 <p>One batched SQLite reader (<code>task_deliveries_in</code>) joins <code>work_local</code>, open Work
-labels, and active PRs to construct <code>QueuedCompletion</code> through a single Rust constructor. Machine
+labels, and active PRs to build <code>QueuedCompletion</code> through a single Rust constructor. Machine
 state, Task/roadmap projections, CLI output, and Desktop views all consume that typed value.</p>
 
 <div class="lf-split">
@@ -100,7 +102,7 @@ state, Task/roadmap projections, CLI output, and Desktop views all consume that 
     <lf-map group="layer">
       <lf-node key="storage" title="Storage" kicker="sqlite" delta="1 batched reader" diff="changed"><code>task_deliveries_in</code> reads active PR + queued completion together</lf-node>
       <lf-node key="model" title="Model" kicker="delivery.rs" delta="QueuedCompletion" diff="added">Typed status, display word, and sentence rules</lf-node>
-      <lf-node key="machine" title="Machine State" kicker="protocol 78" delta="WorkExecution.completion" diff="changed">Replaces Run-end sentence; leaves Run status intact</lf-node>
+      <lf-node key="machine" title="Machine State" kicker="protocol 79" delta="WorkExecution.completion" diff="changed">Replaces Run-end sentence; leaves Run status intact</lf-node>
       <lf-node key="task" title="Task Actions" kicker="task_actions.rs" delta="CompletionReason" diff="changed">Unifies paused &amp; finished reasons at Run end</lf-node>
       <lf-node key="desktop" title="Desktop" kicker="LoopflowMac" delta="4 surfaces" diff="changed">Sidebar, All Work State, Children list, Workflow facet</lf-node>
       <lf-node key="cli" title="CLI &amp; JSON" kicker="lf" delta="work show / status" diff="changed">Single completion line; typed JSON snapshots</lf-node>
@@ -123,7 +125,7 @@ state, Task/roadmap projections, CLI output, and Desktop views all consume that 
       <p>Reads the newest non-historical PR and any open Work's queued completion request in one snapshot,
       skipping extra queries when nothing is queued and filtering out completed, abandoned, or deleted Work.</p>
       <lf-diff path="rust/loopflow-storage/src/sqlite/task_details.rs" lines="255-312">
-        <lf-note line="283">Uses <code>work_tree::label_sql()</code> (path name, else tracker identifier, else shortest unique local ID) and filters with <code>task_open_sql("w")</code> so legacy requests on abandoned Tasks never surface.</lf-note>
+        <lf-note line="282">Uses <code>work_tree::label_sql()</code> (path name, else tracker identifier, else shortest unique local ID) and filters with <code>task_open_sql("w")</code> so legacy requests on abandoned Tasks never surface.</lf-note>
         <lf-note line="309">Pairs the PR fetched in the same snapshot with <code>QueuedCompletion::of</code> so no caller can combine a sentence with a different PR read.</lf-note>
       </lf-diff>
     </section>
@@ -132,29 +134,32 @@ state, Task/roadmap projections, CLI output, and Desktop views all consume that 
       <h3>Typed contract &amp; sentence rules</h3>
       <p><code>QueuedCompletion::of</code> is the sole constructor. Current PR state overrides any older
       settlement error, and <code>status</code> drives ink without string matching.</p>
-      <lf-diff path="rust/loopflow-model/src/delivery.rs" lines="52-96">
-        <lf-note line="72"><code>CompletionHold</code> reuses the shipped <code>wait</code> and <code>refusal</code> wording verbatim.</lf-note>
+      <lf-diff path="rust/loopflow-model/src/delivery.rs" lines="54-97">
+        <lf-note line="75"><code>CompletionHold</code> reuses the shipped <code>wait</code> and <code>refusal</code> wording verbatim.</lf-note>
       </lf-diff>
     </section>
 
     <section data-panel="layer:machine">
-      <h3>Machine state &amp; wire protocol 78</h3>
+      <h3>Machine state &amp; wire protocol 79</h3>
       <p><code>project_execution</code> swaps the ended-Run, checkout, or idle sentence for
       <code>completion.sentence</code> while leaving <code>status</code>, <code>failed</code>, and
-      <code>status_word</code> untouched. Wire protocol bumps to exact-match <code>78</code>.</p>
-      <lf-diff path="rust/loopflow-execution/src/ops/machine_state.rs" lines="363-412">
+      <code>status_word</code> untouched. Wire protocol bumps to exact-match <code>79</code>.</p>
+      <lf-diff path="rust/loopflow-execution/src/ops/machine_state.rs" lines="366-412">
         <lf-note line="368">Only <code>None</code> or <code>RunState::Ended</code> yields to <code>completion.sentence</code>; active Runs, holds, checkpoints, and blocked landings keep the primary sentence.</lf-note>
       </lf-diff>
       <h4>Pinned wire shapes (<code>contract_work_executions.json</code>)</h4>
-      <lf-file path="tests/fixtures/dto/contract_work_executions.json" lines="41-86"></lf-file>
+      <lf-file path="tests/fixtures/dto/contract_work_executions.json" lines="38-86"></lf-file>
     </section>
 
     <section data-panel="layer:task">
       <h3>Run-end paused &amp; finished reasons</h3>
       <p><code>CompletionReason</code> replaces <code>completion_refusal</code>, <code>paused_task_reason</code>,
-      and the <code>Finished</code> enum across <code>TaskSnapshot</code> and roadmap rows.</p>
-      <lf-diff path="rust/loopflow-execution/src/ops/task_actions.rs" lines="84-142">
+      and the <code>Finished</code> enum across <code>TaskSnapshot</code> and roadmap rows.
+      <code>derive_task_actions</code> returns the recommended action and finished reason together from one
+      evaluation.</p>
+      <lf-diff path="rust/loopflow-execution/src/ops/task_actions.rs" lines="82-149">
         <lf-note line="93">A queued leaf at Run end or after merge carries its queued sentence instead of prompting <code>complete the Task</code>; an open PR keeps its own merge/land action reason.</lf-note>
+        <lf-note line="143">One evaluation returns both the action (which a hold or live Run may override) and the finished reason.</lf-note>
       </lf-diff>
     </section>
 
@@ -164,22 +169,22 @@ state, Task/roadmap projections, CLI output, and Desktop views all consume that 
       (<code>ownExecution</code>) and breaks multi-Machine Idle ties toward the Machine carrying the request.
       <code>MetaLine</code> gains <code>truncatesLastFact: false</code> so narrow sidebar rows drop the word whole
       while keeping the full sentence in tooltips and VoiceOver.</p>
-      <lf-diff path="swift/LoopflowMac/Work/WorkSidebarView.swift" lines="344-380">
+      <lf-diff path="swift/LoopflowMac/Work/WorkSidebarView.swift" lines="344-381">
         <lf-note line="345"><code>ownExecution</code> ensures a collapsed parent or summary row never borrows a child's queued label.</lf-note>
         <lf-note line="378"><code>MetaLine(facts, truncatesLastFact: false)</code> drops the fact whole before <code>WorkRow</code> truncates the title.</lf-note>
       </lf-diff>
-      <lf-diff path="swift/LoopflowMac/Work/WorkDetailView.swift" lines="205-256">
+      <lf-diff path="swift/LoopflowMac/Work/WorkDetailView.swift" lines="205-254">
         <lf-note line="244">Prints <code>completion.sentence</code> once when it already owns <code>report.value.sentence</code>, or directly below an active Run/hold.</lf-note>
       </lf-diff>
     </section>
 
     <section data-panel="layer:cli">
       <h3>CLI text &amp; JSON output</h3>
-      <p><code>lf work show</code> now reads completion from <code>WorkDetail.execution</code> (leaving
+      <p><code>lf work show</code> reads completion from <code>WorkDetail.execution</code> (leaving
       <code>local_auto</code> for the auto mark) and deduplicates the sentence so a queued Task at Run end prints
       one <code>completion:</code> line instead of repeating it.</p>
-      <lf-diff path="rust/loopflow/src/lf/commands/work.rs" lines="293-310">
-        <lf-note line="298">Single <code>completion:</code> line when queued completion owns <code>state.sentence</code>.</lf-note>
+      <lf-diff path="rust/loopflow/src/lf/commands/work.rs" lines="278-295">
+        <lf-note line="283">Single <code>completion:</code> line when queued completion owns <code>state.sentence</code>.</lf-note>
       </lf-diff>
     </section>
   </div>
@@ -202,10 +207,11 @@ state, Task/roadmap projections, CLI output, and Desktop views all consume that 
 <h2>Trade-offs &amp; security</h2>
 
 <ul>
-  <li><strong>Protocol 78 exact-match upgrade:</strong> PR #2534 took revision 77 during implementation, so this
-    branch bumped to exact-match <code>78</code> (<code>x-revision: 78</code>, <code>x-min-revision: 78</code>).
-    Desktop, Mobile, CLI, and Machine servers must update together (documented in
-    <code>release/unreleased/protocol-78-queued-completion.md</code>). No SQLite migration is needed.</li>
+  <li><strong>Protocol 79 exact-match upgrade:</strong> PR #2536 took revision 78 for pinned attendance while
+    this branch was in flight, so the sync in <code>a2af78eafa</code> moved this wire change to exact-match
+    <code>79</code> (<code>x-revision: 79</code>, <code>x-min-revision: 79</code>) and dropped the revision-77
+    attendance fallback. Desktop, Mobile, CLI, and Machine servers must update together (documented in
+    <code>release/unreleased/protocol-79-queued-completion.md</code>). No SQLite migration is needed.</li>
   <li><strong>Separate from Run status:</strong> <code>WorkExecution.completion</code> leaves
     <code>status</code>, <code>failed</code>, <code>status_word</code>, dots, rollup counts, Next Waiting, and
     notifications strictly about Runs and checkpoints (see Decision 1 below).</li>
@@ -215,10 +221,11 @@ state, Task/roadmap projections, CLI output, and Desktop views all consume that 
     <code>lf work status --json</code> and roadmap rows as well as <code>lf work complete</code> and
     <code>lf work show</code> (previously <code>snapshot.rs</code> and <code>waves.rs</code> used tracker ID).</li>
   <li><strong>Mobile scope:</strong> Mobile decodes <code>WorkExecution.completion</code> strictly via shared
-    <code>MachineState.swift</code>; inline Mobile row rendering is not part of this Task.</li>
+    <code>MachineState.swift</code>; inline Mobile row rendering stays out of scope for this Task.</li>
   <li><strong>Security &amp; contract reviews:</strong> No changes to auth, secrets, credential forwarding,
-    telemetry, outbound network, or release publishing — <code>lf security-review</code> is not needed. If you
-    want a broader cross-surface contract map after protocol 78, run <code>lf tech-review</code>.</li>
+    telemetry, outbound network, or release publishing — <code>lf security-review</code> is not needed. Run
+    <code>lf tech-review</code> if you want a living map and ranked discussion across the protocol-79 contract
+    surfaces.</li>
 </ul>
 
 <h2>Outside findings</h2>
@@ -234,36 +241,30 @@ state, Task/roadmap projections, CLI output, and Desktop views all consume that 
   <button data-lf='{"kind":"work.create","title":"Count failed queued completion as Waiting"}'>File Task</button>
 </lf-component>
 
-<lf-component name="decision" id="f2" title="2. Clear queued completion requests when abandoning a Task" recommendation="File Task">
-  <p><strong>Separate root fix (small).</strong> Four of the five queued rows in the local store sit on
-  abandoned Tasks (one holding <code>An abandoned Task cannot be completed</code>). This change hides them in
-  <code>task_deliveries_in</code>; clearing <code>work_local.completion_request</code> and
-  <code>completion_error</code> in <code>rust/loopflow-storage/src/sqlite/durable.rs</code> on abandon (matching
-  reopen and complete) removes the stale records at the write boundary.</p>
-  <button data-lf='{"kind":"work.create","title":"Clear queued completion request when abandoning a Task"}'>File Task</button>
-</lf-component>
-
-<h3>Dropped notes</h3>
+<h3>Retired &amp; dropped notes</h3>
 
 <ul>
-  <li><strong>Three clients dedupe <code>completion.sentence</code> by string equality</strong>
-    (<code>work.rs</code>, <code>lf.rs</code>, <code>WorkDetailView.swift</code>) — deterministic within one DTO
+  <li><strong>Retired — clear queued completion on abandon:</strong> landed on <code>main</code> in #2537 and
+    merged in <code>a2af78eafa</code>. The open-Work filter in <code>task_deliveries_in</code> stays because
+    #2537 has no backfill for the four legacy rows already in the local store.</li>
+  <li><strong>Drop — three clients dedupe <code>completion.sentence</code> by string equality</strong>
+    (<code>work.rs</code>, <code>lf.rs</code>, <code>WorkDetailView.swift</code>): deterministic within one DTO
     with Rust owning precedence; revisit only if a fourth surface or cross-DTO check appears.</li>
-  <li><strong><code>MetaLine(_, truncatesLastFact: false)</code> has one caller</strong> — documented in
+  <li><strong>Drop — <code>MetaLine(_, truncatesLastFact: false)</code> has one caller:</strong> documented in
     <code>DESIGN.md</code> and replaces a bespoke <code>ViewThatFits</code> wrapper; revisit if a second row
     wants whole-fact dropping.</li>
-  <li><strong><code>Ready to complete</code> is short-lived</strong> — open children clear the request, so it
-    only stands between merge and observation; its retry sentence is accurate.</li>
-  <li><strong><code>TaskCompleted.pending</code> stays <code>String?</code></strong> — one-shot receipt for the
-    transient Notice and Mobile Undo path; collapse into <code>QueuedCompletion</code> when Mobile renders
-    standing state.</li>
-  <li><strong>Queued Task without a local Workspace, Run, open view, or hold</strong> — visible in
+  <li><strong>Drop — <code>Ready to complete</code> is short-lived:</strong> open children clear the request,
+    so it only stands between merge and observation; its retry sentence is accurate.</li>
+  <li><strong>Drop — <code>TaskCompleted.pending</code> stays <code>String?</code>:</strong> one-shot receipt
+    for the transient Notice and Mobile Undo path; collapse into <code>QueuedCompletion</code> when Mobile
+    renders standing state.</li>
+  <li><strong>Drop — queued Task without a local Workspace, Run, open view, or hold:</strong> visible in
     <code>lf work show</code>, omitted from Desktop rows; no real case found and indexing
     <code>work_local(completion_request)</code> would require a SQLite migration.</li>
-  <li><strong>Pre-#2515 stored errors wrap twice</strong> (<code>could not complete: Task … cannot complete: …</code>)
-    — legacy rows age out as they settle.</li>
-  <li><strong>Multi-Machine <code>Working</code> outranks <code>Idle</code> + queued</strong> — active Run
-    status takes precedence on the row while Detail still lists every Machine's report.</li>
+  <li><strong>Drop — pre-#2515 stored errors wrap twice</strong>
+    (<code>could not complete: Task … cannot complete: …</code>): legacy rows age out as they settle.</li>
+  <li><strong>Drop — multi-Machine <code>Working</code> outranks <code>Idle</code> + queued:</strong> active
+    Run status takes precedence on the row while Detail still lists every Machine's report.</li>
 </ul>
 
-<p><strong>Tour:</strong> <code>.lf/scratch/tour.yaml</code> (current at <code>76dbcf116f</code>).</p>
+<p><strong>Tour:</strong> <code>.lf/scratch/tour.yaml</code> (current at <code>851169ca65</code>).</p>

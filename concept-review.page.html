@@ -2,8 +2,20 @@
 
 <p>Area: the queued completion request on a Task, from <code>lf work complete</code> through storage, the
 Rust projections, the wire, and Desktop rows. Setup: one laptop running Desktop and one always-on Machine
-holding the Task's Workspace. This is a built review of <code>76dbcf116f</code> (four build passes plus one
-compress pass). Decision: <strong>advance</strong>. Nothing below blocks the outcome.</p>
+holding the Task's Workspace. This is a built review of <code>851169ca65</code>: four build passes, the sync through #2539 that moved
+the wire to protocol 79, and two compress passes. It refreshes the review of <code>76dbcf116f</code>.
+Decision: <strong>advance</strong>. Nothing below blocks the outcome.</p>
+
+<h3>What changed since the last review</h3>
+<ul>
+<li><strong>#2537 landed on main</strong> and clears the request when a Task is abandoned, ended by sync or
+deleted. The old finding 3 is retired. The reader's open-Work filter survives: #2537 has no backfill, so the
+four requests already sitting on abandoned Tasks in the local store are still hidden by it.</li>
+<li><strong><code>derive_task_actions</code> returns the finished reason beside the action</strong>, from one
+evaluation. A hold or a live Run can still override the action while the finished reason stays the queued
+sentence.</li>
+<li><strong>Protocol 79</strong>, exact match, because #2536 took 78.</li>
+</ul>
 
 <h2>Domain vs code concepts</h2>
 
@@ -27,7 +39,7 @@ sentence with a different PR read.</td></tr>
 now agree for a path-named Work.</td></tr>
 <tr><td>Only a leaf that is still open can be queued</td>
 <td>Reader filters on open Work and undeleted planning rows. <code>complete_task</code> clears the request
-when it finds open children</td>
+when it finds open children; abandon, sync end and delete clear it too (#2537)</td>
 <td><strong>Matches.</strong> Checked because <code>Ready to complete</code> would be wrong on a parent
 waiting for children; that state cannot stand.</td></tr>
 <tr><td>Run state and completion state are separate</td>
@@ -36,7 +48,8 @@ waiting for children; that state cannot stand.</td></tr>
 <td>Matches recorded direction. Still challenged (finding 1).</td></tr>
 <tr><td>At Run end there is one sentence</td>
 <td><code>project_execution</code> swaps the ended-Run, checkout and idle sentences for the queued one;
-<code>CompletionReason</code> does the same for paused and finished Tasks</td>
+<code>CompletionReason</code> does the same for paused and finished Tasks, and
+<code>derive_task_actions</code> hands the finished reason and the action back together</td>
 <td><strong>Matches in Rust.</strong> Three clients then compare two Rust strings to avoid printing the
 sentence twice (finding 2).</td></tr>
 <tr><td>The request lives on one Machine</td>
@@ -58,7 +71,8 @@ passes are built; the demo's behaviors are pinned by tests at each layer:</p>
 <code>queuedCompletionSurvivesNoticeExpiryAndStaysOnItsLeaf</code>, and 12 PNGs in
 <code>.lf/scratch/screenshots/</code>.</li>
 </ul>
-<p>Not checked here, left to gate and CI: the full Rust and Swift suites, and demo steps 3–4 against a real
+<p>Rerun at this HEAD: the <code>delivery::</code>, <code>ops::task_actions::</code> and queued
+<code>ops::machine_state::</code> tests pass. Not checked here, left to gate and CI: the full Rust and Swift suites, and demo steps 3–4 against a real
 GitHub PR with a display.</p>
 
 <h2>Biggest mismatch, now closed: one fact, one read</h2>
@@ -79,7 +93,7 @@ GitHub PR with a display.</p>
 <h3>What is left: who owns the sentence is asked three times</h3>
 <p>Rust decides when the queued sentence replaces the state sentence. Each client that prints both then
 asks "are these the same string?" so it prints once.</p>
-<lf-file path="rust/loopflow/src/lf/commands/work.rs" lines="296-305"></lf-file>
+<lf-file path="rust/loopflow/src/lf/commands/work.rs" lines="281-290"></lf-file>
 <lf-file path="rust/loopflow/src/bin/lf.rs" lines="826-836"></lf-file>
 <lf-file path="swift/LoopflowMac/Work/WorkDetailView.swift" lines="240-250"></lf-file>
 <p>The rule itself lives once, in Rust; the clients only dedupe two fields of one DTO, and a precedence
@@ -102,13 +116,7 @@ counts as Waiting. Kept as recorded (questions.md 2). The alternative is a third
 two DTOs, send the answer on the wire instead. Cost then: one field and a protocol bump.</p>
 </lf-component>
 
-<lf-component name="decision" id="f3" title="3. Abandoning a Task leaves its queued request behind" recommendation="File Task">
-<p><em>Separate outcome, small.</em> Four of the five requests in the local store sit on abandoned Tasks.
-The reader hides them. The root fix is to clear the request in the abandon write
-(<code>rust/loopflow-storage/src/sqlite/durable.rs</code>), the way reopen and complete already do.</p>
-</lf-component>
-
-<lf-component name="decision" id="f4" title="4. MetaLine gained a mode for one caller" recommendation="Drop">
+<lf-component name="decision" id="f3" title="3. MetaLine gained a mode for one caller" recommendation="Drop">
 <p><em>Note.</em> <code>MetaLine(_, truncatesLastFact: false)</code> exists for the sidebar row, so the
 queued word drops whole before the title truncates. It replaced a <code>ViewThatFits</code> wrapper and
 is documented in <code>DESIGN.md</code>. Fine while the sidebar is the only caller; if a second row wants
@@ -130,5 +138,5 @@ not complete: … Retry:". Ages out as those requests settle.</li>
 no queued word.</li>
 </ul>
 
-<p>Nothing here is irreversible. Protocol 78 is an exact-match bump, so Desktop, Mobile, the CLI and every
-Machine server update together; <code>release/unreleased/protocol-78-queued-completion.md</code> says so.</p>
+<p>Nothing here is irreversible. Protocol 79 is an exact-match bump, so Desktop, Mobile, the CLI and every
+Machine server update together; <code>release/unreleased/protocol-79-queued-completion.md</code> says so.</p>

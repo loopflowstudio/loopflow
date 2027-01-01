@@ -93,7 +93,8 @@ via `store_revision_work_local_update`. Wire protocol bumps from `78` to `79` (e
   `waves.rs:1902` pass `task.identifier` instead, so a named Work reads
   `platform/sync will complete…` in one place and `LOO-12 will complete…` in another.
 - **Open Work only:** the reader returns nothing for a completed or abandoned Work. The
-  local store holds five queued requests; four sit on abandoned Tasks.
+  local store holds five queued requests; four sit on abandoned Tasks. #2537 clears new
+  ones at abandon, sync end and delete but has no backfill, so the filter stays.
 - **Single constructor:** `QueuedCompletion::of(label: &str, hold: Option<CompletionHold>, error: Option<&str>) -> Self` in `rust/loopflow-model/src/delivery.rs`:
 
   | `hold` | `error` | `status` | `word` | `sentence` |
@@ -275,9 +276,9 @@ original demo. Plain `work show` uses the same `execution.completion` as JSON.
 
 ## Deferred findings
 
-For `ship-review`. None blocks the outcome. Built concept review of `76dbcf116f` found the
-code matches the model and recorded no review targets; page at
-`.lf/scratch/concept-review.html`.
+For `ship-review`. None blocks the outcome. Built concept review of `851169ca65` (after the
+sync to protocol 79 and the second compress) found the code matches the model and recorded
+no review targets; page at `.lf/scratch/concept-review.html`.
 
 - **Challenged constraint: a stuck completion does not make the row Waiting.** A blocked
   landing already does (`work_status(waiting_for_person = checkpoint || blocked_landing)`),

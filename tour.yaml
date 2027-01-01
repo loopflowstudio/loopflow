@@ -1,17 +1,23 @@
-at: 76dbcf116f0343dff617d01fff9a0e00038af4f2
+at: 851169ca6569b65f98d898bb8ffbca167567eaa4
 first:
   - path: docs/work.md
     why: the standing-state outcome in prose
   - path: rust/loopflow-model/src/delivery.rs
     why: QueuedCompletion type and sentence rules
   - path: rust/loopflow-model/src/contract/
-    why: wire contract
+    why: wire contract and WorkExecution.completion
+  - path: rust/loopflow-storage/src/sqlite/task_details.rs
+    why: single batched reader for active PR and completion
   - path: rust/loopflow-execution/src/ops/
-    why: projection into Run end and Task snapshots
+    why: projection into Machine state, Run end, and Task snapshots
+  - path: swift/Loopflow/Models/Contract/MachineState.swift
+    why: Swift strict wire decoder for protocol 79
   - path: swift/LoopflowDesign/Data/
-    why: row and meta line rendering
+    why: WorkRow title priority and MetaLine whole-fact drop
   - path: swift/LoopflowMac/Work/
-    why: sidebar, outliner, detail consumers
+    why: sidebar, outliner, detail, and multi-Machine tie-break
 hide:
   - path: tests/fixtures/dto/
     why: regenerated wire fixtures
+  - path: rust/loopflow-execution/tests/fixtures/dto/
+    why: regenerated server wire fixtures

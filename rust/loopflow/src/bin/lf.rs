@@ -745,8 +745,8 @@ fn print_task_snapshot(
         if let Some(graph) = &snapshot.work.graph {
             println!("  Graph {}: {}", graph.name, graph.sentence);
         }
-        if let Some(pending) = &snapshot.completion_pending {
-            println!("  completion: {pending}");
+        if let Some(queued) = &snapshot.completion {
+            println!("  completion: {}", queued.sentence);
         }
         match &snapshot.started_by {
             Some(starter) => println!(
@@ -825,7 +825,15 @@ fn print_task_snapshot(
         }
         let actions = &snapshot.actions;
         if let Some(recommended) = actions.recommended {
-            println!("  action: {}  ({})", recommended.as_str(), actions.reason);
+            if snapshot
+                .completion
+                .as_ref()
+                .is_some_and(|queued| queued.sentence == actions.reason)
+            {
+                println!("  action: {}", recommended.as_str());
+            } else {
+                println!("  action: {}  ({})", recommended.as_str(), actions.reason);
+            }
         }
     }
     Ok(())

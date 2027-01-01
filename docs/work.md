@@ -619,16 +619,22 @@ LOO-12 will complete when PR #1979 merges
 ```
 
 `lf work show LOO-12` lists the same line under `completion:` and stays offline.
+Loopflow Desktop keeps a [completion label](surfaces.md#changes-show-at-once)
+on the Task after the Notice expires. Hover the sidebar title for the full
+sentence. At Run end, **Brief → Workflow** shows that sentence once.
+
 Loopflow completes the Task when it sees the merge through `lf land`, `auto`,
 `lf publish`, `lf submit`, `lf sync` in a stacked child, or the five-minute
 background [PR re-sync](ops.md#keep-open-prs-mergeable) for eligible idle
 checkouts. Run `lf work complete LOO-12` to check immediately.
 
-Use `lf work reopen LOO-12` to cancel the request or
-`lf work wait LOO-12` to wait for the Task to end.
+If Loopflow observes that the PR closed without merging or records a
+settlement error, the label changes to **Completion failed**. If the PR
+is already closed without merging or GitHub is unreachable when you first
+request completion, `lf work complete` returns an error and queues nothing.
 
-If the PR closed without merging or GitHub is unreachable, `lf work complete`
-returns an error and queues nothing.
+Use `lf work reopen LOO-12` to cancel the request and clear the label, or
+`lf work wait LOO-12` to wait for the Task to end.
 
 A parent with open children stays open after its PR merges
 (`Merged · 3 children open`) or it reaches `end` without a published PR
@@ -1695,7 +1701,12 @@ the next pass and opens the next PR linked to the same issue.
 [`lf work complete`](#finish) can queue completion for a leaf or ask how to
 handle open children. Its `--json` result always includes `pending` and `children`.
 While queued, `pending` holds the waiting sentence and `children` is empty.
-Once completed, `pending` is `null`. Each entry in `children` includes the
+Once completed, `pending` is `null`. To check a queued request later, read
+`execution.completion` in `lf work show <ID> --json` or `runtime.completion`
+in `lf work status <ID> --json` (also `lf task status`). Each Work execution
+in `lf machine state --json` carries the same [completion field](server.md#work-and-agent-fields)
+(`{ status, word, sentence }` or `null`).
+Each entry in `children` includes the
 child's row, its `outcome` (`done`, `abandoned`, or `rehomed`), and its own
 `children` (empty for rehomed children). `lf work abandon <WORK>` accepts the same
 `--children rehome|abandon` and `--reason` flags. See [End Work](#end-work)

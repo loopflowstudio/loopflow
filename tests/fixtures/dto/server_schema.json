@@ -6142,6 +6142,34 @@
       ],
       "type": "object"
     },
+    "QueuedCompletion": {
+      "additionalProperties": false,
+      "description": "A standing request on this Machine, independent of the Run's status.",
+      "properties": {
+        "sentence": {
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/QueuedCompletionStatus"
+        },
+        "word": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "status",
+        "word",
+        "sentence"
+      ],
+      "type": "object"
+    },
+    "QueuedCompletionStatus": {
+      "enum": [
+        "waiting",
+        "failed"
+      ],
+      "type": "string"
+    },
     "Read": {
       "description": "A read an app serves inside its own process.\nOn the wire each read is a resource-named `kind` (`task.get`).",
       "oneOf": [
@@ -8122,6 +8150,7 @@
                     "work_id": "00000000-0000-4000-8000-000000000004"
                   }
                 ],
+                "completion": null,
                 "failed": false,
                 "primary_run": {
                   "current_step_id": "step_00000000000000000000000000000001",
@@ -19294,6 +19323,16 @@
           },
           "type": "array"
         },
+        "completion": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/QueuedCompletion"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "failed": {
           "description": "A stopped Run failed or an active Workspace has a CI incident.",
           "type": "boolean"
@@ -19355,6 +19394,7 @@
         "status",
         "failed",
         "status_word",
+        "completion",
         "primary_run",
         "agent",
         "checkpoints",
@@ -21534,6 +21574,7 @@
               "attended": true,
               "auto": false,
               "checkpoints": [],
+              "completion": null,
               "failed": false,
               "primary_run": null,
               "primary_session_id": null,
@@ -21616,6 +21657,7 @@
               "attended": false,
               "auto": false,
               "checkpoints": [],
+              "completion": null,
               "failed": false,
               "primary_run": null,
               "primary_session_id": null,
@@ -23080,8 +23122,8 @@
     }
   ],
   "title": "Loopflow server protocol",
-  "x-min-revision": 77,
-  "x-revision": 78,
+  "x-min-revision": 79,
+  "x-revision": 79,
   "x-terminal-close": {
     "payload": {
       "$ref": "#/$defs/Close"

@@ -19,9 +19,9 @@ pub use loopflow_storage::sqlite::Revisions;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// Revision 78 routes pinned work.attend directly to the named Machine.
-pub const REVISION: u32 = 78;
-pub const MIN_REVISION: u32 = 77;
+/// Revision 79 requires a nullable completion field on every Work execution.
+pub const REVISION: u32 = 79;
+pub const MIN_REVISION: u32 = 79;
 
 pub fn compatible_revision(revision: u32, min_revision: u32) -> Option<u32> {
     let selected = REVISION.min(revision);

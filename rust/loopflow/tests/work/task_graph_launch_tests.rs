@@ -249,7 +249,7 @@ fn task_run_checks_admission_while_standalone_graphs_run_with_task_context() {
             (&graph["name"], &graph["position"]),
             (&"proof".into(), &at("end"))
         );
-        assert!(status["execution"]["completion_pending"].is_string());
+        assert_eq!(status["execution"]["completion"]["status"], "waiting");
         let task = runtime
             .block_on(registered.store.get_task(&registered.task.id))
             .unwrap()
@@ -1436,7 +1436,7 @@ os.execv({binary}, [{binary}, *sys.argv[1:]])
     fn finish_after_provider_observation(&self, args: &[&str]) {
         self.ok(args);
         assert_eq!(self.state(), "done");
-        assert!(self.status()["completion_pending"].is_null());
+        assert!(self.status()["completion"].is_null());
         let graph = self.graph();
         self.complete_in_linear();
         self.ok(&["task", "complete", "INF-123"]);
@@ -1730,7 +1730,7 @@ fn task_create_run_starts_the_graph_and_admits_the_request_as_first_turn() {
     let status = task.status_for(receipt["task"]["identifier"].as_str().unwrap());
     assert_eq!(status["work"]["graph"]["position"], at("end"));
     assert_eq!(status["status"], "idle");
-    assert!(status["completion_pending"].is_null());
+    assert!(status["completion"].is_null());
 
     // A run that fails still reports the filed Task, so nothing files it twice.
     let before = tasks();
@@ -3268,7 +3268,7 @@ if (home / 'hold-turn').exists():
         serde_json::json!({"action": "continue", "label": "review"})
     );
     task.ok(&["task", "run", "INF-123"]);
-    assert!(task.status()["completion_pending"].is_string());
+    assert_eq!(task.status()["completion"]["status"], "waiting");
     assert_eq!(task.graph()["position"], at("end"));
     assert!(sqlite.task_pause(id).unwrap().is_none());
 }
@@ -3836,6 +3836,43 @@ fn unpublished_task_held_at_end() -> GraphTask {
 }
 
 #[test]
+fn queued_completion_at_paused_end_agrees_across_task_and_roadmap_until_reopened() {
+    let task = unpublished_task_held_at_end();
+    task.publish(false);
+    let store = &task.registered.store.sqlite;
+    store
+        .request_task_completion(&task.registered.task.id, None)
+        .unwrap()
+        .unwrap();
+
+    let output = task.run(&["work", "pane", "INF-123", "--json"]);
+    assert!(output.status.success(), "{output:?}");
+    let pane: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let queued = &pane["execution"]["completion"];
+    assert_eq!(
+        queued["sentence"],
+        "INF-123 will complete when PR #42 merges"
+    );
+    assert_eq!(pane["row"]["runtime"]["completion"], *queued);
+    assert_eq!(pane["execution"]["actions"]["reason"], queued["sentence"]);
+    assert_eq!(pane["row"]["actions"]["reason"], queued["sentence"]);
+    assert_eq!(pane["row"]["next_move"]["reason"], queued["sentence"]);
+    let text = task.text_status();
+    assert_eq!(
+        text.matches(queued["sentence"].as_str().unwrap()).count(),
+        1,
+        "{text}"
+    );
+    assert!(!text.contains("merge it or abandon"), "{text}");
+
+    task.ok(&["work", "reopen", "INF-123"]);
+    let status = task.status();
+    assert_eq!(status.get("completion"), Some(&serde_json::Value::Null));
+    assert_eq!(status["work"]["graph"]["position"], at("end"));
+    assert_ne!(status["actions"]["reason"], queued["sentence"]);
+}
+
+#[test]
 fn unpublished_task_completes_at_end_and_keeps_its_checkout() {
     for committed in [false, true] {
         let task = unpublished_task_held_at_end();
@@ -3894,10 +3931,10 @@ fn end_is_retained_while_the_tasks_pr_blocks_completion() {
     task.publish(false);
     // Reaching end queues completion until the PR merges.
     task.ok(&["task", "run", "INF-123"]);
-    assert!(task.status()["completion_pending"]
-        .as_str()
-        .unwrap()
-        .contains("will complete when PR #42 merges"));
+    assert_eq!(
+        task.status()["completion"]["sentence"],
+        "INF-123 will complete when PR #42 merges"
+    );
     assert_eq!(task.graph()["position"], at("end"));
     // Nothing runs while completion waits on the PR, so the Task reads idle.
     assert_eq!(task.state(), "idle");
@@ -3919,7 +3956,7 @@ fn local_reopening_preserves_delivery_and_graph_and_supersedes_pending_completio
     task.task_run_ok(&["task", "run", "INF-123", "findings"]);
     task.publish(false);
     task.ok(&["task", "run", "INF-123"]);
-    assert!(!task.status()["completion_pending"].is_null());
+    assert!(!task.status()["completion"].is_null());
     let graph = task.graph();
     assert_eq!(graph["position"], at("end"));
     let graphs = support::recorded_graphs(task.home.path());
@@ -3938,7 +3975,7 @@ fn local_reopening_preserves_delivery_and_graph_and_supersedes_pending_completio
         "--reason",
         "Continue accepted work",
     ]);
-    assert!(task.status()["completion_pending"].is_null());
+    assert!(task.status()["completion"].is_null());
     assert_eq!(task.graph(), graph);
     assert_eq!(support::recorded_graphs(task.home.path()), graphs);
     assert_eq!(
@@ -3970,7 +4007,7 @@ fn linear_reopening_restores_the_parked_graph() {
     task.complete_in_linear();
     assert_eq!(task.state(), "done");
     assert!(task.graph().is_null());
-    assert!(task.status()["completion_pending"].is_null());
+    assert!(task.status()["completion"].is_null());
     let rt = tokio::runtime::Runtime::new().unwrap();
     let scope = task
         .repo
@@ -3992,14 +4029,14 @@ fn linear_reopening_restores_the_parked_graph() {
         .unwrap();
     assert_eq!(task.state(), "active");
     assert_eq!(task.graph(), graph);
-    assert!(task.status()["completion_pending"].is_null());
+    assert!(task.status()["completion"].is_null());
 }
 
 #[test]
 fn linear_completing_a_task_that_never_started_withdraws_it() {
     let task = GraphTask::new();
     task.complete_in_linear();
-    assert!(task.status()["completion_pending"].is_null());
+    assert!(task.status()["completion"].is_null());
     let ran = task.task_run(&["task", "run", "INF-123", "gated"]);
     assert!(!ran.success());
     assert!(
@@ -4094,7 +4131,7 @@ fn unmerged_completion_in_graph_queues_without_replaying_it() {
     task.publish(false);
     task.select_wave_graph("delivery");
     task.ok(&["-b", "task", "run", "INF-123", "delivery"]);
-    assert!(task.status()["completion_pending"].is_string());
+    assert_eq!(task.status()["completion"]["status"], "waiting");
     let graphs = support::recorded_graphs(task.home.path());
     assert!(!graphs.is_empty());
     assert!(graphs
@@ -4223,7 +4260,7 @@ fn subroutine_ends_with_work_open_until_explicit_completion() {
     task.ok(&["-b", "run", "INF-123", "proof"]);
     assert_eq!(task.graph()["position"], at("end"));
     assert_ne!(task.state(), "done");
-    assert!(task.status()["completion_pending"].is_null());
+    assert!(task.status()["completion"].is_null());
     task.ok(&["work", "complete", "INF-123"]);
     assert_eq!(task.state(), "done");
 }
@@ -4236,7 +4273,7 @@ fn publish_only_flow_ends_without_waiting_for_the_pr_to_merge() {
     task.publish(false);
     task.ok(&["-b", "run", "INF-123", "share"]);
     assert_eq!(task.graph()["position"], at("end"));
-    assert!(task.status()["completion_pending"].is_null());
+    assert!(task.status()["completion"].is_null());
     assert_ne!(task.state(), "done");
 }
 
@@ -4250,7 +4287,7 @@ fn successful_final_graph_keeps_arrival_while_completion_waits_and_never_replays
     task.select_wave_graph("final");
     task.publish(false);
     task.ok(&["-b", "task", "run", "INF-123", "final"]);
-    assert!(task.status()["completion_pending"].is_string());
+    assert_eq!(task.status()["completion"]["status"], "waiting");
     let arrived = task.graph();
     assert_eq!(arrived["position"], at("end"));
     let graphs = support::recorded_graphs(task.home.path());

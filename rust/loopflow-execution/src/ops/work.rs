@@ -151,24 +151,12 @@ pub fn detail(
     Ok(Some(detail))
 }
 
-/// Local state printed alongside the Work detail in `lf work show`.
-pub fn local_status(
-    id: &WorkId,
-) -> anyhow::Result<(Option<loopflow_storage::sqlite::Auto>, Option<String>)> {
+/// Local auto setting printed alongside the Work detail in `lf work show`.
+pub fn local_auto(id: &WorkId) -> anyhow::Result<Option<loopflow_storage::sqlite::Auto>> {
     let Some(store) = work_reader()? else {
-        return Ok((None, None));
+        return Ok(None);
     };
-    let _snapshot = store.read_snapshot()?;
-    let auto = store.task_auto(id)?;
-    let Some((_, error)) = store.task_completion_pending(id)? else {
-        return Ok((auto, None));
-    };
-    let pending = super::task::completion_pending_text(
-        &store.work_label(id)?,
-        store.active_task_pr(id)?.as_ref(),
-        error.as_deref(),
-    );
-    Ok((auto, Some(pending)))
+    Ok(store.task_auto(id)?)
 }
 
 fn work_reader() -> anyhow::Result<Option<SqliteStore>> {

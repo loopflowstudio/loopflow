@@ -323,7 +323,9 @@ workflow alongside it.
     **Open**, **Waiting**, **Working**, **Stopped** and **State**. **Open**
     counts unended descendants at every depth. Zero counts stay blank.
     **State** shows the leaf status, a Machine's `as of` time for Work known
-    only from cached reports, or a reason in **All records**. Clicking a
+    only from cached reports, or a reason in **All records**. For a leaf with
+    [queued completion](#changes-show-at-once), **State** also shows the
+    completion label. Hover for the full sentence. Clicking a
     row's **Waiting**, **Working**, or **Stopped** count drills down
     into that branch. Choose **All** to return to the tree with your
     expansions intact. Narrower canvases keep **Work**,
@@ -410,7 +412,10 @@ workflow alongside it.
   **Working**, and a muted dot means **Stopped** without failure. **Idle**
   leaves the slot empty. Hover a dot for the full sentence and Machine.
   Pausing Work clears its failure dot on that Machine. A bell marks attended
-  Work. If the current Work is hidden, its nearest visible ancestor is highlighted.
+  Work. A leaf shows its [queued completion](#changes-show-at-once) beside
+  its title when both fit. Hover the title for the full sentence and Machine
+  even when the label is hidden. If the current Work is hidden, its nearest
+  visible ancestor is highlighted.
 
   Use the arrow keys or type a name prefix to move, `Return` to open and
   `Space` to toggle triage selection. At **All repositories**, `→` scopes into
@@ -584,7 +589,9 @@ workflow alongside it.
   If your saved mode becomes available again, Companion restores it.
   - **Brief / Overview (⌥⌘1)** shows the brief, children (as a single-line list defaulting
     to **All children**, with a **Reporting here │ All children** switch on
-    attended Work), Run status, Workspaces, Sessions, verification receipts and
+    attended Work, and each child’s Run word and queued completion word when
+    present), **Workflow** Run status (including any queued completion
+    sentence), Workspaces, Sessions, verification receipts and
     **Settings & Routing**. Use the header bell to **Attend** or unattend Work,
     or manage [memory](work.md#memory). In a Session’s **Brief**, click the
     branch to open its Workspace. A local unbound Session offers **Bind to
@@ -1381,9 +1388,29 @@ again. It shows any remaining choices or reports the refusal without retrying.
 Earlier successes stand. Failed rows stay selected.
 
 A leaf with an open or publishing PR stays open and selected. Desktop shows
-a Notice such as `LOO-12 will complete when PR #1979 merges`. To cancel the
-request, run `lf work reopen LOO-12`. A failed write in the same batch takes
-priority over the waiting Notice.
+a Notice such as `LOO-12 will complete when PR #1979 merges`. A failed write
+in the same batch takes priority over the waiting Notice.
+
+After the six-second Notice expires, the sidebar row, the **State** column in
+**All Work**, and the children list in the parent’s **Brief** keep showing
+the completion label.
+
+- **Completes on merge** (neutral) while waiting for an open or publishing PR
+  to merge.
+- **Ready to complete** (neutral) when the request has no blocking PR and no
+  recorded error.
+- **Completion failed** (warning ink) if the PR closes without merging or
+  settlement records an error.
+
+Hover the row or **State** cell for the full sentence and Machine, even
+when a narrow sidebar hides the label to make room for the title. In
+**Brief → Workflow**, the sentence replaces the Run-end message or appears
+below an active Run or hold.
+
+A collapsed parent never inherits a child’s completion label. Queued
+completion leaves dots, filters, counts, and notifications unchanged.
+
+To cancel the request and clear the inline state, run `lf work reopen LOO-12`.
 
 When every Task in a **Complete** batch finishes, the Notice offers **Reopen**
 for parents whose children moved or ended. **⌘Z** reopens the other Tasks that

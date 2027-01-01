@@ -197,9 +197,14 @@ struct ContractFixtureTests {
         #expect(readings[3].subject == .unknown)
     }
 
-    @Test func failedAndIdleExecutionsRequireTheStatusWordKey() throws {
+    @Test func executionsKeepQueuedCompletionSeparateFromRunStatus() throws {
         let rows = try check([WorkExecution].self, "work_executions")
-        #expect(rows.map(\.statusWord) == ["Failed", nil])
+        #expect(rows.map(\.statusWord) == ["Failed", nil, nil, nil])
+        #expect(rows.map(\.completion?.status) == [nil, nil, .waiting, .failed])
+        for row in rows where row.completion != nil {
+            #expect(row.status == .idle && !row.failed)
+            #expect(row.sentence == row.completion?.sentence)
+        }
     }
 
     @Test func machineStateJoinsWorkAndKeepsUnboundActivity() throws {

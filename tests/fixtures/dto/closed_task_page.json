@@ -143,7 +143,7 @@
       "runtime": {
         "work_id": "task_22222222222222222222222222222222",
         "status": "done",
-        "completion_pending": null,
+        "completion": null,
         "reason": "done",
         "updated_at": "2026-07-13T19:00:00Z",
         "provider": "codex",

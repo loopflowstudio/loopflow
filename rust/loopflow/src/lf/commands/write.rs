@@ -1096,12 +1096,6 @@ impl Write {
                 let Some(peer) = super::work_route::explicit_peer(id)? else {
                     return self.execute(None, steering, context);
                 };
-                if let Self::WorkAttend { work_id, .. } = self {
-                    if let Some(repository) = attend_peer_repository(work_id)? {
-                        let sender = origin_sender(repository)?;
-                        return self.answered(context.received(save(&peer, Some(sender), self)?));
-                    }
-                }
                 if spec.peer_context == PeerContext::Resident {
                     return self.answered(context.received(save(&peer, None, &self.unpinned())?));
                 }
@@ -1837,22 +1831,6 @@ fn origin_sender(repository: RepositoryId) -> anyhow::Result<Sender> {
     })
 }
 
-// Revision 77 requires a sender and checks its repository against the Work.
-// Repository rows carry their own identity even when only the peer knows them.
-const _: () = assert!(
-    loopflow_execution::machine::wire::MIN_REVISION < 78,
-    "delete attend_peer_repository and forward every pinned attend as resident"
-);
-fn attend_peer_repository(work: &WorkId) -> anyhow::Result<Option<RepositoryId>> {
-    if let Some(repository) = work.to_repository_id() {
-        return Ok(Some(repository));
-    }
-    let Some(store) = loopflow_execution::machine::task::read_registry()? else {
-        return Ok(None);
-    };
-    Ok(store.work_repository_id(work)?)
-}
-
 pub(crate) fn find_machine(selector: &str) -> anyhow::Result<Machine> {
     loopflow_execution::runtime::block_on(
         loopflow_execution::machine::connection::find_registered_machine(selector),
@@ -1864,7 +1842,7 @@ mod tests {
     use super::Write;
 
     #[test]
-    fn pinned_attend_supplies_only_the_origin_when_revision_77_can_accept_it() {
+    fn pinned_attend_runs_on_the_named_machine_without_a_sender() {
         use super::{RepositoryId, SteerDeliveryContext, WorkId, WriteContext};
         use loopflow_execution::store::machines;
         use loopflow_model::{durable::MachineId, plan::PlanField};
@@ -1876,44 +1854,7 @@ mod tests {
         let here = machines::local_machine(&store).unwrap().id;
         let peer = MachineId::new();
         machines::add_machine(&store, &peer, "mini", "mini").unwrap();
-        let forward = |work: &WorkId, expected: Option<&RepositoryId>| {
-            let change = Write::WorkAttend {
-                work_id: work.clone(),
-                attended: true,
-                machine: Some(peer.clone()),
-            };
-            let error = change
-                .run_with(
-                    SteerDeliveryContext::Offline,
-                    &mut WriteContext::default(),
-                    |destination, sender, forwarded| {
-                        assert_eq!(destination.id, peer);
-                        let Write::WorkAttend { machine, .. } = forwarded else {
-                            panic!()
-                        };
-                        assert_eq!(machine.as_ref(), expected.map(|_| &peer));
-                        assert_eq!(sender.as_ref().map(|s| &s.repository), expected);
-                        if let Some(sender) = sender {
-                            assert!(sender.secrets.0.is_empty());
-                            assert_eq!(sender.selection.profile.origin, here.as_str());
-                            assert!(sender.selection.settings.is_none());
-                        }
-                        anyhow::bail!("captured forward")
-                    },
-                )
-                .unwrap_err();
-            assert_eq!(error.to_string(), "captured forward");
-        };
-
-        let unregistered = RepositoryId::new();
-        forward(&WorkId::from(&unregistered), Some(&unregistered));
-        let repository = store.task(&task).unwrap().unwrap().repository_id;
-        let root = WorkId::from(&repository);
-        forward(&root, Some(&repository));
-        // Revision 77 checks the forwarded repository even for its own root.
-        crate::lf::commands::work_route::require_peer_task(&repository, &root).unwrap();
-        forward(&task, Some(&repository));
-        forward(&WorkId::new(), None);
+        let root = WorkId::from(store.task(&task).unwrap().unwrap().repository_id);
         let personal = WorkId::personal_root();
         let area = WorkId::new();
         store
@@ -1927,8 +1868,43 @@ mod tests {
                 None,
             )
             .unwrap();
-        forward(&area, None);
-        forward(&personal, None);
+        for work in [
+            WorkId::from(RepositoryId::new()),
+            root.clone(),
+            task,
+            WorkId::new(),
+            area,
+            personal.clone(),
+        ] {
+            let change = Write::WorkAttend {
+                work_id: work.clone(),
+                attended: true,
+                machine: Some(peer.clone()),
+            };
+            let error = change
+                .run_with(
+                    SteerDeliveryContext::Offline,
+                    &mut WriteContext::default(),
+                    |destination, sender, forwarded| {
+                        assert_eq!(destination.id, peer);
+                        assert!(sender.is_none());
+                        let Write::WorkAttend {
+                            work_id,
+                            machine,
+                            attended,
+                        } = forwarded
+                        else {
+                            panic!()
+                        };
+                        assert_eq!(work_id, &work);
+                        assert!(machine.is_none());
+                        assert!(*attended);
+                        anyhow::bail!("captured forward")
+                    },
+                )
+                .unwrap_err();
+            assert_eq!(error.to_string(), "captured forward");
+        }
 
         for work_id in [root, personal] {
             for machine in [None, Some(here.clone())] {

@@ -184,7 +184,7 @@ actor WorkFixtureTransport: WorkTransport {
         ]
         second["works"] = [running, [
             "work_id": primaryWorkId, "attended": false, "auto": false, "status": "idle", "status_word": NSNull(), "failed": false,
-            "primary_run": NSNull(), "agent": NSNull(), "checkpoints": [],
+            "completion": NSNull(), "primary_run": NSNull(), "agent": NSNull(), "checkpoints": [],
             "workspaces": [], "sessions": [companionPresence], "primary_session_id": NSNull(), "sentence": "A Session is attached.",
         ]]
 
@@ -506,6 +506,10 @@ actor WorkFixtureTransport: WorkTransport {
         return AttendReceipt(attendance: attendance, revisions: revisions)
     }
 
+    func seedDetails(for list: WorkList) {
+        for node in list.works { works[node.id] = node }
+    }
+
     func workDetail(_ work: WorkId) throws -> WorkDetail {
         callCount += 1
         if fixtureDetail.work.id == work { return fixtureDetail }
@@ -668,7 +672,8 @@ actor WorkFixtureTransport: WorkTransport {
     private static func executionIndex(for work: WorkId, in rows: inout [[String: Any]]) -> Int {
         if let index = rows.firstIndex(where: { $0["work_id"] as? String == work.rawValue }) { return index }
         rows.append([
-            "work_id": work.rawValue, "attended": false, "auto": false, "status": "idle", "status_word": NSNull(), "failed": false, "primary_run": NSNull(),
+            "work_id": work.rawValue, "attended": false, "auto": false, "status": "idle", "status_word": NSNull(), "failed": false,
+            "completion": NSNull(), "primary_run": NSNull(),
             "agent": NSNull(), "checkpoints": [], "workspaces": [], "sessions": [], "primary_session_id": NSNull(),
             "sentence": "No Run reported.",
         ])

@@ -9,6 +9,7 @@
       "attended": true,
       "auto": false,
       "failed": false,
+      "completion": null,
       "status_word": null,
       "status": "idle",
       "agent": null,

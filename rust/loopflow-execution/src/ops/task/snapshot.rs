@@ -1,17 +1,17 @@
 //! Task status and prompt context.
 
 use super::{
-    block_on_task, completion_pending_text, repository_for_task, resolve_task_agent,
-    task_configuration_refusal, task_error, task_event_process_refusal, task_store,
-    task_worktree_blocker, TaskSnapshot,
+    block_on_task, repository_for_task, resolve_task_agent, task_configuration_refusal, task_error,
+    task_event_process_refusal, task_store, task_worktree_blocker, TaskSnapshot,
 };
 use crate::ops::error::OpsResult;
 use crate::ops::task_actions::{
-    derive_task_actions, paused_task_reason, TaskActionEvidence, TaskActionModel,
+    derive_task_actions, CompletionReason, TaskActionEvidence, TaskActionModel,
 };
 use crate::ops::workspace::files::checkout_summary;
 use crate::store::SharedStore;
 use loopflow_model::durable::MachineId;
+use loopflow_storage::sqlite::TaskDelivery;
 use loopflow_storage::work::task::{PrPhase, Task, TaskPr};
 
 pub fn task_snapshot(task: &Task, merges: fn(&[String]) -> bool) -> OpsResult<TaskSnapshot> {
@@ -56,7 +56,11 @@ pub(super) async fn snapshot_here(
         .latest_task_event(&task.id)
         .await
         .map_err(|error| task_error(format!("failed to read latest task event: {error}")))?;
-    let pr = store.active_task_pr(&task.id).await.map_err(task_error)?;
+    let id = task.id.clone();
+    let TaskDelivery { pr, completion } =
+        crate::store::run_sqlite(&store.sqlite, move |db| db.task_delivery(&id))
+            .await
+            .map_err(task_error)?;
     let active = pr.as_ref().filter(|pr| pr.is_active());
     let status = store.task_state(&task.id).await.map_err(task_error)?;
     let held = store.sqlite.is_task_held(&task.id).map_err(task_error)?;
@@ -148,9 +152,6 @@ pub(super) async fn snapshot_here(
     } else {
         let predecessor_phase = parent_pr.as_ref().map(TaskPr::phase);
         let worktree_blocker = task_worktree_blocker(store, &task).await?;
-        let run_refusal = worktree_blocker
-            .as_ref()
-            .map(|blocker| blocker.reason.clone());
         let launch_refusal = if worktree_blocker.is_some() {
             None
         } else {
@@ -163,13 +164,8 @@ pub(super) async fn snapshot_here(
                 crate::task_graph::TaskGraphPosition::At { step } if step == crate::task_graph::END
             )
         });
-        let refusal = if at_end {
-            super::recorded_completion_refusal(store, pr.as_ref())?
-        } else {
-            None
-        };
-        let hold_reason =
-            held.then(|| paused_task_reason(&task.identifier, at_end, refusal.as_deref()));
+        let reason = CompletionReason::recorded(store, pr.as_ref(), at_end, completion.as_ref())?;
+        let hold_reason = held.then(|| reason.paused_reason(&task.identifier, at_end));
         let action_evidence = TaskActionEvidence {
             status,
             hold_reason: hold_reason.as_deref(),
@@ -181,18 +177,20 @@ pub(super) async fn snapshot_here(
                 .filter(|pr| pr.phase() == PrPhase::Open)
                 .map(|pr| pr.presentation().is_some()),
             at_end,
-            completion_refusal: refusal.as_deref(),
+            completion: &reason,
             breakpoint: breakpoint_evidence,
             open_children: store
                 .sqlite
                 .open_task_child_count(&task.id)
                 .map_err(task_error)?,
-            run_refusal: run_refusal.as_deref(),
+            run_refusal: worktree_blocker
+                .as_ref()
+                .map(|blocker| blocker.reason.as_str()),
             ci: active.and_then(|pr| pr.fresh_ci()),
             predecessor_phase,
             launch_refusal: launch_refusal.as_deref(),
         };
-        derive_task_actions(&action_evidence)
+        derive_task_actions(&action_evidence).0
     };
     let agent = resolve_task_agent(
         task.worktree.as_deref().unwrap_or(&repo),
@@ -207,13 +205,6 @@ pub(super) async fn snapshot_here(
             .and_then(|root| root.canonicalize().ok())
             .unwrap_or_else(|| path.clone())
     });
-    let completion_pending = store
-        .sqlite
-        .task_completion_pending(&task.id)
-        .map_err(task_error)?
-        .map(|(_, reason)| {
-            completion_pending_text(&task.identifier, pr.as_ref(), reason.as_deref())
-        });
     let starter = |session: Option<&loopflow_model::id::LfSessionId>| {
         super::auto::starter(&store.sqlite, &repo, session).map_err(task_error)
     };
@@ -233,7 +224,7 @@ pub(super) async fn snapshot_here(
         wave: wave.map(|area| area.identifier),
         repository_id: task.repository_id.to_string(),
         status,
-        completion_pending,
+        completion,
         execution,
         work: work_set,
         worktree: worktree.map(|path| path.display().to_string()),

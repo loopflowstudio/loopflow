@@ -34,7 +34,7 @@ nc -U ~/.lf/machine.sock
 ## Operation catalog & authority
 
 `catalog.rs` has one row per operation kind. `lf server describe --json`
-publishes revision 78 (minimum 77) and each row's `x-effect`, `x-subscribable`, `x-callers`,
+publishes revision 79 and each row's `x-effect`, `x-subscribable`, `x-callers`,
 `x-audience`, `x-replay`, and `x-runs`. Schema tests check the routing fields
 against each wire type.
 
@@ -145,9 +145,8 @@ reported it, and `completeness: "partial"` when only some did.
 
 `work.attend` records attendance and its `idempotency_key` receipt in one
 transaction on the [target Machine](../../../../docs/server.md#attend-example).
-For revision 77 compatibility, pinned attendance changes with a known repository send
-`Selection::origin_only()` and empty `Secrets`. Other pins run as resident
-writes. Both paths must pass the request key to storage.
+Pinned attendance runs on the named Machine as a resident write. The gateway
+forwards the request key without looking up a repository or sending settings.
 
 `work.auto` (`{ work_id, auto: bool, reason, machine }`)
 toggles Auto on the owning Machine. Turning it on admits a Run. An unreachable

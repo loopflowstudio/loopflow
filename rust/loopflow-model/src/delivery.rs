@@ -51,6 +51,51 @@ impl CompletionHold {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum QueuedCompletionStatus {
+    Waiting,
+    Failed,
+}
+
+/// A standing request on this Machine, independent of the Run's status.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct QueuedCompletion {
+    pub status: QueuedCompletionStatus,
+    pub word: String,
+    pub sentence: String,
+}
+
+impl QueuedCompletion {
+    /// A current PR hold takes precedence over an earlier settlement error.
+    pub fn of(label: &str, hold: Option<CompletionHold>, error: Option<&str>) -> Self {
+        use QueuedCompletionStatus::{Failed, Waiting};
+        let (status, word, sentence) = match (hold, error) {
+            (Some(hold), _) => match hold.wait(label) {
+                Some(wait) => (Waiting, "Completes on merge", wait),
+                None => (Failed, "Completion failed", hold.refusal()),
+            },
+            (None, Some(reason)) => (
+                Failed,
+                "Completion failed",
+                format!("{label} could not complete: {reason}. Retry: lf work complete {label}"),
+            ),
+            (None, None) => (
+                Waiting,
+                "Ready to complete",
+                format!("{label} is ready to complete; run lf work complete {label}"),
+            ),
+        };
+        Self {
+            status,
+            word: word.into(),
+            sentence,
+        }
+    }
+}
+
 impl PrPhase {
     pub fn completion_hold(self, number: Option<u32>) -> Option<CompletionHold> {
         match self {
@@ -127,5 +172,58 @@ impl FromStr for PrLandingState {
                 "invalid stored landing state: {value}"
             ))),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use QueuedCompletionStatus::{Failed, Waiting};
+
+    #[test]
+    fn queued_completion_follows_the_current_pr_before_an_old_error() {
+        for (hold, status, word, sentence) in [
+            (
+                CompletionHold::Opening,
+                Waiting,
+                "Completes on merge",
+                "LOO-12 will complete when its pull request opens and merges",
+            ),
+            (
+                CompletionHold::Open(Some(1979)),
+                Waiting,
+                "Completes on merge",
+                "LOO-12 will complete when PR #1979 merges",
+            ),
+            (
+                CompletionHold::Closed(Some(1979)),
+                Failed,
+                "Completion failed",
+                "PR #1979 was closed without merging; publish again or abandon the Task",
+            ),
+        ] {
+            let queued = QueuedCompletion::of("LOO-12", Some(hold), Some("old error"));
+            assert_eq!(queued.status, status);
+            assert_eq!(queued.word, word);
+            assert_eq!(queued.sentence, sentence);
+        }
+    }
+
+    #[test]
+    fn queued_completion_distinguishes_ready_from_failed_settlement() {
+        let ready = QueuedCompletion::of("WORK-1", None, None);
+        assert_eq!(ready.status, Waiting);
+        assert_eq!(ready.word, "Ready to complete");
+        assert_eq!(
+            ready.sentence,
+            "WORK-1 is ready to complete; run lf work complete WORK-1"
+        );
+        let failed = QueuedCompletion::of("WORK-1", None, Some("blocked"));
+        assert_eq!(failed.status, Failed);
+        assert_eq!(failed.word, "Completion failed");
+        assert_eq!(
+            failed.sentence,
+            "WORK-1 could not complete: blocked. Retry: lf work complete WORK-1"
+        );
     }
 }

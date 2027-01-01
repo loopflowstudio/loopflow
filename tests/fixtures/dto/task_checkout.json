@@ -11,7 +11,7 @@
   },
   "wave": "product",
   "status": "unstarted",
-  "completion_pending": null,
+  "completion": null,
   "execution": {
     "state": "idle",
     "reason": "Checkout prepared",

@@ -192,16 +192,19 @@ pub(super) fn select_anywhere(
 }
 
 pub(super) fn label(conn: &Connection, id: &WorkId) -> StoreResult<String> {
-    let address = named_address();
-    let mut query =
-        conn.prepare_cached(&format!("SELECT {address} FROM tasks w WHERE w.id=?1",))?;
-    let named = query
-        .query_row([id], |row| row.get::<_, Option<String>>(0))
-        .optional()?;
-    if let Some(Some(path)) = named {
-        return Ok(path);
+    let mut query = conn.prepare_cached(&format!(
+        "SELECT {} FROM tasks w WHERE w.id=?1",
+        label_sql()
+    ))?;
+    match query.query_row([id], |row| row.get(0)).optional()? {
+        Some(label) => super::children::shorten_task_label(conn, id, label),
+        None => Ok(id.to_string()),
     }
-    Ok(super::children::short_task_id(conn, id)?.unwrap_or_else(|| id.to_string()))
+}
+
+/// Null asks for the shortest unique local ID.
+pub(super) fn label_sql() -> String {
+    format!("COALESCE({}, w.issue_identifier)", named_address())
 }
 
 fn named_address() -> String {

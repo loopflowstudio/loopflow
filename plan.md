@@ -295,30 +295,17 @@ Migration-only pieces: none (no SQLite migration, no protocol revision).
 
 ## Passes
 
-1. **Built Desktop local + remote in `47257b21b1`.** 8 Rust and 13 Swift tests passed. Both routes use `transport::open_with_confirmation` with exact Session ID and no lock during consent. The sheet confirms `ServerConnection.TakeOver` directly to reject stale offers. Reuse `swift/Loopflow/Design/TakeOverConfirmation.swift` on Mobile. Screenshots remain in pass 4.
-2. **Mobile end-to-end.**
-   - `ServerError.takeOverRefusal`,
-     `RemoteMobileClient.start(_:work:size:takeOver:progress:)`,
-     `TerminalLink.State.takeOverRequired(summary:cost:)` + `takeOver()`, and
-     `TerminalView` state + `.confirmationDialog`.
-   - Add `TerminalLink` tests (refusal → `.takeOverRequired`, zero
-     `take_over: true` before `takeOver()`, one after, second refusal returns
-     to `.takeOverRequired`, cancel sends nothing) and run `SessionTerminalTests`
-     + `MobileRemoteWorkTests` + `ServerProtocolTests`.
-3. **Session row action copy, DTO fixtures & docs.**
-   - Update `ops::session::opening` for `TakeOver` to use `TAKE_OVER_COST`,
-     regenerate/update the 5 DTO fixtures (`session_actions.json`,
-     `sessions.json`, `session_page.json`, `session_memberships.json`,
-     `task_concepts.json`), add a `localize_remote_session` test confirming the
-     `TakeOver` help is preserved verbatim, and verify the pre-written docs
-     still match the implementation.
-4. **Screenshots & design gates.**
-   - Add offscreen Desktop scenes (refused TUI bar + `TakeOverConfirmationSheet`)
-     in `OffscreenSnapshotHarnessTests.swift` and Simulator captures (Mobile
-     `TerminalView` `.takeOverRequired` state + `.confirmationDialog`) in
-     `SessionTerminalTests.swift`.
-   - Capture and inspect PNGs across `Loopflow Dark`, `Loopflow Light`, and
-     `Terracotta`, and run `DesignDisciplineTests` & `DesignRatchetTests`.
+1. Desktop local and remote built in `47257b21b1`. 8 Rust + 13 Swift tests passed. Both routes use `transport::open_with_confirmation` with exact Session ID, no lock during consent and no stale relay confirmation.
+2. Mobile built in `01c6cc05cf`. One `TerminalLink.TakeOver` per matching refusal. Verified success, dismissal, stale offers, unknown outcome and reconnect through the Simulator and the shared Rust/Swift error fixture.
+3. Session row help built in `b5ea6c98a9`. Rust action, SSH routing and Swift DTO tests passed for the shared cost and resume guidance.
+4. Desktop captures in `3aa877010d`, Mobile in `01c6cc05cf`. Inspected all twelve PNGs in `.lf/scratch/screenshots/{desktop,mobile}` for Loopflow Dark, Loopflow Light and Terracotta. Desktop 900pt wide shows the full bar message, neutral Cancel and destructive confirmation. Mobile 390pt wide wraps the warning legibly. DesignDisciplineTests and DesignRatchetTests passed.
+
+### Observations for review
+
+- iOS 26.5 presents the native confirmation as a popover. UIKit has a Cancel action but the popover omits the visible Cancel button. Kept the planned native control and documented dismissal outside the popover. Mobile still requires **Start it** after reconnect if there is no held terminal.
+- The initial Desktop screenshot waited on a socket path file before the opener was available. The fixture now pipes the refusal directly to the status socket with the existing relay script. Scoped the local screenshot run to the two new surfaces. Restored the harness's complete surface list before commit.
+- ViewInspector traversal of the Mobile terminal overlay failed with `InvalidTransition`. Simulator coverage drives the link and dialog binding, inspects the presented UIAlertController, and checks the wire requests. It doesn't automate taps on the native buttons. Leave a physical tap-through and broader MobileRemoteWorkTests to review/CI.
+- Focused checks this pass: 3 Rust tests, 17 headless Swift tests, 2 Simulator tests and 2 Desktop snapshot cases. The stale offer/unknown outcome test passed in the earlier Simulator run before fixing the separate capture test.
 
 ## Docs updated
 

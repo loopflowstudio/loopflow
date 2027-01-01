@@ -1,0 +1,166 @@
+⚙️  Generating plists...
+⚙️  Generating project...
+⚙️  Writing project...
+Created project at /Users/jack/.lf/workspaces/loopflow-306e2db2/dad2c0-add-desktop-and/swift/LoopflowMobile.xcodeproj
+Monitoring boot status for Loopflow iOS tests (B16E498C-822C-4FE5-90DC-C45B520DD5CA).
+Booting device...
+[2027-01-01 03:40:36 +0000] Status=0, isTerminal=NO, Elapsed=00:00.
+	Booting
+
+[2027-01-01 03:40:38 +0000] Status=1, isTerminal=NO, Elapsed=00:02.
+	Waiting on BackBoard
+
+[2027-01-01 03:40:58 +0000] Status=2, isTerminal=NO, Elapsed=00:21.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.securityd.KeychainMigrator (KeychainMigrator.migrator, user-agnostic)
+		Migration Elapsed:00:00 seconds
+
+[2027-01-01 03:40:58 +0000] Status=2, isTerminal=NO, Elapsed=00:22.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.managedconfiguration.migrator (MCProfile.migrator, user-agnostic)
+		Migration Elapsed:00:00 seconds
+
+[2027-01-01 03:40:58 +0000] Status=2, isTerminal=NO, Elapsed=00:22.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.managedconfiguration.migrator (MCProfile.migrator, user-agnostic)
+		Migration Elapsed:00:01 seconds
+
+[2027-01-01 03:40:59 +0000] Status=2, isTerminal=NO, Elapsed=00:23.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.MobileSafari.migrator (MobileSafari.migrator)
+		Migration Elapsed:00:02 seconds
+
+[2027-01-01 03:41:00 +0000] Status=2, isTerminal=NO, Elapsed=00:24.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.keyboards.uimigrator (KeyboardUIMigrator.migrator)
+		Migration Elapsed:00:03 seconds
+
+[2027-01-01 03:41:01 +0000] Status=4, isTerminal=NO, Elapsed=00:25.
+	Waiting on System App
+
+[2027-01-01 03:41:02 +0000] Status=4, isTerminal=NO, Elapsed=00:26.
+	Waiting on System App
+
+[2027-01-01 03:41:03 +0000] Status=4, isTerminal=NO, Elapsed=00:27.
+	Waiting on System App
+
+[2027-01-01 03:41:04 +0000] Status=4, isTerminal=NO, Elapsed=00:28.
+	Waiting on System App
+
+[2027-01-01 03:41:05 +0000] Status=4294967295, isTerminal=YES, Elapsed=00:29.
+	Finished
+
+Test Simulator: B16E498C-822C-4FE5-90DC-C45B520DD5CA
+Writing result bundle at path:
+	/var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/loopflow-ios-screens-08cuh89d/screens.xcresult
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/dad2c0-add-desktop-and/swift/Loopflow/Services/ServerLink.swift:306:56: warning: no 'async' operations occur within 'await' expression
+                    do { try await deliver() } catch { await self.settle(id, throwing: error) }
+                                                       ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/dad2c0-add-desktop-and/swift/Loopflow/Services/ServerLink.swift:393:71: warning: no 'async' operations occur within 'await' expression
+                while let message = try await carrier.receive() { try await self.dispatch(message) }
+                                                                      ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/dad2c0-add-desktop-and/swift/Loopflow/Services/ServerLink.swift:396:13: warning: no 'async' operations occur within 'await' expression
+            await self.fail(ended, resumable: true)
+            ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/dad2c0-add-desktop-and/swift/Loopflow/Services/ServerLink.swift:425:25: warning: no 'async' operations occur within 'await' expression
+                    try await completeBulk(id, payload: payload)
+                        ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/dad2c0-add-desktop-and/swift/Loopflow/Services/ServerLink.swift:306:56: warning: no 'async' operations occur within 'await' expression
+                    do { try await deliver() } catch { await self.settle(id, throwing: error) }
+                                                       ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/dad2c0-add-desktop-and/swift/Loopflow/Services/ServerLink.swift:393:71: warning: no 'async' operations occur within 'await' expression
+                while let message = try await carrier.receive() { try await self.dispatch(message) }
+                                                                      ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/dad2c0-add-desktop-and/swift/Loopflow/Services/ServerLink.swift:396:13: warning: no 'async' operations occur within 'await' expression
+            await self.fail(ended, resumable: true)
+            ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/dad2c0-add-desktop-and/swift/Loopflow/Services/ServerLink.swift:425:25: warning: no 'async' operations occur within 'await' expression
+                    try await completeBulk(id, payload: payload)
+                        ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/dad2c0-add-desktop-and/swift/Loopflow/Services/ServerLink.swift:306:56: warning: no 'async' operations occur within 'await' expression
+                    do { try await deliver() } catch { await self.settle(id, throwing: error) }
+                                                       ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/dad2c0-add-desktop-and/swift/Loopflow/Services/ServerLink.swift:393:71: warning: no 'async' operations occur within 'await' expression
+                while let message = try await carrier.receive() { try await self.dispatch(message) }
+                                                                      ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/dad2c0-add-desktop-and/swift/Loopflow/Services/ServerLink.swift:396:13: warning: no 'async' operations occur within 'await' expression
+            await self.fail(ended, resumable: true)
+            ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/dad2c0-add-desktop-and/swift/Loopflow/Services/ServerLink.swift:425:25: warning: no 'async' operations occur within 'await' expression
+                    try await completeBulk(id, payload: payload)
+                        ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/dad2c0-add-desktop-and/swift/Loopflow/Services/ServerLink.swift:306:56: warning: no 'async' operations occur within 'await' expression
+                    do { try await deliver() } catch { await self.settle(id, throwing: error) }
+                                                       ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/dad2c0-add-desktop-and/swift/Loopflow/Services/ServerLink.swift:393:71: warning: no 'async' operations occur within 'await' expression
+                while let message = try await carrier.receive() { try await self.dispatch(message) }
+                                                                      ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/dad2c0-add-desktop-and/swift/Loopflow/Services/ServerLink.swift:396:13: warning: no 'async' operations occur within 'await' expression
+            await self.fail(ended, resumable: true)
+            ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/dad2c0-add-desktop-and/swift/Loopflow/Services/ServerLink.swift:425:25: warning: no 'async' operations occur within 'await' expression
+                    try await completeBulk(id, payload: payload)
+                        ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/dad2c0-add-desktop-and/swift/Loopflow/Services/ServerLink.swift:306:56: warning: no 'async' operations occur within 'await' expression
+                    do { try await deliver() } catch { await self.settle(id, throwing: error) }
+                                                       ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/dad2c0-add-desktop-and/swift/Loopflow/Services/ServerLink.swift:393:71: warning: no 'async' operations occur within 'await' expression
+                while let message = try await carrier.receive() { try await self.dispatch(message) }
+                                                                      ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/dad2c0-add-desktop-and/swift/Loopflow/Services/ServerLink.swift:396:13: warning: no 'async' operations occur within 'await' expression
+            await self.fail(ended, resumable: true)
+            ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/dad2c0-add-desktop-and/swift/Loopflow/Services/ServerLink.swift:425:25: warning: no 'async' operations occur within 'await' expression
+                    try await completeBulk(id, payload: payload)
+                        ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/dad2c0-add-desktop-and/swift/Loopflow/Services/ServerLink.swift:306:56: warning: no 'async' operations occur within 'await' expression
+                    do { try await deliver() } catch { await self.settle(id, throwing: error) }
+                                                       ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/dad2c0-add-desktop-and/swift/Loopflow/Services/ServerLink.swift:393:71: warning: no 'async' operations occur within 'await' expression
+                while let message = try await carrier.receive() { try await self.dispatch(message) }
+                                                                      ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/dad2c0-add-desktop-and/swift/Loopflow/Services/ServerLink.swift:396:13: warning: no 'async' operations occur within 'await' expression
+            await self.fail(ended, resumable: true)
+            ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/dad2c0-add-desktop-and/swift/Loopflow/Services/ServerLink.swift:425:25: warning: no 'async' operations occur within 'await' expression
+                    try await completeBulk(id, payload: payload)
+                        ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/dad2c0-add-desktop-and/swift/Loopflow/Services/ServerLink.swift:306:56: warning: no 'async' operations occur within 'await' expression
+                    do { try await deliver() } catch { await self.settle(id, throwing: error) }
+                                                       ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/dad2c0-add-desktop-and/swift/Loopflow/Services/ServerLink.swift:393:71: warning: no 'async' operations occur within 'await' expression
+                while let message = try await carrier.receive() { try await self.dispatch(message) }
+                                                                      ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/dad2c0-add-desktop-and/swift/Loopflow/Services/ServerLink.swift:396:13: warning: no 'async' operations occur within 'await' expression
+            await self.fail(ended, resumable: true)
+            ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/dad2c0-add-desktop-and/swift/Loopflow/Services/ServerLink.swift:425:25: warning: no 'async' operations occur within 'await' expression
+                    try await completeBulk(id, payload: payload)
+                        ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/dad2c0-add-desktop-and/swift/Loopflow/Services/ServerLink.swift:306:56: warning: no 'async' operations occur within 'await' expression
+                    do { try await deliver() } catch { await self.settle(id, throwing: error) }
+                                                       ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/dad2c0-add-desktop-and/swift/Loopflow/Services/ServerLink.swift:393:71: warning: no 'async' operations occur within 'await' expression
+                while let message = try await carrier.receive() { try await self.dispatch(message) }
+                                                                      ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/dad2c0-add-desktop-and/swift/Loopflow/Services/ServerLink.swift:396:13: warning: no 'async' operations occur within 'await' expression
+            await self.fail(ended, resumable: true)
+            ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/dad2c0-add-desktop-and/swift/Loopflow/Services/ServerLink.swift:425:25: warning: no 'async' operations occur within 'await' expression
+                    try await completeBulk(id, payload: payload)
+                        ^
+note: Using codesigning identity override: -
+note: Run script build phase 'Stamp app build identity' will be run during every build because the option to run the script phase "Based on dependency analysis" is unchecked. (in target 'LoopflowiOS' from project 'LoopflowMobile')
+2026-12-31 19:45:24.253 xcodebuild[1018:57962076] [MT] IDETestOperationsObserverDebug: 67.697 elapsed -- Testing started completed.
+2026-12-31 19:45:24.253 xcodebuild[1018:57962076] [MT] IDETestOperationsObserverDebug: 0.000 sec, +0.000 sec -- start
+2026-12-31 19:45:24.253 xcodebuild[1018:57962076] [MT] IDETestOperationsObserverDebug: 67.697 sec, +67.697 sec -- end
+** TEST FAILED **
+
+Testing started
+Skipped export for SessionTerminalTests/testTakeOverConfirmationAcrossThemes(): no matching attachments
+
+Skipped export for SessionTerminalTests/testTakeOverIsConsumedEvenOnRefusalOrUnknownOutcome(): no matching attachments
+
+Generated manifest file with attachment details: /var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/loopflow-ios-screens-08cuh89d/export/manifest.json
+iOS screenshot run produced no PNG attachments.

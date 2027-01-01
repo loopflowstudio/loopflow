@@ -1,0 +1,24 @@
+[
+  {
+    "density" : "compact",
+    "file" : "desktop-take-over-tui-narrow-loopflow-dark.png",
+    "group" : "desktop",
+    "height" : 1440,
+    "host" : "appkit",
+    "surface" : "desktop-take-over-tui",
+    "theme" : "Loopflow Dark",
+    "view" : "LoopflowMac.WorkWindowView · Session running in another terminal",
+    "width" : 1800
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-take-over-confirmation-sheet-loopflow-dark.png",
+    "group" : "desktop",
+    "height" : 320,
+    "host" : "appkit",
+    "surface" : "desktop-take-over-confirmation",
+    "theme" : "Loopflow Dark",
+    "view" : "LoopflowMac.TakeOverConfirmationSheet",
+    "width" : 960
+  }
+]

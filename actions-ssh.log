@@ -1,0 +1,18 @@
+warning: ignoring `registry.global-min-publish-age` without `-Zmin-publish-age`
+    Blocking waiting for file lock on package cache
+   Compiling loopflow-definitions v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/dad2c0-add-desktop-and/rust/loopflow-definitions)
+   Compiling loopflow v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/dad2c0-add-desktop-and/rust/loopflow)
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/dad2c0-add-desktop-and/rust/loopflow-execution)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `loopflow` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4m 00s
+     Running unittests src/lib.rs (target/debug/deps/loopflow-2a256d5762033838)
+
+running 1 test
+test lf::commands::ssh::tests::remote_take_over_help_keeps_the_resume_flag_on_resume ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 809 filtered out; finished in 0.00s
+

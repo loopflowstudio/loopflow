@@ -65,3 +65,14 @@
     weakly references its connection. Confirming a stale sheet after the
     relay or surface was replaced sends nothing, even if the new connection
     offers the same action for the same address. No surface pool lookup.
+
+12. **A Mobile confirmation belongs to one refusal.** The dialog binds to the
+    offer inside `TerminalLink.State.takeOverRequired`. A replacement refusal
+    invalidates the previous button even if it has the same copy. Check the
+    Session ID as on Desktop and keep malformed refusals on the ordinary
+    failure path.
+
+13. **Reconnect checks for a terminal before any new start.** A dropped
+    take-over can leave the Session unshared, in which case the existing
+    **Start it** step recurs. Updated the Mobile instructions to name that
+    step. A new start sends `take_over: false`.

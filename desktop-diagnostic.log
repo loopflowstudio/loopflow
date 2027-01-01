@@ -1,0 +1,12 @@
+[0/1] Planning build
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite "Offscreen UI snapshots" started.
+◇ Test captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "take-over-tui", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $112faa1a0).Scene.takeOverTUI, viewports: [(name: "narrow", width: 900, height: 720)]) to captureRequestedSnapshots(surface:) started.
+[GhosttyManager] CoreVideo display link unavailable (-6661); using timer rendering
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "take-over-confirmation", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $112faa1a0).Scene.takeOverSheet, viewports: [(name: "sheet", width: 480, height: 160)]) to captureRequestedSnapshots(surface:) started.
+✔ Test captureRequestedSnapshots(surface:) with 2 test cases passed after 1.386 seconds.
+✔ Suite "Offscreen UI snapshots" passed after 1.387 seconds.
+✔ Test run with 1 test in 1 suite passed after 1.387 seconds.

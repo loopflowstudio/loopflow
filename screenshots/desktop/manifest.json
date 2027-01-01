@@ -1,0 +1,68 @@
+[
+  {
+    "density" : "compact",
+    "file" : "desktop-take-over-tui-narrow-loopflow-dark.png",
+    "group" : "desktop",
+    "height" : 1440,
+    "host" : "appkit",
+    "surface" : "desktop-take-over-tui",
+    "theme" : "Loopflow Dark",
+    "view" : "LoopflowMac.WorkWindowView · Session running in another terminal",
+    "width" : 1800
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-take-over-tui-narrow-loopflow-light.png",
+    "group" : "desktop",
+    "height" : 1440,
+    "host" : "appkit",
+    "surface" : "desktop-take-over-tui",
+    "theme" : "Loopflow Light",
+    "view" : "LoopflowMac.WorkWindowView · Session running in another terminal",
+    "width" : 1800
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-take-over-tui-narrow-terracotta.png",
+    "group" : "desktop",
+    "height" : 1440,
+    "host" : "appkit",
+    "surface" : "desktop-take-over-tui",
+    "theme" : "Terracotta",
+    "view" : "LoopflowMac.WorkWindowView · Session running in another terminal",
+    "width" : 1800
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-take-over-confirmation-sheet-loopflow-dark.png",
+    "group" : "desktop",
+    "height" : 320,
+    "host" : "appkit",
+    "surface" : "desktop-take-over-confirmation",
+    "theme" : "Loopflow Dark",
+    "view" : "LoopflowMac.TakeOverConfirmationSheet",
+    "width" : 960
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-take-over-confirmation-sheet-loopflow-light.png",
+    "group" : "desktop",
+    "height" : 320,
+    "host" : "appkit",
+    "surface" : "desktop-take-over-confirmation",
+    "theme" : "Loopflow Light",
+    "view" : "LoopflowMac.TakeOverConfirmationSheet",
+    "width" : 960
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-take-over-confirmation-sheet-terracotta.png",
+    "group" : "desktop",
+    "height" : 320,
+    "host" : "appkit",
+    "surface" : "desktop-take-over-confirmation",
+    "theme" : "Terracotta",
+    "view" : "LoopflowMac.TakeOverConfirmationSheet",
+    "width" : 960
+  }
+]

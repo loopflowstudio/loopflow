@@ -122,16 +122,16 @@ As a result, once Claude's `session_id` changed without `SessionStart` updating 
 
 ## Passes
 
-Pass 1 complete in 5acfe108d. All 80 focused tests and cargo fmt --check passed. Live Codex subagent hook capture remains for built review.
+Pass 1 complete in 5acfe108d. All 80 focused tests and cargo fmt --check passed. Built review captured the Codex subagent hooks; no code change followed.
 
 ## Review targets
 
-Set by the plan-stage concept review; the built review marks each met or unmet.
+All four met at `5acfe108d` (built concept review, pass 1). Evidence:
 
-- `grep -n '"UserPromptSubmit" =>\|"SessionStart" =>' rust/loopflow/src/lf/commands/context.rs rust/loopflow/src/server/boundary.rs` finds no `NativeBoundary` match: both call `NativeBoundary::of_hook`.
-- `with_provider_context` has exactly one refusing arm for a named thread (`Activate` over `Some(current)`), and the `selects none yet` string is gone from `rust/`.
-- `claim_work_session_wake` calls `claim_wake_steers` with no `with_provider_context` around it, and a test shows a wake for the old thread fails while `agent_sessions.provider_thread` keeps the new one.
-- Codex subagent filter: one captured Codex (>= 0.180.0) subagent `PostToolUse` payload shows a non-null `agent_id`, recorded in `.lf/scratch/`. If it is null or absent, Codex `Turn`/`SavedTurn` must not move an existing selection, and that becomes a blocking finding, since a subagent's `Stop` would otherwise rewrite `session_inputs.provider_thread` to the subagent thread.
+- Classification grep prints nothing; `read_news` and `server/boundary.rs` call `NativeBoundary::of_hook`.
+- `with_provider_context` refuses only `Activate` over `Some(current)`; `selects none yet` is gone from `rust/`.
+- `a_stale_work_session_wake_cannot_restore_the_previous_conversation` passes; `claim_work_session_wake` calls `claim_wake_steers` directly.
+- Codex 0.180.0 subagent hooks carry a non-null `agent_id` and the parent's `session_id`, end with `SubagentStop` (never `Stop`), and fire no `SessionStart` or `UserPromptSubmit`: `.lf/scratch/codex-subagent-hooks.jsonl`. Captured with `codex exec --dangerously-bypass-hook-trust -c hooks.<Event>=[…]` in a temp directory.
 
 ## Deferred findings
 
@@ -142,3 +142,5 @@ For `ship-review`; none blocks this Task.
 - **Antigravity keeps the person's conversation in a file beside `provider_thread`.** With `Turn` now following, `follow_thread` plus `thread_file` may be reducible to the store's selection. Separate outcome; needs an `agy` run to confirm `PreInvocation` ordering.
 - **Note (speculative):** two conversations alternating turn hooks under one live process would flap the selection and write a `ProviderTransition` each time. No real case found: Claude runs one main conversation per process and Codex forks run one active thread at a time.
 - **Note:** a crash between a `Turn` that follows and the next `SavedTurn` resumes the older conversation. Same window `Select { source: "compact" }` already has; accepted.
+- **`Stop` is classified outside `of_hook`.** `of_hook("Stop")` answers `Turn`; the server makes it `SavedTurn` through the `yielded` match in `answer_with` and skips `of_hook` with `if yielded.is_none()`. Right today because `Stop` never reaches `of_hook`. Putting `"Stop" => SavedTurn` in the table and deriving `yielded` beside it is a separate outcome, about an hour.
+- **Note:** `of_hook` defaults an unknown event to `Turn`, which moves the selection. A new harness event that fires for subagents without a marker must be listed as `Activate`.

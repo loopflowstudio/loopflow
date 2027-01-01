@@ -1,0 +1,13 @@
+{"session_id": "01a2d351-652f-7a73-94a0-7054d4fc8283", "hook_event_name": "SessionStart", "source": "startup"}
+{"session_id": "01a2d351-652f-7a73-94a0-7054d4fc8283", "turn_id": "01a2d351-6745-76d0-8bbe-4be9118156bc", "hook_event_name": "UserPromptSubmit"}
+{"session_id": "01a2d351-652f-7a73-94a0-7054d4fc8283", "turn_id": "01a2d351-6745-76d0-8bbe-4be9118156bc", "hook_event_name": "PreToolUse", "tool_name": "Bash"}
+{"session_id": "01a2d351-652f-7a73-94a0-7054d4fc8283", "turn_id": "01a2d351-6745-76d0-8bbe-4be9118156bc", "hook_event_name": "PostToolUse", "tool_name": "Bash"}
+{"session_id": "01a2d351-652f-7a73-94a0-7054d4fc8283", "turn_id": "01a2d351-6745-76d0-8bbe-4be9118156bc", "hook_event_name": "PreToolUse", "tool_name": "collaborationspawn_agent"}
+{"session_id": "01a2d351-652f-7a73-94a0-7054d4fc8283", "turn_id": "01a2d351-6745-76d0-8bbe-4be9118156bc", "hook_event_name": "PostToolUse", "tool_name": "collaborationspawn_agent"}
+{"session_id": "01a2d351-652f-7a73-94a0-7054d4fc8283", "turn_id": "01a2d351-7dec-7612-9100-f21e9ec1ec2d", "hook_event_name": "SubagentStart", "agent_id": "01a2d351-7d88-7471-a89e-014ab5e2c747", "agent_type": "default"}
+{"session_id": "01a2d351-652f-7a73-94a0-7054d4fc8283", "turn_id": "01a2d351-6745-76d0-8bbe-4be9118156bc", "hook_event_name": "PreToolUse", "tool_name": "collaborationwait_agent"}
+{"session_id": "01a2d351-652f-7a73-94a0-7054d4fc8283", "turn_id": "01a2d351-7dec-7612-9100-f21e9ec1ec2d", "hook_event_name": "PreToolUse", "agent_id": "01a2d351-7d88-7471-a89e-014ab5e2c747", "agent_type": "default", "tool_name": "Bash"}
+{"session_id": "01a2d351-652f-7a73-94a0-7054d4fc8283", "turn_id": "01a2d351-7dec-7612-9100-f21e9ec1ec2d", "hook_event_name": "PostToolUse", "agent_id": "01a2d351-7d88-7471-a89e-014ab5e2c747", "agent_type": "default", "tool_name": "Bash"}
+{"session_id": "01a2d351-652f-7a73-94a0-7054d4fc8283", "turn_id": "01a2d351-7dec-7612-9100-f21e9ec1ec2d", "hook_event_name": "SubagentStop", "agent_id": "01a2d351-7d88-7471-a89e-014ab5e2c747", "agent_type": "default"}
+{"session_id": "01a2d351-652f-7a73-94a0-7054d4fc8283", "turn_id": "01a2d351-6745-76d0-8bbe-4be9118156bc", "hook_event_name": "PostToolUse", "tool_name": "collaborationwait_agent"}
+{"session_id": "01a2d351-652f-7a73-94a0-7054d4fc8283", "turn_id": "01a2d351-6745-76d0-8bbe-4be9118156bc", "hook_event_name": "Stop"}

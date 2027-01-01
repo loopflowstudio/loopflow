@@ -1869,20 +1869,16 @@ mod tests {
     #[test]
     fn pinned_attend_supplies_only_the_origin_when_revision_77_can_accept_it() {
         use super::{RepositoryId, SteerDeliveryContext, WorkId, WriteContext};
-        use loopflow_execution::store::{machines, opening};
+        use loopflow_execution::store::machines;
         use loopflow_model::{durable::MachineId, plan::PlanField};
-        use loopflow_storage::work::task::NewTask;
 
         let _lock = loopflow_execution::journal::test_env_lock();
         let _restore = crate::test_ambient::EnvGuard::clear(&["LF_HOME"]);
-        let home = tempfile::tempdir().unwrap();
+        let (home, store, task) = loopflow_storage::test_fixture::store_with_task();
         std::env::set_var("LF_HOME", home.path());
-        let store = opening::open_ephemeral(&home.path().join("loopflow.db")).unwrap();
         let here = machines::local_machine(&store).unwrap().id;
         let peer = MachineId::new();
         machines::add_machine(&store, &peer, "mini", "mini").unwrap();
-        let repository = RepositoryId::new();
-        let root = WorkId::from(&repository);
         let forward = |work: &WorkId, expected: Option<&RepositoryId>| {
             let change = Write::WorkAttend {
                 work_id: work.clone(),
@@ -1912,7 +1908,14 @@ mod tests {
             assert_eq!(error.to_string(), "captured forward");
         };
 
+        let unregistered = RepositoryId::new();
+        forward(&WorkId::from(&unregistered), Some(&unregistered));
+        let repository = store.task(&task).unwrap().unwrap().repository_id;
+        let root = WorkId::from(&repository);
         forward(&root, Some(&repository));
+        // Revision 77 checks the forwarded repository even for its own root.
+        crate::lf::commands::work_route::require_peer_task(&repository, &root).unwrap();
+        forward(&task, Some(&repository));
         forward(&WorkId::new(), None);
         let personal = WorkId::personal_root();
         let area = WorkId::new();
@@ -1929,32 +1932,6 @@ mod tests {
             .unwrap();
         forward(&area, None);
         forward(&personal, None);
-
-        // Register only after forwarding, then exercise the revision 77 receiver's check.
-        let path = home.path().to_str().unwrap();
-        store
-            .register_repository(
-                path,
-                &store.repository_registration(path).unwrap(),
-                &repository,
-                true,
-                None,
-            )
-            .unwrap();
-        crate::lf::commands::work_route::require_peer_task(&repository, &root).unwrap();
-        let task = WorkId::new();
-        store
-            .create_task(&NewTask {
-                id: task.clone(),
-                title: "Known".into(),
-                description: String::new(),
-                repository_id: repository.clone(),
-                project_id: None,
-                parent_task_id: None,
-                due_date: None,
-            })
-            .unwrap();
-        forward(&task, Some(&repository));
 
         for work_id in [root, personal] {
             for machine in [None, Some(here.clone())] {

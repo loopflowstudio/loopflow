@@ -1240,6 +1240,8 @@ fn restore_legacy_checkpoint(home: &Path, previous: &str) -> String {
 
 fn peer_environment(laptop: &Path, mini: &Path) -> support::EnvGuard {
     use loopflow_execution::machine::ssh::sh_quote;
+    support::seed_store(laptop);
+    support::seed_store(mini);
     // Run the actual SSH command, including the inspection hint, in mini's home.
     let lf = env!("CARGO_BIN_EXE_lf");
     std::fs::create_dir_all(mini.join(".local/bin")).unwrap();
@@ -1264,8 +1266,6 @@ fn pinned_attend_reaches_peer_repository_rows() {
     let homes = tempfile::tempdir_in("/tmp").unwrap();
     let laptop = homes.path().join("laptop");
     let mini = homes.path().join("mini");
-    support::seed_store(&laptop);
-    support::seed_store(&mini);
     let _env = peer_environment(&laptop, &mini);
     let local = open_sqlite(&laptop.join("loopflow.db")).unwrap();
     let owner = open_sqlite(&mini.join("loopflow.db")).unwrap();
@@ -1353,8 +1353,6 @@ fn checkpoint_addresses_with_duplicate_history_here_and_on_a_peer() {
     let homes = tempfile::tempdir_in("/tmp").unwrap();
     let laptop = homes.path().join("laptop");
     let mini = homes.path().join("mini");
-    support::seed_store(&laptop);
-    support::seed_store(&mini);
     let lf = env!("CARGO_BIN_EXE_lf");
     let _env = peer_environment(&laptop, &mini);
     let path = std::env::var("PATH").unwrap();

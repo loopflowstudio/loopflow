@@ -1238,17 +1238,8 @@ fn restore_legacy_checkpoint(home: &Path, previous: &str) -> String {
     step
 }
 
-#[test]
-fn checkpoint_addresses_with_duplicate_history_here_and_on_a_peer() {
+fn peer_environment(laptop: &Path, mini: &Path) -> support::EnvGuard {
     use loopflow_execution::machine::ssh::sh_quote;
-    use loopflow_execution::store::{machines, open_sqlite};
-    use loopflow_storage::test_fixture::exchange;
-
-    let homes = tempfile::tempdir_in("/tmp").unwrap();
-    let laptop = homes.path().join("laptop");
-    let mini = homes.path().join("mini");
-    support::seed_store(&laptop);
-    support::seed_store(&mini);
     // Run the actual SSH command, including the inspection hint, in mini's home.
     let lf = env!("CARGO_BIN_EXE_lf");
     std::fs::create_dir_all(mini.join(".local/bin")).unwrap();
@@ -1262,8 +1253,110 @@ exec env -i HOME={home} LF_HOME={home} PATH=/usr/bin:/bin bash -c "$command"
 "#,
         home = sh_quote(mini.to_str().unwrap()),
     );
-    let _env = support::EnvGuard::with_home(&[("ssh", &ssh)], Some(&laptop));
-    std::env::set_var("LF_HOME", &laptop);
+    let env = support::EnvGuard::with_home(&[("ssh", &ssh)], Some(laptop));
+    std::env::set_var("LF_HOME", laptop);
+    env
+}
+
+#[test]
+fn pinned_attend_reaches_peer_repository_rows() {
+    use loopflow_execution::store::{machines, open_sqlite};
+    let homes = tempfile::tempdir_in("/tmp").unwrap();
+    let laptop = homes.path().join("laptop");
+    let mini = homes.path().join("mini");
+    support::seed_store(&laptop);
+    support::seed_store(&mini);
+    let _env = peer_environment(&laptop, &mini);
+    let local = open_sqlite(&laptop.join("loopflow.db")).unwrap();
+    let owner = open_sqlite(&mini.join("loopflow.db")).unwrap();
+    let mini_id = machines::local_machine(&owner).unwrap().id;
+    machines::add_machine(&local, &mini_id, "mini", "Studio Mini").unwrap();
+    let lf = env!("CARGO_BIN_EXE_lf");
+    let _mini = MachineServer::start(lf, &mini);
+    let repo = TestRepo::new();
+    let path = repo.path().canonicalize().unwrap();
+    let created = json_cli(&path, &mini, &["work", "create", "Peer only", "--json"]);
+    let repository = owner
+        .repository_id(path.to_str().unwrap())
+        .unwrap()
+        .unwrap();
+    let task = WorkId::parse(created["task"]["id"].as_str().unwrap()).unwrap();
+    assert!(local.task(&task).unwrap().is_none());
+    assert!(local.task(&WorkId::from(&repository)).unwrap().is_none());
+    let _gateway = MachineServer::start_with_path(lf, &laptop, &std::env::var("PATH").unwrap());
+    let mut client = Connection::open().unwrap();
+
+    for work in [WorkId::from(repository), WorkId::personal_root(), task] {
+        let toggle = |attended| Write::WorkAttend {
+            work_id: work.clone(),
+            attended,
+            machine: Some(mini_id.clone()),
+        };
+        let check = |client: &mut Connection, attended: bool| {
+            let state = client.query(machines_state()).unwrap().result;
+            let machines = &state["machines"];
+            assert_eq!(machines[1]["machine"], mini_id.as_str(), "{state}");
+            for (index, expected) in [(0, false), (1, attended)] {
+                let reading = &machines[index]["reading"];
+                assert_eq!(reading["kind"], "live", "{reading}");
+                let works = reading["value"]["works"].as_array().unwrap();
+                assert_eq!(
+                    works
+                        .iter()
+                        .any(|row| row["work_id"] == work.as_str() && row["attended"] == true),
+                    expected,
+                    "{reading}"
+                );
+            }
+        };
+        client.request(toggle(true)).unwrap();
+        check(&mut client, true);
+        let key = format!("close-{work}");
+        let closed = client.request_with_key(toggle(false), &key).unwrap();
+        assert_eq!(closed.result["machine_id"], mini_id.as_str());
+        assert_eq!(closed.result["execution"]["attended"], false);
+        assert_eq!(
+            closed.revisions.unwrap().0["planning"],
+            owner.planning_revision().unwrap()
+        );
+        check(&mut client, false);
+
+        // Lose both cached answers so only the peer's atomic receipt survives.
+        for home in [&laptop, &mini] {
+            rusqlite::Connection::open(home.join("loopflow.db"))
+                .unwrap()
+                .execute("DELETE FROM command_answers WHERE request_id=?1", [&key])
+                .unwrap();
+        }
+        owner.set_work_attended(&work, true, None).unwrap();
+        let replay = client.request_with_key(toggle(false), &key).unwrap();
+        assert_eq!(replay.result["execution"]["attended"], true);
+        check(&mut client, true);
+    }
+    let missing = Write::WorkAttend {
+        work_id: WorkId::new(),
+        machine: Some(mini_id),
+        attended: false,
+    };
+    let error = client.request(missing).unwrap_err();
+    assert_eq!(
+        error.downcast_ref::<Error>().unwrap().code,
+        ErrorCode::NotFound
+    );
+}
+
+#[test]
+fn checkpoint_addresses_with_duplicate_history_here_and_on_a_peer() {
+    use loopflow_execution::store::{machines, open_sqlite};
+    use loopflow_storage::test_fixture::exchange;
+
+    let homes = tempfile::tempdir_in("/tmp").unwrap();
+    let laptop = homes.path().join("laptop");
+    let mini = homes.path().join("mini");
+    support::seed_store(&laptop);
+    support::seed_store(&mini);
+    let lf = env!("CARGO_BIN_EXE_lf");
+    let _env = peer_environment(&laptop, &mini);
     let path = std::env::var("PATH").unwrap();
     let local = open_sqlite(&laptop.join("loopflow.db")).unwrap();
     let owner = open_sqlite(&mini.join("loopflow.db")).unwrap();

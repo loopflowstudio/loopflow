@@ -922,18 +922,16 @@ impl SqliteStore {
         Ok(statement.exists([work])?)
     }
 
-    /// Whether this repository holds the exact Task named by a peer.
-    pub fn repository_has_task(
-        &self,
-        repository: &RepositoryId,
-        task: &WorkId,
-    ) -> StoreResult<bool> {
+    /// Repository of an exact Work row, including the repository root itself.
+    pub fn work_repository_id(&self, work: &WorkId) -> StoreResult<Option<RepositoryId>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
-        Ok(conn.query_row(
-            "SELECT EXISTS(SELECT 1 FROM tasks WHERE id=?1 AND repository_id=?2)",
-            params![task.as_str(), repository.as_str()],
-            |row| row.get(0),
-        )?)
+        Ok(conn
+            .query_row(
+                "SELECT repository_id FROM tasks WHERE id=?1 AND repository_id IS NOT NULL",
+                [work],
+                |row| row.get(0),
+            )
+            .optional()?)
     }
 
     /// Resolve from one saved snapshot, retrying changed scope above SQL.

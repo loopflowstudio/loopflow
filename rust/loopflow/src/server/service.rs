@@ -2410,7 +2410,9 @@ async fn operate(
                             Origin::Peer(PeerScope::Sender(sender)) => {
                                 change.run_here(&sender, steering, context)
                             }
-                            Origin::Peer(PeerScope::Resident) => change.run_resident(steering),
+                            Origin::Peer(PeerScope::Resident) => {
+                                change.run_resident(steering, context)
+                            }
                             Origin::Peer(PeerScope::Repository(_)) => {
                                 unreachable!("peer_read rejects writes")
                             }

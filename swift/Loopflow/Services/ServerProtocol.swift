@@ -4,8 +4,8 @@ import Foundation
 /// and requests multiplexed by id. Mirrors `rust/loopflow-execution/src/machine/wire.rs`;
 /// carriers add no Work authority.
 public enum ServerProtocol {
-    /// Revision 77 adds required-nullable reason to run.answer.
-    public static let revision = 77
+    /// Revision 78 routes pinned work.attend directly to the named Machine.
+    public static let revision = 78
     public static let minRevision = 77
     static func compatibleRevision(_ revision: Int, minimum: Int) throws -> Int {
         let selected = min(Self.revision, revision)

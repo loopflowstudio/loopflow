@@ -697,9 +697,10 @@ pub enum Commands {
         after_help = "Authoring contract (<name>.page.html → <name>.html in .lf/scratch/):
 
   Source files contain body HTML only (no <html>, <head>, <style>, or <script>).
-  Compile with `lf page build <source> [--base <rev>]` and present with
+  Compile with `lf page build <source> [--base <rev>] [--no-retain]` and present with
   `lf page show <page>` (opens in Desktop Files or browser; prints URL quietly
-  when headless).
+  when headless). Use --no-retain for pages a command can regenerate, such as
+  the screenshot catalog, to skip copying them at merge, retirement, and prune.
 
 Tags and controls:
   <lf-diff path=\"…\" [lines=\"40-68\"]>   Real hunks from Loopflow's diff engine
@@ -1227,6 +1228,9 @@ pub enum PageCommand {
         /// Override the diff base revision (default: the Work diff base or repository default branch)
         #[arg(long, value_name = "REV")]
         base: Option<String>,
+        /// Skip copying this page at merge, retirement, and prune
+        #[arg(long)]
+        no_retain: bool,
     },
     /// Show a review page in the browser, or print its loopback URL
     Show {

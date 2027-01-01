@@ -56,6 +56,14 @@ fn retain(home: &Path, work: &WorkId, checkout: &Path) -> Result<()> {
     }
     for path in pages {
         let copy = || -> Result<u64> {
+            let (html, modified) = scratch::read_review_page(&source, &path)?;
+            let compiled = compiled_page(&html, id, &path);
+            if compiled
+                .as_ref()
+                .is_some_and(|p| p.stamp.retain == Some(false))
+            {
+                return Ok(total);
+            }
             let previous = match root.join(&path).symlink_metadata() {
                 Ok(meta) if meta.is_file() => meta.len(),
                 Ok(_) => anyhow::bail!("expected a regular destination"),
@@ -64,8 +72,17 @@ fn retain(home: &Path, work: &WorkId, checkout: &Path) -> Result<()> {
             };
             let other = total.saturating_sub(previous);
             let limit = scratch::PAGE_BYTES.min(WORK_BYTES.saturating_sub(other));
-            let (mut html, modified) = scratch::read_review_page(&source, &path, limit)?;
-            retain_compiled_page(&source, id, &path, &mut html, limit, replies.as_deref());
+            ensure!(
+                html.len() as u64 <= limit,
+                "page exceeds {limit} byte budget ({} bytes)",
+                html.len()
+            );
+            let html = match compiled {
+                Some(page) => {
+                    retain_compiled_page(&source, id, &path, page, limit, replies.as_deref())
+                }
+                None => html,
+            };
             files::publish_file(
                 &destination,
                 &path,
@@ -107,7 +124,7 @@ fn open_reply_lines_at(
     let Some((html, _)) = crate::observe::review_page(checkout, page)? else {
         return Ok(Vec::new());
     };
-    let Some((_, _, stamp)) = compiled_stamp(&html, work.as_str(), page) else {
+    let Some(CompiledPage { stamp, .. }) = compiled_page(&html, work.as_str(), page) else {
         return Ok(Vec::new());
     };
     let replies = std::cell::LazyCell::new(|| work_replies(home, work).unwrap_or_default());
@@ -123,6 +140,7 @@ fn open_reply_lines_at(
 
 #[derive(Deserialize)]
 struct Stamp {
+    retain: Option<bool>,
     images: Option<Vec<serde_json::Value>>,
     controls: Option<Vec<serde_json::Value>>,
 }
@@ -282,28 +300,42 @@ impl Retained<'_> {
 
 const START: &str = r#"<script type="application/json" id="lf-page">"#;
 
-fn compiled_stamp<'a>(html: &'a str, id: &str, page: &Path) -> Option<(&'a str, &'a str, Stamp)> {
+struct CompiledPage<'a> {
+    html: &'a str,
+    body: &'a str,
+    json: &'a str,
+    stamp: Stamp,
+}
+
+fn compiled_page<'a>(html: &'a str, id: &str, page: &Path) -> Option<CompiledPage<'a>> {
     let (body, tail) = html.rsplit_once(START)?;
     let (json, _) = tail.split_once("</script>")?;
     let stamp = serde_json::from_str(json)
         .inspect_err(|error| tracing::warn!(%id, path = %page.display(), %error, "invalid Review page stamp"))
         .ok()?;
-    Some((body, json, stamp))
+    Some(CompiledPage {
+        html,
+        body,
+        json,
+        stamp,
+    })
 }
 
 fn retain_compiled_page(
     source: &File,
     id: &str,
     page: &Path,
-    html: &mut String,
+    CompiledPage {
+        html,
+        body,
+        json,
+        stamp,
+    }: CompiledPage<'_>,
     limit: u64,
     replies: Option<&[String]>,
-) {
-    let Some((body, json, stamp)) = compiled_stamp(html, id, page) else {
-        return;
-    };
+) -> String {
     let Some(fields) = json.trim_start().strip_prefix('{') else {
-        return;
+        return html.to_owned();
     };
     let insert = body.len() + START.len() + json.len() - fields.len();
     let comma = if fields.trim_start().starts_with('}') {
@@ -364,12 +396,7 @@ fn retain_compiled_page(
     let mut size = html.len() + marker.len();
     if size > limit as usize {
         tracing::warn!(%id, path = %page.display(), "no room for retained Review stamp");
-        return;
-    }
-
-    if captures.is_empty() {
-        html.insert_str(insert, &marker);
-        return;
+        return html.to_owned();
     }
 
     let mut replacements = HashMap::new();
@@ -397,9 +424,12 @@ fn retain_compiled_page(
         }
     }
     output.push_str(&html[cursor..insert]);
-    output.push_str(&retained.marker(comma));
+    if !captures.is_empty() {
+        marker = retained.marker(comma);
+    }
+    output.push_str(&marker);
     output.push_str(&html[insert..]);
-    *html = output;
+    output
 }
 
 fn inline_attributes(
@@ -564,16 +594,16 @@ mod tests {
             {"kind":"question","id":"why","reference":"Why: ","options":[]}
         ]}</script>"#;
         let keep = |reply: &str, limit| {
-            let mut html = input.to_owned();
+            let page = Path::new("qa.html");
+            let compiled = compiled_page(input, "work", page).unwrap();
             retain_compiled_page(
                 &source,
                 "work",
-                Path::new("qa.html"),
-                &mut html,
+                page,
+                compiled,
                 limit,
                 Some(&[reply.into()]),
-            );
-            html
+            )
         };
         let reply = "Why: </script>";
         let html = keep(reply, scratch::PAGE_BYTES);
@@ -595,16 +625,12 @@ mod tests {
         let checkout = tempfile::tempdir().unwrap();
         let source = File::open(checkout.path()).unwrap();
         for fields in [r#""images":[]"#, r#""path":"qa.html""#, ""] {
-            let mut html =
+            let html =
                 format!(r#"<script type="application/json" id="lf-page"> {{ {fields} }}</script>"#);
-            retain_compiled_page(
-                &source,
-                "work",
-                Path::new("qa.html"),
-                &mut html,
-                scratch::PAGE_BYTES,
-                None,
-            );
+            let page = Path::new("qa.html");
+            let compiled = compiled_page(&html, "work", page).unwrap();
+            let html =
+                retain_compiled_page(&source, "work", page, compiled, scratch::PAGE_BYTES, None);
             assert_eq!(stamp(&html)["retained"], serde_json::json!({"unkept": {}}));
             assert!(html.contains(fields));
         }
@@ -625,10 +651,12 @@ mod tests {
         let reserve = r#""retained":{"unkept":{"a\u003c/script>\".png":"Its file changed after this page was built."}},"#.len();
         let limit = (input.len() + reserve) as u64;
         let page = Path::new("qa.html");
-        let mut html = input.clone();
-        retain_compiled_page(&source, "work", page, &mut html, limit - 1, Some(&[]));
-        assert_eq!(html, input);
-        retain_compiled_page(&source, "work", page, &mut html, limit, Some(&[]));
+        let keep = |limit| {
+            let compiled = compiled_page(&input, "work", page).unwrap();
+            retain_compiled_page(&source, "work", page, compiled, limit, Some(&[]))
+        };
+        assert_eq!(keep(limit - 1), input);
+        let html = keep(limit);
         assert!(html.len() as u64 <= limit);
         assert_eq!(html.matches("</script>").count(), 1);
         assert_eq!(
@@ -680,10 +708,7 @@ mod tests {
         let modified = page.metadata().unwrap().modified().unwrap();
         retain(home.path(), &id, checkout.path()).unwrap();
         let root = File::open(work_dir(home.path(), id.as_str()).unwrap()).unwrap();
-        let read = || {
-            scratch::read_review_page(&root, Path::new(".lf/scratch/qa.html"), scratch::PAGE_BYTES)
-                .unwrap()
-        };
+        let read = || scratch::read_review_page(&root, Path::new(".lf/scratch/qa.html")).unwrap();
         let output = read();
         retain(home.path(), &id, checkout.path()).unwrap();
         drop(checkout);
@@ -797,14 +822,35 @@ mod tests {
             (vec![path.to_owned()], false)
         );
         assert_eq!(
-            scratch::read_review_page(
-                &File::open(root).unwrap(),
-                Path::new(path),
-                scratch::PAGE_BYTES
-            )
-            .unwrap(),
+            scratch::read_review_page(&File::open(root).unwrap(), Path::new(path)).unwrap(),
             (html.to_owned(), modified)
         );
+    }
+
+    #[test]
+    fn regenerable_pages_skip_retention_even_when_the_work_budget_is_full() {
+        let id = WorkId::new();
+        let home = tempfile::tempdir().unwrap();
+        let checkout = tempfile::tempdir().unwrap();
+        let dir = checkout.path().join(scratch::DIRECTORY);
+        let kept = work_dir(home.path(), id.as_str())
+            .unwrap()
+            .join(scratch::DIRECTORY);
+        let catalog = "screenshots/catalog/index.html";
+        fs::create_dir_all(dir.join("screenshots/catalog")).unwrap();
+        let html = format!(r#"{START}{{"retain":false}}</script>"#);
+        fs::write(dir.join(catalog), &html).unwrap();
+        retain(home.path(), &id, checkout.path()).unwrap();
+        assert!(!kept.join(catalog).exists());
+
+        fill_work_budget(&kept, 0);
+        fs::write(dir.join("0.html"), html).unwrap();
+        retain(home.path(), &id, checkout.path()).unwrap();
+        assert_eq!(
+            kept.join("0.html").metadata().unwrap().len(),
+            scratch::PAGE_BYTES
+        );
+        assert!(!kept.join(catalog).exists());
     }
 
     #[test]
@@ -848,12 +894,9 @@ mod tests {
             ".lf/scratch/link/outside.html",
             ".lf/scratch/alias.html",
         ] {
-            assert!(scratch::read_review_page(
-                &File::open(root).unwrap(),
-                Path::new(path),
-                scratch::PAGE_BYTES
-            )
-            .is_err());
+            assert!(
+                scratch::read_review_page(&File::open(root).unwrap(), Path::new(path)).is_err()
+            );
         }
     }
 }

@@ -726,7 +726,7 @@ def cmd_screenshots(
 
     if catalog:
         # The stamp records the final paths of the page and every capture.
-        command = [os.path.abspath(lf), "page", "build", str(output / page.name)]
+        command = [os.path.abspath(lf), "page", "build", str(output / page.name), "--no-retain"]
         return subprocess.run(command, cwd=REPO_ROOT).returncode
     return 0
 

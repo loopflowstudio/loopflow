@@ -561,8 +561,13 @@ compile it with `lf page build`. Keep referenced screenshots alongside the page.
 ```bash
 lf page build .lf/scratch/ship-review.page.html              # → .lf/scratch/ship-review.html
 lf page build .lf/scratch/ship-review.page.html --base main  # override diff base
+lf page build .lf/scratch/catalog.page.html --no-retain      # live only; skip merge retention
 lf page show .lf/scratch/ship-review.html                    # show in your browser
 ```
+
+Use `--no-retain` for pages a command can regenerate, such as the screenshot
+catalog. The page stays interactive in the checkout and uses none of the
+[retention budget](work.md#review-pages-and-landed-work).
 
 Source files contain body HTML only—no `<html>`, `<head>`, `<style>`, or
 `<script>`. `lf page build` writes the first `<h1>` into `<title>` (escaping

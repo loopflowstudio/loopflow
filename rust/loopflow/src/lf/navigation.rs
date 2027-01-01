@@ -873,6 +873,38 @@ mod landing_tests {
         assert!(matches!(&branch.paths["review.pr"].steps[1],
             loopflow_execution::graph::ConcreteStep::Breakpoint(stop) if stop.name == "after-publication-review"));
 
+        let (graph, step) = saved("task_builtins");
+        assert_eq!(step, "implement");
+        let stored: serde_json::Value = serde_json::from_str(&graph).unwrap();
+        assert_eq!(
+            stored["steps"][0]["Skill"]["skill"],
+            serde_json::json!({
+                "name": "implement",
+                "occurrence": {"graph":"build", "source":"repository", "values":{"diff_files":true}}
+            })
+        );
+        let graph: CapturedGraph = serde_json::from_value(stored).unwrap();
+        use loopflow_execution::graph::{load_skill, ConcreteStep};
+        let [ConcreteStep::Skill(build), ConcreteStep::Xor(branch)] = graph.steps.as_slice() else {
+            panic!("expected the build step and router");
+        };
+        let [ConcreteStep::Skill(operate), ConcreteStep::Skill(retired)] =
+            branch.paths["review.pr"].steps.as_slice()
+        else {
+            panic!("expected the saved review path");
+        };
+        assert_eq!(operate.id.as_deref(), Some("operate"));
+        assert_eq!(operate.returns, Some(1));
+        assert_eq!(retired.skill.content.as_deref(), Some("Only copy"));
+        let repo = tempfile::tempdir().unwrap();
+        for skill in [&build.skill, &branch.router, &operate.skill] {
+            assert!(skill.content.is_none());
+            assert_eq!(
+                skill.resolved().unwrap().content,
+                load_skill(&skill.name, repo.path()).unwrap().content
+            );
+        }
+
         let (graph, step) = saved("task_delivery_prompts");
         assert_eq!(step, "gate");
         let graph: CapturedGraph = serde_json::from_str(&graph).unwrap();

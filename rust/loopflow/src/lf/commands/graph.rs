@@ -1614,7 +1614,7 @@ impl SkillExecutor for &RunningGraph<'_> {
         serde_json::to_writer(
             &mut input,
             &loopflow_execution::skills::invocation::SkillInvocation {
-                skill: skill.skill.clone(),
+                skill: skill.skill.resolved()?,
                 arguments: self.message.unwrap_or_default().to_string(),
             },
         )?;
@@ -1754,7 +1754,9 @@ mod tests {
         use crate::lf::Cli;
         use clap::Parser;
         use loopflow_execution::graph::runner::{ExecutionCursor, SkillExecutor, SkillOutcome};
-        use loopflow_execution::graph::{Command, ConcreteCommand, ConcreteSkill, Skill};
+        use loopflow_execution::graph::{
+            compile_graph, parse_inline_graph, Command, ConcreteCommand,
+        };
         use loopflow_execution::test_support::planning_tasks::{
             mark_issue_updated, with_planning_task,
         };
@@ -1763,20 +1765,44 @@ mod tests {
         with_planning_task(|runtime, fixture, repo, task, state| {
             let _env = crate::test_ambient::EnvGuard::clear(&["LF_BIN"]);
             let child = fixture.directory.path().join("lf-step");
-            fs::write(&child, format!(
-                "#!/usr/bin/env python3\nimport sqlite3\nwith sqlite3.connect({}) as db:\n    title, = db.execute('SELECT issue_title FROM tasks WHERE id=?', ({},)).fetchone()\nassert title == 'Acquired before step', title\n",
-                serde_json::to_string(&fixture.database).unwrap(),
-                serde_json::to_string(task.id.as_str()).unwrap(),
-            )).unwrap();
+            fs::write(
+                &child,
+                format!(
+                    r#"#!/usr/bin/env python3
+import json, sqlite3, sys
+if '__step' in sys.argv:
+    with open(sys.argv[sys.argv.index('--skill-input') + 1]) as stream:
+        invocation = json.load(stream)
+    skill = invocation['skill']
+    assert skill['content'].strip().endswith('Saved addition')
+    assert skill['content'].strip() != 'Saved addition'
+    assert skill['action_style'] == 'exploratory'
+    assert skill['occurrence']
+    assert invocation['arguments'] == 'original request'
+    assert any('follow-up' in arg for arg in sys.argv)
+with sqlite3.connect({}) as db:
+    title, = db.execute('SELECT issue_title FROM tasks WHERE id=?', ({},)).fetchone()
+assert title == 'Acquired before step', title
+"#,
+                    serde_json::to_string(&fixture.database).unwrap(),
+                    serde_json::to_string(task.id.as_str()).unwrap(),
+                ),
+            )
+            .unwrap();
             fs::set_permissions(&child, fs::Permissions::from_mode(0o755)).unwrap();
             std::env::set_var("LF_BIN", &child);
             let cli = Cli::try_parse_from(["lf", "--batch"]).unwrap();
-            let skill = ConcreteSkill {
-                skill: Skill::named("probe"),
-                id: None,
-                returns: None,
-                sources: Vec::new(),
+            let skills = repo.join(".lf/skills");
+            fs::create_dir_all(&skills).unwrap();
+            let path = skills.join("probe.md");
+            fs::write(&path, "---\nextends: lf:implement\n---\nSaved addition").unwrap();
+            let graph =
+                parse_inline_graph("- step: {name: probe, action_style: exploratory}", repo)
+                    .unwrap();
+            let [ConcreteStep::Skill(skill)] = &compile_graph(&graph, repo).unwrap()[..] else {
+                panic!("expected skill")
             };
+            fs::remove_file(path).unwrap();
             let command = ConcreteCommand {
                 item: Command {
                     command: "context".into(),
@@ -1793,7 +1819,7 @@ mod tests {
                 process: loopflow_model::id::LfProcessId::new(),
                 graph: "probe",
                 steps: &steps,
-                message: None,
+                message: Some("original request"),
                 cwd: repo,
                 launcher: &cli,
                 task: None,
@@ -1817,12 +1843,13 @@ mod tests {
                         provider.issues[0]["title"] = serde_json::json!("Acquired before step");
                         mark_issue_updated(&mut provider.issues[0]);
                     }
-                    let cursor = ExecutionCursor {
+                    let mut cursor = ExecutionCursor {
                         index,
                         ..Default::default()
                     };
+                    cursor.progress.direction = Some("follow-up".into());
                     let outcome = if index == 0 {
-                        (&running).run_skill(&skill, &cursor).await
+                        (&running).run_skill(skill, &cursor).await
                     } else {
                         (&running).run_command(&command, &cursor).await
                     }
@@ -1868,7 +1895,7 @@ mod tests {
             std::env::set_var("LF_BIN", &child);
             let cli = Cli::try_parse_from(["lf", "--batch"]).unwrap();
             let skill = ConcreteStep::Skill(ConcreteSkill {
-                skill: Skill::named("probe"),
+                skill: Skill::named("implement"),
                 id: None,
                 returns: None,
                 sources: Vec::new(),

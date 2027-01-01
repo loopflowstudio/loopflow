@@ -16,8 +16,8 @@ running build (`executable_sha256`) and [Work readiness](#server-readiness-and-s
 Older servers that answer only the legacy probe report `unknown`.
 
 Update Loopflow Desktop, Loopflow Mobile, the CLI, and all connected Machine
-servers together. Protocol revision 76 requires an exact match
-(`x-revision: 76`, `x-min-revision: 76`). Older clients receive `incompatible`.
+servers together. Protocol revision 77 requires an exact match
+(`x-revision: 77`, `x-min-revision: 77`). Older clients receive `incompatible`.
 
 Run `lf server describe --json` to see the request and response schemas.
 Each operation lists its permitted callers (`x-callers`), visibility
@@ -304,7 +304,7 @@ before touching storage:
 | `run.{admit,continue,ls,show,pause,answer}` | `run.continue` (`{ work_id, flow, from, agent, machine }`, what `lf run <ID> --from` does) continues the Work's primary Run or starts one; `run.admit` refuses while a primary Run stands. `run.admit` admits a primary Run (`{ creation_id, work_id, machine, flow, from, agent, approve }`) without client `directory`. Both check [ownership](#task-held-by-a-teammate), the [checkout](#missing-or-removed-checkout), and [agent selection](#missing-default-agent) before admission. `run.ls` lists Runs (for a `work_id`, an explicit `machine`, or this Machine); `run.show` (`{ run_id, work_id, machine }`) returns a Run with `status`, its named or frozen ephemeral Flow, and steps carrying `session_id`, `exit_code`, `error`, and typed `stop` (`checkpoint` or `external_wait`); `run.pause` holds or stops a Work's Run (`work_id`); [`run.answer`](#answering-a-checkpoint) checks for a live checkout and commits a reply to a waiting checkpoint. |
 | `checkpoint.get` | Read-only check for an exact `(run_step_id, generation)` with `work_id` and pinned `machine`. Returns `waiting`, `answered` (with the winning `CheckpointAnswer`), `stale`, or `not_found`. |
 | `steer.{send,preview,get,retract}` | `steer.send` sends an `immediate` or `after_turn` steer to a Work or Session. Include required-nullable `sender_session_id` (`LfSessionId` or `null`): on a Task steer, a non-null ID omits that Session from delivery, wakes, and receipts; empty or whitespace-only values return `invalid`; non-Task targets ignore it. Set `work_id` to the Session's Work for routing, or `null` for a Work target. A `machine` pin on either `steer.preview` or `steer.send` selects that Machine, including the gateway itself. On the first attempt, an unpinned remote Task can fall back locally if the connection fails to open (`reached: "shared" \| "here"`, `runs_on`). An unreachable pinned Machine returns `unavailable` before dispatch. [Retry a steer after a lost reply](#retry-a-steer-after-a-lost-reply). `steer.get` (`{ steer_id, work_id, machine }`) reads or subscribes to delivery status. `steer.retract` takes the same fields and retracts before any Session claims it. |
-| `session.*` | Every Session-addressed operation carries `{ session_id, work_id, machine }` inline (`work_id` and `machine` required-nullable). Includes `session.ls` (bounded, optional `work_id`, `headless`, `finished`), `session.show` (subscribable), `session.open`, `session.attach`, `session.restart` (`{ session_id, work_id, machine, agent, fresh_thread, confirm_restart, creation_id }`), `session.{rename,bind}` (typed IDs, no `directory`), and `session.{transcript,transcript.chunk,live_tail,turn_diffs,turn_changes,turn_patch,turn_file,turn_fork,continuity,draft.set,draft.claim,reading.handoff,image.save,steers}`. [Turn reads and forks](#reading-turn-changes-patches-and-files) work after checkout removal. `session.turn_fork` returns `work` as a `WorkId`. |
+| `session.*` | Every Session-addressed operation carries `{ session_id, work_id, machine }` inline (`work_id` and `machine` required-nullable). Includes `session.ls` (bounded, optional `work_id`, `headless`, `finished`), `session.show` (subscribable), `session.open` (`{ session_id, request, rows, cols, work_id, machine, settings, placement, take_over }`), `session.attach`, `session.restart` (`{ session_id, work_id, machine, agent, fresh_thread, confirm_restart, creation_id }`), `session.{rename,bind}` (typed IDs, no `directory`), and `session.{transcript,transcript.chunk,live_tail,turn_diffs,turn_changes,turn_patch,turn_file,turn_fork,continuity,draft.set,draft.claim,reading.handoff,image.save,steers}`. [Turn reads and forks](#reading-turn-changes-patches-and-files) work after checkout removal. `session.turn_fork` returns `work` as a `WorkId`. |
 | `skill.*`, `flow.*` | `skill.{ls,show,customize,run}` and `flow.{ls,show,customize,run}` inspect, customize, and run Skills and Flows. Both check [agent selection](#missing-default-agent) before launch. Flow compilation errors return `invalid`. |
 | `config.*` | `config.{catalog,show,routes,get,set,prefer,unset,explain,edit,theme,scope,preview,promote}`. See [Skill routing and preferences](#skill-routing-and-preferences) for `config.show`, `config.routes`, and `config.prefer`. Explain, scope, and promote accept `work_id`. Shared `.lf/config.yaml` is read-only, including for previews. `config.scope` reports `editable` per file and `can_promote` per slot. `config.promote` moves a Wave override to the repository section of `.lf/config.local.yaml` and previews a single `path` and `patch`. `config.theme` returns the global `theme` declaration and any matching regular UTF-8 theme files (≤ 256 KiB) for the declared names plus `Loopflow Light` and `Loopflow Dark` from `$LF_HOME/themes` and `$XDG_CONFIG_HOME/ghostty/themes`. |
 | `memory.*` | All except `memory.budget` (which takes `directory`) use `repository` (`RepositoryId`). `memory.ls` takes `work_id`, `local`, and `retired`. `memory.add` takes `work_id` and `body`. Edit, retire, and promote take the note's `id`. Edit also requires `body` and promote requires `target` (an ancestor's `WorkId` or `null` for one level up). The registered plan works without a checkout folder. Unknown or removed registrations return `not_found` with reason `checkout_missing`. Unresolved or foreign Work IDs, changed repository selections, and mismatched peer repositories return `invalid`. |
@@ -687,6 +687,18 @@ names the holder and gives the claim command. Clients can identify this case by
 Call `work.claim` to take over ownership, then retry. A refused admission
 leaves its `creation_id` available for reuse. Replaying a completed
 `run.admit` returns the recorded result without starting another Run.
+
+### Unshared live Session
+
+[`session.open`](../rust/loopflow-execution/tests/fixtures/dto/server/session_open.json)
+requires a `take_over` boolean. Opening a shared terminal adds a viewer.
+For an unshared client that is running or whose status is unknown,
+`take_over: false` leaves the client alone and returns `conflict` with
+`data.reason = "take_over_required"` and `data.session_id`.
+
+Send `take_over: true` only after explicit confirmation, as in
+`lf resume <session> --take-over`. Desktop, Mobile, `lf open`, recovery,
+and wake always use `false`.
 
 ### Previewing and settling open children
 

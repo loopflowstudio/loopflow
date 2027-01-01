@@ -111,6 +111,31 @@ pub enum CloseReason {
     Retired,
 }
 
+/// The host chooses both the notice and whether a viewer can defer it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CloseCause {
+    TaskCompleted,
+    TaskAbandoned,
+    ShellClosed,
+    TaskUnassigned,
+}
+
+impl CloseCause {
+    pub(super) fn sentence(self) -> &'static str {
+        match self {
+            Self::TaskCompleted => "Task completed",
+            Self::TaskAbandoned => "Task abandoned",
+            Self::ShellClosed => "Shell closed",
+            Self::TaskUnassigned => "Task unassigned",
+        }
+    }
+
+    pub(super) fn yields_to_viewers(self) -> bool {
+        matches!(self, Self::TaskCompleted | Self::TaskAbandoned)
+    }
+}
+
 /// The last frame before an orderly terminal disconnect. No stream offset
 /// transfers to a replacement terminal.
 #[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
@@ -148,10 +173,9 @@ pub enum Request {
         rows: u16,
         cols: u16,
     },
-    /// Cleanup is ending this execution; deliver the reason and retain its
-    /// final screen. The held terminal ends on it.
+    /// A cleanup notice can receive Busy while viewers hold the terminal.
     CloseNotice {
-        text: String,
+        cause: CloseCause,
     },
     /// The view's terminal gained or lost focus (DEC mode 1004). Gaining it
     /// gives this view the size; the agent hears it only if it asked for focus
@@ -201,7 +225,7 @@ pub enum Reply {
     },
     Busy,
     Controlled {
-        /// Some view is attached.
+        /// A viewer is attached or reconnecting after server restart.
         viewed: bool,
         /// None means a holder from an earlier build cannot report native readiness.
         ready: Option<bool>,

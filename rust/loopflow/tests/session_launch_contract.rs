@@ -2062,7 +2062,7 @@ fn live_taskless_provider_switch_preserves_identity_and_accepts_terminal_input()
     assert!(before.task_id.is_none() && before.wave_id.is_none());
     let switched = fixture
         .command()
-        .args(["-i", "resume", &session, "-a", "codex"])
+        .args(["-i", "resume", &session, "--take-over", "-a", "codex"])
         .output()
         .unwrap();
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
@@ -2162,7 +2162,7 @@ fn resume_switches_a_bound_agy_conversation_to_claude_in_its_original_worktree()
     let switched = fixture
         .command()
         .current_dir(&origin)
-        .args(["resume", "-a", "claude:fable"])
+        .args(["resume", "--take-over", "-a", "claude:fable"])
         .output()
         .unwrap();
     drop(first.stdin.take());
@@ -2439,7 +2439,7 @@ fn wave_targets_prepare_reuse_and_open_in_the_selected_checkout_in_both_formats(
     pair(&continued, "--resume", &native);
     pair(&continued, "--model", "sonnet");
     assert!(continued["input"].to_string().contains("next Wave turn"));
-    // One prepared shape: the argv itself takes over whatever holds the conversation.
+    // The prepared command always opens without permission to stop another client.
     let prepared = fixture
         .command()
         .args(["resume", id, "--prepare", "--json"])

@@ -720,7 +720,7 @@
       {
         "account": null,
         "action": {
-          "help": "Continue here; the client that has it ends, unsent text there is lost",
+          "help": "Use --take-over with lf resume to stop the other client and continue here. Unsent text there will be lost.",
           "label": "Take over"
         },
         "agent_process_id": "84352116-e82c-4e40-8225-e8a5895b23cf",
@@ -1456,7 +1456,7 @@
       {
         "account": null,
         "action": {
-          "help": "Continue here; the client that has it ends, unsent text there is lost",
+          "help": "Use --take-over with lf resume to stop the other client and continue here. Unsent text there will be lost.",
           "label": "Take over"
         },
         "agent_process_id": "84352116-e82c-4e40-8225-e8a5895b23cf",
@@ -2201,7 +2201,7 @@
       {
         "account": null,
         "action": {
-          "help": "Continue here; the client that has it ends, unsent text there is lost",
+          "help": "Use --take-over with lf resume to stop the other client and continue here. Unsent text there will be lost.",
           "label": "Take over"
         },
         "agent_process_id": "84352116-e82c-4e40-8225-e8a5895b23cf",

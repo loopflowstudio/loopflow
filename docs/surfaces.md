@@ -586,12 +586,16 @@ workflow alongside it.
 
     Expand **Settings & Routing** to see each Skill’s route and spend. Use
     **Scope · …** to inspect another Work or **My Work**. **Agent** shows the
-    first choice, **Then** lists fallbacks or says `Pinned`, and **Set by**
-    names the deciding layer.
+    first choice, **Then** lists fallbacks in order, and **Set by** names
+    the deciding layer. If you pin the harness with `agent: claude`, **Then**
+    lists `claude:opus, claude:sonnet, claude:haiku` by default. Pinning an
+    exact model with `agent: claude:opus` leaves **Then** blank.
 
-    Click **Edit…** to inspect the layers. **Save Preference** sets
-    `default_agent` and replaces a pin at this scope. Pins from other layers
-    still take precedence. **Inherit** clears both settings here. To pin an
+    Click **Edit…** to see the full launch order and each layer’s value.
+    The sheet identifies pins and their source when known (for example,
+    `Pinned by .lf/config.yaml.`). **Save Preference** sets `default_agent`
+    and replaces a pin at this scope. Pins from other layers still take
+    precedence. **Inherit** clears both settings here. To pin a harness or
     exact model, press `p` in [`lf config`](config.md) or edit YAML.
   - **Changes (⌥⌘2)** compares any live Workspace—bound or unbound—to its base.
     It shows edits to tracked files and new files Git does not ignore, even
@@ -689,9 +693,10 @@ workflow alongside it.
   one when prompted or switch using the Machine and branch in the Shell header.
   **⌘J** brings Shell forward in a narrow or zoomed window. When Shell is
   visible, **⌘J** hides it and keeps it running. Closing the last tab removes
-  the dock. Desktop remembers tabs per Workspace. **New shell** replaces
-  an ended tab in place. To reconnect to a running shell after losing its
-  viewer, choose **Reattach**.
+  the dock. Desktop remembers tabs per Workspace. If you complete or abandon
+  the Task, an attached viewer keeps the shell and checkout open.
+  **New shell** replaces an ended tab in place. To reconnect to a running
+  shell after losing its viewer, choose **Reattach**.
 - **Session panes.** At rest, a Work shows one primary Session pane in
   [**Chat**](#chat-and-tui-in-a-session-pane) beside **Companion** (never
   auto-stacking multiple chats). Only the focused pane lifts onto the lit stage

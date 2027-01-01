@@ -178,8 +178,8 @@ struct Watch {
     waker: UnixStream,
     client: Arc<Client>,
     hold: Option<ViewerHold>,
-    /// None means no observation has been committed, including initial absence.
-    recorded: Option<Option<ViewerHold>>,
+    /// Registration alone must not clear the last host's observation.
+    recorded: Option<ViewerHold>,
     hold_failure: RecordingGap,
     client_failure: RecordingGap,
     client_check: bool,
@@ -187,7 +187,7 @@ struct Watch {
 
 impl Watch {
     fn needs_retry(&self) -> bool {
-        self.recorded != Some(self.hold) || self.client_check
+        self.recorded != self.hold || self.client_check
     }
 
     /// Record what changed.
@@ -197,7 +197,7 @@ impl Watch {
         path: &std::path::Path,
         follow: &mut Option<RevisionFollow>,
     ) {
-        if self.recorded != Some(self.hold)
+        if self.recorded != self.hold
             && report_result(
                 &mut self.hold_failure,
                 "Session viewer hold",
@@ -205,7 +205,7 @@ impl Watch {
             )
             .is_some()
         {
-            self.recorded = Some(self.hold);
+            self.recorded = self.hold;
         }
         if !self.client_check {
             return;

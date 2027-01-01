@@ -32,5 +32,7 @@ protocol defines its tags and payload limits in its own `wire.rs`.
 - Local viewers send `Request::Placement` once per connection. On child replacement, reuse the cached Session title and the latest placement from a connected local viewer.
 - Close unfinished bracketed paste when a view detaches.
 - Gate `aside` messages with a per-session nonce (`ESC _ lf1;<nonce>;…`) to prevent program spoofing.
-- Use monotonic uptime for liveness heartbeats and wall-clock `SystemTime` for 15-min completed-Task retirement.
-- Advance `registry::REVISION` (revision 5) alongside `scripts/benchmarks/server_idle.py` and `swift/Loopflow/Services/OwnerProtocol.swift` (`transport_tests.rs` and `machine_commands.rs` read `registry::REVISION` directly).
+- Process incoming viewer frames (refreshing heartbeat liveness) before expiring silent viewers.
+- The host derives the notice and close policy from `CloseCause`. Completion and abandonment return `Reply::Busy` for attached viewers and during the 10-second reconnect window after adoption of a viewed terminal. Explicit shell close and Task unassignment always proceed.
+- Use monotonic uptime for liveness heartbeats and reconnect grace, and wall-clock `SystemTime` for 15-min completed-Task retirement.
+- Advance `registry::REVISION` (revision 6) alongside `scripts/benchmarks/server_idle.py` (`transport_tests.rs` and `machine_commands.rs` read `registry::REVISION` directly).

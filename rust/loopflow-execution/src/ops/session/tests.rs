@@ -126,8 +126,8 @@ fn resume_refuses_a_run_and_leaves_its_provider_running() {
                 &crate::harness::Recording { store: store.sqlite.clone(), session: session.id.to_string(), attachment: first.clone() },
                 crate::harness::LaunchKind::Batch,
             )?;
-            let opened = super::open(&store, home, &session.id, None, None, false, true, Default::default()).await;
-            let forked = super::open(&store, home, &session.id, None, None, true, true, Default::default()).await;
+            let opened = super::open(&store, home, &session.id, None, None, super::ResumeMode::Resume, true, Default::default()).await;
+            let forked = super::open(&store, home, &session.id, None, None, super::ResumeMode::Fork, true, Default::default()).await;
             let running = provider.try_wait()?.is_none();
             provider.kill().await?;
             assert!(running, "resume stopped the batch's provider");
@@ -1355,7 +1355,7 @@ fn one_decision_reads_a_sessions_holder_process_and_history() {
 }
 
 #[test]
-fn opening_an_admitted_holder_of_unknown_liveness_takes_it_over() {
+fn opening_an_admitted_holder_of_unknown_liveness_requires_take_over() {
     let _lock = crate::journal::test_env_lock();
     let home = SessionHome::new();
     tokio::runtime::Runtime::new().unwrap().block_on(async {
@@ -1407,16 +1407,49 @@ fn opening_an_admitted_holder_of_unknown_liveness_takes_it_over() {
             &session.id,
             None,
             None,
-            false,
+            super::ResumeMode::Resume,
             true,
             Default::default(),
         )
         .await;
-        let message = opened.unwrap_err().to_string();
-        assert!(
-            message.contains("cannot stop AgentProcess with unknown identity"),
-            "opening resumed beside a holder it could not stop: {message}"
+        let error = opened
+            .unwrap_err()
+            .downcast::<crate::engine::Error>()
+            .unwrap();
+        assert_eq!(error, super::take_over_required(&session.id));
+        let rollover = super::prepare_held_input(
+            &store,
+            session.clone(),
+            "cold-open",
+            false,
+            None,
+            &std::collections::BTreeMap::new(),
+            Some("continue from the previous thread".into()),
+            &|_| {},
+        )
+        .await
+        .unwrap_err();
+        assert!(super::is_take_over_required(&rollover));
+        assert_eq!(
+            store.session(&session.id).await.unwrap().unwrap().captured,
+            session.captured
         );
+
+        let confirmed = super::open(
+            &store,
+            repo.path(),
+            &session.id,
+            None,
+            None,
+            super::ResumeMode::TakeOver,
+            true,
+            Default::default(),
+        )
+        .await
+        .unwrap_err();
+        assert!(confirmed
+            .to_string()
+            .contains("cannot stop AgentProcess with unknown identity"));
         assert_eq!(
             store.sqlite.session_attachment(&session.id).unwrap(),
             Some(holder)
@@ -1543,7 +1576,7 @@ fn resume_ended_conversation(home: &std::path::Path) {
                 &session.id,
                 None,
                 None,
-                false,
+                super::ResumeMode::Resume,
                 true,
                 Default::default(),
             )
@@ -1573,7 +1606,7 @@ fn preparing_a_consumed_first_launch_offers_try_again_and_changes_nothing() {
             &record.id,
             None,
             None,
-            false,
+            super::ResumeMode::Resume,
             false,
             Default::default(),
         )
@@ -1630,7 +1663,7 @@ fn preparing_a_consumed_first_launch_offers_try_again_and_changes_nothing() {
             &record.id,
             None,
             None,
-            false,
+            super::ResumeMode::Resume,
             false,
             Default::default(),
         )
@@ -1666,7 +1699,7 @@ fn recovery_refresh_follows_current_holder_and_history() {
             &record.id,
             None,
             None,
-            false,
+            super::ResumeMode::Resume,
             false,
             Default::default(),
         )
@@ -1697,7 +1730,7 @@ fn recovery_refresh_follows_current_holder_and_history() {
                 true,
             )
             .unwrap();
-        // An admitted run with unknown OS evidence: opening takes it over,
+        // An admitted run with unknown OS evidence needs confirmation,
         // and preparing leaves it attached.
         let refreshed = listed_session(&store, &record.id);
         assert_eq!(refreshed.action.as_ref().unwrap().label, "Take over");
@@ -1707,7 +1740,7 @@ fn recovery_refresh_follows_current_holder_and_history() {
             &record.id,
             None,
             None,
-            false,
+            super::ResumeMode::Resume,
             false,
             Default::default(),
         )
@@ -1762,7 +1795,7 @@ fn recovery_refresh_recognizes_imported_history_before_attachment() {
             &record.id,
             None,
             None,
-            false,
+            super::ResumeMode::Resume,
             false,
             Default::default(),
         )
@@ -1786,7 +1819,7 @@ fn recovery_refresh_recognizes_imported_history_before_attachment() {
             &next.id,
             None,
             None,
-            false,
+            super::ResumeMode::Resume,
             false,
             Default::default(),
         )

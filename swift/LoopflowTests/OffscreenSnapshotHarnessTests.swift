@@ -164,7 +164,7 @@ struct OffscreenSnapshotHarnessTests {
         case queuedTUI = "LoopflowMac.WorkWindowView · Queued notes in TUI"
         case queuedCheckpointTUI = "LoopflowMac.WorkWindowView · Queued notes and checkpoint in TUI"
         case routing = "LoopflowMac.WorkRoutingMatrixView · Resolved Skill routes"
-        case routingEdit = "LoopflowMac.WorkRoutingEditSheet · Shared pin"
+        case routingEdit = "LoopflowMac.WorkRoutingEditSheet · Shared pin with model ladder"
         case routingFailure = "LoopflowMac.WorkRoutingMatrixView · Routing and spend unavailable"
         case paneFailures = "LoopflowMac.WorkWorkflowView + WorkShellDockView · Unavailable"
         case sessionTerminalFailure = "LoopflowMac.WorkPage · Terminal unavailable"
@@ -350,8 +350,8 @@ struct OffscreenSnapshotHarnessTests {
             Surface(group: "desktop", name: "work-notice-leaf-waiting", scene: .workNoticeLeafWaiting, viewports: [("narrow", 840, 560)]),
             Surface(group: "desktop", name: "work-notice-parent-pr", scene: .workNoticeParentPr, viewports: [("narrow", 840, 560)]),
             Surface(group: "desktop", name: "work-notice-refusal", scene: .workNoticeRefusal, viewports: [("narrow", 840, 560)]),
-            Surface(group: "desktop", name: "routing", scene: .routing, viewports: [("pane", 760, 440)]),
-            Surface(group: "desktop", name: "routing-edit", scene: .routingEdit, viewports: [("sheet", 480, 380)]),
+            Surface(group: "desktop", name: "routing", scene: .routing, viewports: [("pane", 840, 440)]),
+            Surface(group: "desktop", name: "routing-edit", scene: .routingEdit, viewports: [("sheet", 480, 420)]),
             Surface(group: "desktop", name: "routing-failure", scene: .routingFailure, viewports: [("pane", 440, 380)]),
             Surface(group: "desktop", name: "pane-failures", scene: .paneFailures, viewports: [("pane", 440, 560)]),
             Surface(group: "desktop", name: "session-terminal-failure", scene: .sessionTerminalFailure, viewports: [("pane", 640, 620)]),
@@ -996,8 +996,8 @@ struct OffscreenSnapshotHarnessTests {
                 let task = try #require(tree.catalog(matching: "record-run").last?.id)
                 if scene == .routingEdit {
                     let routes = try await transport.routing(for: task)
-                    let route = try #require(routes["design"])
-                    let sheet = WorkRoutingEditSheet(window: window, scope: task, skill: "design", route: route) {}
+                    let route = try #require(routes["concept-review"])
+                    let sheet = WorkRoutingEditSheet(window: window, scope: task, skill: "concept-review", route: route) {}
                     for theme in themes {
                         try await save(renderMounted(sheet, press: nil, visible: "Read-only",
                             size: size, theme: theme, density: density,
@@ -1016,7 +1016,8 @@ struct OffscreenSnapshotHarnessTests {
             let failed = scene == .routingFailure
             for theme in themes {
                 try await save(renderMounted(view, press: "Settings & Routing",
-                    visible: failed ? "Routing unavailable" : "Pinned", size: size, theme: theme,
+                    visible: failed ? "Routing unavailable" : "claude:opus, claude:sonnet, claude:haiku",
+                    size: size, theme: theme,
                     density: density, alsoVisible: failed ? "Spend unavailable" : "Top 10 Work items by spend"), theme)
             }
         }

@@ -303,6 +303,9 @@ struct ContractFixtureTests {
         let repo = WorkId("repo_00000000000000000000000000000002")
         #expect(routes["implement"] == .resolved(
             agentOrder: AgentOrder(order: ["codex:sol", "pi"], pinned: false), source: .workSetting(workId: repo)))
+        #expect(routes["concept-review"] == .resolved(
+            agentOrder: AgentOrder(order: ["claude", "claude:opus", "claude:sonnet", "claude:haiku"], pinned: true),
+            source: .repoFile(workId: repo)))
         #expect(routes["design"] == .resolved(
             agentOrder: AgentOrder(order: ["claude:opus"], pinned: true), source: .repoFile(workId: repo)))
         #expect(routes["polish"] == .resolved(agentOrder: AgentOrder(order: ["pi"], pinned: false), source: nil))

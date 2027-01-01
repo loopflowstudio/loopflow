@@ -2208,16 +2208,19 @@ fn install_review_primary(home: &Path, checkout: &Path, task: &support::Register
         .unwrap();
     store.choose_task_primary(&task.task.id, &session).unwrap();
     store.set_work_attended(&task.task.id, true, None).unwrap();
-    store
-        .conn
-        .lock()
-        .unwrap()
-        .execute(
-            "UPDATE agent_sessions SET agent_process_id=?2,agent_started_at=1,
-                    agent_exit_code=0,agent_ended_at=2 WHERE id=?1",
-            rusqlite::params![session, loopflow_model::id::AgentProcessId::new()],
-        )
-        .unwrap();
+    let conn = store.conn.lock().unwrap();
+    let process = loopflow_model::id::AgentProcessId::new();
+    conn.execute(
+        "INSERT INTO processes(id,kind,trace_id,agent_session_id,started_at,completed_at,exit_code)
+         VALUES(?1,'agent',?1,?2,1,2,0)",
+        rusqlite::params![process, session],
+    )
+    .unwrap();
+    conn.execute(
+        "UPDATE agent_sessions SET agent_process_id=?2 WHERE id=?1",
+        rusqlite::params![session, process],
+    )
+    .unwrap();
     thread
 }
 

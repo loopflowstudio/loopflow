@@ -381,6 +381,10 @@ fn recover_conversations(
                 store.record_start_failure(session, None)?;
                 tracing::info!(%session, task = %conversation.task, exit = ?conversation.exit_code, attempt, "Task conversation started")
             }
+            // A client can claim the Session between selection and the launch lock.
+            Err(error) if loopflow_execution::ops::session::is_take_over_required(&error) => {
+                continue
+            }
             Err(error) if super::reader_floor_unmet(&error) => return Err(error),
             Err(error) => {
                 let failure = format!("{error:#}");
@@ -779,6 +783,14 @@ mod tests {
         assert!(fixture.store.task_conversations_here().unwrap()[0]
             .idle_stopped_at
             .is_none());
+    }
+
+    #[test]
+    fn recovery_leaves_a_live_unshared_task_conversation_alone() {
+        let fixture = fixture();
+        assert!(fixture.pass(NOW, false).is_empty());
+        assert_eq!(fixture.attempts(), (0, None));
+        assert_eq!(fixture.failure(), None);
     }
 
     #[test]

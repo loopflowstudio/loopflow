@@ -7663,6 +7663,7 @@ fn a_queued_restart_is_superseded_by_an_explicit_agent_on_open() {
     );
     client
         .request(ServerOperation::SessionOpen {
+            take_over: false,
             session_id: id.as_str().into(),
             request: "override-queued-switch".into(),
             rows: 24,
@@ -7786,6 +7787,7 @@ read -r answer < /dev/tty
     let opened: SessionStarted = serde_json::from_value(
         client
             .request(ServerOperation::SessionOpen {
+                take_over: false,
                 session_id: id.as_str().into(),
                 request: "switch-fixture".into(),
                 rows: 24,
@@ -8745,6 +8747,7 @@ if read -r -t 60 answer < /dev/tty; then printf 'mini fresh received %s\n' "$ans
     let primary: loopflow_model::id::LfSessionId = sessions[0].as_str().into();
     let started = client
         .request(loopflow::server::wire::ServerOperation::SessionOpen {
+            take_over: false,
             session_id: primary.clone(),
             work_id: None,
             machine: None,
@@ -10330,6 +10333,7 @@ exit 1
     );
     let _ended = EndRecorded(vec![remote.join("store")]);
     let resume = loopflow::server::wire::ServerOperation::SessionOpen {
+        take_over: false,
         session_id: session.into(),
         work_id: Some(task.clone()),
         machine: None,
@@ -12404,6 +12408,7 @@ read -r answer < /dev/tty
     .unwrap()
     .request(loopflow::server::wire::Operation::Server(
         loopflow::server::wire::ServerOperation::SessionOpen {
+            take_over: false,
             session_id: session.into(),
             request: uuid::Uuid::new_v4().to_string(),
             rows: 24,

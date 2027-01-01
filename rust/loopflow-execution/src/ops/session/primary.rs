@@ -177,7 +177,7 @@ pub(crate) async fn hold_task_conversation(
                     .map(crate::config::settings::select_invocation)
             })
             .transpose()?;
-        crate::transport::open_session(&session, Some(&request), None, &mut |_| {})
+        crate::transport::open_session(&session, Some(&request), false, None, &mut |_| {})
     })
     .await??;
     Ok(true)

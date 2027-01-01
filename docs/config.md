@@ -582,10 +582,22 @@ on every headless step, nothing is sandboxed and nothing asks.
 one you switch to gets the context block and your steers from its first
 prompt, and `lf resume` reopens the one you quit in.
 
-Reopen an Antigravity Task conversation with `lf resume --work LOO-12`.
-If steers or Task updates are waiting, the first turn reads them before you
-type. An already open, idle conversation wakes once its prompt is empty,
-leaving drafts, menus, and dialogs untouched.
+Interactive launches try `agy server start` and attach with `agy --server`.
+If startup fails or takes more than five seconds, `agy` opens standalone.
+Headless steps always run standalone.
+
+After the first turn, you can steer a server conversation from another
+terminal without disturbing a draft or a running timer.
+
+```console
+$ lf -a agy -i : "Summarize open issues"
+$ lf steer <session> "Focus on timeout bugs"
+Saved 0199a2f1 · "Summarize open issues" is set to wake in its terminal
+```
+
+The shared daemon supplies the [tool environment](sessions.md#work-session-environment-and-launch-flags).
+Use `lf resume LOO-12` to reopen a Task with waiting steers or updates on
+the first turn. See [how standalone wake handles drafts](sessions.md#steer-and-wake-idle-conversations).
 
 Usage counts the conversation lf started, not its subagents. A plain `agy`
 conversation is not listed in `lf session ls`. Headless question detection,

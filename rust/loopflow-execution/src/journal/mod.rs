@@ -292,7 +292,8 @@ pub fn emit(repo_root: &Path, node: LfNode, event: LfEventType, fields: LfEventF
     }
 }
 
-/// Own the actual CLI return, without opening a store before command admission.
+/// Own the actual CLI return. A shared Antigravity tool needs a read-only
+/// caller lookup before command admission.
 ///
 /// A unit test that called this would make every later test in its process
 /// look like the CLI, skipping admission; only the `lf` binary may.
@@ -304,6 +305,9 @@ pub fn with_process(run: impl FnOnce() -> anyhow::Result<()>) -> anyhow::Result<
     PROCESS_STARTED_AT
         .set(OffsetDateTime::now_utc().unix_timestamp())
         .expect("one lf entry point per process");
+    if let Err(error) = crate::harness::antigravity::server::restore_tool_environment() {
+        warn!(%error, "could not recover Antigravity tool caller");
+    }
     let result = run();
     crate::agent::wait_for_interrupt_cleanup();
     // A read admits no Process, but a step its Graph minted still writes its end.

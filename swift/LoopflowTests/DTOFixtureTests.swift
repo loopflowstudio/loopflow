@@ -330,6 +330,21 @@ struct DTOFixtureTests {
         }
     }
 
+    @Test func sessionActionFixturesAgreeOnTakeOver() throws {
+        struct Example: Decodable {
+            let state: SessionState
+            let action: SessionAction
+        }
+        let decoder = JSONDecoder()
+        let examples = try decoder.decode([Example].self, from: loadFixtureData("session_actions.json"))
+        let action = try #require(examples.first { $0.state == .active }?.action)
+        #expect(action.help.contains("--take-over"))
+        let sessions = try decoder.decode([SessionRecord].self, from: loadFixtureData("sessions.json"))
+        let page = try decoder.decode(SessionPage.self, from: loadFixtureData("session_page.json"))
+        #expect(sessions.first?.action == action)
+        #expect(page.entries.first?.action == action)
+    }
+
     @Test("Metadata does not manufacture a live state or current occurrence")
     func sessionMetadataFixture() throws {
         let session = try JSONDecoder().decode(SessionRecord.self, from: loadFixtureData("session_metadata.json"))

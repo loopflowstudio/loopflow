@@ -496,6 +496,8 @@ mod tests {
         let traced = assert_no_empty_writes(&store, || {
             statements(&store, || {
                 assert!(store.pending_retirements().unwrap().contains(&task));
+                store.task_viewer_holds(&task).unwrap();
+                store.terminal_viewer_hold(&viewer).unwrap();
                 store
                     .record_viewer_hold(&viewer, Some(ViewerHold::Viewed(200)))
                     .unwrap();
@@ -688,7 +690,7 @@ mod tests {
     fn session_lookups_and_steer_reads_plan_by_index() {
         let (_home, store, task, _viewer) = fixture();
         store.test_graph("build", "/repo.task", &[("gate", None)], None);
-        // A Machine's worth of Sessions and steers outside this read.
+        // A Machine's worth of Sessions, past holders and unrelated steers.
         for other in 0..20 {
             store.test_session(
                 &format!("other-{other}"),
@@ -706,7 +708,9 @@ mod tests {
                      '{\"kind\":\"named\",\"id\":\"Fixture author\"}','OTHER',unixepoch() FROM n;
                  INSERT INTO agent_sessions(id,title,title_source,created_at,cwd,input_published)
                  WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<10000)
-                 SELECT 'past-'||i,'Past Session','human',1,'/elsewhere',1 FROM n",
+                 SELECT 'past-'||i,'Past Session','human',1,'/elsewhere',1 FROM n;
+                 INSERT INTO held_terminals(id,holder_build,created_at,ended_at)
+                 SELECT id,'build',1,2 FROM agent_sessions WHERE id LIKE 'past-%'",
             )
             .unwrap();
         let steer = store

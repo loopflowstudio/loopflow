@@ -21,7 +21,7 @@ from contextlib import closing
 from pathlib import Path
 
 BUDGETS_PATH = Path(__file__).resolve().parents[1] / "performance-budgets.json"
-HELD_REVISION = 5
+HELD_REVISION = 6
 HELD_TERMINAL_COUNT = 30
 VIEWED_TERMINAL_COUNT = 5
 

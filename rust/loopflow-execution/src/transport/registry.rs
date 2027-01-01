@@ -53,6 +53,14 @@ pub enum CycleReadiness {
     Unavailable,
 }
 
+#[derive(Debug, Clone, Copy)]
+pub enum DraftBoundary {
+    /// Earlier input belongs to this provider turn.
+    Turn(Instant),
+    /// A shared conversation can start a turn without the viewer submitting.
+    SharedPrompt(Instant),
+}
+
 struct CycleTarget {
     place: Place,
     pid: u32,
@@ -120,8 +128,8 @@ pub struct Start {
 
 /// The revision of the viewer protocol following the answer. The first exchange stays fixed,
 /// so either side of an install reads the other's revision.
-// Revision 5 adds server titles and local viewer placement reports.
-pub const REVISION: u32 = 5;
+// Revision 6 replaces free-text close notices with causes the host enforces.
+pub const REVISION: u32 = 6;
 
 /// Where connections to held terminals enter the server.
 pub fn entrance() -> Result<PathBuf> {
@@ -304,7 +312,7 @@ enum Command {
         entries: Vec<(TerminalId, Entry)>,
         unsettled: Vec<Unsettled>,
     },
-    ResetDraft(TerminalId, Option<u32>, Instant),
+    ResetDraft(TerminalId, Option<u32>, DraftBoundary),
     CycleTarget(TerminalId, Option<u32>, mpsc::Sender<Option<CycleTarget>>),
     ClaimIdle {
         terminal: TerminalId,
@@ -656,9 +664,13 @@ impl Registry {
             .context("held terminal did not answer the screen observation")??)
     }
 
-    /// A provider turn began or ended. Earlier input belongs to that turn.
-    pub fn reset_draft(&self, terminal: &TerminalId, pid: Option<u32>, at: Instant) -> Result<()> {
-        self.send(Command::ResetDraft(terminal.clone(), pid, at))
+    pub fn reset_draft(
+        &self,
+        terminal: &TerminalId,
+        pid: Option<u32>,
+        boundary: DraftBoundary,
+    ) -> Result<()> {
+        self.send(Command::ResetDraft(terminal.clone(), pid, boundary))
     }
 
     /// Can the holder end this child without dropping a draft?
@@ -1172,9 +1184,19 @@ impl Registry {
             held.ring_start,
             revision,
         )?;
-        entry
-            .hosted
-            .take_up(held.rows, held.cols, held.ring_start, held.written);
+        let previous = crate::journal::process_ledger()
+            .and_then(|store| store.terminal_viewer_hold(terminal))
+            .unwrap_or_else(|error| {
+                tracing::warn!(%terminal, %error, "cannot recover prior viewer hold");
+                None
+            });
+        entry.hosted.take_up(
+            held.rows,
+            held.cols,
+            held.ring_start,
+            held.written,
+            previous,
+        );
         Ok(entry)
     }
 }
@@ -1277,9 +1299,15 @@ impl Registry {
         &self,
         machine: &loopflow_storage::child::ChildExecutionContext,
     ) -> BTreeMap<String, String> {
-        let mut env = self.environment.to_variables();
+        let mut env = self.terminal_environment();
         env.insert("LF_HOME".into(), machine.lf_home.display().to_string());
         env.insert("LF_BIN".into(), machine.lf_bin.display().to_string());
+        env
+    }
+
+    /// The login PATH and terminal settings, before adding lf's own bindings.
+    pub fn terminal_environment(&self) -> BTreeMap<String, String> {
+        let mut env = self.environment.to_variables();
         held_environment(&mut env);
         env
     }
@@ -1576,12 +1604,12 @@ fn run(
                     }
                     unsettled.extend(ended);
                 }
-                Command::ResetDraft(terminal, pid, at) => {
+                Command::ResetDraft(terminal, pid, boundary) => {
                     if let Some(entry) = terminals
                         .get_mut(&terminal)
                         .filter(|entry| pid.is_none_or(|pid| entry.child.owns(pid)))
                     {
-                        entry.hosted.reset_draft(at);
+                        entry.hosted.reset_draft(boundary);
                     }
                 }
                 Command::CycleTarget(terminal, pid, reply) => {

@@ -29,6 +29,14 @@ pub enum NativeBoundary<'a> {
     SavedTurn,
 }
 
+/// The live launch and its activity immediately before a native turn hook.
+#[derive(Debug, Clone, Copy)]
+pub struct NativeTurn {
+    /// Other clients can start a turn without the viewer submitting.
+    pub shared: bool,
+    pub was_active: bool,
+}
+
 /// What a steer addressed to a Work is saved on.
 #[derive(Debug, Clone)]
 pub enum SteerOwner {
@@ -115,6 +123,8 @@ pub enum SteerRetraction {
 /// The endpoints a conversation recorded.
 #[derive(Debug)]
 pub struct Endpoints {
+    /// The interactive launch attached to the selected server conversation.
+    pub agy_server: bool,
     pub endpoint: Option<std::path::PathBuf>,
     pub inbox: Option<std::path::PathBuf>,
     pub socket: Option<std::path::PathBuf>,
@@ -211,7 +221,7 @@ pub struct SteerRecipient {
     pub idle: bool,
     pub chat: bool,
     pub start_failure: Option<String>,
-    /// The steer is this Session's own.
+    /// The steer targets this Session directly or its live Wave or repository primary.
     pub addressed: bool,
     /// The Session is the primary conversation of the steer's Task.
     pub task_conversation: bool,
@@ -231,7 +241,7 @@ pub struct SteerRecipient {
 }
 
 impl SteerRecipient {
-    /// The steer is addressed to this Session or its Task conversation.
+    /// The steer names this Session directly, through its Work, or as a conductor.
     pub fn named(&self) -> bool {
         self.addressed || self.task_conversation
     }

@@ -1,7 +1,7 @@
 {
   "type": "readiness",
-  "revision": 75,
-  "min_revision": 75,
+  "revision": 76,
+  "min_revision": 76,
   "instance": "server-1",
   "executable_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
   "clients": [

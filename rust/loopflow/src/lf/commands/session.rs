@@ -9,8 +9,8 @@ use crate::lf::SessionCommand;
 use crate::lf::SessionConnectionArgs;
 use crate::lf::SessionListArgs;
 use loopflow_execution::ops::session::{
-    ConversationLaunch, Opening, SessionEnd, SessionOutlook, SessionRecord, SessionStarts,
-    SessionState,
+    ConversationLaunch, Opening, ResumeMode, SessionEnd, SessionOutlook, SessionRecord,
+    SessionStarts, SessionState,
 };
 use loopflow_execution::session_record::SessionTitleSource;
 use loopflow_execution::store::{open_store, storage_config_from_env, Store};
@@ -26,12 +26,19 @@ pub fn run(
             id,
             connection,
             fork,
+            take_over,
             request_id,
         } => loopflow_execution::runtime::block_on(resume(
             cli,
             connection,
             connection.target(cli, id.as_deref())?,
-            *fork,
+            if *fork {
+                ResumeMode::Fork
+            } else if *take_over {
+                ResumeMode::TakeOver
+            } else {
+                ResumeMode::Resume
+            },
             request_id.as_deref(),
         )),
         SessionCommand::New { selector, all, .. } if selector.on.is_some() || *all => {
@@ -1088,7 +1095,7 @@ async fn resume(
     cli: &crate::lf::Cli,
     connection: &SessionConnectionArgs,
     target: loopflow_execution::ops::session::SessionTarget<'_>,
-    fork: bool,
+    mode: ResumeMode,
     request_id: Option<&str>,
 ) -> anyhow::Result<Option<ConversationLaunch>> {
     // Prepared connections have already returned through shared mutation dispatch.
@@ -1107,7 +1114,7 @@ async fn resume(
         connection,
         cli.agent.as_deref(),
         request_id,
-        fork,
+        mode,
         cli.json,
     )
     .await?;
@@ -1115,34 +1122,6 @@ async fn resume(
         Opening::Done(session) => print_opened(cli.json, &session).map(|()| None),
         Opening::Launch(launch) => Ok(Some(launch)),
     }
-}
-
-/// The conversation `lf resume` run from `directory` selects, recorded as
-/// started by a person when `launch` is true and `request_id` is not the
-/// recovery pass's own.
-async fn select(
-    store: &Arc<Store>,
-    directory: &Path,
-    target: loopflow_execution::ops::session::SessionTarget<'_>,
-    request_id: Option<&str>,
-    launch: bool,
-) -> anyhow::Result<String> {
-    let selected =
-        loopflow_execution::ops::session::select_connection(store, directory, target).await?;
-    if selected.started {
-        loopflow_execution::journal::request::diagnostic(format_args!(
-            "Nothing to resume here; starting a new conversation."
-        ));
-    }
-    if launch {
-        loopflow_execution::ops::recovery::record_start(
-            &store.sqlite,
-            &selected.id.as_str().into(),
-            request_id,
-            time::OffsetDateTime::now_utc().unix_timestamp(),
-        )?;
-    }
-    Ok(selected.id)
 }
 
 /// `lf session resume` without a message: the selected conversation, opened
@@ -1155,17 +1134,23 @@ async fn reopen(
     connection: &SessionConnectionArgs,
     agent: Option<&str>,
     request_id: Option<&str>,
-    fork: bool,
+    mode: ResumeMode,
     json: bool,
 ) -> anyhow::Result<Opening> {
-    let id = select(store, directory, target, request_id, !connection.prepare).await?;
+    let selected =
+        loopflow_execution::ops::session::select_connection(store, directory, target).await?;
+    if selected.started {
+        loopflow_execution::journal::request::diagnostic(format_args!(
+            "Nothing to resume here; starting a new conversation."
+        ));
+    }
     loopflow_execution::ops::session::open(
         store,
         directory,
-        &id,
+        &selected.id,
         agent,
         request_id,
-        fork,
+        mode,
         !connection.prepare,
         loopflow_execution::transport::ViewerOptions {
             json,
@@ -1202,7 +1187,11 @@ pub(crate) fn prepared(cli: &crate::lf::Cli, directory: &Path) -> anyhow::Result
                     connection,
                     cli.agent.as_deref(),
                     None,
-                    *fork,
+                    if *fork {
+                        ResumeMode::Fork
+                    } else {
+                        ResumeMode::Resume
+                    },
                     false,
                 )
                 .await?

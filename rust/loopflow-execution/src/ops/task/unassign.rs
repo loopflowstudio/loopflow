@@ -10,6 +10,7 @@ use super::{pause, task_error, SharedStore};
 use crate::harness::agent_process;
 use crate::ops::{task_execution, task_ownership, work_move::packet, wt, OpsResult};
 use crate::store::ownership;
+use crate::transport::{self, wire::CloseCause};
 use crate::{desktop::shells, git};
 
 pub(in crate::ops) async fn release(
@@ -154,7 +155,7 @@ async fn stop(store: &SharedStore, task: &Task, work: Vec<OpenWork>) -> OpsResul
     }
     for terminal in terminals {
         if db.terminal_running(&terminal).map_err(task_error)? {
-            crate::transport::close_notice(&terminal, "Task unassigned").map_err(task_error)?;
+            transport::close_notice(&terminal, CloseCause::TaskUnassigned).map_err(task_error)?;
         }
     }
     db.settle_unstarted_task_shells(id).map_err(task_error)?;

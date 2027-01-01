@@ -328,6 +328,27 @@ read -r answer < /dev/tty
             )
             .unwrap()
     }
+
+    #[track_caller]
+    fn wait_recorded_hold(&self, terminal: &str, hold: &str) {
+        let sql = self.sql();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !sql
+            .query_row(
+                "SELECT viewer_hold IS ?2 FROM held_terminals WHERE id=?1",
+                [terminal, hold],
+                |r| r.get::<_, bool>(0),
+            )
+            .unwrap()
+        {
+            assert!(
+                Instant::now() < deadline,
+                "{terminal} never recorded {hold}"
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
     /// Wait until some view is attached to a held terminal.
     fn wait_held_viewed(&self, terminal: &str) {
         let deadline = Instant::now() + Duration::from_secs(30);
@@ -1967,8 +1988,16 @@ fn server_status_close_reason_for_retired_session() {
     let session = session_of(&fixture.sql(), &fixture.launches(1)[0]);
     let held = fixture.terminal_of(&session);
     let (mut relay, status) = fixture.desktop_session("resume", &held, &session, &path);
-    let mut cleanup = fixture.held_viewer(&held);
-    cleanup.request(json!({"kind":"close_notice", "text":"Task completed"}));
+    let (socket, answer) = fixture.held_entrance(&held);
+    assert_eq!(answer, "hosted");
+    let mut cleanup = Viewer::new(socket);
+    for cause in ["task_completed", "task_abandoned"] {
+        cleanup.request(json!({"kind":"close_notice", "cause":cause}));
+        assert_eq!(cleanup.until_reply()["kind"], "busy");
+        fixture.assert_held_hosted(&held);
+    }
+    cleanup.request(json!({"kind":"close_notice", "cause":"task_unassigned"}));
+    assert_eq!(cleanup.until_reply()["kind"], "accepted");
     relay.wait_exit();
     let ended = status.wait_for("ended", 1);
     assert_eq!(ended["close"], "retired");
@@ -2429,54 +2458,100 @@ fn completed_task_cleanup_ends_its_held_shell_and_settles_jobs() {
     let mut viewer = shell.attach(&owner);
     viewer.input("sleep 60 & printf '%s\\n' $! > \"$HOME/job\"\r");
     let job = fixture.wait_file("job").trim().parse::<u32>().unwrap();
-    fixture.sql().execute("UPDATE tasks SET issue_title='Completed shell',issue_description='',updated_at=1,planning_state='completed',planning_completed_at='2000-01-01T00:00:00Z' WHERE id=?1", [task]).unwrap();
-    fixture
-        .sql()
-        .execute(
-            "UPDATE workspaces SET base_commit='head',slug='task' WHERE work_id=?1",
-            [task],
-        )
-        .unwrap();
-    fixture
-        .sql()
-        .execute(
-            "INSERT INTO task_retirements(task_id,completion,checkout,branch,due_at,phase)
-        SELECT tasks.id,planning_completed_at,c.path,c.branch,0,'waiting'
-        FROM tasks JOIN workspaces c ON c.work_id=tasks.id WHERE tasks.id=?1",
-            [task],
-        )
-        .unwrap();
-    // The shell's own viewer holds neither its Task nor ordinary shell jobs.
-    let cleanup = fixture
-        .command(&["machine", "cleanup", task])
-        .output()
-        .unwrap();
+    let sql = fixture.sql();
+    sql.execute("UPDATE tasks SET issue_title='Completed shell',issue_description='',updated_at=1,planning_state='completed',planning_completed_at='2000-01-01T00:00:00Z' WHERE id=?1", [task]).unwrap();
+    sql.execute(
+        "UPDATE workspaces SET base_commit='head',slug='task' WHERE work_id=?1",
+        [task],
+    )
+    .unwrap();
+    sql.execute(
+        "INSERT INTO task_retirements(task_id,completion,checkout,branch,due_at,phase)
+         SELECT tasks.id,planning_completed_at,c.path,c.branch,0,'waiting'
+         FROM tasks JOIN workspaces c ON c.work_id=tasks.id WHERE tasks.id=?1",
+        [task],
+    )
+    .unwrap();
+    fixture.wait_recorded_hold(&owner, "viewed");
+    // Sleep aged the recorded heartbeat past both grace periods.
+    sql.execute(
+        "UPDATE held_terminals SET viewer_hold_at=1 WHERE id=?1",
+        [&owner],
+    )
+    .unwrap();
+    let sweep = || {
+        fixture
+            .command(&["machine", "cleanup", task])
+            .output()
+            .unwrap()
+    };
+    let check_retained = || {
+        let held = sweep();
+        assert!(held.status.success(), "{held:?}");
+        fixture.assert_held_hosted(&owner);
+        let retained: bool = sql
+            .query_row(
+                "SELECT due_at IS NULL FROM task_retirements WHERE task_id=?1",
+                [task],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert!(retained);
+    };
+    check_retained();
+
+    // A lagging recorder can still show absence when the close reaches the host.
+    sql.execute(
+        "UPDATE held_terminals SET viewer_hold='absent',viewed=0,viewer_hold_at=1 WHERE id=?1",
+        [&owner],
+    )
+    .unwrap();
+    sql.execute(
+        "UPDATE task_retirements SET due_at=1 WHERE task_id=?1",
+        [task],
+    )
+    .unwrap();
+    check_retained();
+    fixture.wait_recorded_hold(&owner, "viewed");
+    viewer.input("printf still-here > \"$HOME/after-cleanup\"\r");
+    assert_eq!(fixture.wait_file("after-cleanup"), "still-here");
+
+    drop(viewer);
+    fixture.wait_recorded_hold(&owner, "absent");
+    let waiting = sweep();
+    assert!(waiting.status.success(), "{waiting:?}");
+    fixture.assert_held_hosted(&owner);
+    sql.execute(
+        "UPDATE held_terminals SET viewer_hold_at=1 WHERE id=?1",
+        [&owner],
+    )
+    .unwrap();
+    sql.execute(
+        "UPDATE task_retirements SET due_at=1 WHERE task_id=?1",
+        [task],
+    )
+    .unwrap();
+    let cleanup = sweep();
     assert!(!cleanup.status.success(), "a PR-less checkout must remain");
     assert!(
         String::from_utf8_lossy(&cleanup.stderr).contains("Retained PR-less checkout"),
         "{cleanup:?}"
     );
-    until_out(&mut viewer, "Task completed");
-    assert_eq!(viewer.until_close(), json!({"reason":"retired"}));
     fixture.held_ends(&owner);
     fixture.shell_settles(&owner);
-    let settled: bool = fixture
-        .sql()
-        .query_row(
-            "SELECT jobs_settled FROM desktop_shells WHERE terminal_id=?1",
-            [&owner],
-            |r| r.get(0),
-        )
-        .unwrap();
-    assert!(settled);
+    assert_shell_job_stopped(job);
     assert!(fixture.repo.path().is_dir());
-    let status = Command::new("ps")
+}
+
+fn assert_shell_job_stopped(job: u32) {
+    // Zombies cannot execute or retain terminal descriptors.
+    let output = Command::new("ps")
         .args(["-p", &job.to_string(), "-o", "stat="])
         .output()
         .unwrap();
     assert!(
-        !status.status.success()
-            || String::from_utf8_lossy(&status.stdout)
+        output.stdout.is_empty()
+            || String::from_utf8_lossy(&output.stdout)
                 .trim()
                 .starts_with('Z')
     );
@@ -2849,33 +2924,11 @@ fn shell_reconnects_and_settles(integrated: bool) {
     until_out(&mut returning, "value:still-here");
     assert_eq!(fixture.wait_file("launches").lines().count(), 1);
     shell.close();
+    until_out(&mut returning, "Shell closed");
     assert_eq!(returning.until_close(), json!({"reason":"retired"}));
     fixture.held_ends(&owner);
     fixture.shell_settles(&owner);
-    let settled: bool = fixture
-        .sql()
-        .query_row(
-            "SELECT jobs_settled FROM desktop_shells WHERE terminal_id=?1",
-            [&owner],
-            |r| r.get(0),
-        )
-        .unwrap();
-    assert!(
-        settled,
-        "shell job settlement was not recorded: {:?}",
-        std::fs::read_to_string(fixture.home.path().join("logs/lf.log"))
-    );
-    // Zombies cannot execute or retain terminal descriptors.
-    let output = Command::new("ps")
-        .args(["-p", &job.to_string(), "-o", "stat="])
-        .output()
-        .unwrap();
-    assert!(
-        output.stdout.is_empty()
-            || String::from_utf8_lossy(&output.stdout)
-                .trim()
-                .starts_with('Z')
-    );
+    assert_shell_job_stopped(job);
     // After retirement, retries still name the original terminal and never replay argv.
     let checkout = fixture.repo.path();
     let retired = checkout.with_extension("retired");
@@ -4336,6 +4389,7 @@ read -r answer < /dev/tty
 
 fn held_session_open(session: &LfSessionId, request: &str) -> ServerOperation {
     ServerOperation::SessionOpen {
+        take_over: false,
         session_id: session.clone(),
         request: request.to_owned(),
         rows: 40,
@@ -4518,6 +4572,106 @@ printf 'still=%s\n' "${LOOPFLOW_QA_SNAPSHOT-unset}"
 }
 
 #[test]
+fn unshared_pty_requires_take_over_before_resume_or_handoff() {
+    let fixture = Fixture::new();
+    let path = fixture.waiting_provider();
+    let service = ServerProof::start(&fixture, false);
+    let mut launch = service.command(&["-i", "-a", "claude", ":", "keep typing"]);
+    launch.env("PATH", &path);
+    take_controlling_terminal(&mut launch);
+    let mut original = Terminal::spawn_with_placement(launch, Some(false));
+    original.wait_text("ready for");
+    let line = fixture.launches(1).pop().unwrap();
+    let pid: libc::pid_t = line.split(':').next().unwrap().parse().unwrap();
+    let session = session_of(&fixture.sql(), &line);
+    let attachment = || {
+        fixture
+            .sql()
+            .query_row(
+                "SELECT agent_process_id FROM agent_sessions
+             WHERE id=?1 AND agent_pid=?2 AND held_terminal_id IS NULL AND start_failure IS NULL",
+                rusqlite::params![session, pid],
+                |row| row.get::<_, String>(0),
+            )
+            .unwrap()
+    };
+    let before = attachment();
+    for args in [
+        vec!["resume", &session],
+        vec!["open", "--session", &session, "--here"],
+        vec!["-a", "codex", "resume", &session],
+    ] {
+        let output = service.command(&args).env("PATH", &path).output().unwrap();
+        let text = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            !output.status.success() && text.contains("--take-over") && text.contains("--fork"),
+            "{output:?}"
+        );
+        assert_eq!(attachment(), before);
+        assert!(alive(pid));
+    }
+    for flag in [None, Some("--take-over"), Some("--fork")] {
+        let output = service
+            .command(&["resume", &session, "--prepare", "--json"])
+            .args(flag)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        let record: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(record["id"] != session, flag == Some("--fork"));
+        let argv = record["open_argv"].as_array().unwrap();
+        assert!(!argv.iter().any(|arg| arg == "--take-over"));
+        assert_eq!(attachment(), before);
+    }
+
+    // Binding a running chat changes its routing but leaves the original PTY in charge.
+    let task = loopflow_model::id::WorkId::new();
+    fixture.shell_task(task.as_str());
+    let bound = service
+        .command(&["session", "bind", &session, "--work", task.as_str()])
+        .output()
+        .unwrap();
+    assert!(bound.status.success(), "{bound:?}");
+    let id = session.as_str().into();
+    let mut client = service.connect();
+    client.send(held_session_open(&id, "implicit")).unwrap();
+    let reply = client.receive().unwrap().unwrap();
+    let ServerMessage::Error {
+        code,
+        data: Some(data),
+        ..
+    } = reply
+    else {
+        panic!("expected refusal, got {reply:?}");
+    };
+    assert_eq!(code, loopflow_execution::engine::ErrorCode::Conflict);
+    assert_eq!(
+        data,
+        json!({"reason":"take_over_required","session_id":session})
+    );
+    assert_eq!(attachment(), before);
+    original.assert_viewing("unshared client");
+    assert!(alive(pid));
+
+    // The CLI forwards explicit permission to session.open for a bound chat.
+    let mut confirm = service.command(&["resume", &session, "--take-over"]);
+    confirm.env("PATH", &path);
+    let mut viewer = Terminal::spawn_with_placement(confirm, Some(false));
+    viewer.wait_text("ready for");
+    original.wait_exit();
+    assert!(!alive(pid));
+    let terminal = fixture.terminal_of(&session);
+    viewer
+        .keyboard
+        .as_mut()
+        .unwrap()
+        .write_all(b"done\n")
+        .unwrap();
+    assert!(viewer.wait_exit().success());
+    fixture.held_ends(&terminal);
+}
+
+#[test]
 fn session_open_starts_one_held_terminal() {
     let fixture = Fixture::new();
     fixture.waiting_provider();
@@ -4684,6 +4838,11 @@ fn antigravity_steer_rolls_over_a_cold_thread_in_the_same_terminal() {
 }
 
 #[test]
+fn antigravity_steer_rolls_over_a_cold_server_thread_without_a_draft() {
+    antigravity_steer_restarts(AntigravityWake::ColdServer);
+}
+
+#[test]
 fn a_slow_antigravity_wake_keeps_its_original_steer_after_the_claim_expires() {
     antigravity_steer_restarts(AntigravityWake::SlowExit);
 }
@@ -4691,6 +4850,7 @@ fn a_slow_antigravity_wake_keeps_its_original_steer_after_the_claim_expires() {
 enum AntigravityWake {
     Warm,
     Cold,
+    ColdServer,
     SlowExit,
 }
 
@@ -4699,6 +4859,7 @@ fn open_held_antigravity(fixture: &Fixture) -> (MachineServer, Terminal) {
         "agy",
         r#"#!/bin/sh
 if [ "$1" = --version ]; then printf '1.5.13\n'; exit; fi
+if [ "$1" = server ]; then exec python3 "$HOME/bin/agy_fixture.py" "$@"; fi
 printf '%s:%s:\n' "$$" "$LF_CAPTURE_KEY" >> "$HOME/launches"
 if [ -n "$LF_LAUNCH_STEERS" ]; then
   printf 'steer opened in the same terminal\r\n'
@@ -4719,12 +4880,107 @@ exec python3 "$HOME/bin/agy_fixture.py" "$@"
     (server, Terminal::spawn_with_placement(command, Some(true)))
 }
 
+fn age_antigravity_thread(home: &Path, session: &str, thread: &str) {
+    let history = rusqlite::Connection::open(home.join("history.db")).unwrap();
+    assert!(
+        history
+            .execute(
+                "UPDATE turns SET started_at=unixepoch()-4201,ended_at=unixepoch()-4200,
+                usage_at=unixepoch()-4200,peak_input_tokens=210000
+             WHERE session_id=?1 AND provider_thread=?2",
+                [session, thread],
+            )
+            .unwrap()
+            > 0
+    );
+}
+
+#[test]
+fn antigravity_steer_keeps_the_draft_and_timer_on_a_cold_server_thread() {
+    let fixture = Fixture::new();
+    let home = fixture.home.path();
+    std::fs::write(home.join("agy-server-mode"), "").unwrap();
+    std::fs::write(home.join("agy-timer"), "").unwrap();
+    std::fs::write(home.join("tui-new"), "Start a timer").unwrap();
+    let (_service, mut view) = open_held_antigravity(&fixture);
+    let pid: libc::pid_t = fixture.wait_file("tui-ready").parse().unwrap();
+    let session = session_of(&fixture.sql(), &fixture.launches(1)[0]);
+    let terminal = fixture.terminal_of(&session);
+    let timer_thread = || -> String {
+        fixture
+            .sql()
+            .query_one(
+                "SELECT s.provider_thread FROM agent_sessions s JOIN session_activity a
+             ON s.id=a.session_id AND s.agent_process_id=a.agent_process_id
+             WHERE s.id=?1 AND s.agent_pid=?2 AND a.yielded=1 AND a.open_tools=1",
+                rusqlite::params![session, pid],
+                |row| row.get(0),
+            )
+            .unwrap()
+    };
+    let thread = timer_thread();
+    std::fs::remove_file(home.join("tui-new")).unwrap();
+    std::fs::write(home.join("agy-check-wake"), "").unwrap();
+    let json = |args: &[&str]| -> Value {
+        let output = fixture.command(args).arg("--json").output().unwrap();
+        assert!(output.status.success(), "{output:?}");
+        serde_json::from_slice(&output.stdout).unwrap()
+    };
+    let cold_wake = |view: &mut Terminal, message: &str| {
+        age_antigravity_thread(home, &session, &thread);
+        let receipt = json(&["steer", &session, message]);
+        view.wait_text(message);
+        receipt
+    };
+
+    let mut keyboard = view.keyboard.take().unwrap();
+    keyboard.write_all(b"unsent ").unwrap();
+    view.wait_text("unsent ");
+    // Neither the wake's prompt nor its Stop should consume the draft.
+    for message in ["PELICAN", "HERON"] {
+        let receipt = cold_wake(&mut view, message);
+        assert!(
+            receipt["delivery"]["sentence"]
+                .as_str()
+                .unwrap()
+                .contains("is set to wake"),
+            "{receipt}"
+        );
+        assert!(!alive(fixture.wait_file("wake-pid").parse().unwrap()));
+        assert!(alive(pid), "{message} restarted a drafted terminal");
+        assert_eq!(timer_thread(), thread);
+        let page = json(&["session", "steers", &session]);
+        assert_eq!(page["pending"], 0);
+        assert!(page["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| item["steer"]["id"] == receipt["steer_id"]
+                && item["delivered_at"].is_number()));
+    }
+
+    keyboard.write_all(b"draft\n").unwrap();
+    view.wait_text("answer to: unsent draft");
+    assert_eq!(timer_thread(), thread);
+
+    cold_wake(&mut view, "EGRET");
+    assert!(!alive(pid), "viewer submission should allow cold rollover");
+    view.wait_text("steer opened in the same terminal");
+    assert_eq!(fixture.terminal_of(&session), terminal);
+    keyboard.write_all(b"/exit\n").unwrap();
+    assert!(view.wait_exit().success());
+    fixture.held_ends(&terminal);
+}
+
 fn antigravity_steer_restarts(wake: AntigravityWake) {
     let fixture = Fixture::new();
     let home = fixture.home.path();
     let first_turn = home.join("tui-new");
     let previous = "Earlier request in the old thread";
-    let cold = matches!(wake, AntigravityWake::Cold);
+    let cold = matches!(wake, AntigravityWake::Cold | AntigravityWake::ColdServer);
+    if matches!(wake, AntigravityWake::ColdServer) {
+        std::fs::write(home.join("agy-server-mode"), "").unwrap();
+    }
     let slow = matches!(wake, AntigravityWake::SlowExit);
     if cold {
         std::fs::write(&first_turn, previous).unwrap();
@@ -4751,18 +5007,7 @@ fn antigravity_steer_restarts(wake: AntigravityWake) {
     let old_thread = cold.then(|| thread().expect("first turn recorded a thread"));
     if let Some(thread) = &old_thread {
         std::fs::remove_file(first_turn).unwrap();
-        let history = rusqlite::Connection::open(home.join("history.db")).unwrap();
-        assert_eq!(
-            history
-                .execute(
-                    "UPDATE turns SET started_at=unixepoch()-4201,ended_at=unixepoch()-4200,
-                usage_at=unixepoch()-4200,peak_input_tokens=210000
-             WHERE session_id=?1 AND provider_thread=?2",
-                    [&session, thread],
-                )
-                .unwrap(),
-            1
-        );
+        age_antigravity_thread(home, &session, thread);
     }
     std::fs::remove_file(home.join("tui-ready")).unwrap();
     let original = "use the other table";
@@ -4789,6 +5034,10 @@ fn antigravity_steer_restarts(wake: AntigravityWake) {
     }
     let received = std::fs::read(home.join("received.json")).unwrap();
     let Opening { args, input } = serde_json::from_slice(&received).unwrap();
+    assert_eq!(
+        args.first().is_some_and(|arg| arg == "--server"),
+        matches!(wake, AntigravityWake::ColdServer)
+    );
     assert!(input.contains(original), "{input}");
     let arguments = args.join("\n");
     assert_eq!(arguments.matches(original).count(), 1, "{arguments}");
@@ -6270,6 +6519,111 @@ fn server_threads_do_not_grow_with_held_terminals() {
     }
 }
 
+#[test]
+fn abandoned_task_cleanup_waits_for_the_shell_viewer_and_its_jobs() {
+    let fixture = Fixture::new();
+    let path = fixture.named_provider(
+        "gh",
+        "#!/bin/sh\n[ \"$1 $2\" = 'pr list' ] || exit 1\necho '[]'\n",
+    );
+    let checkout = fixture
+        .repo
+        .create_named_worktree("task")
+        .canonicalize()
+        .unwrap();
+    let task = "task_5e55105e000040008000000000000008";
+    fixture.shell_task(task);
+    let sql = fixture.sql();
+    sql.execute(
+        "UPDATE workspaces SET path=?2,base_commit=?3,slug='task' WHERE work_id=?1",
+        rusqlite::params![task, checkout.to_str().unwrap(), fixture.repo.head_sha()],
+    )
+    .unwrap();
+    let _server = fixture.machine_server();
+    let shell = fixture.shell(task, "abandoned-shell");
+    let owner = shell.start(None, &[]);
+    let mut viewer = shell.attach(&owner);
+    fixture.wait_recorded_hold(&owner, "viewed");
+
+    // Startup maintenance can prune a finished checkout. Let it finish its
+    // initial pruning pass, before it refreshes SQLite's planner statistics.
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !sql
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='sqlite_stat1')",
+            [],
+            |row| row.get::<_, bool>(0),
+        )
+        .unwrap()
+    {
+        assert!(
+            Instant::now() < deadline,
+            "startup maintenance did not finish"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+
+    // Only the host knows this idle shell still has a viewer.
+    sql.execute(
+        "UPDATE held_terminals SET viewer_hold='absent',viewed=0,viewer_hold_at=1 WHERE id=?1",
+        [&owner],
+    )
+    .unwrap();
+    sql.execute("UPDATE tasks SET abandoned_at=1 WHERE id=?1", [task])
+        .unwrap();
+    let sweep = || {
+        fixture
+            .command(&["machine", "cleanup", task])
+            .env("PATH", &path)
+            .output()
+            .unwrap()
+    };
+    let held = sweep();
+    assert!(
+        String::from_utf8_lossy(&held.stderr).contains("Retained by an open Task terminal viewer"),
+        "{held:?}"
+    );
+    fixture.assert_held_hosted(&owner);
+    assert!(checkout.is_dir());
+    let retained: bool = sql
+        .query_row(
+            "SELECT due_at IS NULL AND retry_at IS NULL AND failures=0
+             FROM task_retirements WHERE task_id=?1",
+            [task],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(retained);
+    viewer.input("sleep 60 & printf '%s\\n' $! > \"$HOME/job\"\r");
+    let job = fixture.wait_file("job").trim().parse::<u32>().unwrap();
+
+    drop(viewer);
+    fixture.wait_recorded_hold(&owner, "absent");
+    let closing = sweep();
+    if !closing.status.success() {
+        assert!(
+            String::from_utf8_lossy(&closing.stderr)
+                .contains("Waiting for Workspace shell jobs to settle"),
+            "{closing:?}"
+        );
+        assert!(checkout.is_dir());
+    }
+    fixture.held_ends(&owner);
+    fixture.shell_settles(&owner);
+    assert_shell_job_stopped(job);
+    if !closing.status.success() {
+        // Settlement can finish after the close reply. Advance to the scheduled retry.
+        sql.execute(
+            "UPDATE task_retirements SET retry_at=0 WHERE task_id=?1",
+            [task],
+        )
+        .unwrap();
+        let retired = sweep();
+        assert!(retired.status.success(), "{retired:?}");
+    }
+    assert!(!checkout.exists());
+}
+
 /// Task cleanup ends an abandoned Task's unviewed held conversation: a held
 /// terminal has no process to signal, so the server ends it on the notice.
 #[test]
@@ -6291,19 +6645,30 @@ fn task_cleanup_ends_an_abandoned_tasks_held_terminal() {
     );
     let session = service.prepare_held_session(Some(task));
     let terminal = service.start_held_session(&session);
-    // Open, the conversation stays however long nobody views it.
-    let _ = fixture
-        .command(&["machine", "cleanup", task])
-        .output()
-        .unwrap();
+    let sweep = || {
+        fixture
+            .command(&["machine", "cleanup", task])
+            .output()
+            .unwrap()
+    };
+    // An open Task keeps its conversation even with no viewer.
+    let _ = sweep();
     fixture.assert_held_hosted(&terminal);
-    fixture
-        .sql()
-        .execute("UPDATE tasks SET abandoned_at=1 WHERE id=?1", [task])
+    let viewer = fixture.held_viewer(&terminal);
+    fixture.wait_recorded_hold(&terminal, "viewed");
+    let sql = fixture.sql();
+    sql.execute(
+        "UPDATE held_terminals SET viewer_hold_at=1 WHERE id=?1",
+        [&terminal],
+    )
+    .unwrap();
+    sql.execute("UPDATE tasks SET abandoned_at=1 WHERE id=?1", [task])
         .unwrap();
-    let _ = fixture
-        .command(&["machine", "cleanup", task])
-        .output()
-        .unwrap();
+    let held = sweep();
+    assert!(held.status.success(), "{held:?}");
+    fixture.assert_held_hosted(&terminal);
+    drop(viewer);
+    fixture.wait_recorded_hold(&terminal, "absent");
+    let _ = sweep();
     fixture.held_ends(&terminal);
 }

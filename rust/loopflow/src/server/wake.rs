@@ -315,9 +315,7 @@ fn wake(
         ..
     } = conversation;
     let session = &adapter.session;
-    if !chat {
-        loopflow_execution::harness::task_updates::write(store, session)?;
-    }
+    loopflow_execution::harness::task_updates::write(store, session)?;
     if !store.has_steers_to_wake(session, *chat)? {
         return Ok(());
     }
@@ -623,6 +621,18 @@ mod tests {
     /// A live interactive Session bound to a Task, whose provider selected
     /// conversation `native`, and its delivery file.
     fn fixture(session: &str) -> Fixture {
+        let fixture = unbound_fixture(session);
+        let store = &fixture.store;
+        let captured = store.session(session).unwrap().unwrap().captured;
+        loopflow_execution::store::sessions::bind_session(store, session, captured, &fixture.task)
+            .unwrap();
+        store.set_work_attended(&fixture.task, true, None).unwrap();
+        // The conversation's first boundary records what it already knows.
+        loopflow_execution::harness::task_updates::write(store, session).unwrap();
+        fixture
+    }
+
+    fn unbound_fixture(session: &str) -> Fixture {
         let home = tempfile::tempdir_in("/tmp").unwrap();
         let store =
             loopflow_execution::store::opening::open_ephemeral(&home.path().join("loopflow.db"))
@@ -686,12 +696,6 @@ mod tests {
             )
             .unwrap();
         }
-        let captured = store.session(session).unwrap().unwrap().captured;
-        loopflow_execution::store::sessions::bind_session(&store, session, captured, &task)
-            .unwrap();
-        store.set_work_attended(&task, true, None).unwrap();
-        // The conversation's first boundary records what it already knows.
-        loopflow_execution::harness::task_updates::write(&store, session).unwrap();
         let repo = home.path().join("repo");
         std::fs::create_dir(&repo).unwrap();
         store
@@ -929,6 +933,76 @@ mod tests {
                     .len(),
                 1
             );
+        }
+
+        fn direction(&self, wake_at: WakeAt) -> loopflow_storage::steer::Steer {
+            let store = &self.store;
+            let session = self.adapter.session.as_str();
+            use steer::SteerDeliveryMode::Immediate;
+            match wake_at {
+                WakeAt::Chat(ChatInput::Wave) => {
+                    let wave = loopflow_model::id::WaveId::new();
+                    loopflow_storage::test_fixture::wave(
+                        store,
+                        &loopflow_storage::work::wave::Wave::new(
+                            wave.clone(),
+                            "parent".into(),
+                            "/wake".into(),
+                        ),
+                    );
+                    store
+                        .conn
+                        .lock()
+                        .unwrap()
+                        .execute(
+                            "UPDATE agent_sessions SET primary_scope='wave',wave_id=?2 WHERE id=?1",
+                            rusqlite::params![session, wave],
+                        )
+                        .unwrap();
+                    store
+                        .save_wave_steer(&wave, "Fixture", "use the other table", Immediate)
+                        .unwrap()
+                }
+                WakeAt::Chat(ChatInput::Repository) => {
+                    let repo =
+                        loopflow_execution::repository::discover(&self.home.path().join("repo"))
+                            .unwrap();
+                    store.conn.lock().unwrap().execute(
+                        "UPDATE agent_sessions SET primary_scope='repository',repo=?2 WHERE id=?1",
+                        rusqlite::params![session, repo.to_string()],
+                    ).unwrap();
+                    store
+                        .save_repository_steer(&repo, "Fixture", "use the other table", Immediate)
+                        .unwrap()
+                }
+                WakeAt::Chat(ChatInput::Task) => {
+                    self.comment(store, 1, "use the other table\n\n<!-- loopflow-steer:1 -->");
+                    store
+                        .session_steers(session, 0, 1)
+                        .unwrap()
+                        .items
+                        .remove(0)
+                        .steer
+                }
+                _ => store
+                    .save_session_steer(session, "Fixture author", "use the other table", Immediate)
+                    .unwrap(),
+            }
+        }
+
+        fn child(&self) -> loopflow_model::id::WorkId {
+            self.store
+                .create_task(&loopflow_storage::work::task::NewTask {
+                    id: loopflow_model::id::WorkId::new(),
+                    parent_task_id: Some(self.task.clone()),
+                    repository_id: self.store.task(&self.task).unwrap().unwrap().repository_id,
+                    project_id: None,
+                    title: "Child".into(),
+                    description: String::new(),
+                    due_date: None,
+                })
+                .unwrap()
+                .id
         }
 
         fn comment(&self, store: &SqliteStore, number: u128, body: &str) {
@@ -1235,7 +1309,15 @@ mod tests {
     #[test]
     fn every_harness_wakes_its_idle_chat_on_named_steers() {
         for harness in HarnessKind::ALL {
-            check_waiting_steer(harness, WakeAt::Chat);
+            for input in [
+                ChatInput::Session,
+                ChatInput::Task,
+                ChatInput::Wave,
+                ChatInput::Repository,
+                ChatInput::ChildNotice,
+            ] {
+                check_waiting_steer(harness, WakeAt::Chat(input));
+            }
         }
     }
 
@@ -1249,8 +1331,17 @@ mod tests {
     }
 
     #[derive(Debug, Copy, Clone, PartialEq, Eq)]
+    enum ChatInput {
+        Session,
+        Task,
+        Wave,
+        Repository,
+        ChildNotice,
+    }
+
+    #[derive(Debug, Copy, Clone, PartialEq, Eq)]
     enum WakeAt {
-        Chat,
+        Chat(ChatInput),
         TurnEnd,
         Reopen,
     }
@@ -1262,13 +1353,21 @@ mod tests {
     }
 
     fn check_waiting_steer(harness: HarnessKind, wake_at: WakeAt) {
-        let chat = wake_at == WakeAt::Chat;
+        let chat = matches!(wake_at, WakeAt::Chat(_));
         if harness == HarnessKind::Antigravity && !chat {
             // The held restart runs in transport_tests.rs::antigravity_steer_restarts_the_provider_in_the_same_terminal.
             return;
         }
         let session = "waiting";
-        let fixture = fixture(session);
+        let broadcast = matches!(
+            wake_at,
+            WakeAt::Chat(ChatInput::Wave | ChatInput::Repository)
+        );
+        let fixture = if broadcast {
+            unbound_fixture(session)
+        } else {
+            fixture(session)
+        };
         if chat {
             fixture.use_chat();
         }
@@ -1339,35 +1438,29 @@ mod tests {
             }
             HarnessKind::Antigravity => {
                 let listener = UnixListener::bind(&socket).unwrap();
+                let adapter = fixture.adapter.clone();
+                let parent = store.clone();
+                let cwd = fixture.home.path().join("repo");
                 let wake = std::thread::spawn(move || {
                     let (mut stream, _) = listener.accept().unwrap();
                     let mut request = String::new();
                     stream.read_to_string(&mut request).unwrap();
                     assert!(request.is_empty(), "the parent reads its own steer");
+                    let claim = steer::claim_chat_wake(&parent, &cwd, &adapter, Some(thread))
+                        .unwrap()
+                        .unwrap();
                     std::io::Write::write_all(&mut stream, b"started\n").unwrap();
+                    claim.text
                 });
                 (
                     Some(Inbox::Socket(socket)),
-                    Box::new(move || {
-                        wake.join().unwrap();
-                        String::new()
-                    }),
+                    Box::new(move || wake.join().unwrap()),
                 )
             }
         };
 
         let report = |moment, callback, inbox| fixture.boundary(store, moment, callback, inbox);
         let event = |name| serde_json::json!({"hook_event_name":name, "session_id":thread});
-        let steer = || {
-            store
-                .save_session_steer(
-                    session,
-                    "Fixture author",
-                    "use the other table",
-                    loopflow_storage::steer::SteerDeliveryMode::Immediate,
-                )
-                .unwrap()
-        };
         if wake_at == WakeAt::Reopen {
             // The previous process quit mid-turn. Its successor's first
             // boundary makes the saved conversation reachable before input.
@@ -1378,7 +1471,7 @@ mod tests {
                 .unwrap()
                 .execute("UPDATE session_activity SET agent_process_id='earlier'", [])
                 .unwrap();
-            steer();
+            fixture.direction(wake_at);
             let (moment, callback) = match harness {
                 HarnessKind::Codex | HarnessKind::Claude => (
                     BoundaryMoment::Start,
@@ -1422,7 +1515,9 @@ mod tests {
                 stop["fullyIdle"] = true.into();
             }
             report(BoundaryMoment::Stop, stop, inbox);
-            fixture.check_own_direction(None);
+            if !broadcast {
+                fixture.check_own_direction(None);
+            }
             if !chat {
                 fixture.comment(store, 1, "PR: https://example.test/pr/1");
                 wake_idle(store, Some(session), None).unwrap();
@@ -1434,7 +1529,31 @@ mod tests {
                     1
                 );
             }
-            let saved = steer();
+            if wake_at == WakeAt::Chat(ChatInput::ChildNotice) {
+                let child = fixture.child();
+                store
+                    .abandon(&loopflow_model::durable::WorkRef::Task(child), "superseded")
+                    .unwrap();
+                // The watcher must discover the notice without a manual turn.
+                wake_idle(store, Some(session), None).unwrap();
+                let page = store.session_steers(session, 0, 8).unwrap();
+                assert_eq!(page.items.len(), 1, "{harness:?} {page:?}");
+                let receipt = SteerDeliveryContext::Server(None)
+                    .read(store, &page.items[0].steer.id)
+                    .unwrap();
+                let state = if harness == HarnessKind::Antigravity {
+                    "is picking it up"
+                } else {
+                    "already received it"
+                };
+                assert_eq!(
+                    receipt.sessions[0].sentence,
+                    format!("Task conversation \"Retained\" {state}")
+                );
+                assert!(message().contains("was abandoned"), "{harness:?}");
+                return;
+            }
+            let saved = fixture.direction(wake_at);
             let receipt = SteerDeliveryContext::Server(None)
                 .read(store, &saved.id)
                 .unwrap();
@@ -1443,10 +1562,15 @@ mod tests {
             } else {
                 "is set to wake"
             };
+            let role = if wake_at == WakeAt::Chat(ChatInput::Task) {
+                "Task conversation "
+            } else {
+                ""
+            };
             assert_eq!(
                 receipt.sessions[0].sentence,
-                format!("\"Retained\" {next}"),
-                "{harness:?}"
+                format!("{role}\"Retained\" {next}"),
+                "{harness:?} {wake_at:?}"
             );
             let unavailable = SteerDeliveryContext::Offline
                 .read(store, &saved.id)
@@ -1460,14 +1584,14 @@ mod tests {
             wake_idle(store, Some(session), None).unwrap();
         }
         let text = message();
-        if harness == HarnessKind::Antigravity {
-            // Delivery is confirmed by the replacement's hook in the CLI fixture.
-            return;
-        }
         assert!(
             text.contains("use the other table"),
             "{harness:?} {wake_at:?}: {text}"
         );
+        if harness == HarnessKind::Antigravity {
+            // Delivery is confirmed by the replacement's hook in the CLI fixture.
+            return;
+        }
         let page = store.session_steers(session, 0, 8).unwrap();
         let work_wake = wake_at == WakeAt::TurnEnd;
         assert_eq!(text.contains("pr/1"), work_wake, "{harness:?} {wake_at:?}");
@@ -1727,17 +1851,7 @@ mod tests {
                 vec![],
             )
             .unwrap();
-        let child = store
-            .create_task(&loopflow_storage::work::task::NewTask {
-                id: loopflow_model::id::WorkId::new(),
-                parent_task_id: Some(fixture.task.clone()),
-                repository_id: store.task(&fixture.task).unwrap().unwrap().repository_id,
-                project_id: None,
-                title: "Child".into(),
-                description: String::new(),
-                due_date: None,
-            })
-            .unwrap();
+        let child = fixture.child();
         fixture.comment(store, 1, "PR: https://example.test/pr/1");
         fixture.after_turn();
         assert_eq!(
@@ -1745,10 +1859,7 @@ mod tests {
             std::io::ErrorKind::WouldBlock
         );
         store
-            .abandon(
-                &loopflow_model::durable::WorkRef::Task(child.id),
-                "superseded",
-            )
+            .abandon(&loopflow_model::durable::WorkRef::Task(child), "superseded")
             .unwrap();
         fixture.after_turn();
         let frames = received(&listener);

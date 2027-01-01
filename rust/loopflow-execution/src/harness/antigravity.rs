@@ -751,6 +751,7 @@ impl ChatWake {
         }
         let target = match owner.store.check_reader_floor() {
             Ok(()) => {
+                super::task_updates::write(&owner.store, &owner.session)?;
                 let thread = owner.store.session_thread(&owner.session)?;
                 let Some(steers) = crate::steer::claim_chat_wake(
                     &owner.store,

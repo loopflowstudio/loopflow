@@ -736,8 +736,8 @@ fn unread() -> String {
     )
 }
 
-/// The unread steers that name Session `?1`: its own, or its Task's when it
-/// is the Task's primary conversation, or a child notice to its conductor.
+/// The unread steers that name Session `?1`: its own, direction to a Work
+/// it is primary for, or a child notice to its conductor.
 /// An opening takes its unread steers when one names it.
 fn naming() -> String {
     format!("{} AND {}", unread(), names_session())
@@ -763,7 +763,14 @@ fn can_wake() -> String {
     )
 }
 
-const ADDRESSES_SESSION: &str = "p.session_id=?1";
+// A broadcast addresses its live primary directly. Other readers take it
+// at a boundary. Named Work can be recorded under either Work key.
+const ADDRESSES_SESSION: &str = "(p.session_id=?1 OR EXISTS(
+    SELECT 1 FROM agent_sessions me WHERE me.id=?1 AND me.completed_at IS NULL
+      AND me.agent_process_id IS NOT NULL AND me.agent_ended_at IS NULL
+      AND ((me.primary_scope='repository' AND p.repo=me.repo)
+        OR (me.primary_scope='wave' AND (p.wave_id=coalesce(me.task_id,me.wave_id)
+                                        OR p.task_id=me.task_id)))))";
 const TASK_CONVERSATION: &str = "(
     (p.source NOT LIKE 'update:%' AND p.source NOT LIKE 'notice:%'
         AND p.task_id IN (SELECT task_id FROM task_primary_sessions WHERE session_id=?1))

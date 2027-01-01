@@ -213,7 +213,7 @@ pub struct SteerRecipient {
     pub idle: bool,
     pub chat: bool,
     pub start_failure: Option<String>,
-    /// The steer is this Session's own.
+    /// The steer targets this Session directly or its live Wave or repository primary.
     pub addressed: bool,
     /// The Session is the primary conversation of the steer's Task.
     pub task_conversation: bool,
@@ -233,7 +233,7 @@ pub struct SteerRecipient {
 }
 
 impl SteerRecipient {
-    /// The steer is addressed to this Session or its Task conversation.
+    /// The steer names this Session directly, through its Work, or as a conductor.
     pub fn named(&self) -> bool {
         self.addressed || self.task_conversation
     }

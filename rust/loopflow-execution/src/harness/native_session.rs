@@ -700,9 +700,9 @@ fn run_client(
     progress: &mut crate::startup::Startup,
 ) -> Result<NativeOutcome> {
     let mut wake = if launch.harness.kind() == loopflow_harness::HarnessKind::Antigravity
-        && launch.kind == LaunchKind::Chat
+        && launch.kind.mode() == Mode::Interactive
+        && launch.kind.reports_turns()
         && launch.config.conversation_context.is_some()
-        && context.steers.is_none()
     {
         ChatWake::listen()
             .inspect_err(|error| {

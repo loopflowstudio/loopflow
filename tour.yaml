@@ -1,0 +1,10 @@
+at: 8870aa33ba8e7cd393fb485ca9b8fb7800b3b0a1
+first:
+  - path: docs/ops.md
+    why: Behavior of resync on merged/closed PRs
+  - path: rust/loopflow-execution/src/ops/task/delivery.rs
+    why: Shared observation apply and settle logic
+  - path: rust/loopflow-execution/src/ops/pr_resync.rs
+    why: Routes non-open PRs into reconcile
+  - path: rust/loopflow/tests/sync_tests.rs
+    why: Integration coverage

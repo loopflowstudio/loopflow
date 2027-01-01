@@ -563,6 +563,10 @@ addendum — without re-running completed steps. If a newer `lf` removes a
 builtin that an active Run references, that step fails with
 `skill not found: <name>` before launching an agent.
 
+On upgrade, existing primary Runs pick up current wording for shipped builtins.
+Older Runs saved extended Skills as a single merged prompt. Those steps keep
+the saved prompt because the original addendum can’t be separated reliably.
+
 ### Build and customize review pages
 
 Review skills write body-only HTML under `.lf/scratch/<name>.page.html` and

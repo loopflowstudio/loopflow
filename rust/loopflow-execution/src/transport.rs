@@ -460,6 +460,22 @@ pub(crate) fn pty_failure(error: &io::Error, usage: Option<PtyUsage>) -> String 
     }
 }
 
+/// Give only the spawned child a new session and controlling PTY.
+pub(crate) fn controlling_terminal(command: &mut Command, slave: File) {
+    // SAFETY: these syscalls only affect the child. Keep the slave descriptor
+    // open until exec so it can become the controlling tty even with file stdin.
+    unsafe {
+        command.pre_exec(move || {
+            // A detached holder may inherit SIGHUP = SIG_IGN.
+            libc::signal(libc::SIGHUP, libc::SIG_DFL);
+            if libc::setsid() < 0 || libc::ioctl(slave.as_raw_fd(), libc::TIOCSCTTY as _, 0) < 0 {
+                return Err(io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+}
+
 pub(crate) fn terminal_pair() -> io::Result<(File, File)> {
     let mut master = -1;
     let mut slave = -1;

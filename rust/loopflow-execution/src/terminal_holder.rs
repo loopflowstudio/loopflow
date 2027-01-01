@@ -13,7 +13,7 @@ use std::io::{self, Read, Write};
 use std::os::fd::{AsRawFd, RawFd};
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
-use std::os::unix::process::{CommandExt, ExitStatusExt};
+use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::process::ExitStatus;
 use std::sync::mpsc;
@@ -1039,18 +1039,7 @@ fn spawn(
     if terminal_stderr {
         command.stderr(slave.try_clone()?);
     }
-    // SAFETY: these syscalls only affect the child. Keep the slave descriptor
-    // open until exec so it can become the controlling tty even with file stdin.
-    unsafe {
-        command.pre_exec(move || {
-            // A detached holder may inherit SIGHUP = SIG_IGN.
-            libc::signal(libc::SIGHUP, libc::SIG_DFL);
-            if libc::setsid() < 0 || libc::ioctl(slave.as_raw_fd(), libc::TIOCSCTTY as _, 0) < 0 {
-                return Err(io::Error::last_os_error());
-            }
-            Ok(())
-        });
-    }
+    crate::transport::controlling_terminal(&mut command, slave);
     let mut child = command
         .spawn()
         .with_context(|| format!("start {}", command.get_program().to_string_lossy()))?;

@@ -3,6 +3,8 @@
 //! reads one message and exits; `agy` names the conversation in its first
 //! line, and the next turn continues it with `--conversation`. A terminal is
 //! `agy -i <prompt>`, whose first hook callback names the conversation.
+pub mod server;
+
 use std::io::Write;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
@@ -88,7 +90,7 @@ impl Driver {
             .clone()
             .map(Ok)
             .unwrap_or_else(std::env::current_dir)?;
-        command.args(options(config, &cwd, thread, self.kind)?);
+        command.args(options(config, &cwd, thread, self.kind, &self.owner)?);
         super::configure_agent_env(&mut command, config, self.kind.mode());
         if let Some(context) = config.launch_delivery() {
             command.env(
@@ -149,6 +151,7 @@ fn options(
     cwd: &Path,
     thread: Option<&AgentSessionId>,
     kind: LaunchKind,
+    owner: &Recording,
 ) -> Result<Vec<String>> {
     let mut args = Vec::new();
     if let Some(model) = &config.agent.model {
@@ -157,7 +160,7 @@ fn options(
     if let Some(thread) = thread {
         args.extend(["--conversation".into(), thread.to_string()]);
     }
-    if let Some(folder) = launch_folder(config, cwd, kind)? {
+    if let Some(folder) = launch_folder(config, cwd, kind, owner)? {
         args.extend(["--add-dir".into(), folder.display().to_string()]);
     }
     Ok(args)
@@ -170,7 +173,12 @@ fn options(
 /// commands in the first workspace folder by path order, and a folder under
 /// the checkout always sorts after it. `None` when the launch has neither
 /// instructions nor a conversation context.
-fn launch_folder(config: &AgentConfig, cwd: &Path, kind: LaunchKind) -> Result<Option<PathBuf>> {
+fn launch_folder(
+    config: &AgentConfig,
+    cwd: &Path,
+    kind: LaunchKind,
+    owner: &Recording,
+) -> Result<Option<PathBuf>> {
     let instructions = crate::agent::system_prompt_with_structured_replies(config);
     let instructions = Some(instructions).filter(|text| !text.trim().is_empty());
     let context = config.conversation_context.as_ref();
@@ -180,23 +188,48 @@ fn launch_folder(config: &AgentConfig, cwd: &Path, kind: LaunchKind) -> Result<O
     let prompts = cwd.join(".lf/prompts");
     std::fs::create_dir_all(&prompts)?;
     crate::git::exclude(cwd, crate::prompt::PROMPTS_EXCLUDE_ENTRY)?;
-    let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
-    let folder = tempfile::Builder::new()
-        .prefix(&format!("{stamp}-"))
-        .suffix("-agy")
-        .tempdir_in(&prompts)?
-        .keep();
+    // The server remembers every --add-dir on a conversation. Resuming
+    // must replace the hooks there, or it will run both generations.
+    let interactive = kind.mode() == super::Mode::Interactive;
+    let folder = if interactive {
+        prompts.join(format!("session-{}-agy", owner.session))
+    } else {
+        let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
+        tempfile::Builder::new()
+            .prefix(&format!("{stamp}-"))
+            .suffix("-agy")
+            .tempdir_in(&prompts)?
+            .keep()
+    };
     let agents = folder.join(".agents");
-    std::fs::create_dir(&agents)?;
-    if let Some(instructions) = instructions {
-        std::fs::write(agents.join("AGENTS.md"), instructions)?;
-    }
-    if let Some(context) = context {
-        let script = folder.join("hook.sh");
-        std::fs::write(&script, hook_script(context)?)?;
-        let hooks = hooks(&script, kind);
-        std::fs::write(agents.join("hooks.json"), serde_json::to_vec(&hooks)?)?;
-    }
+    std::fs::create_dir_all(&agents)?;
+    let replace = |path: &Path, bytes: Option<&[u8]>| -> Result<()> {
+        if let Some(bytes) = bytes {
+            let mut file = tempfile::NamedTempFile::new_in(path.parent().expect("launch folder"))?;
+            file.write_all(bytes)?;
+            file.persist(path)?;
+        } else if path.try_exists()? {
+            std::fs::remove_file(path)?;
+        }
+        Ok(())
+    };
+    replace(
+        &agents.join("AGENTS.md"),
+        instructions.as_deref().map(str::as_bytes),
+    )?;
+    let script = folder.join("hook.sh");
+    let declarations = if let Some(context) = context {
+        let env = interactive
+            .then(|| server::environment_path(&context.home, &owner.attachment.agent_process_id));
+        replace(
+            &script,
+            Some(hook_script(context, env.as_deref())?.as_bytes()),
+        )?;
+        Some(serde_json::to_vec(&hooks(&script, kind))?)
+    } else {
+        None
+    };
+    replace(&agents.join("hooks.json"), declarations.as_deref())?;
     Ok(Some(folder))
 }
 
@@ -227,9 +260,18 @@ fn hooks(script: &Path, kind: LaunchKind) -> Value {
 /// starts lf, and a quote inside the user's text is escaped in the payload,
 /// so that text cannot match it. The script always exits 0 with a reply:
 /// `{}` when lf printed nothing or could not start.
-fn hook_script(context: &crate::context_block::ContextDelivery) -> Result<String> {
+fn hook_script(
+    context: &crate::context_block::ContextDelivery,
+    env: Option<&Path>,
+) -> Result<String> {
+    let setup = env
+        .map(|path| {
+            let path = crate::os_process::shell_escape(&path.to_string_lossy());
+            format!("if [ -r {path} ]; then . {path}; fi\n")
+        })
+        .unwrap_or_default();
     Ok(format!(
-        r#"payload=$(cat)
+        r#"{setup}payload=$(cat)
 quiet() ( {gate} exit 1 )
 case "$1:$payload" in
 stop:*) ;;
@@ -349,6 +391,9 @@ impl StreamDriver for Driver {
 
 impl super::Launcher for loopflow_harness::Antigravity {
     fn reach(&self, endpoints: &Endpoints) -> Option<Reach> {
+        if endpoints.agy_server {
+            return Some(Reach::AntigravityServer);
+        }
         endpoints
             .held_terminal
             .clone()
@@ -509,6 +554,7 @@ impl super::Launcher for loopflow_harness::Antigravity {
             &context.cwd,
             client.thread.as_ref(),
             launch.kind,
+            launch.recording,
         )?);
         if launch.config.skips_permissions(launch.kind.mode()) {
             args.push("--dangerously-skip-permissions".into());
@@ -517,8 +563,8 @@ impl super::Launcher for loopflow_harness::Antigravity {
         if let Some(git) = main_git_dir(cwd) {
             args.extend(["--add-dir".into(), git.display().to_string()]);
         }
-        if let Some(trust) = trust(cwd) {
-            args.extend(["--settings".into(), trust]);
+        if crate::git::lf_created_worktree(cwd).is_some() {
+            args.extend(["--settings".into(), trust(cwd)]);
         }
         let delivery = launch.config.launch_delivery();
         let recording = launch.recording;
@@ -766,15 +812,11 @@ fn main_git_dir(cwd: &Path) -> Option<PathBuf> {
     (git.as_os_str() > cwd.canonicalize().ok()?.as_os_str()).then_some(git)
 }
 
-/// Settings for one session that let the TUI start in a worktree lf created
-/// without asking whether its folder is trusted. Nothing is saved; a main
-/// checkout and a hand-made worktree keep the dialog. `agy` was seen to
-/// accept the folder with both spellings of its path given, so both go.
-fn trust(cwd: &Path) -> Option<String> {
-    crate::git::lf_created_worktree(cwd)?;
+/// Session-only trust. Antigravity may use either spelling of the cwd.
+fn trust(cwd: &Path) -> String {
     let mut folders = vec![cwd.to_owned()];
     folders.extend(cwd.canonicalize().ok().filter(|real| real != cwd));
-    Some(serde_json::json!({"trustedWorkspaces": folders}).to_string())
+    serde_json::json!({"trustedWorkspaces": folders}).to_string()
 }
 
 #[cfg(all(test, unix))]
@@ -1039,6 +1081,144 @@ mod tests {
         assert!(!args(&later).contains(&"--add-dir".to_string()));
     }
 
+    #[test]
+    fn server_hooks_and_tools_recover_only_the_live_launch() -> anyhow::Result<()> {
+        use crate::harness::{
+            native_session::prepare_held_provider, provider_launch::LaunchContext,
+        };
+        use crate::process::AGENT_CALLER_ENV;
+        use crate::test_ambient::EnvGuard;
+        use loopflow_model::id::TerminalId;
+        use std::fs;
+        use std::os::unix::fs::PermissionsExt;
+
+        let ledger = crate::journal::TestLedgerGuard::new();
+        let home = ledger.home();
+        let _path = stand_in(home);
+        let _env = EnvGuard::clear(
+            &crate::agent::caller_session_env()
+                .chain([
+                    crate::transport::WITHIN_ENV,
+                    crate::config::USER_NAME_ENV,
+                    "LOOPFLOW_DIRECTIVE_FILE",
+                    "LF_FIXTURE_QUOTE",
+                ])
+                .collect::<Vec<_>>(),
+        );
+        fs::write(home.join("agy-server-mode"), "")?;
+        let lf = home.join("bin/lf");
+        fs::write(
+            &lf,
+            r#"#!/bin/sh
+test -n "$LF_AGENT_CALLER" && test -n "$LF_HELD_TERMINAL" &&
+test -f "$LF_CONTEXT_DELIVERY" && test -n "$LF_PROVIDER_CONTEXT" &&
+test -n "$LF_CAPTURE_KEY" && test -n "$LF_STEER_SEEN" &&
+test -z "${LF_BARE_STEER+x}${LF_STEER_TASK+x}${LF_LAUNCH_STEERS+x}" &&
+printf '{"restored":true}'
+"#,
+        )?;
+        fs::set_permissions(&lf, fs::Permissions::from_mode(0o755))?;
+        std::env::set_var("LF_BIN", lf);
+        let store = crate::store::opening::open_ephemeral(&home.join("loopflow.db"))?;
+        let session = store.test_session("fixture", &crate::session_record::new_artifact_key());
+        let terminal = TerminalId::new();
+        store.create_terminal(&terminal, "fixture")?;
+        let mut context = LaunchContext::current(home);
+        context
+            .env
+            .insert("LOOPFLOW_DIRECTIVE_FILE".into(), "outer".into());
+        context.env.insert("OUTER_SECRET".into(), "outer".into());
+        let config = AgentConfig {
+            agent: crate::config::Agent::parse("agy:gemini-fixture")?,
+            cwd: Some(home.into()),
+            task_prompt: "hello".into(),
+            env: [("LF_FIXTURE_QUOTE".into(), "a'b\n$HOME".into())].into(),
+            conversation_context: Some(crate::context_block::ContextDelivery {
+                capture_key: None,
+                identity: None,
+                repository: None,
+                repo: home.into(),
+                home: home.into(),
+                wave: None,
+                skill_file: None,
+                submitted_docs: None,
+                references: Vec::new(),
+            }),
+            ..Default::default()
+        };
+        let held =
+            prepare_held_provider(&store, &session, &terminal, config, None, None, &context)?;
+        let agent = &held.exit.attachment.agent_process_id;
+        let env = super::server::environment_path(home, agent);
+        assert_eq!(fs::metadata(&env)?.permissions().mode() & 0o777, 0o600);
+        let daemon: Vec<String> =
+            serde_json::from_slice(&fs::read(home.join("agy-server-env.json"))?)?;
+        assert!(!daemon.iter().any(|key| key.starts_with("LF_")
+            || matches!(key.as_str(), "LOOPFLOW_DIRECTIVE_FILE" | "OUTER_SECRET")));
+        let launch = &held.client.launch;
+        assert_eq!(&launch.argv[..2], ["agy", "--server"]);
+        let at = launch
+            .argv
+            .iter()
+            .position(|arg| arg == "--add-dir")
+            .unwrap();
+        let folder = home.join(format!(".lf/prompts/session-{}-agy", session.id));
+        assert_eq!(std::path::Path::new(&launch.argv[at + 1]), folder);
+        let script = folder.join("hook.sh");
+        assert!(
+            !fs::read_to_string(&script)?.contains(&launch.env[crate::steer::PROVIDER_CONTEXT_ENV])
+        );
+        let output = std::process::Command::new("/bin/sh")
+            .arg(script)
+            .arg("tool")
+            .env_clear()
+            .env("LF_BARE_STEER", "old")
+            .env("LF_STEER_TASK", "old")
+            .env("LF_LAUNCH_STEERS", "old")
+            .output()?;
+        assert_eq!(
+            String::from_utf8(output.stdout)?.trim(),
+            r#"{"restored":true}"#
+        );
+
+        let command = launch.clone().into_command()?;
+        store.record_agent_process_launch(
+            &held.exit.session,
+            &held.exit.attachment,
+            &command,
+            true,
+        )?;
+        let sql = rusqlite::Connection::open(home.join("loopflow.db"))?;
+        sql.execute(
+            "UPDATE agent_sessions SET provider='agy',provider_thread='root' WHERE id=?1",
+            [&session.id],
+        )?;
+        std::env::set_var("ANTIGRAVITY_ROOT_CONVERSATION_ID", "root");
+        std::env::set_var(AGENT_CALLER_ENV, "nested");
+        super::server::restore_tool_environment()?;
+        assert_eq!(std::env::var(AGENT_CALLER_ENV)?, "nested");
+        std::env::remove_var(AGENT_CALLER_ENV);
+        super::server::restore_tool_environment()?;
+        assert_eq!(
+            crate::journal::agent_caller(),
+            Some(held.exit.attachment.caller(session.id.clone(), None))
+        );
+        assert_eq!(crate::transport::held_in(), Some(terminal));
+        assert_eq!(std::env::var("LF_FIXTURE_QUOTE")?, "a'b\n$HOME");
+        assert_eq!(
+            std::env::var(crate::session_record::CAPTURE_KEY_ENV)?,
+            session.input_key()?.as_str()
+        );
+        store.record_agent_process_exit(&held.exit.session, &held.exit.attachment, true)?;
+        std::env::remove_var(AGENT_CALLER_ENV);
+        std::env::set_var("ANTIGRAVITY_ROOT_CONVERSATION_ID", "root");
+        super::server::restore_tool_environment()?;
+        assert!(crate::journal::agent_caller().is_none());
+        held.exit.remove_launch_environment();
+        assert!(!env.exists());
+        Ok(())
+    }
+
     fn callback(
         file: &std::path::Path,
         declared: ContextMoment,
@@ -1160,7 +1340,7 @@ mod tests {
             references: Vec::new(),
         };
         let script = home.join("hook.sh");
-        std::fs::write(&script, super::hook_script(&context).unwrap()).unwrap();
+        std::fs::write(&script, super::hook_script(&context, None).unwrap()).unwrap();
         let mut hook = std::process::Command::new("/bin/sh")
             .arg(&script)
             .arg(moment)

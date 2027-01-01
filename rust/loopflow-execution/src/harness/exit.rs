@@ -25,6 +25,17 @@ pub struct ExitSettlement {
     pub capture_key: Option<String>,
 }
 
+impl ExitSettlement {
+    pub(super) fn remove_launch_environment(&self) {
+        if self.provider == "agy" {
+            super::antigravity::server::remove_environment(
+                &crate::store::lf_home_dir(),
+                &self.attachment.agent_process_id,
+            );
+        }
+    }
+}
+
 /// How the owner reports a settled provider exit.
 #[derive(Debug)]
 pub struct Settled {
@@ -118,6 +129,7 @@ pub(super) fn record_saved_thread(owner: &Recording, provider: &str, kind: super
 /// is best-effort: the provider's own exit is what the person gets back, and a
 /// store that is locked, refused or missing only loses the records, logged.
 pub fn settle_exit(exit: &ExitSettlement, status: ExitStatus) -> Settled {
+    exit.remove_launch_environment();
     let owner: Option<Recording> = match open_store() {
         Ok(store) => Some(Recording {
             store,
@@ -185,6 +197,7 @@ pub(crate) fn settle_idle_exit(
     exit: &ExitSettlement,
     terminal: &loopflow_model::id::TerminalId,
 ) -> Result<()> {
+    exit.remove_launch_environment();
     let Some(current) = store.session_attachment(&exit.session)?.filter(|current| {
         current.agent_process_id == exit.attachment.agent_process_id
             && (current == &exit.attachment || current.lf_process_id.is_none())

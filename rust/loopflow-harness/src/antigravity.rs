@@ -22,6 +22,7 @@ impl Harness for Antigravity {
             "ANTIGRAVITY_AGENTAPI_EXE",
             "ANTIGRAVITY_APP_DATA_DIR",
             "ANTIGRAVITY_CONVERSATION_ID",
+            "ANTIGRAVITY_ROOT_CONVERSATION_ID",
             "ANTIGRAVITY_CSRF_TOKEN",
             "ANTIGRAVITY_LS_ADDRESS",
             "ANTIGRAVITY_LS_VERSION",

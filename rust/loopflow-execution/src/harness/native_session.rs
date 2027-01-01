@@ -43,23 +43,34 @@ impl Prepared {
         })
     }
 
-    fn configure_context(&mut self, launch: &Launch<'_>, home: &Path) -> Result<()> {
+    /// Returns the private environment to remove when this process exits.
+    fn configure_context(&mut self, launch: &Launch<'_>, home: &Path) -> Result<Option<PathBuf>> {
         // A remote client uses the context of its surviving provider.
-        if self.remote.is_none() {
-            let delivery = self
-                .launch
-                .env
-                .get(crate::context_block::CONTEXT_DELIVERY_ENV);
-            for (name, value) in super::agent_process::context_environment(
-                delivery.map(Path::new),
-                home,
-                launch.recording,
-                launch.kind,
-            )? {
-                self.launch.env(name, value);
-            }
+        if self.remote.is_some() {
+            return Ok(None);
         }
-        Ok(())
+        let delivery = self
+            .launch
+            .env
+            .get(crate::context_block::CONTEXT_DELIVERY_ENV);
+        for (name, value) in super::agent_process::context_environment(
+            delivery.map(Path::new),
+            home,
+            launch.recording,
+            launch.kind,
+        )? {
+            self.launch.env(name, value);
+        }
+        if launch.harness.kind() == loopflow_harness::HarnessKind::Antigravity
+            && launch.kind.mode() == Mode::Interactive
+        {
+            return Ok(super::antigravity::server::attach(
+                home,
+                launch,
+                &mut self.launch,
+            ));
+        }
+        Ok(None)
     }
 }
 
@@ -210,6 +221,7 @@ pub struct HeldProvider {
 
 impl HeldProvider {
     pub(crate) fn failed(&self) {
+        self.exit.remove_launch_environment();
         let owner = Recording {
             store: self.store.clone(),
             session: self.exit.session.clone(),
@@ -314,13 +326,13 @@ pub fn prepare_held_provider(
                 None,
             )?;
         }
-        client.configure_context(&launch, &context.home)?;
         if client.launch.executable().is_none() {
             bail!(missing_agent_message(harness.kind()));
         }
         if !remote {
             owner.record_agent(&config)?;
         }
+        client.configure_context(&launch, &context.home)?;
         let (leave, detach) = crate::transport::return_lines(session.id.as_str(), &session.title);
         Ok(HeldProvider {
             client,
@@ -687,9 +699,8 @@ fn run_client(
     progress: &mut crate::startup::Startup,
 ) -> Result<NativeOutcome> {
     let mut wake = if launch.harness.kind() == loopflow_harness::HarnessKind::Antigravity
-        && launch.kind == LaunchKind::Chat
+        && launch.kind.mode() == Mode::Interactive
         && launch.config.conversation_context.is_some()
-        && context.steers.is_none()
     {
         ChatWake::listen()
             .inspect_err(|error| {
@@ -834,7 +845,11 @@ fn run_provider(
         elapsed_ms = started.elapsed().as_millis(),
         "prepared native provider launch"
     );
-    client.configure_context(launch, home)?;
+    // A held launch hands cleanup to its persisted exit receipt instead.
+    let _environment = client
+        .configure_context(launch, home)?
+        .map(tempfile::TempPath::try_from_path)
+        .transpose()?;
     let inherit_stderr = client.launch.stderr.is_none();
     let mut process = client.launch.into_command()?;
     drop(client.input);

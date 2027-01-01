@@ -291,14 +291,14 @@ fn an_after_turn_steer_waits_for_the_turn_to_end() {
         )
         .unwrap();
     assert_eq!(read(&store, &adapter, "native"), [now]);
-    let (woken, _) = store
+    let (woken, _, _) = store
         .claim_wake_steers(&adapter, Some("native"), true)
         .unwrap();
     assert!(woken.is_empty(), "the turn is still running");
     store
         .record_native_turn(&adapter, "native", true, Some(0))
         .unwrap();
-    let (woken, remaining) = store
+    let (woken, remaining, _) = store
         .claim_wake_steers(&adapter, Some("native"), true)
         .unwrap();
     assert_eq!((woken, remaining), (vec![held], 0));
@@ -1269,9 +1269,53 @@ fn work_steer_preview_matches_wave_and_repository_delivery() {
         assert_eq!(expected, ["session"]);
         assert_eq!(ids(store.steer_recipients(&steer.id).unwrap()), expected);
         assert!(store.has_steers_to_wake("session", false).unwrap());
+        assert!(!store.has_steers_to_wake("session", true).unwrap());
         assert!(read(&store, &unrelated, "native-unrelated").is_empty());
         assert_eq!(read(&store, &adapter, "native"), [steer]);
     }
+}
+
+#[test]
+fn named_work_direction_wakes_only_the_live_primary_for_that_work() {
+    let (_home, store, _) = fixture();
+    let parent = super::WorkId::new();
+    let nested = super::WorkId::new();
+    crate::test_fixture::start_steer_session(&store, "nested");
+    store.conn.lock().unwrap().execute_batch(&format!(
+        "INSERT INTO repository_plans(id,repo,selected) VALUES('repo_00000000000040008000000000000001','/repo',1);
+         INSERT INTO tasks(id,repository_id,issue_identifier,created_at)
+            VALUES('{parent}','repo_00000000000040008000000000000001','T-1',1);
+         INSERT INTO tasks(id,repository_id,parent_task_id,issue_identifier,created_at)
+            SELECT '{nested}',repository_id,id,'T-2',2 FROM tasks WHERE id='{parent}';
+         INSERT INTO work_local(work_id,open_at) VALUES('{parent}',1);
+         UPDATE agent_sessions SET primary_scope='wave',task_id=CASE id WHEN 'nested' THEN '{nested}' ELSE '{parent}' END;"
+    )).unwrap();
+    let save = |revision| {
+        save_in(
+            &store.conn.lock().unwrap(),
+            ("task", parent.as_str()),
+            "direction",
+            revision,
+            &Author::User,
+            SteerMessage::unkeyed("Plan first", SteerDeliveryMode::Immediate),
+        )
+        .unwrap()
+    };
+    save("1");
+    assert!(store.has_steers_to_wake("session", true).unwrap());
+    assert!(!store.has_steers_to_wake("nested", true).unwrap());
+    store
+        .conn
+        .lock()
+        .unwrap()
+        .execute(
+            "UPDATE agent_sessions SET agent_ended_at=unixepoch() WHERE id='session'",
+            [],
+        )
+        .unwrap();
+    save("2");
+    assert!(!store.has_steers_to_wake("session", true).unwrap());
+    assert!(woken(&store).is_empty());
 }
 
 /// The server reads each steer once: one naming a Session wakes it, a Task's

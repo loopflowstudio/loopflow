@@ -76,3 +76,9 @@ proceed.
     queued IDs directly. Use it to skip extra statements when nothing is queued.
     Batch the remaining lookups, including collision checks across both local ID
     spellings. Exclude deleted planning rows along with done and abandoned Work.
+
+14. **CLI sentence ownership.** `work::detail` already projects the answering Machine’s
+    queued request into `WorkExecution`, even without a live Workspace. Reuse that
+    snapshot in plain `lf work show` and leave the second read for auto alone. This
+    keeps text and JSON consistent on remote-owned Work. When a completion owns the
+    execution or action sentence, print its text once under `completion:`.

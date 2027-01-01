@@ -18,7 +18,7 @@ owned by Rust and shown consistently everywhere the Task's state appears:
   and `paused_task_reason` / `Finished::reason` on `TaskSnapshot` and roadmap), a queued
   leaf carries one sentence — the queued completion sentence — instead of pairing a refusal
   (`merge it or abandon the Task`) or `Reached the end of <flow>.` beside it.
-- **`lf work show`, `lf work status --json`, `lf task status --json`, `lf roadmap --json`,
+- **`lf work show`, `lf work status --json`, `lf task status --json`, roadmap rows,
   Desktop, and Mobile** read the same `QueuedCompletion` type from Rust.
 
 ### Demo
@@ -54,7 +54,7 @@ uv run python scripts/loopflow-dev.py screenshots
 
 | Noun | Disposition | Role / target |
 |---|---|---|
-| `QueuedCompletion` (`status`, `word`, `sentence`) | **survives** (new in `loopflow-model::delivery`, re-exported in `contract`) | Single wire DTO for a standing queued completion across `WorkExecution`, `TaskSnapshot`, `TaskRuntimeSnapshot`, and `ops::work::local_status`. Carries typed `status` so clients pick ink without string matching. |
+| `QueuedCompletion` (`status`, `word`, `sentence`) | **survives** (new in `loopflow-model::delivery`, re-exported in `contract`) | Single wire DTO for a standing queued completion across `WorkExecution`, `TaskSnapshot`, and `TaskRuntimeSnapshot`. Carries typed `status` so clients pick ink without string matching. |
 | `QueuedCompletionStatus` (`waiting`, `failed`) | **survives** (new, `#[non_exhaustive]`) | Typed status driving `warning` ink on `failed` vs. neutral on `waiting`. |
 | `QueuedCompletionFacts` (`label`, `error`, `pr`) | **deleted before it is built** | Storage already depends on `loopflow-model`, so the one reader returns `QueuedCompletion` itself; `WorkFacts.completion: Option<QueuedCompletion>`. |
 | `queued_completions_in(conn, ids_json)` | **survives** (new, `sqlite/work_local.rs`) | The only place that joins request, error, label, and active PR. Replaces three hand-assembled reads that disagree on the label today. |
@@ -83,7 +83,7 @@ via `store_revision_work_local_update`. Wire protocol bumps from `76` to `77` (e
 - **One reader:** `queued_completions_in(conn, ids_json) -> StoreResult<HashMap<WorkId, QueuedCompletion>>`
   in `rust/loopflow-storage/src/sqlite/work_local.rs`. Every surface gets its
   `QueuedCompletion` from it: `work_facts_in` (Machine state), `TaskDetailFacts` (roadmap),
-  `ops/task/snapshot.rs` (`lf task status`), and `ops::work::local_status` (`lf work show`).
+  `ops/task/snapshot.rs` (`lf task status`), and `ops::work::detail` (`lf work show` via Machine state).
   No caller assembles label + PR + error itself.
 - **One label rule:** `work_tree::label` (path name, else short ID) — the rule the
   `lf work complete` receipt and `lf work show` already use. Today `snapshot.rs:215` and
@@ -137,7 +137,7 @@ distinct from `work_path`'s recursive lineage alias `l`.
     `WorkAutoChange`, `WorkDetail`.
   - `TaskSnapshot` (`ops/task.rs`) and `TaskRuntimeSnapshot` (`lf/commands/waves.rs`):
     `completion_pending` → `completion: Option<QueuedCompletion>`.
-  - `ops::work::local_status` returns `(Option<Auto>, Option<QueuedCompletion>)`.
+  - `lf work show` reads completion directly from `WorkDetail.execution` and auto via `ops::work::local_auto`.
   - `lf work show` (`lf/commands/work.rs`) and `lf task status` (`bin/lf.rs`) continue
     printing `  completion: {sentence}` (matching `pr_tests.rs:1467` and `docs/work.md`).
   - `lf work show` / `lf work status` stay strictly offline (saved PR rows only).
@@ -256,15 +256,8 @@ distinct from `work_path`'s recursive lineage alias `l`.
 
 Land as one coherent PR on the `desktop` flow, ordered riskiest-first:
 
-1. Built in `7726dd2280` — typed completion, batched storage, Machine state and shared execution fixtures. Ten focused Rust tests passed, including one vs 41 queued Tasks with constant SQL count and no growing scans. Pass 2 should expose a single-Work read over `work_local::queued_completions_in` and remove the remaining `completion_pending_text` adapter.
-2. **Unified Run-end sentence & retirement of `completion_pending` strings.**
-   - Update `ops/task_actions.rs` (`TaskActionEvidence.completion`, `paused_task_reason`,
-     `Finished::reason`) + unit tests.
-   - Move `ops/task/snapshot.rs`, `task_details.rs` + `lf/commands/waves.rs`, and
-     `ops/work.rs::local_status` onto `queued_completions_in`; update `lf/commands/work.rs`,
-     `bin/lf.rs`; delete `completion_pending_text`; update
-     `TaskSnapshot` / `TaskRuntimeSnapshot` and their Rust tests (`task_graph_launch_tests`,
-     `dto_fixtures`, `ops/task/tests.rs`) and 9 DTO fixture JSONs.
+1. Built in `7726dd2280` — typed completion, batched storage, Machine state and shared execution fixtures. Ten focused Rust tests passed, including one vs 41 queued Tasks with constant SQL count and no growing scans.
+2. Built in `3c93404bb2` — typed Task and roadmap reads, one queued sentence at paused/finished Run end, CLI output and nine DTO fixtures. All 22 focused tests passed, including `work show`, `status`, `pane`, and `reopen`.
 3. **Wire protocol 77, Rust/Swift contract fixtures, and server schema.**
    - Bump `REVISION = 77` / `MIN_REVISION = 77` in `rust/loopflow-execution/src/machine/wire.rs` and `ServerProtocol.swift`.
    - Add `QueuedCompletion` / `QueuedCompletionStatus` / `WorkExecution.completion` in `swift/Loopflow/Models/Contract/MachineState.swift`.
@@ -285,6 +278,14 @@ Land as one coherent PR on the `desktop` flow, ordered riskiest-first:
      inspect screenshots across Loopflow Dark, Loopflow Light, and Terracotta; run
      `DesignDisciplineTests`, `DesignRatchetTests`, and `ChromaBudgetTests`; update
      `docs/work.md` and `docs/surfaces.md`.
+
+## Pass 2 findings
+
+The roadmap is a projection, and the root `lf roadmap` command was retired
+(`tests/work/local_planning.rs` asserts its absence). `lf work status <ID> --json`
+and its `task` alias return `TaskDetail.runtime.completion`. Exercise both
+`TaskSnapshot` and the roadmap row in `lf work pane <ID> --json`. Keep the
+original demo. Plain `work show` uses the same `execution.completion` as JSON.
 
 ## Deferred findings
 

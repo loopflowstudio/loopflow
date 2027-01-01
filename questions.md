@@ -76,3 +76,8 @@
     take-over can leave the Session unshared, in which case the existing
     **Start it** step recurs. Updated the Mobile instructions to name that
     step. A new start sends `take_over: false`.
+
+14. **Consent starts with a complete action during the prompt.** The status
+    stream discards any partial line read before the pane offered an action.
+    Desktop sends each action as one line. A line split across reads during
+    the same prompt still works.

@@ -130,7 +130,12 @@ Updated in place for the settled behavior:
 
 ## Review targets
 
-Check the Headless acceptance list above. Verify that Task abandonment runs the same shell protection as completion, including when the recorder lags. Check the refusal path for direct Chat, bound Chat, and recovery before any signal or recorded start failure.
+Concept review of `e1c2a5dc8f` found the model sound and two gaps. The refusal target (direct Chat, bound Chat, recovery, wake) is met and retired.
+
+1. **The shared fixtures carry the take-over sentence `opening()` returns.** `ops::session::tests::session_action_fixtures_match_the_shared_boundary` and `graph_membership_fixtures_cover_every_projection_and_are_required` fail at HEAD: `ops/session.rs::opening` now says "Use --take-over with lf resume to stop the other client and continue here. Unsent text there will be lost." and eight fixture entries still say "Continue here; the client that has it ends, unsent text there is lost" (`tests/fixtures/dto/session_actions.json`, `session_memberships.json` ×2, `sessions.json`, `session_page.json`, `task_concepts.json` ×3). Update the fixtures, not the sentence. Done when the Headless acceptance command passes exactly as written, and the other readers pass: `cargo test -p loopflow --test dto_fixtures`, `--test machine_commands`, the `waves.rs` `task_concepts.json` test, and Swift `SessionActionFixtures` / `DTOFixtureTests`.
+2. **A viewed Workspace shell on an abandoned Task is pinned by a test.** `lifecycle.rs::cleanup_abandoned` (`close_shells(TaskAbandoned)`, the `Retained…` return, the `jobs_settled` wait) is reached by no test. Add one in `rust/loopflow/tests/transport_tests.rs` beside `task_cleanup_ends_an_abandoned_tasks_held_terminal`: with a viewer on the shell and its record forced to `absent`, `lf machine cleanup <task>` leaves the shell hosted and the checkout present; after the viewer leaves, the shell ends, jobs settle and the checkout is removed.
+
+Run Cargo from an `lf`-launched shell with the inline `env $(env | grep '^LF_' …)` form. Saving the names in a zsh variable leaves `LF_CAPTURE_KEY` set and fails eleven unrelated transport tests.
 
 ## Deferred findings
 
@@ -138,3 +143,6 @@ Check the Headless acceptance list above. Verify that Task abandonment runs the 
 - **`MIN_REVISION = 75`** makes every older Desktop, Mobile and CLI refuse this server until upgraded. Required because `take_over` has no default; irreversible once released, and called out in the release note.
 - **Challenge, not adopted:** drop the stale-`Viewed` question to the host entirely and let `Busy` be the only live read. Rejected because a completed Task with one watched and one unwatched terminal would lose the unwatched one after a sleep, and the retirement row would read "closing" instead of "Retained by an open Task terminal viewer".
 - **Note:** two close notices landing in one host pass leave the first requester without a reply (1s timeout, retried next cleanup pass). Unchanged by this work.
+- **Note:** on the sweep, a viewer hold found only by the host (`Busy` while the record lags) on an abandoned Task's shell returns `Err`, so `fail_retirement` counts one failed pass with a retry time and `lf machine cleanup` exits non-zero. Completion returns `Ok` for the same hold. The next pass reads the recorded hold and waits quietly; nothing is lost. Cost to align: return a hold from `cleanup_abandoned` to the sweep and keep the `Err` for `lf abandon`.
+- **Note:** `SessionResumeIntent::TakeOver` (a state) and `ResumeMode::TakeOver` (a consent) share a word. Left alone.
+- **Note:** the wire action for an unshared live Session is still labelled "Take over" with help naming `--take-over`; in Desktop and Mobile it leads to the refusal. Belongs with the confirm-control outcome above.

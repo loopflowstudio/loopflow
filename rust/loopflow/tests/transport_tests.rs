@@ -6450,6 +6450,24 @@ fn abandoned_task_cleanup_waits_for_the_shell_viewer_and_its_jobs() {
     let mut viewer = shell.attach(&owner);
     fixture.wait_recorded_hold(&owner, "viewed");
 
+    // Startup maintenance can prune a finished checkout. Let it finish its
+    // initial pruning pass, before it refreshes SQLite's planner statistics.
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !sql
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='sqlite_stat1')",
+            [],
+            |row| row.get::<_, bool>(0),
+        )
+        .unwrap()
+    {
+        assert!(
+            Instant::now() < deadline,
+            "startup maintenance did not finish"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+
     // Only the host knows this idle shell still has a viewer.
     sql.execute(
         "UPDATE held_terminals SET viewer_hold='absent',viewed=0,viewer_hold_at=1 WHERE id=?1",

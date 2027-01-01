@@ -2299,7 +2299,10 @@ mod tests {
     #[test]
     fn wake_leaves_a_bound_unshared_client_and_its_steer_alone() {
         let fixture = fixture("wake-unshared");
-        let _home = pin_lf_home(fixture.home.path());
+        let binary = loopflow_test_support::lf_binary();
+        let _env = crate::test_ambient::EnvGuard::snapshot(&["LF_HOME", "LF_BIN"]);
+        std::env::set_var("LF_HOME", fixture.home.path());
+        std::env::set_var("LF_BIN", binary);
         let registry = Registry::open(TEST_BUILD, Default::default()).unwrap();
         let store = &fixture.store;
         let session = &fixture.adapter.session;

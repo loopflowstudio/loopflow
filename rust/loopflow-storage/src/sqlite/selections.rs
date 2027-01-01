@@ -138,6 +138,7 @@ mod tests {
         let root = WorkId::new();
         let nested = WorkId::new();
         let started = WorkId::new();
+        let elsewhere = WorkId::new();
         {
             let conn = store.conn.lock().unwrap();
             conn.execute(
@@ -149,26 +150,16 @@ mod tests {
                         (?6,?1,?3,NULL,'FIX-4','Closed',1,0,'completed'),
                         (?7,?1,?1,NULL,'FIX-5','Elsewhere',1,3,NULL)",
                 rusqlite::params![
-                    repo.as_str(), root, nested, WorkId::new(), started, WorkId::new(), WorkId::new(),
+                    repo.as_str(), root, nested, WorkId::new(), started, WorkId::new(), elsewhere,
                 ],
             ).unwrap();
             conn.execute(
-                "INSERT INTO workspaces(work_id,repo_id,path) VALUES (?1,?2,'/repo/b')",
-                rusqlite::params![started, repo.as_str()],
+                "INSERT INTO workspaces(work_id,repo_id,path) VALUES (?1,?2,'/repo/b'),(?3,?2,'/repo/a')",
+                rusqlite::params![started, repo.as_str(), elsewhere],
             )
             .unwrap();
         }
         crate::test_fixture::rebind_repository(&store, "/repo");
-        store
-            .conn
-            .lock()
-            .unwrap()
-            .execute(
-                "INSERT INTO workspaces(work_id,repo_id,path)
-                 SELECT id,repository_id,'/repo/a' FROM tasks WHERE issue_identifier='FIX-5'",
-                [],
-            )
-            .unwrap();
         let tasks = store.open_workspace_tasks("/repo", Some(&root)).unwrap();
         assert_eq!(
             tasks.iter().map(|t| t.title.as_str()).collect::<Vec<_>>(),

@@ -1540,19 +1540,20 @@ impl SqliteStore {
     ) -> StoreResult<WorkHistoryScope> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let conn = conn.savepoint()?;
-        let plans = super::repositories::repository_ids_in(&conn, repo)?;
         let root = address
-            .map(|address| super::work_tree::require_in_repo(&conn, &plans, address, checkout))
+            .map(|address| {
+                let plans = super::repositories::repository_ids_in(&conn, repo)?;
+                super::work_tree::require_in_repo(&conn, &plans, address, checkout)
+            })
             .transpose()?;
         let root_repository = root
             .as_ref()
             .is_none_or(|id| id.to_repository_id().is_some())
             .then(|| repo.to_owned());
-        let roots = super::work_tree::subtree_roots(&plans, root.as_ref());
-        let subtree = crate::work::ancestry::subtree("SELECT value FROM json_each(?1)");
+        let (subtree, scope) = super::work_tree::checkout_subtree(repo, root.as_ref());
         let mut query = conn.prepare_cached(&format!("{subtree} SELECT id FROM subtree"))?;
         let members = query
-            .query_map([roots], |row| row.get(0))?
+            .query_map([scope], |row| row.get(0))?
             .collect::<rusqlite::Result<_>>()?;
         Ok(WorkHistoryScope {
             members,

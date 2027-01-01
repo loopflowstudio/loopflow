@@ -140,12 +140,13 @@ pub enum WorkAccess {
     Edit,
 }
 
-fn select_in_repo<'a>(
+fn select_in_repo(
     conn: &Connection,
-    plans: &'a [(RepositoryId, bool)],
+    plans: &[(RepositoryId, bool)],
     selector: &WorkSelector<'_>,
     checkout: Option<&Path>,
-) -> StoreResult<Option<(WorkId, Option<&'a RepositoryId>)>> {
+    access: WorkAccess,
+) -> StoreResult<Option<WorkId>> {
     let mut earlier = None;
     for (repository, selected) in plans {
         let owner = checkout
@@ -159,7 +160,7 @@ fn select_in_repo<'a>(
             owner.as_ref().map(WorkId::as_str),
         )? {
             if *selected {
-                return Ok(Some((id, None)));
+                return Ok(Some(id));
             }
             if earlier.is_some() {
                 return Err(StoreError::InvalidData(format!(
@@ -167,10 +168,16 @@ fn select_in_repo<'a>(
                     selector.input
                 )));
             }
-            earlier = Some((id, Some(repository)));
+            earlier = Some((id, repository));
         }
     }
-    Ok(earlier)
+    match earlier {
+        Some((_, repository)) if access == WorkAccess::Edit => Err(StoreError::EarlierPlan {
+            address: selector.input.into(),
+            repository: repository.clone(),
+        }),
+        _ => Ok(earlier.map(|(id, _)| id)),
+    }
 }
 
 pub(super) fn require_in_repo(
@@ -179,15 +186,21 @@ pub(super) fn require_in_repo(
     address: &str,
     checkout: Option<&Path>,
 ) -> StoreResult<WorkId> {
-    select_in_repo(conn, plans, &WorkSelector::parse(address), checkout)?
-        .map(|(id, _)| id)
-        .ok_or_else(|| StoreError::InvalidData(format!("unknown Work {address:?}")))
+    select_in_repo(
+        conn,
+        plans,
+        &WorkSelector::parse(address),
+        checkout,
+        WorkAccess::Read,
+    )?
+    .ok_or_else(|| StoreError::InvalidData(format!("unknown Work {address:?}")))
 }
 
-pub(super) fn subtree_roots(plans: &[(RepositoryId, bool)], root: Option<&WorkId>) -> String {
+pub(super) fn checkout_subtree<'a>(repo: &'a str, root: Option<&'a WorkId>) -> (String, &'a str) {
+    use crate::work::ancestry::subtree;
     match root {
-        Some(id) => super::children::ids_json([id.as_str()]),
-        None => super::children::ids_json(plans.iter().map(|(id, _)| id.as_str())),
+        Some(id) => (subtree("?1"), id.as_str()),
+        None => (subtree(super::repositories::CHECKOUT_PLANS), repo),
     }
 }
 
@@ -200,7 +213,7 @@ pub(super) fn select_anywhere(
     let selector = WorkSelector::parse(address);
     if let Some(repo) = repo {
         let plans = repository_ids_in(conn, repo)?;
-        if let Some((id, _)) = select_in_repo(conn, &plans, &selector, checkout)? {
+        if let Some(id) = select_in_repo(conn, &plans, &selector, checkout, WorkAccess::Read)? {
             return Ok(Some(id));
         }
     }
@@ -294,12 +307,11 @@ impl SqliteStore {
         }
         let resolve = |address: &str| require_in_repo(&conn, &plans, address, None);
         let scope = query.scope.map(resolve).transpose()?;
-        let roots = subtree_roots(&plans, scope.as_ref());
+        let (subtree, root) = checkout_subtree(repo, scope.as_ref());
         let after = query.after.map(resolve).transpose()?;
         let selected = plans
-            .iter()
-            .find(|(_, selected)| *selected)
-            .map(|(id, _)| id);
+            .first()
+            .and_then(|(id, selected)| selected.then_some(id));
         let open = super::durable::task_open_sql("w");
         let parent_open = super::durable::task_open_sql("parent");
         let project_filter = query
@@ -344,7 +356,7 @@ impl SqliteStore {
         let id_body = "CASE WHEN lower(substr(w.id,1,5)) IN ('repo_','proj_','task_')
                             THEN substr(w.id,6) ELSE w.id END";
         let sql = format!(
-            "{} SELECT {WORK_COLUMNS},{LIST_COLUMNS},{area},{address} AS named_address,
+            "{subtree} SELECT {WORK_COLUMNS},{LIST_COLUMNS},{area},{address} AS named_address,
                     w.abandoned_at IS NOT NULL AS abandoned,
                     parent.id IS NOT parent.repository_id AND
                         (NOT {parent_open} OR (?3 AND parent.short_name IS NULL)) AS context_parent,
@@ -352,7 +364,8 @@ impl SqliteStore {
                     COALESCE(parent.short_name,parent.issue_identifier) AS parent_label,
                     COALESCE(parent.issue_title,parent.short_name,parent.issue_identifier) AS parent_title,
                     {PUBLICATION} AS planning_pull_request,
-                    EXISTS(SELECT 1 FROM work_local p WHERE p.work_id=w.id AND p.paused_at IS NOT NULL) AS held, w.repository_id AS plan_id
+                    EXISTS(SELECT 1 FROM work_local p WHERE p.work_id=w.id AND p.paused_at IS NOT NULL) AS held,
+                    NULLIF(w.repository_id,?13) AS earlier_id
              FROM subtree b CROSS JOIN tasks w ON w.id=b.id
              LEFT JOIN tasks parent ON parent.id=w.parent_task_id
              WHERE (b.depth>0 OR ?2) AND (?11 IS NULL OR b.depth<=?11)
@@ -363,13 +376,12 @@ impl SqliteStore {
                 OR instr(lower(w.issue_identifier),?6)
                 OR (?12<>'' AND instr(replace(lower({id_body}),'-',''),?12)=1))
              {project_filter} {closed}",
-            crate::work::ancestry::subtree("SELECT value FROM json_each(?1)"),
         );
         let mut statement = conn.prepare_cached(&sql)?;
         let rows = statement
             .query_and_then(
                 params![
-                    roots,
+                    root,
                     query.scope.is_some(),
                     query.named,
                     query.pinned,
@@ -383,6 +395,7 @@ impl SqliteStore {
                     ),
                     query.depth,
                     id_prefix,
+                    selected,
                 ],
                 |row| {
                     let work = read_work(&conn, row)?;
@@ -410,8 +423,7 @@ impl SqliteStore {
                         parent,
                         row.get::<_, Option<String>>("planning_pull_request")?,
                         row.get::<_, bool>("held")?,
-                        Some(row.get::<_, RepositoryId>("plan_id")?)
-                            .filter(|id| Some(id) != selected),
+                        row.get("earlier_id")?,
                     ))
                 },
             )?
@@ -472,17 +484,10 @@ impl SqliteStore {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let snapshot = conn.savepoint()?;
         let plans = repository_ids_in(&snapshot, repo)?;
-        let Some((id, earlier)) =
-            select_in_repo(&snapshot, &plans, &WorkSelector::parse(address), checkout)?
-        else {
+        let selector = WorkSelector::parse(address);
+        let Some(id) = select_in_repo(&snapshot, &plans, &selector, checkout, access)? else {
             return Ok(None);
         };
-        if let (WorkAccess::Edit, Some(root)) = (access, earlier) {
-            return Err(StoreError::EarlierPlan {
-                address: address.into(),
-                repository: root.clone(),
-            });
-        }
         at(&snapshot, &id)
     }
 

@@ -167,9 +167,9 @@ Read commands print concise plain text by default. Use `--json` for structured o
 - `lf work ls` prints the repository Work tree inside Git (honoring `--depth`)
   and prints the saved `My Work` tree with `--all` or outside Git (no `git init`
   needed). Plain trees show Work selectors beside titles. Inside a checkout,
-  filter attended Work with `--attended`. Inside a checkout rebound with
-  `lf repo --bind`, earlier repository IDs at the same checkout stay listed
-  under their ID heading (read-only for plan edits until bound back).
+  filter attended Work with `--attended`. After `lf repo --bind`,
+  [earlier Tasks](work.md#earlier-tasks-after-rebinding) appear under their
+  original repository ID.
   In the saved tree, plain output lists repositories the fleet has set aside
   under `Set aside (N)` with each Machine's reasons. If a Machine has no live
   or cached reading, the full tree stays visible and the footer names the

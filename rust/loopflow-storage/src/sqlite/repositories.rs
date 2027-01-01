@@ -135,7 +135,7 @@ pub(super) fn register_in(
 
 /// Checkout reads include retained plans. Like repo_paths, removal from the
 /// active fleet does not erase a checkout's recorded location.
-const CHECKOUT_PLANS: &str = "SELECT id,selected FROM repository_plans WHERE repo=?1";
+pub(super) const CHECKOUT_PLANS: &str = "SELECT id FROM repository_plans WHERE repo=?1";
 
 /// Drive the join from the few locators even with statistics favoring a Task scan.
 pub(super) fn checkout_tasks() -> String {
@@ -146,7 +146,9 @@ pub(super) fn repository_ids_in(
     conn: &Connection,
     repo: &str,
 ) -> StoreResult<Vec<(RepositoryId, bool)>> {
-    let mut stmt = conn.prepare_cached(&format!("{CHECKOUT_PLANS} ORDER BY selected DESC,id"))?;
+    let mut stmt = conn.prepare_cached(
+        "SELECT id,selected FROM repository_plans WHERE repo=?1 ORDER BY selected DESC,id",
+    )?;
     let rows = stmt.query_map([repo], |row| Ok((row.get(0)?, row.get(1)?)))?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }

@@ -299,9 +299,8 @@ open Work under a `<repo>` heading (`--json` returns the inventory array or
 closed page). `--state` filters local open Work by `waiting`, `working`,
 `stopped`, `idle`, or `unstarted`. With `--closed`, it accepts `done` and
 `abandoned`. Open Work owned by another Machine matches no local state filter.
-Inside a checkout rebound with `lf repo --bind`,
-[earlier repository IDs stay visible](#earlier-tasks-after-rebinding) below the
-selected ID's Work under their own heading.
+After `lf repo --bind`, [earlier Tasks](#earlier-tasks-after-rebinding) appear
+under their original repository ID.
 
 `--state stopped` includes both `Failed` (a failed Run or active CI incident)
 and `Stopped` (a hold or interrupted Run). Idle rows omit the label and can
@@ -802,12 +801,9 @@ If the checkouts have different IDs, run `lf repo` in the checkout
 holding the Tasks and `lf repo --bind <id>` in the empty checkout.
 If the same Work IDs appear under different repository IDs, first
 [repair the copies offline](#reconcile-diverged-repository-ids).
-Independent plans share no Work IDs. Decide which plan to sync before
-binding. [Earlier Tasks in a rebound checkout](#earlier-tasks-after-rebinding)
-keep their old ID — they stay readable here (`lf work ls`, `lf work show`,
-`lf open`) while hub sync and plan edits follow the newly selected ID.
-Rebinding a checkout to another repository ID starts its hub exchange over
-from the beginning for the new repository.
+Independent plans share no Work IDs. Choose which plan to sync before binding.
+Rebinding starts hub exchange from the beginning for the new repository.
+[Earlier Tasks stay visible in the checkout](#earlier-tasks-after-rebinding).
 For a repository without an origin, read the ID with `lf repo` on the
 laptop and run `lf repo --bind <id>` in the hub's checkout.
 
@@ -1050,50 +1046,31 @@ On compatible old builds, check each shared repository on every spoke.
 
 #### Earlier Tasks after rebinding
 
-Running `lf repo --bind <id>` in a checkout that already holds Tasks selects
-the new repository ID without moving or deleting earlier records. Earlier Work
-stays readable from the checkout, grouped under its earlier ID:
+`lf repo --bind <id>` selects the plan to edit and sync with the hub. It leaves
+earlier Tasks under their original repository IDs. The plain `lf work ls`
+listing groups them by ID after the selected plan, including on each page of
+`--closed` results. The `lf open` overview still includes their Workspaces.
 
-```console
-$ lf repo --bind repo_9c41f0a2b7e84d1583c60e12a4f59b01
-$ lf work create "New channel task"
-2548b8 · New channel task
-  parent: repository
+For example, if `billing` belongs to an earlier plan, you can still read its
+Tasks, Sessions, and notes from this checkout.
 
-$ lf work ls
-payments · open Work
-2548b8 · Unstarted · New channel task
-
-Earlier ID repo_a3eb05c4d21f48e190b76a521c840f9d · edit with `lf repo --bind repo_a3eb05c4d21f48e190b76a521c840f9d`
-billing · Unstarted · billing
-  5f7739 · Unstarted · Earlier invoice fix
-
-$ lf work update billing --title "Billing v2"
-Error: billing belongs to earlier ID repo_a3eb05c4d21f48e190b76a521c840f9d. Run `lf repo --bind repo_a3eb05c4d21f48e190b76a521c840f9d` to edit it here.
+```bash
+lf work ls --work billing
+lf work show billing
+lf session ls --work billing
+lf memory ls --work billing
 ```
 
-- **Checkout reads include earlier IDs.** `lf work ls` (open, `--closed`, and
-  `--work`), `lf work show`, and `lf open` cover every repository ID registered
-  at this checkout. Use `lf session ls --work billing` and `lf memory ls --work billing`
-  to read an earlier Area’s Sessions and notes. Plain Work listings show the
-  selected ID first, then each earlier ID under its own heading.
-- **Name precedence.** When the same short name exists in both the selected ID
-  and an earlier ID, the selected ID wins; pass the full Work ID to read the
-  earlier one. If a name matches across several earlier IDs, Loopflow reports it
-  as ambiguous and asks for the full Work ID.
-- **Hub sync and plan edits stay on the selected ID.** Earlier Work never joins
-  the new channel's hub exchange. Plan edits (`lf work update`, `lf work abandon`,
-  `lf work create --parent`, `lf memory add --work`) refuse earlier Work and name its
-  earlier ID and `lf repo --bind <earlier-id>`. Binding back is reversible and
-  restores edits on that ID.
-- **Fleet views (`lf work ls --all`, Desktop, Mobile).** An earlier ID stays in
-  **Repositories** while any Task under it has active execution (such as a live
-  Workspace or attended Work). Once idle, it moves to `Set aside` /
-  **All records**.
-- **Same plan under two IDs.** If two checkouts hold the same plan under
-  different repository IDs rather than independent plans, use
-  [offline reconciliation](#reconcile-diverged-repository-ids) to merge them
-  into one ID.
+If names overlap, the selected plan wins. Use the full Work ID to choose an
+earlier match or resolve ambiguity between earlier plans.
+
+To edit earlier Work, run the `lf repo --bind <earlier-id>` command shown in
+the listing or edit error. Binding back also switches hub sync. You can
+complete or reopen an earlier Task by ID without switching plans.
+
+In `lf work ls --all`, Desktop, and Mobile, an earlier repository stays visible
+while it has active or attended Work. Once idle, it moves to `Set aside` or
+**All records**.
 
 #### Reconcile diverged repository IDs
 

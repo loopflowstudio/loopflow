@@ -606,16 +606,30 @@ LOO-12 will complete when PR #1979 merges
 ```
 
 `lf work show LOO-12` lists the same line under `completion:` and stays offline.
+At Run end, that queued completion sentence replaces the ordinary Run-end
+sentence instead of appearing alongside `Reached the end of <flow>.` or a
+refusal. In Loopflow Desktop, the standing label (**Completes on merge**,
+**Ready to complete**, or **Completion failed**) stays inline on the Task’s
+sidebar row, **All Work** table **State** column, parent **Brief** children
+list, and **Brief** **Workflow** section after the
+[six-second Notice](surfaces.md#changes-show-at-once) expires.
+
 Loopflow completes the Task when it sees the merge through `lf land`, `auto`,
 `lf publish`, `lf submit`, `lf sync` in a stacked child, or the five-minute
 background [PR re-sync](ops.md#keep-open-prs-mergeable) for eligible idle
 checkouts. Run `lf work complete LOO-12` to check immediately.
 
-Use `lf work reopen LOO-12` to cancel the request or
-`lf work wait LOO-12` to wait for the Task to end.
+If the PR later closes without merging and Loopflow observes the closure, or if
+settlement records an error, the queued completion switches to **Completion
+failed** (for example,
+`PR #1979 was closed without merging; publish again or abandon the Task`).
 
-If the PR closed without merging or GitHub is unreachable, `lf work complete`
-returns an error and queues nothing.
+Use `lf work reopen LOO-12` to cancel the request (clearing the inline state
+and restoring the Run-end sentence) or `lf work wait LOO-12` to wait for the
+Task to end.
+
+If the PR is already closed without merging or GitHub is unreachable when you
+run it, `lf work complete` returns an error and queues nothing.
 
 A parent with open children stays open after its PR merges
 (`Merged · 3 children open`) or it reaches `end` without a published PR
@@ -1680,7 +1694,11 @@ the next pass and opens the next PR linked to the same issue.
 [`lf work complete`](#finish) can queue completion for a leaf or ask how to
 handle open children. Its `--json` result always includes `pending` and `children`.
 While queued, `pending` holds the waiting sentence and `children` is empty.
-Once completed, `pending` is `null`. Each entry in `children` includes the
+Once completed, `pending` is `null`. Standing queued completion state appears
+as `completion` (`{ status, word, sentence }` or `null`) in
+`lf work show --json`, `lf machine state --json`, `lf task status --json`, and
+`lf roadmap --json` (see [Work and agent fields](server.md#work-and-agent-fields)).
+Each entry in `children` includes the
 child's row, its `outcome` (`done`, `abandoned`, or `rehomed`), and its own
 `children` (empty for rehomed children). `lf work abandon <WORK>` accepts the same
 `--children rehome|abandon` and `--reason` flags. See [End Work](#end-work)

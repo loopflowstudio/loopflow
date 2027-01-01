@@ -16,8 +16,8 @@ running build (`executable_sha256`) and [Work readiness](#server-readiness-and-s
 Older servers that answer only the legacy probe report `unknown`.
 
 Update Loopflow Desktop, Loopflow Mobile, the CLI, and all connected Machine
-servers together. Protocol revision 76 requires an exact match
-(`x-revision: 76`, `x-min-revision: 76`). Older clients receive `incompatible`.
+servers together. Protocol revision 77 requires an exact match
+(`x-revision: 77`, `x-min-revision: 77`). Older clients receive `incompatible`.
 
 Run `lf server describe --json` to see the request and response schemas.
 Each operation lists its permitted callers (`x-callers`), visibility
@@ -188,6 +188,7 @@ $ lf ready --json
               "workspaces": [],
               "sessions": [],
               "primary_session_id": null,
+              "completion": null,
               "sentence": "Waiting for your reply at ship-review."
             }
           ],
@@ -520,6 +521,7 @@ restarted. For example, saving a sent draft returns the following conflict.
       "workspaces": [],
       "sessions": [],
       "primary_session_id": null,
+      "completion": null,
       "sentence": "Waiting for your reply at explore."
     }
   },
@@ -742,7 +744,9 @@ A leaf ignores the child choice. If its PR is open or publishing, the Machine
 queues completion and leaves the leaf open. The
 [`TaskCompleted` result](../tests/fixtures/dto/work_completed.json) includes
 the Task fields, `children`, and `pending`. While queued, `children` is empty
-and `pending` holds the waiting sentence. Once completed, `pending` is `null`.
+and `pending` holds the waiting sentence for the one-shot receipt and Notice.
+Once completed, `pending` is `null`. The standing queued state on live reads
+lives on [`WorkExecution.completion`](#work-and-agent-fields).
 
 `work.abandon` returns an [`AbandonOutcome`](../tests/fixtures/dto/abandon_outcome.json)
 after cancellation, for example `{ "label": "LOO-19", "cleaned": false }`.
@@ -929,8 +933,48 @@ status. The key is required even when `null`, which suppresses the Run label.
 Both `Stopped` and `Failed` match the `stopped` filter.
 
 ```bash
-lf machine state --json | jq '.machines[].reading.value.works[]? | {work_id, status, failed, status_word}'
+lf machine state --json | jq '.machines[].reading.value.works[]? | {work_id, status, failed, status_word, completion}'
 ```
+
+`WorkExecution.completion` is required-nullable (`QueuedCompletion | null`). It
+reports a standing queued completion request recorded on that Machine for an
+open Work, or `null` when none is queued (omitting the key fails decoding).
+
+```json
+{
+  "status": "waiting",
+  "word": "Completes on merge",
+  "sentence": "LOO-12 will complete when PR #1979 merges"
+}
+```
+
+```json
+{
+  "status": "failed",
+  "word": "Completion failed",
+  "sentence": "PR #1979 was closed without merging; publish again or abandon the Task"
+}
+```
+
+Rust derives `status`, `word`, and `sentence` from the Work’s label (path name,
+or short ID when unnamed), its active PR phase, and any recorded settlement
+error:
+
+| Recorded state | `status` | `word` | `sentence` |
+|---|---|---|---|
+| PR publishing or open | `waiting` | `"Completes on merge"` | `<label> will complete when PR #<n> merges` (or `when its pull request opens and merges`) |
+| PR closed without merging | `failed` | `"Completion failed"` | `PR #<n> was closed without merging; publish again or abandon the Task` |
+| No blocking PR, recorded error | `failed` | `"Completion failed"` | `<label> could not complete: <error>. Retry: lf work complete <label>` |
+| No blocking PR, no error | `waiting` | `"Ready to complete"` | `<label> is ready to complete; run lf work complete <label>` |
+
+`completion` never alters `status`, `failed`, or `status_word`: those stay
+strictly about Run, hold, checkpoint, and CI state. On `WorkExecution.sentence`,
+`completion.sentence` ranks below local holds, unanswered checkpoints or
+blocked landings, PR repair, and active (non-ended) Runs, and above ended Runs
+(`Reached the end of <flow>.`) and idle or checkout sentences. `TaskSnapshot`
+(`lf task status --json`) and `TaskRuntimeSnapshot` (`lf roadmap --json`) carry
+the same `completion: QueuedCompletion | null` field, and at Run end
+`paused_task_reason` / `Finished::reason` use `completion.sentence`.
 
 Send `work_id` with every `run.answer`, and set `machine` to the reporting
 Machine when pinning the reply to a specific owner (or `null` to follow `work_id`

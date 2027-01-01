@@ -16,10 +16,8 @@ running build (`executable_sha256`) and [Work readiness](#server-readiness-and-s
 Older servers that answer only the legacy probe report `unknown`.
 
 Update Loopflow Desktop, Loopflow Mobile, the CLI, and all connected Machine
-servers together. Protocol revision 74 accepts revision 73 and 74 clients
-(`x-revision: 74`, `x-min-revision: 73`). Older clients receive
-`incompatible`. Revision 74 adds `config.routes` and `config.prefer`, which
-return an unknown-operation error against a revision 73 server.
+servers together. Protocol revision 75 requires an exact match
+(`x-revision: 75`, `x-min-revision: 75`). Older clients receive `incompatible`.
 
 Run `lf server describe --json` to see the request and response schemas.
 Each operation lists its permitted callers (`x-callers`), visibility
@@ -1204,10 +1202,19 @@ files yield an empty list.
 {"type":"request","id":"tp-1","idempotency_key":null,"operation":{"kind":"session.turn_patch","session_id":"session_00000000000000000000000000000001","work_id":"task_00000000000040008000000000000015","machine":null,"before_oid":"0123456789012345678901234567890123456789","after_oid":"9876543210987654321098765432109876543210","path":"src/retry.rs"}}
 ```
 
-The [`WorkspaceDiffSnapshot`](#reading-workspace-diffs) echoes `path`.
-Binary edits set `binary: true`. Patches over 1 MB return the first 1 MB
-with `truncated: true`. A path absent from the change list returns an empty
-patch (`patch: ""`, `binary: false`, `truncated: false`).
+```json
+{
+  "patch": "diff --git a/src/retry.rs b/src/retry.rs\n@@ -1 +1 @@\n-const CAP_SECS: u64 = 120;\n+const CAP_SECS: u64 = 60;\n",
+  "binary": false,
+  "truncated": false
+}
+```
+
+The `SessionTurnPatch` returns only `patch`, `binary`, and `truncated`. All
+three keys are required; unknown fields are rejected, and the request’s OIDs
+and `path` are not echoed. Binary edits set `binary: true`. Patches over 1 MB
+return the first 1 MB with `truncated: true`. A path absent from the change
+list returns an empty patch (`patch: ""`, `binary: false`, `truncated: false`).
 
 `session.turn_file` reads any captured file, including unchanged files. Pass
 a repository-relative `path` and set `side` to `"before"` or `"after"`. For a

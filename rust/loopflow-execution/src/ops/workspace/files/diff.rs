@@ -1,8 +1,9 @@
 use super::{resolve_file_base, validate_workspace_relative_path, MAX_FILE_BYTES};
+use crate::git::turn_snapshots::RetainedPair;
 use crate::git::PINNED_PATCH_FLAGS;
 use crate::ops::util::{git_output, git_output_bytes, git_paths};
 use crate::ops::{OpsError, OpsResult};
-use loopflow_model::contract::ChangedLines;
+use loopflow_model::contract::{ChangedLines, SessionTurnPatch};
 use loopflow_storage::sqlite::workspaces::WorkspaceRecord;
 use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
@@ -259,31 +260,14 @@ pub struct WorkspaceDiffSnapshot {
     pub truncated: bool,
 }
 
-impl WorkspaceDiffSnapshot {
-    pub fn from_patch_bytes(
-        before: String,
-        after: String,
-        path: Option<String>,
-        bytes: &[u8],
-    ) -> Self {
-        Self::from_diff(before, Some(after), path, CheckoutDiff::from_bytes(bytes))
-    }
-
-    fn from_diff(
-        base_commit: String,
-        head_commit: Option<String>,
-        path: Option<String>,
-        diff: CheckoutDiff,
-    ) -> Self {
-        Self {
-            base_commit,
-            head_commit,
-            path,
-            patch: diff.patch,
-            binary: diff.binary,
-            truncated: diff.truncated,
-        }
-    }
+pub fn diff_turn(pair: &RetainedPair<'_>, path: Option<&str>) -> OpsResult<SessionTurnPatch> {
+    let bytes = pair.patch(path).map_err(OpsError::message)?;
+    let diff = CheckoutDiff::from_bytes(&bytes);
+    Ok(SessionTurnPatch {
+        patch: diff.patch,
+        binary: diff.binary,
+        truncated: diff.truncated,
+    })
 }
 
 impl WorkspaceChangedFile {
@@ -329,12 +313,14 @@ pub fn diff(
         )?,
         None => comparison.diff(path.as_deref())?,
     };
-    Ok(WorkspaceDiffSnapshot::from_diff(
-        comparison.base_commit,
-        comparison.head_commit,
+    Ok(WorkspaceDiffSnapshot {
+        base_commit: comparison.base_commit,
+        head_commit: comparison.head_commit,
         path,
-        diff,
-    ))
+        patch: diff.patch,
+        binary: diff.binary,
+        truncated: diff.truncated,
+    })
 }
 
 pub(in crate::ops) fn checkout_summary(
@@ -861,13 +847,10 @@ mod tests {
     }
 
     #[test]
-    fn turn_patch_truncation_only_applies_past_the_limit() {
+    fn patch_truncation_only_applies_past_the_limit() {
         let bytes = vec![b'x'; MAX_FILE_BYTES + 1];
-        let patch = |bytes: &[u8]| {
-            WorkspaceDiffSnapshot::from_patch_bytes("a".into(), "b".into(), None, bytes)
-        };
-        assert!(!patch(&bytes[..MAX_FILE_BYTES]).truncated);
-        let diff = patch(&bytes);
+        assert!(!CheckoutDiff::from_bytes(&bytes[..MAX_FILE_BYTES]).truncated);
+        let diff = CheckoutDiff::from_bytes(&bytes);
         assert!(diff.truncated);
         assert_eq!(diff.patch.len(), MAX_FILE_BYTES);
     }

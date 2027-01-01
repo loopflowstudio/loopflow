@@ -204,6 +204,26 @@ struct ServerProtocolTests {
         #expect(try request("src/retry.rs")["operation"]["path"] == .string("src/retry.rs"))
     }
 
+    @Test func sessionTurnPatchAnswerMatchesTheWire() throws {
+        guard case .response(let id, _, let result, _) = try message("session_turn_patch_answer") else {
+            Issue.record("Missing turn patch response")
+            return
+        }
+        let patch = try result.decode(SessionTurnPatch.self)
+        #expect(id == "tp-1")
+        #expect(patch.patch.contains("src/retry.rs"))
+        let fields = try result.decode([String: JSONValue].self)
+        #expect(try JSONDecoder().decode([String: JSONValue].self, from: JSONEncoder().encode(patch)) == fields)
+        for field in ["patch", "binary", "truncated", "base_commit"] {
+            var invalid = fields
+            invalid[field] = field == "base_commit" ? .string("before") : nil
+            let data = try JSONEncoder().encode(invalid)
+            #expect(throws: DecodingError.self) {
+                try JSONDecoder().decode(SessionTurnPatch.self, from: data)
+            }
+        }
+    }
+
     @Test func sessionTurnFileRequestMatchesTheWire() throws {
         func request(_ side: ReviewSelection.Side, maxBytes: UInt64?) throws -> JSONValue {
             let read = ServedRead.sessionTurnFile(

@@ -729,12 +729,8 @@ actor HeldServer: ServerCarrier {
             answer(id, result: turnDiffs)
         case "request" where kind == "session.turn_patch":
             XCTAssertTrue(operation?["path"] is NSNull)
-            let base = try XCTUnwrap(operation?["before_oid"] as? String)
-            let head = try XCTUnwrap(operation?["after_oid"] as? String)
             patchReads.append(try JSONDecoder().decode(JSONValue.self, from: message)["operation"])
             answer(id, result: [
-                "path": NSNull(),
-                "base_commit": base, "head_commit": head,
                 "patch": Self.checkoutPatch, "binary": false, "truncated": false,
             ])
         case "request" where kind == "workspace.diff" && operation?["path"] as? String == Self.changedPath:

@@ -1,0 +1,388 @@
+diff --git a/docs/server.md b/docs/server.md
+index 284698f0ae..3f7de0b9b7 100644
+--- a/docs/server.md
++++ b/docs/server.md
+@@ -183,12 +183,14 @@ $ lf ready --json
+               "auto": false,
+               "status": "waiting",
+               "failed": false,
++              "status_word": "Waiting",
++              "completion": null,
+               "primary_run": { "...": "..." },
++              "agent": null,
+               "checkpoints": [ { "run_step_id": "step_00000000000000000000000000000001", "generation": 2, "...": "..." } ],
+               "workspaces": [],
+               "sessions": [],
+               "primary_session_id": null,
+-              "completion": null,
+               "sentence": "Waiting for your reply at ship-review."
+             }
+           ],
+@@ -516,12 +518,13 @@ restarted. For example, saving a sent draft returns the following conflict.
+       "status": "waiting",
+       "failed": false,
+       "status_word": "Waiting",
++      "completion": null,
+       "primary_run": null,
++      "agent": null,
+       "checkpoints": [],
+       "workspaces": [],
+       "sessions": [],
+       "primary_session_id": null,
+-      "completion": null,
+       "sentence": "Waiting for your reply at explore."
+     }
+   },
+@@ -936,9 +939,9 @@ Both `Stopped` and `Failed` match the `stopped` filter.
+ lf machine state --json | jq '.machines[].reading.value.works[]? | {work_id, status, failed, status_word, completion}'
+ ```
+ 
+-`WorkExecution.completion` is required-nullable (`QueuedCompletion | null`). It
+-reports a standing queued completion request recorded on that Machine for an
+-open Work, or `null` when none is queued (omitting the key fails decoding).
++Every `WorkExecution` must include `completion`. Its value is the queued
++request recorded on that Machine for open Work, or `null` when none is queued.
++Omitting the key fails decoding.
+ 
+ ```json
+ {
+@@ -956,9 +959,9 @@ open Work, or `null` when none is queued (omitting the key fails decoding).
+ }
+ ```
+ 
+-Rust derives `status`, `word`, and `sentence` from the Work’s label (path name,
+-or short ID when unnamed), its active PR phase, and any recorded settlement
+-error:
++Rust derives the three `QueuedCompletion` fields from the Work’s label (path
++name, or short ID when unnamed), its active PR phase, and any recorded
++settlement error.
+ 
+ | Recorded state | `status` | `word` | `sentence` |
+ |---|---|---|---|
+diff --git a/rust/loopflow-execution/src/machine/wire.rs b/rust/loopflow-execution/src/machine/wire.rs
+index 7b3967943f..a17b7ed3b9 100644
+--- a/rust/loopflow-execution/src/machine/wire.rs
++++ b/rust/loopflow-execution/src/machine/wire.rs
+@@ -19,9 +19,9 @@ pub use loopflow_storage::sqlite::Revisions;
+ use schemars::JsonSchema;
+ use serde::{Deserialize, Serialize};
+ 
+-/// Revision 76 requires explicit consent to take over an unshared Session.
+-pub const REVISION: u32 = 76;
+-pub const MIN_REVISION: u32 = 76;
++/// Revision 77 requires a nullable completion field on every Work execution.
++pub const REVISION: u32 = 77;
++pub const MIN_REVISION: u32 = 77;
+ 
+ pub fn compatible_revision(revision: u32, min_revision: u32) -> Option<u32> {
+     let selected = REVISION.min(revision);
+diff --git a/rust/loopflow-execution/tests/fixtures/dto/server/hello.json b/rust/loopflow-execution/tests/fixtures/dto/server/hello.json
+index e3cd37f952..f73d3f62d9 100644
+--- a/rust/loopflow-execution/tests/fixtures/dto/server/hello.json
++++ b/rust/loopflow-execution/tests/fixtures/dto/server/hello.json
+@@ -1,7 +1,7 @@
+ {
+   "type": "hello",
+-  "revision": 76,
+-  "min_revision": 76,
++  "revision": 77,
++  "min_revision": 77,
+   "client": {
+     "kind": "desktop",
+     "platform": "macos",
+diff --git a/rust/loopflow-execution/tests/fixtures/dto/server/readiness.json b/rust/loopflow-execution/tests/fixtures/dto/server/readiness.json
+index a1d56e48f0..638c5deb4f 100644
+--- a/rust/loopflow-execution/tests/fixtures/dto/server/readiness.json
++++ b/rust/loopflow-execution/tests/fixtures/dto/server/readiness.json
+@@ -1,7 +1,7 @@
+ {
+   "type": "readiness",
+-  "revision": 76,
+-  "min_revision": 76,
++  "revision": 77,
++  "min_revision": 77,
+   "instance": "server-1",
+   "executable_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "clients": [
+diff --git a/rust/loopflow-execution/tests/fixtures/dto/server/status.json b/rust/loopflow-execution/tests/fixtures/dto/server/status.json
+index 17bf8a1ed7..1b6af2c365 100644
+--- a/rust/loopflow-execution/tests/fixtures/dto/server/status.json
++++ b/rust/loopflow-execution/tests/fixtures/dto/server/status.json
+@@ -1,7 +1,7 @@
+ {
+   "type": "status",
+-  "revision": 76,
+-  "min_revision": 76,
++  "revision": 77,
++  "min_revision": 77,
+   "instance": "server-1",
+   "executable_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "clients": [
+diff --git a/rust/loopflow-execution/tests/fixtures/dto/server/welcome.json b/rust/loopflow-execution/tests/fixtures/dto/server/welcome.json
+index 0e821a0d9f..9d288be204 100644
+--- a/rust/loopflow-execution/tests/fixtures/dto/server/welcome.json
++++ b/rust/loopflow-execution/tests/fixtures/dto/server/welcome.json
+@@ -1,9 +1,9 @@
+ {
+   "type": "welcome",
+   "client_id": "6f1c2d3e-4b5a-4c6d-8e7f-0a1b2c3d4e5f",
+-  "revision": 76,
+-  "server_revision": 76,
+-  "min_revision": 76,
++  "revision": 77,
++  "server_revision": 77,
++  "min_revision": 77,
+   "instance": "service-incarnation",
+   "build": "0.15.1",
+   "executable_sha256": "f06b5872b11347e5be824320e33d7a3d15269409ac6a6d13c574bb508855344d",
+diff --git a/rust/loopflow/src/server/README.md b/rust/loopflow/src/server/README.md
+index 8f10894da9..ecbc261be2 100644
+--- a/rust/loopflow/src/server/README.md
++++ b/rust/loopflow/src/server/README.md
+@@ -34,7 +34,7 @@ nc -U ~/.lf/machine.sock
+ ## Operation catalog & authority
+ 
+ `catalog.rs` has one row per operation kind. `lf server describe --json`
+-publishes revision 76 and each row's `x-effect`, `x-subscribable`, `x-callers`,
++publishes revision 77 and each row's `x-effect`, `x-subscribable`, `x-callers`,
+ `x-audience`, `x-replay`, and `x-runs`. Schema tests check the routing fields
+ against each wire type.
+ 
+diff --git a/swift/Loopflow/Models/Contract/MachineState.swift b/swift/Loopflow/Models/Contract/MachineState.swift
+index 4f75586f82..1caed16939 100644
+--- a/swift/Loopflow/Models/Contract/MachineState.swift
++++ b/swift/Loopflow/Models/Contract/MachineState.swift
+@@ -183,6 +183,27 @@ public struct WorkAgent: Codable, Equatable, Sendable {
+     }
+ }
+ 
++public enum QueuedCompletionStatus: String, Codable, Equatable, Sendable {
++    case waiting, failed
++}
++
++public struct QueuedCompletion: Codable, Equatable, Sendable {
++    public let status: QueuedCompletionStatus
++    public let word: String
++    public let sentence: String
++
++    private enum CodingKeys: String, CodingKey, CaseIterable {
++        case status, word, sentence
++    }
++
++    public init(from decoder: Decoder) throws {
++        let fields = try decoder.contractFields(CodingKeys.self)
++        status = try fields.decode(QueuedCompletionStatus.self, forKey: .status)
++        word = try fields.decode(String.self, forKey: .word)
++        sentence = try fields.decode(String.self, forKey: .sentence)
++    }
++}
++
+ public struct WorkExecution: Codable, Equatable, Sendable {
+     public let workId: WorkId
+     public let attended: Bool
+@@ -190,6 +211,7 @@ public struct WorkExecution: Codable, Equatable, Sendable {
+     public let status: WorkExecutionStatus
+     public let failed: Bool
+     public let statusWord: String?
++    public let completion: QueuedCompletion?
+     public let primaryRun: RunStatus?
+     /// The live agent running the primary Run's current step on this Machine while this Work is working.
+     public let agent: WorkAgent?
+@@ -201,7 +223,7 @@ public struct WorkExecution: Codable, Equatable, Sendable {
+     public let sentence: String
+ 
+     private enum CodingKeys: String, CodingKey, CaseIterable {
+-        case workspaces, sessions, sentence, attended, auto, status, failed, agent
++        case workspaces, sessions, sentence, attended, auto, status, failed, completion, agent
+         case statusWord = "status_word"
+         case workId = "work_id"
+         case primaryRun = "primary_run"
+@@ -217,6 +239,7 @@ public struct WorkExecution: Codable, Equatable, Sendable {
+         status = try fields.decode(WorkExecutionStatus.self, forKey: .status)
+         failed = try fields.decode(Bool.self, forKey: .failed)
+         statusWord = try fields.decode(String?.self, forKey: .statusWord)
++        completion = try fields.decode(QueuedCompletion?.self, forKey: .completion)
+         primaryRun = try fields.decode(RunStatus?.self, forKey: .primaryRun)
+         agent = try fields.decode(WorkAgent?.self, forKey: .agent)
+         checkpoints = try fields.decode([Checkpoint].self, forKey: .checkpoints)
+@@ -234,6 +257,7 @@ public struct WorkExecution: Codable, Equatable, Sendable {
+         try fields.encode(status, forKey: .status)
+         try fields.encode(failed, forKey: .failed)
+         try fields.encode(statusWord, forKey: .statusWord)
++        try fields.encode(completion, forKey: .completion)
+         try fields.encode(primaryRun, forKey: .primaryRun)
+         try fields.encode(agent, forKey: .agent)
+         try fields.encode(checkpoints, forKey: .checkpoints)
+diff --git a/swift/Loopflow/Services/ServerProtocol.swift b/swift/Loopflow/Services/ServerProtocol.swift
+index dce495c774..25cf78af7b 100644
+--- a/swift/Loopflow/Services/ServerProtocol.swift
++++ b/swift/Loopflow/Services/ServerProtocol.swift
+@@ -4,9 +4,9 @@ import Foundation
+ /// and requests multiplexed by id. Mirrors `rust/loopflow-execution/src/machine/wire.rs`;
+ /// carriers add no Work authority.
+ public enum ServerProtocol {
+-    /// Revision 76 requires explicit consent to take over an unshared Session.
+-    public static let revision = 76
+-    public static let minRevision = 76
++    /// Revision 77 requires a nullable completion field on every Work execution.
++    public static let revision = 77
++    public static let minRevision = 77
+     static func compatibleRevision(_ revision: Int, minimum: Int) throws -> Int {
+         let selected = min(Self.revision, revision)
+         guard selected >= minRevision, selected >= minimum else {
+diff --git a/swift/LoopflowTests/ContractFixtureTests.swift b/swift/LoopflowTests/ContractFixtureTests.swift
+index 247b32fd31..773aba5032 100644
+--- a/swift/LoopflowTests/ContractFixtureTests.swift
++++ b/swift/LoopflowTests/ContractFixtureTests.swift
+@@ -196,9 +196,14 @@ struct ContractFixtureTests {
+         #expect(readings[3].subject == .unknown)
+     }
+ 
+-    @Test func failedAndIdleExecutionsRequireTheStatusWordKey() throws {
++    @Test func executionsKeepQueuedCompletionSeparateFromRunStatus() throws {
+         let rows = try check([WorkExecution].self, "work_executions")
+-        #expect(rows.map(\.statusWord) == ["Failed", nil])
++        #expect(rows.map(\.statusWord) == ["Failed", nil, nil, nil])
++        #expect(rows.map(\.completion?.status) == [nil, nil, .waiting, .failed])
++        for row in rows where row.completion != nil {
++            #expect(row.status == .idle && !row.failed)
++            #expect(row.sentence == row.completion?.sentence)
++        }
+     }
+ 
+     @Test func machineStateJoinsWorkAndKeepsUnboundActivity() throws {
+diff --git a/swift/LoopflowTests/WorkFixtureTransport.swift b/swift/LoopflowTests/WorkFixtureTransport.swift
+index e3803039c0..c196ecb81c 100644
+--- a/swift/LoopflowTests/WorkFixtureTransport.swift
++++ b/swift/LoopflowTests/WorkFixtureTransport.swift
+@@ -184,7 +184,7 @@ actor WorkFixtureTransport: WorkTransport {
+         ]
+         second["works"] = [running, [
+             "work_id": primaryWorkId, "attended": false, "auto": false, "status": "idle", "status_word": NSNull(), "failed": false,
+-            "primary_run": NSNull(), "agent": NSNull(), "checkpoints": [],
++            "completion": NSNull(), "primary_run": NSNull(), "agent": NSNull(), "checkpoints": [],
+             "workspaces": [], "sessions": [companionPresence], "primary_session_id": NSNull(), "sentence": "A Session is attached.",
+         ]]
+ 
+@@ -668,7 +668,8 @@ actor WorkFixtureTransport: WorkTransport {
+     private static func executionIndex(for work: WorkId, in rows: inout [[String: Any]]) -> Int {
+         if let index = rows.firstIndex(where: { $0["work_id"] as? String == work.rawValue }) { return index }
+         rows.append([
+-            "work_id": work.rawValue, "attended": false, "auto": false, "status": "idle", "status_word": NSNull(), "failed": false, "primary_run": NSNull(),
++            "work_id": work.rawValue, "attended": false, "auto": false, "status": "idle", "status_word": NSNull(), "failed": false,
++            "completion": NSNull(), "primary_run": NSNull(),
+             "agent": NSNull(), "checkpoints": [], "workspaces": [], "sessions": [], "primary_session_id": NSNull(),
+             "sentence": "No Run reported.",
+         ])
+diff --git a/swift/LoopflowiOSTests/WorkFeedTests.swift b/swift/LoopflowiOSTests/WorkFeedTests.swift
+index 3af818c56d..b614bd468e 100644
+--- a/swift/LoopflowiOSTests/WorkFeedTests.swift
++++ b/swift/LoopflowiOSTests/WorkFeedTests.swift
+@@ -272,7 +272,7 @@ actor HeldServer: ServerCarrier {
+               "landing": NSNull(), "ci_incident": NSNull(), "primary_run_id": NSNull(), "ended_at": NSNull()]]
+         } ?? []
+         return ["work_id": task(number), "attended": false, "auto": false, "status": status, "failed": false,
+-                "status_word": status == "idle" ? NSNull() : status.capitalized,
++                "status_word": status == "idle" ? NSNull() : status.capitalized, "completion": NSNull(),
+                 "primary_run": NSNull(), "agent": NSNull(), "checkpoints": [Any](), "workspaces": workspaces, "sessions": sessions,
+                 "primary_session_id": NSNull(), "sentence": sentence]
+     }
+diff --git a/tests/fixtures/dto/server_schema.json b/tests/fixtures/dto/server_schema.json
+index d2411f2e08..6172f19a23 100644
+--- a/tests/fixtures/dto/server_schema.json
++++ b/tests/fixtures/dto/server_schema.json
+@@ -6142,6 +6142,34 @@
+       ],
+       "type": "object"
+     },
++    "QueuedCompletion": {
++      "additionalProperties": false,
++      "description": "A standing request on this Machine, independent of the Run's status.",
++      "properties": {
++        "sentence": {
++          "type": "string"
++        },
++        "status": {
++          "$ref": "#/$defs/QueuedCompletionStatus"
++        },
++        "word": {
++          "type": "string"
++        }
++      },
++      "required": [
++        "status",
++        "word",
++        "sentence"
++      ],
++      "type": "object"
++    },
++    "QueuedCompletionStatus": {
++      "enum": [
++        "waiting",
++        "failed"
++      ],
++      "type": "string"
++    },
+     "Read": {
+       "description": "A read an app serves inside its own process.\nOn the wire each read is a resource-named `kind` (`task.get`).",
+       "oneOf": [
+@@ -8122,6 +8150,7 @@
+                     "work_id": "00000000-0000-4000-8000-000000000004"
+                   }
+                 ],
++                "completion": null,
+                 "failed": false,
+                 "primary_run": {
+                   "current_step_id": "step_00000000000000000000000000000001",
+@@ -19294,6 +19323,16 @@
+           },
+           "type": "array"
+         },
++        "completion": {
++          "anyOf": [
++            {
++              "$ref": "#/$defs/QueuedCompletion"
++            },
++            {
++              "type": "null"
++            }
++          ]
++        },
+         "failed": {
+           "description": "A stopped Run failed or an active Workspace has a CI incident.",
+           "type": "boolean"
+@@ -19355,6 +19394,7 @@
+         "status",
+         "failed",
+         "status_word",
++        "completion",
+         "primary_run",
+         "agent",
+         "checkpoints",
+@@ -21525,6 +21565,7 @@
+               "attended": true,
+               "auto": false,
+               "checkpoints": [],
++              "completion": null,
+               "failed": false,
+               "primary_run": null,
+               "primary_session_id": null,
+@@ -21607,6 +21648,7 @@
+               "attended": false,
+               "auto": false,
+               "checkpoints": [],
++              "completion": null,
+               "failed": false,
+               "primary_run": null,
+               "primary_session_id": null,
+@@ -23071,8 +23113,8 @@
+     }
+   ],
+   "title": "Loopflow server protocol",
+-  "x-min-revision": 76,
+-  "x-revision": 76,
++  "x-min-revision": 77,
++  "x-revision": 77,
+   "x-terminal-close": {
+     "payload": {
+       "$ref": "#/$defs/Close"

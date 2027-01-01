@@ -1,0 +1,135 @@
+[0/1] Planning build
+Building for debugging...
+[0/9] Write sources
+[3/9] Write swift-version--58304C5D6DBC2206.txt
+[5/11] Emitting module LoopflowDesign
+[6/11] Compiling LoopflowDesign MetaLine.swift
+[7/15] Compiling LoopflowDesign RepositoryCard.swift
+[8/15] Compiling LoopflowDesign WorkSummaryRow.swift
+[9/15] Compiling LoopflowDesign AgentsDrawer.swift
+[10/15] Compiling LoopflowDesign RepositoryRow.swift
+[11/19] Compiling Loopflow WorkExecution+StatusMark.swift
+[12/19] Compiling Loopflow LandedDetail.swift
+[13/19] Compiling Loopflow ReviewList.swift
+[14/19] Emitting module Loopflow
+[15/34] Emitting module LoopflowMobile
+[16/34] Compiling LoopflowMobile MobileAgents.swift
+[17/34] Compiling LoopflowMac SettingsSearch.swift
+[18/34] Compiling LoopflowMac WorkWindowView.swift
+[19/34] Compiling LoopflowMac WorkChangesView.swift
+[20/34] Compiling LoopflowMac WorkShellDock.swift
+[21/34] Compiling LoopflowMac WorkAgentsDrawer.swift
+[22/34] Compiling LoopflowMac WorkSidebarView.swift
+[23/34] Compiling LoopflowMac WorkOutlinerTable.swift
+[24/34] Compiling LoopflowMac RepositoriesWindowView.swift
+[25/34] Compiling LoopflowMac WorkDetailView.swift
+[26/34] Compiling LoopflowMac WorkOutlinerView.swift
+[27/34] Compiling LoopflowMac WorkFilesView.swift
+[28/34] Compiling LoopflowMac RepositoryGraph.swift
+[29/34] Emitting module LoopflowMac
+[29/34] Write Objects.LinkFileList
+[30/34] Linking LoopflowMac
+[31/34] Applying LoopflowMac
+[33/41] Emitting module LoopflowTests
+/Users/jack/.lf/workspaces/loopflow-306e2db2/482414-show-queued-completion/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:1804:24: warning: no calls to throwing functions occur within 'try' expression
+1802 |                 return ["bucket_seconds": hours * 3600, "buckets": buckets, "totals": totals(visible.reduce(0, +))]
+1803 |             }
+1804 |             let last = try #require(hourly.lastIndex { $0 > 0 })
+     |                        `- warning: no calls to throwing functions occur within 'try' expression
+1805 |             let series = ["hours_24": scale(24, 1), "days_7": scale(28, 6), "days_30": scale(30, 24)]
+1806 |             return ["repository_id": id, "series": series, "last_activity_at": end - (hourly.count - last) * 3600]
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/482414-show-queued-completion/swift/LoopflowTests/TerminalFeedbackTests.swift:146:13: warning: no calls to throwing functions occur within 'try' expression
+144 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+145 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+146 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+147 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+148 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/482414-show-queued-completion/swift/LoopflowTests/TerminalFeedbackTests.swift:151:13: warning: no calls to throwing functions occur within 'try' expression
+149 |         }
+150 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+151 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+152 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+153 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/482414-show-queued-completion/swift/LoopflowTests/TerminalFeedbackTests.swift:239:13: warning: no calls to throwing functions occur within 'try' expression
+237 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+238 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+239 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+240 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+241 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/482414-show-queued-completion/swift/LoopflowTests/TerminalFeedbackTests.swift:244:13: warning: no calls to throwing functions occur within 'try' expression
+242 |         }
+243 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+244 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+245 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+246 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+[34/41] Compiling LoopflowTests WorkDesktopNavigationTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/482414-show-queued-completion/swift/LoopflowTests/WorkDesktopNavigationTests.swift:1564:13: warning: call to main actor-isolated parameter 'reply' in a synchronous nonisolated context [#ActorIsolatedCall]
+1561 |         let png = try dropPNG()
+1562 |         let provider = NSItemProvider()
+1563 |         provider.registerDataRepresentation(forTypeIdentifier: UTType.png.identifier, visibility: .all) { reply in
+     |                                                                                                           `- note: calls to parameter 'reply' from outside of its actor context are implicitly asynchronous
+1564 |             reply(png, nil)
+     |             `- warning: call to main actor-isolated parameter 'reply' in a synchronous nonisolated context [#ActorIsolatedCall]
+1565 |             return nil
+1566 |         }
+
+[#ActorIsolatedCall]: <https://docs.swift.org/compiler/documentation/diagnostics/actor-isolated-call>
+[35/41] Compiling LoopflowTests OffscreenSnapshotHarnessTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/482414-show-queued-completion/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:1283:30: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+1281 |                                alsoVisible: String? = nil,
+1282 |                                capture: (@MainActor (NSView) async throws -> NSBitmapImageRep)? = nil) async throws -> NSBitmapImageRep {
+1283 |         NSApplication.shared.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+     |                              `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+1284 |         // An unseen window runs SwiftUI's view tasks and exposes the actual disclosure buttons.
+1285 |         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/482414-show-queued-completion/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:1772:44: warning: '#require(_:_:)' is redundant because 'replies.first' never equals 'nil' (from macro 'require')
+1770 |             return nil
+1771 |         }
+1772 |         store.expandedReply = try #require(replies.first)
+     |                                            `- warning: '#require(_:_:)' is redundant because 'replies.first' never equals 'nil' (from macro 'require')
+1773 |     }
+1774 | 
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[36/41] Compiling LoopflowTests WorkScopeTests.swift
+[37/41] Compiling LoopflowTests MobileAgentsTests.swift
+[38/41] Compiling LoopflowTests WorkPortfolioTests.swift
+[39/41] Compiling LoopflowTests DesignCatalogView.swift
+[39/41] Write Objects.LinkFileList
+[40/41] Linking LoopflowSwiftPackageTests
+Build complete! (23.83s)
+[0/1] Planning build
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite "Offscreen UI snapshots" started.
+◇ Test captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "queued-table", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $114a2a3fc).Scene.queuedTable, viewports: [(name: "narrow", width: 900, height: 720)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "queued-waiting", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $114a2a3fc).Scene.queuedWaiting, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "queued-failed", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $114a2a3fc).Scene.queuedFailed, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "queued-children", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $114a2a3fc).Scene.queuedChildren, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+✔ Test captureRequestedSnapshots(surface:) with 4 test cases passed after 3.671 seconds.
+✔ Suite "Offscreen UI snapshots" passed after 3.671 seconds.
+✔ Test run with 1 test in 1 suite passed after 3.671 seconds.
+/Users/jack/.lf/workspaces/loopflow-306e2db2/482414-show-queued-completion/.lf/scratch/compressed-shots/desktop-queued-children-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/482414-show-queued-completion/.lf/scratch/compressed-shots/desktop-queued-children-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/482414-show-queued-completion/.lf/scratch/compressed-shots/desktop-queued-children-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/482414-show-queued-completion/.lf/scratch/compressed-shots/desktop-queued-failed-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/482414-show-queued-completion/.lf/scratch/compressed-shots/desktop-queued-failed-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/482414-show-queued-completion/.lf/scratch/compressed-shots/desktop-queued-failed-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/482414-show-queued-completion/.lf/scratch/compressed-shots/desktop-queued-table-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/482414-show-queued-completion/.lf/scratch/compressed-shots/desktop-queued-table-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/482414-show-queued-completion/.lf/scratch/compressed-shots/desktop-queued-table-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/482414-show-queued-completion/.lf/scratch/compressed-shots/desktop-queued-waiting-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/482414-show-queued-completion/.lf/scratch/compressed-shots/desktop-queued-waiting-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/482414-show-queued-completion/.lf/scratch/compressed-shots/desktop-queued-waiting-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/482414-show-queued-completion/.lf/scratch/compressed-shots/manifest.json

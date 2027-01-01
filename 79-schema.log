@@ -1,0 +1,55 @@
+warning: ignoring `registry.global-min-publish-age` without `-Zmin-publish-age`
+   Compiling loopflow-storage v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/482414-show-queued-completion/rust/loopflow-storage)
+   Compiling loopflow-definitions v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/482414-show-queued-completion/rust/loopflow-definitions)
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/482414-show-queued-completion/rust/loopflow-execution)
+   Compiling loopflow v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/482414-show-queued-completion/rust/loopflow)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `loopflow` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 22s
+     Running unittests src/lib.rs (target/debug/deps/loopflow-2a256d5762033838)
+
+running 38 tests
+test server::schema::tests::bare_time_serializes_as_its_described_tuple ... ok
+test server::schema::tests::legacy_repository_requests_serialize_with_canonical_methods ... ok
+test server::schema::tests::a_memory_entry_requires_its_nullable_fields_and_names_its_owner ... ok
+test server::schema::tests::both_endings_require_children_and_each_choice_requires_seen ... ok
+test server::schema::tests::machine_pins_and_handoff_fields_round_trip_and_require_keys ... ok
+test server::schema::tests::repo_path_requires_a_repository_id ... ok
+test server::schema::tests::operations_and_catalog_rows_are_in_bijection ... ok
+test server::schema::tests::current_operations_name_each_id_one_way ... ok
+test server::schema::tests::every_operation_declares_what_it_answers ... ok
+test server::schema::tests::kinds_appear_exactly_as_on_the_wire ... ok
+test server::schema::tests::runs_matches_the_address_each_kind_takes ... ok
+test server::schema::tests::turn_diffs_round_trip_patch_and_skipped_receipts ... ok
+test server::schema::tests::tracker_claim_and_rental_place_require_work_ids ... ok
+test server::schema::tests::turn_fork_round_trips_the_work_id_and_rejects_the_display_identifier ... ok
+test server::schema::tests::turn_files_require_explicit_rename_and_line_fields ... ok
+test server::wire::tests::a_request_another_machine_sent_carries_its_secrets_and_never_prints_them ... ok
+test server::wire::tests::checkpoint_reply_requires_work_and_takes_attribution_from_the_transport ... ok
+test server::wire::tests::peer_reads_and_watches_carry_only_repository_scope ... ok
+test server::wire::tests::plain_frames_never_name_a_sender_or_selection ... ok
+test server::wire::tests::session_continuity_draft_save_keeps_text_out_of_debug_output ... ok
+test server::schema::tests::turn_patch_requires_only_the_computed_fields ... ok
+test server::wire::tests::shared_client_fixtures_decode_and_round_trip_without_defaults ... ok
+test server::wire::tests::steer_get_uses_the_same_read_for_requests_and_subscriptions ... ok
+test server::schema::tests::work_completion_round_trips_and_requires_a_destination_even_at_top_level ... ok
+test server::wire::tests::target_routing_requires_explicit_nullable_keys ... ok
+test server::schema::tests::work_proof_round_trips_partial_receipts ... ok
+test server::schema::tests::the_checked_in_schema_is_what_describe_prints ... ok
+test server::schema::tests::live_tail_request_uses_work_and_machine_selectors ... ok
+test server::schema::tests::machine_file_access_round_trips_and_accepts_null_off_macos ... ok
+test server::schema::tests::terminal_close_schema_describes_every_reason_and_requires_one ... ok
+test server::schema::tests::every_recorded_exchange_is_an_example ... ok
+test server::schema::tests::error_requires_text_in_at_least_one_field ... ok
+test server::schema::tests::a_memory_reading_requires_selected_and_hub_even_when_null ... ok
+test server::schema::tests::work_abandon_returns_the_cleanup_outcome ... ok
+test lf::commands::write::tests::pinned_attend_runs_on_the_named_machine_without_a_sender ... ok
+test server::schema::tests::every_response_fixture_validates_against_its_operations_result ... ok
+test server::schema::tests::every_fixture_validates_against_its_definition ... ok
+test server::schema::tests::requests_decode_no_more_than_their_schema_admits ... ok
+
+test result: ok. 38 passed; 0 failed; 0 ignored; 0 measured; 774 filtered out; finished in 9.69s
+

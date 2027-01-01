@@ -1,0 +1,17 @@
+at: 76dbcf116f0343dff617d01fff9a0e00038af4f2
+first:
+  - path: docs/work.md
+    why: the standing-state outcome in prose
+  - path: rust/loopflow-model/src/delivery.rs
+    why: QueuedCompletion type and sentence rules
+  - path: rust/loopflow-model/src/contract/
+    why: wire contract
+  - path: rust/loopflow-execution/src/ops/
+    why: projection into Run end and Task snapshots
+  - path: swift/LoopflowDesign/Data/
+    why: row and meta line rendering
+  - path: swift/LoopflowMac/Work/
+    why: sidebar, outliner, detail consumers
+hide:
+  - path: tests/fixtures/dto/
+    why: regenerated wire fixtures

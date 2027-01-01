@@ -1,0 +1,15 @@
+<h1>QA — queued completion (482414)</h1>
+<h2>Checked</h2>
+<ul>
+<li>Rendered PNGs inspected in Dark, Light, Terracotta: sidebar rows (<b>Completes on merge</b> neutral, <b>Completion failed</b> in warning ink), outliner State column (incl. <b>Ready to complete</b>), parent Brief Children list, and the Workflow facet showing <code>LOO-12 will complete when PR #1979 merges</code> / the closed-PR sentence in warning ink instead of <code>Reached the end of …</code>.</li>
+<li>No leaked IDs or paths, no stock controls, sidebar title keeps priority over the fact.</li>
+<li>Rust: <code>ops::task_actions::</code> and <code>ops::machine_state::</code> — 30 passed.</li>
+</ul>
+<h2>Fixes made</h2><p>None needed in this pass.</p>
+<h2>Not reached</h2>
+<ul>
+<li>Live Desktop against a real GitHub PR close/reopen (demo steps 3–4) — needs a real PR and a display; covered by fixture scenes and Rust tests only.</li>
+<li>Newer client against older server: protocol 78 is required, so it was not exercised.</li>
+</ul>
+<h2>Still broken</h2><p>Nothing found.</p>
+<p>Screenshots: <code>.lf/scratch/compressed-shots/</code> (12 PNGs).</p>

@@ -70,7 +70,7 @@ proceed.
 
 12. **Queued requests on abandoned Tasks.** (concept review)
     Taken: the reader returns nothing for ended Work. The local store has four such rows.
-    Clearing the request when a Task is abandoned is recorded as a deferred finding.
+    PR #2537 now clears the request on abandon and sync.
 
 13. **Lookup cost in Machine state.** The existing join on `work_local` can select
     queued IDs directly. Use it to skip extra statements when nothing is queued.
@@ -82,3 +82,30 @@ proceed.
     snapshot in plain `lf work show` and leave the second read for auto alone. This
     keeps text and JSON consistent on remote-owned Work. When a completion owns the
     execution or action sentence, print its text once under `completion:`.
+
+15. **Sidebar fitting and ink.** Give the title first claim in WorkRow so
+    ViewThatFits measures the real remaining width. The full sentence stays on
+    hover. Attach fact and tone to QueuedCompletion itself so the child list and
+    the native State cell use the same warning rule. Use MetaText for the empty
+    child list. The four queued scenes were captured in isolation and restored
+    to the normal screenshot catalog after inspection.
+
+16. **Compression.** Read the active PR and standing completion in the same
+    snapshot wherever both are needed. Reuse the indexed batch query even for
+    a single Task. Preserve the separate PR action while a PR remains open.
+    MetaLine now handles the last fact as well as the lower-priority facts in
+    the sidebar. All 12 queued screenshot PNGs matched the originals byte for byte.
+
+
+17. **Sync after #2536.** Local `main` was five commits behind. GitHub API and
+    `origin/main` both confirmed `d6695e4ceb`. SSH refused signing, so the final
+    `lf sync origin/main --manual` used HTTPS for that invocation only. If SSH
+    still refuses during delivery, use this prefix without changing Git settings.
+
+    ```sh
+    GIT_CONFIG_COUNT=3 GIT_CONFIG_KEY_0='url.https://github.com/.insteadOf' GIT_CONFIG_VALUE_0='git@github.com:' GIT_CONFIG_KEY_1=credential.helper GIT_CONFIG_VALUE_1='' GIT_CONFIG_KEY_2=credential.helper GIT_CONFIG_VALUE_2='!gh auth git-credential' GIT_TERMINAL_PROMPT=0
+    ```
+
+    The compile-time assertion in `write.rs` required deleting the revision 77
+    workaround when raising the minimum. The resident route still passes the
+    idempotency key through to storage. No Desktop rendering changes.

@@ -1,0 +1,42 @@
+warning: ignoring `registry.global-min-publish-age` without `-Zmin-publish-age`
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `loopflow` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.30s
+     Running unittests src/lib.rs (target/debug/deps/loopflow-2a256d5762033838)
+
+running 29 tests
+test server::schema::tests::bare_time_serializes_as_its_described_tuple ... ok
+test server::schema::tests::repo_path_requires_a_repository_id ... ok
+test server::schema::tests::both_endings_require_children_and_each_choice_requires_seen ... ok
+test server::schema::tests::legacy_repository_requests_serialize_with_canonical_methods ... ok
+test server::schema::tests::a_memory_entry_requires_its_nullable_fields_and_names_its_owner ... ok
+test server::schema::tests::machine_pins_and_handoff_fields_round_trip_and_require_keys ... ok
+test server::schema::tests::operations_and_catalog_rows_are_in_bijection ... ok
+test server::schema::tests::current_operations_name_each_id_one_way ... ok
+test server::schema::tests::every_operation_declares_what_it_answers ... ok
+test server::schema::tests::kinds_appear_exactly_as_on_the_wire ... ok
+test server::schema::tests::tracker_claim_and_rental_place_require_work_ids ... ok
+test server::schema::tests::turn_fork_round_trips_the_work_id_and_rejects_the_display_identifier ... ok
+test server::schema::tests::turn_files_require_explicit_rename_and_line_fields ... ok
+test server::schema::tests::turn_patch_requires_only_the_computed_fields ... ok
+test server::schema::tests::turn_diffs_round_trip_patch_and_skipped_receipts ... ok
+test server::schema::tests::runs_matches_the_address_each_kind_takes ... ok
+test server::schema::tests::the_checked_in_schema_is_what_describe_prints ... ok
+test server::schema::tests::work_completion_round_trips_and_requires_a_destination_even_at_top_level ... ok
+test server::schema::tests::work_proof_round_trips_partial_receipts ... ok
+test server::schema::tests::a_memory_reading_requires_selected_and_hub_even_when_null ... ok
+test server::schema::tests::error_requires_text_in_at_least_one_field ... ok
+test server::schema::tests::machine_file_access_round_trips_and_accepts_null_off_macos ... ok
+test server::schema::tests::live_tail_request_uses_work_and_machine_selectors ... ok
+test server::schema::tests::terminal_close_schema_describes_every_reason_and_requires_one ... ok
+test server::schema::tests::every_recorded_exchange_is_an_example ... ok
+test server::schema::tests::work_abandon_returns_the_cleanup_outcome ... ok
+test server::schema::tests::every_response_fixture_validates_against_its_operations_result ... ok
+test server::schema::tests::every_fixture_validates_against_its_definition ... ok
+test server::schema::tests::requests_decode_no_more_than_their_schema_admits ... ok
+
+test result: ok. 29 passed; 0 failed; 0 ignored; 0 measured; 782 filtered out; finished in 12.20s
+

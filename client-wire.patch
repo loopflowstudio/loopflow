@@ -1,0 +1,183 @@
+diff --git a/docs/server.md b/docs/server.md
+index 284698f0ae..3f7de0b9b7 100644
+--- a/docs/server.md
++++ b/docs/server.md
+@@ -183,12 +183,14 @@ $ lf ready --json
+               "auto": false,
+               "status": "waiting",
+               "failed": false,
++              "status_word": "Waiting",
++              "completion": null,
+               "primary_run": { "...": "..." },
++              "agent": null,
+               "checkpoints": [ { "run_step_id": "step_00000000000000000000000000000001", "generation": 2, "...": "..." } ],
+               "workspaces": [],
+               "sessions": [],
+               "primary_session_id": null,
+-              "completion": null,
+               "sentence": "Waiting for your reply at ship-review."
+             }
+           ],
+@@ -516,12 +518,13 @@ restarted. For example, saving a sent draft returns the following conflict.
+       "status": "waiting",
+       "failed": false,
+       "status_word": "Waiting",
++      "completion": null,
+       "primary_run": null,
++      "agent": null,
+       "checkpoints": [],
+       "workspaces": [],
+       "sessions": [],
+       "primary_session_id": null,
+-      "completion": null,
+       "sentence": "Waiting for your reply at explore."
+     }
+   },
+@@ -936,9 +939,9 @@ Both `Stopped` and `Failed` match the `stopped` filter.
+ lf machine state --json | jq '.machines[].reading.value.works[]? | {work_id, status, failed, status_word, completion}'
+ ```
+ 
+-`WorkExecution.completion` is required-nullable (`QueuedCompletion | null`). It
+-reports a standing queued completion request recorded on that Machine for an
+-open Work, or `null` when none is queued (omitting the key fails decoding).
++Every `WorkExecution` must include `completion`. Its value is the queued
++request recorded on that Machine for open Work, or `null` when none is queued.
++Omitting the key fails decoding.
+ 
+ ```json
+ {
+@@ -956,9 +959,9 @@ open Work, or `null` when none is queued (omitting the key fails decoding).
+ }
+ ```
+ 
+-Rust derives `status`, `word`, and `sentence` from the Work’s label (path name,
+-or short ID when unnamed), its active PR phase, and any recorded settlement
+-error:
++Rust derives the three `QueuedCompletion` fields from the Work’s label (path
++name, or short ID when unnamed), its active PR phase, and any recorded
++settlement error.
+ 
+ | Recorded state | `status` | `word` | `sentence` |
+ |---|---|---|---|
+diff --git a/swift/Loopflow/Models/Contract/MachineState.swift b/swift/Loopflow/Models/Contract/MachineState.swift
+index 4f75586f82..1caed16939 100644
+--- a/swift/Loopflow/Models/Contract/MachineState.swift
++++ b/swift/Loopflow/Models/Contract/MachineState.swift
+@@ -183,6 +183,27 @@ public struct WorkAgent: Codable, Equatable, Sendable {
+     }
+ }
+ 
++public enum QueuedCompletionStatus: String, Codable, Equatable, Sendable {
++    case waiting, failed
++}
++
++public struct QueuedCompletion: Codable, Equatable, Sendable {
++    public let status: QueuedCompletionStatus
++    public let word: String
++    public let sentence: String
++
++    private enum CodingKeys: String, CodingKey, CaseIterable {
++        case status, word, sentence
++    }
++
++    public init(from decoder: Decoder) throws {
++        let fields = try decoder.contractFields(CodingKeys.self)
++        status = try fields.decode(QueuedCompletionStatus.self, forKey: .status)
++        word = try fields.decode(String.self, forKey: .word)
++        sentence = try fields.decode(String.self, forKey: .sentence)
++    }
++}
++
+ public struct WorkExecution: Codable, Equatable, Sendable {
+     public let workId: WorkId
+     public let attended: Bool
+@@ -190,6 +211,7 @@ public struct WorkExecution: Codable, Equatable, Sendable {
+     public let status: WorkExecutionStatus
+     public let failed: Bool
+     public let statusWord: String?
++    public let completion: QueuedCompletion?
+     public let primaryRun: RunStatus?
+     /// The live agent running the primary Run's current step on this Machine while this Work is working.
+     public let agent: WorkAgent?
+@@ -201,7 +223,7 @@ public struct WorkExecution: Codable, Equatable, Sendable {
+     public let sentence: String
+ 
+     private enum CodingKeys: String, CodingKey, CaseIterable {
+-        case workspaces, sessions, sentence, attended, auto, status, failed, agent
++        case workspaces, sessions, sentence, attended, auto, status, failed, completion, agent
+         case statusWord = "status_word"
+         case workId = "work_id"
+         case primaryRun = "primary_run"
+@@ -217,6 +239,7 @@ public struct WorkExecution: Codable, Equatable, Sendable {
+         status = try fields.decode(WorkExecutionStatus.self, forKey: .status)
+         failed = try fields.decode(Bool.self, forKey: .failed)
+         statusWord = try fields.decode(String?.self, forKey: .statusWord)
++        completion = try fields.decode(QueuedCompletion?.self, forKey: .completion)
+         primaryRun = try fields.decode(RunStatus?.self, forKey: .primaryRun)
+         agent = try fields.decode(WorkAgent?.self, forKey: .agent)
+         checkpoints = try fields.decode([Checkpoint].self, forKey: .checkpoints)
+@@ -234,6 +257,7 @@ public struct WorkExecution: Codable, Equatable, Sendable {
+         try fields.encode(status, forKey: .status)
+         try fields.encode(failed, forKey: .failed)
+         try fields.encode(statusWord, forKey: .statusWord)
++        try fields.encode(completion, forKey: .completion)
+         try fields.encode(primaryRun, forKey: .primaryRun)
+         try fields.encode(agent, forKey: .agent)
+         try fields.encode(checkpoints, forKey: .checkpoints)
+diff --git a/swift/LoopflowTests/ContractFixtureTests.swift b/swift/LoopflowTests/ContractFixtureTests.swift
+index 247b32fd31..773aba5032 100644
+--- a/swift/LoopflowTests/ContractFixtureTests.swift
++++ b/swift/LoopflowTests/ContractFixtureTests.swift
+@@ -196,9 +196,14 @@ struct ContractFixtureTests {
+         #expect(readings[3].subject == .unknown)
+     }
+ 
+-    @Test func failedAndIdleExecutionsRequireTheStatusWordKey() throws {
++    @Test func executionsKeepQueuedCompletionSeparateFromRunStatus() throws {
+         let rows = try check([WorkExecution].self, "work_executions")
+-        #expect(rows.map(\.statusWord) == ["Failed", nil])
++        #expect(rows.map(\.statusWord) == ["Failed", nil, nil, nil])
++        #expect(rows.map(\.completion?.status) == [nil, nil, .waiting, .failed])
++        for row in rows where row.completion != nil {
++            #expect(row.status == .idle && !row.failed)
++            #expect(row.sentence == row.completion?.sentence)
++        }
+     }
+ 
+     @Test func machineStateJoinsWorkAndKeepsUnboundActivity() throws {
+diff --git a/swift/LoopflowTests/WorkFixtureTransport.swift b/swift/LoopflowTests/WorkFixtureTransport.swift
+index e3803039c0..c196ecb81c 100644
+--- a/swift/LoopflowTests/WorkFixtureTransport.swift
++++ b/swift/LoopflowTests/WorkFixtureTransport.swift
+@@ -184,7 +184,7 @@ actor WorkFixtureTransport: WorkTransport {
+         ]
+         second["works"] = [running, [
+             "work_id": primaryWorkId, "attended": false, "auto": false, "status": "idle", "status_word": NSNull(), "failed": false,
+-            "primary_run": NSNull(), "agent": NSNull(), "checkpoints": [],
++            "completion": NSNull(), "primary_run": NSNull(), "agent": NSNull(), "checkpoints": [],
+             "workspaces": [], "sessions": [companionPresence], "primary_session_id": NSNull(), "sentence": "A Session is attached.",
+         ]]
+ 
+@@ -668,7 +668,8 @@ actor WorkFixtureTransport: WorkTransport {
+     private static func executionIndex(for work: WorkId, in rows: inout [[String: Any]]) -> Int {
+         if let index = rows.firstIndex(where: { $0["work_id"] as? String == work.rawValue }) { return index }
+         rows.append([
+-            "work_id": work.rawValue, "attended": false, "auto": false, "status": "idle", "status_word": NSNull(), "failed": false, "primary_run": NSNull(),
++            "work_id": work.rawValue, "attended": false, "auto": false, "status": "idle", "status_word": NSNull(), "failed": false,
++            "completion": NSNull(), "primary_run": NSNull(),
+             "agent": NSNull(), "checkpoints": [], "workspaces": [], "sessions": [], "primary_session_id": NSNull(),
+             "sentence": "No Run reported.",
+         ])
+diff --git a/swift/LoopflowiOSTests/WorkFeedTests.swift b/swift/LoopflowiOSTests/WorkFeedTests.swift
+index 3af818c56d..b614bd468e 100644
+--- a/swift/LoopflowiOSTests/WorkFeedTests.swift
++++ b/swift/LoopflowiOSTests/WorkFeedTests.swift
+@@ -272,7 +272,7 @@ actor HeldServer: ServerCarrier {
+               "landing": NSNull(), "ci_incident": NSNull(), "primary_run_id": NSNull(), "ended_at": NSNull()]]
+         } ?? []
+         return ["work_id": task(number), "attended": false, "auto": false, "status": status, "failed": false,
+-                "status_word": status == "idle" ? NSNull() : status.capitalized,
++                "status_word": status == "idle" ? NSNull() : status.capitalized, "completion": NSNull(),
+                 "primary_run": NSNull(), "agent": NSNull(), "checkpoints": [Any](), "workspaces": workspaces, "sessions": sessions,
+                 "primary_session_id": NSNull(), "sentence": sentence]
+     }

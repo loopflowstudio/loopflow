@@ -1,0 +1,13 @@
+warning: ignoring `registry.global-min-publish-age` without `-Zmin-publish-age`
+   Compiling loopflow-storage v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/482414-show-queued-completion/rust/loopflow-storage)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 21.56s
+     Running unittests src/lib.rs (target/debug/deps/loopflow_storage-29e4129a48474d1b)
+
+running 4 tests
+test sqlite::work_local::tests::queued_completion_changes_advance_planning ... ok
+test sqlite::work_local::tests::queued_completion_uses_the_work_path_and_newest_current_pr_while_open ... ok
+test sqlite::durable::durable_store_tests::abandon_clears_the_request_and_error_and_refuses_requeueing ... ok
+test sqlite::work_records::tests::synced_end_or_deletion_clears_local_completion ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 663 filtered out; finished in 0.31s
+

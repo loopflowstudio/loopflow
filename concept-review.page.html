@@ -2,165 +2,133 @@
 
 <p>Area: the queued completion request on a Task, from <code>lf work complete</code> through storage, the
 Rust projections, the wire, and Desktop rows. Setup: one laptop running Desktop and one always-on Machine
-holding the Task's Workspace. This is a plan review; no code exists on the branch yet. The fixes below are
-already applied to <code>.lf/scratch/plan.md</code>.</p>
+holding the Task's Workspace. This is a built review of <code>76dbcf116f</code> (four build passes plus one
+compress pass). Decision: <strong>advance</strong>. Nothing below blocks the outcome.</p>
 
 <h2>Domain vs code concepts</h2>
 
 <table>
-<thead><tr><th>Domain concept</th><th>Code today</th><th>Plan as written</th><th>Verdict</th></tr></thead>
+<thead><tr><th>Domain concept</th><th>Code at HEAD</th><th>Verdict</th></tr></thead>
 <tbody>
-<tr><td>A queued completion is one fact about a Task on one Machine</td>
-<td><code>work_local.completion_request</code> / <code>completion_error</code>; sentence built by
-<code>completion_pending_text</code> from three separate reads</td>
-<td>One constructor <code>QueuedCompletion::of</code>, fed by four separate reads</td>
-<td><strong>Mismatch, fixed in plan.</strong> One constructor does not make one fact when callers pass
-different inputs. See below.</td></tr>
+<tr><td>A queued completion is one fact about an open Task on one Machine</td>
+<td><code>QueuedCompletion { status, word, sentence }</code>, built only by
+<code>QueuedCompletion::of</code>, read only by <code>task_deliveries_in</code></td>
+<td><strong>Matches.</strong> The three hand-assembled reads and <code>completion_pending_text</code> are
+gone. Machine state, <code>lf work status</code>, <code>lf work pane</code> and <code>lf work show</code>
+all go through the one reader.</td></tr>
+<tr><td>The sentence and the PR it names are read together</td>
+<td><code>TaskDelivery { pr, completion }</code>, one snapshot</td>
+<td><strong>Matches, and better than planned.</strong> The plan named a completion-only reader
+(<code>queued_completions_in</code>). The build returns the PR alongside, so a caller cannot pair a
+sentence with a different PR read.</td></tr>
 <tr><td>The Task's name in the sentence</td>
-<td>Receipt and <code>lf work show</code> use the Work label; <code>lf task status</code> and roadmap use
-the tracker identifier</td>
-<td>Unchanged, plus a Machine-state read using the label</td>
-<td><strong>Mismatch, fixed in plan.</strong> One label rule, inside the one reader.</td></tr>
-<tr><td>Waiting on merge, ready, or stuck</td>
-<td><code>CompletionHold</code> plus the saved error</td>
-<td><code>QueuedCompletionStatus {waiting, failed}</code> with a Rust-owned word</td>
-<td>Matches. One word was wrong: <code>Completing</code> sat beside a sentence telling the person to run a
-command. Now <code>Ready to complete</code>.</td></tr>
-<tr><td>The request lives on one Machine</td>
-<td><code>work_local</code> is Machine-local</td>
-<td><code>completionPriority</code> ranking <code>failed &gt; waiting &gt; none</code> across Machines</td>
-<td><strong>Over-modelled, fixed in plan.</strong> Two Machines never both hold a request for one Task.
-An inline tie-break toward the report that has one is enough.</td></tr>
+<td><code>work_tree::label_sql()</code>: path name, else tracker identifier, else shortest unique ID</td>
+<td><strong>Matches.</strong> Receipt, <code>work show</code>, <code>work status</code> and roadmap rows
+now agree for a path-named Work.</td></tr>
+<tr><td>Only a leaf that is still open can be queued</td>
+<td>Reader filters on open Work and undeleted planning rows. <code>complete_task</code> clears the request
+when it finds open children</td>
+<td><strong>Matches.</strong> Checked because <code>Ready to complete</code> would be wrong on a parent
+waiting for children; that state cannot stand.</td></tr>
 <tr><td>Run state and completion state are separate</td>
-<td><code>WorkExecution.status</code> is Run, checkpoint, and landing state</td>
-<td><code>completion</code> is a sibling field; status untouched</td>
-<td>Matches recorded direction. Challenged below (finding 1).</td></tr>
-<tr><td>Only an open Task can be waiting to complete</td>
-<td>Abandoning a Task leaves the request row behind</td>
-<td>Not addressed</td>
-<td><strong>Mismatch, fixed in plan</strong> at the reader; root fix deferred (finding 2).</td></tr>
+<td><code>WorkExecution.completion</code> is a sibling of <code>status</code>;
+<code>status</code>, <code>failed</code>, <code>status_word</code> untouched</td>
+<td>Matches recorded direction. Still challenged (finding 1).</td></tr>
+<tr><td>At Run end there is one sentence</td>
+<td><code>project_execution</code> swaps the ended-Run, checkout and idle sentences for the queued one;
+<code>CompletionReason</code> does the same for paused and finished Tasks</td>
+<td><strong>Matches in Rust.</strong> Three clients then compare two Rust strings to avoid printing the
+sentence twice (finding 2).</td></tr>
+<tr><td>The request lives on one Machine</td>
+<td><code>strongestLive</code> breaks an equal status toward the report holding a request;
+<code>ownExecution</code> keeps a collapsed parent from borrowing a child's</td>
+<td>Matches. No <code>completionPriority</code>.</td></tr>
 </tbody>
 </table>
 
 <h2>Review targets</h2>
-<p>None recorded in <code>plan.md</code>, and none added: nothing is built yet, so the fixes went straight
-into the plan.</p>
+<p><code>plan.md</code> has no <code>## Review targets</code> section and this review adds none. The four
+passes are built; the demo's behaviors are pinned by tests at each layer:</p>
+<ul>
+<li>Machine state through queue, Run end, closed PR and reopen:
+<code>queued_completion_replaces_run_end_until_reopened</code>.</li>
+<li>Task and roadmap rows agree, one occurrence in text output:
+<code>queued_completion_at_paused_end_agrees_across_task_and_roadmap_until_reopened</code>.</li>
+<li>Desktop row after the Notice expires:
+<code>queuedCompletionSurvivesNoticeExpiryAndStaysOnItsLeaf</code>, and 12 PNGs in
+<code>.lf/scratch/screenshots/</code>.</li>
+</ul>
+<p>Not checked here, left to gate and CI: the full Rust and Swift suites, and demo steps 3–4 against a real
+GitHub PR with a display.</p>
 
-<h2>Biggest mismatch: one fact, four hand-assembled reads</h2>
-
-<p>The outcome is "one typed fact shown consistently everywhere". Today three callers each gather the
-request, the PR, and a name, and they do not agree on the name. For a Task with a path name, the receipt
-says <code>platform/sync will complete when PR #1979 merges</code> and <code>lf task status</code> says
-<code>LOO-12 will complete when PR #1979 merges</code>. The plan kept all three and added a fourth.</p>
+<h2>Biggest mismatch, now closed: one fact, one read</h2>
 
 <lf-component name="before-after">
 <div slot="before">
-<p><code>lf task status</code> — tracker identifier</p>
-<lf-file path="rust/loopflow-execution/src/ops/task/snapshot.rs" lines="210-216"></lf-file>
-<p><code>lf roadmap</code> — tracker identifier, from a batched read</p>
-<lf-file path="rust/loopflow/src/lf/commands/waves.rs" lines="1902-1908"></lf-file>
-<p><code>lf work show</code> — Work label</p>
-<lf-file path="rust/loopflow-execution/src/ops/work.rs" lines="163-171"></lf-file>
+<p><code>lf task status</code> named the Task by tracker identifier</p>
+<lf-file path="rust/loopflow-execution/src/ops/task/snapshot.rs" lines="210-216" rev="base"></lf-file>
+<p><code>lf work show</code> named it by Work label, from its own three reads</p>
+<lf-file path="rust/loopflow-execution/src/ops/work.rs" lines="155-171" rev="base"></lf-file>
 </div>
 <div slot="after">
-<p><em>Proposed, not built.</em> One reader in <code>sqlite/work_local.rs</code>; all four surfaces call
-it.</p>
-<pre><code>// loopflow-storage already depends on loopflow-model
-pub(super) fn queued_completions_in(
-    conn: &amp;Connection,
-    ids_json: &amp;str,
-) -> StoreResult&lt;HashMap&lt;WorkId, QueuedCompletion&gt;&gt;
-
-// 1. work_local rows with a request (primary key)
-// 2. only if any: newest active PR + label, open Work only
-// 3. QueuedCompletion::of(label, pr.completion_hold(), error)</code></pre>
-<p>Callers: <code>work_facts_in</code> (Machine state, Desktop rows), <code>TaskDetailFacts</code>
-(roadmap), <code>snapshot.rs</code>, <code>local_status</code>.
-<code>QueuedCompletionFacts</code> and <code>completion_pending_text</code> are not needed.</p>
+<p>One reader returns the PR and the sentence that describes it</p>
+<lf-file path="rust/loopflow-storage/src/sqlite/task_details.rs" lines="255-312"></lf-file>
 </div>
 </lf-component>
 
-<p>The plan's storage design also rested on a wrong premise: that <code>pull_requests</code> has no index
-on <code>task_id</code>, so the active PR needed a <code>UNION ALL</code> through <code>workspaces</code>.
-The table has <code>UNIQUE (task_id, sequence)</code>, and the roadmap read already uses it:</p>
-
-<lf-file path="rust/loopflow-storage/src/sqlite/task_details.rs" lines="154-164"></lf-file>
-
-<pre><code>$ sqlite3 loopflow.db "EXPLAIN QUERY PLAN SELECT id FROM pull_requests
-    WHERE historical=0 AND task_id IN (SELECT value FROM json_each('[]'))"
-|--SEARCH pull_requests USING INDEX sqlite_autoindex_pull_requests_2 (task_id=?)</code></pre>
-
-<h3>What the local store says</h3>
-<p>Read-only query of the five rows with a queued request on this Machine:</p>
-<table>
-<thead><tr><th>Task</th><th>Task state</th><th>Live Workspaces</th><th>Active PR</th><th>Saved error</th></tr></thead>
-<tbody>
-<tr><td>bb3ada</td><td>abandoned</td><td>0</td><td>#987, closed</td><td>pull request has not merged</td></tr>
-<tr><td>LOO-912</td><td>abandoned</td><td>0</td><td>#2015, closed</td><td>pull request has not merged</td></tr>
-<tr><td>e2826b</td><td>abandoned</td><td>0</td><td>#396, closed</td><td>pull request has not merged</td></tr>
-<tr><td>task_676…</td><td>abandoned</td><td>0</td><td>none</td><td>An abandoned Task cannot be completed</td></tr>
-<tr><td>e2f657</td><td>open</td><td>1</td><td>unpublished</td><td>pull request has not merged</td></tr>
-</tbody>
-</table>
-<p>Two things follow. Four of five requests are on abandoned Tasks, so the reader must return nothing for
-ended Work or <code>lf work show</code> tells someone to retry completing an abandoned Task. And the one
-open case has a live Workspace, so it reaches Desktop: the assumption in questions.md 6 holds on the only
-real example.</p>
+<h3>What is left: who owns the sentence is asked three times</h3>
+<p>Rust decides when the queued sentence replaces the state sentence. Each client that prints both then
+asks "are these the same string?" so it prints once.</p>
+<lf-file path="rust/loopflow/src/lf/commands/work.rs" lines="296-305"></lf-file>
+<lf-file path="rust/loopflow/src/bin/lf.rs" lines="826-836"></lf-file>
+<lf-file path="swift/LoopflowMac/Work/WorkDetailView.swift" lines="240-250"></lf-file>
+<p>The rule itself lives once, in Rust; the clients only dedupe two fields of one DTO, and a precedence
+change in Rust carries through without touching them. That is why it stays below the bar. It was one
+consumer in the plan and is three now.</p>
 
 <h2>Findings and open questions</h2>
 
 <lf-component name="decision" id="f1" title="1. A stuck completion is not Waiting, but a blocked landing is" recommendation="File Task">
 <p><em>Separate outcome — challenged constraint, reversible.</em> <code>lf work complete</code> on an open
-PR is a promise to finish unattended. If the PR is closed instead, the plan shows
-<strong>Completion failed</strong> in warning ink on the row and nothing else: the Task stays Idle, is not
+PR is a promise to finish unattended. If the PR is closed instead, the row reads
+<strong>Completion failed</strong> in warning ink and nothing else happens: the Task stays Idle, is not
 counted in "1 waiting", and sends no notification. A blocked landing is the same kind of fact and already
-counts as Waiting:</p>
-<lf-file path="rust/loopflow-execution/src/ops/machine_state.rs" lines="352-359"></lf-file>
-<p>The plan keeps status about Runs and checkpoints, as recorded. The alternative is one more Waiting cause
-in that call; it moves rollup counts, Next Waiting, and notifications, which is why it is not folded in
-here. Cost: small in Rust, plus a pass over Desktop and Mobile counts.</p>
+counts as Waiting. Kept as recorded (questions.md 2). The alternative is a third Waiting cause in
+<code>work_status</code>: one line in Rust, plus a pass over Desktop and Mobile counts and notifications.</p>
 </lf-component>
 
-<lf-component name="decision" id="f2" title="2. Abandoning a Task leaves its queued request behind" recommendation="File Task">
-<p><em>Separate outcome, small.</em> The four stale rows above. This Task hides them in the reader. The
-root fix is to clear the request in the abandon write
-(<code>rust/loopflow-storage/src/sqlite/durable.rs</code>, around lines 316–342), the way reopen and
-complete already do.</p>
+<lf-component name="decision" id="f2" title="2. Three clients dedupe the queued sentence by string equality" recommendation="Drop">
+<p><em>Note for ship-review.</em> See above. If a fourth surface needs it, or the comparison ever spans
+two DTOs, send the answer on the wire instead. Cost then: one field and a protocol bump.</p>
 </lf-component>
 
-<lf-component name="decision" id="f3" title="3. The sentence uses the Work label everywhere" recommendation="Fix here">
-<p><em>This work — applied to the plan.</em> <code>lf task status --json</code> and
-<code>lf roadmap --json</code> will name a path-named Work by its label in this sentence instead of its
-tracker identifier, matching the receipt. Reversible inside the reader. Recorded as questions.md 11.</p>
+<lf-component name="decision" id="f3" title="3. Abandoning a Task leaves its queued request behind" recommendation="File Task">
+<p><em>Separate outcome, small.</em> Four of the five requests in the local store sit on abandoned Tasks.
+The reader hides them. The root fix is to clear the request in the abandon write
+(<code>rust/loopflow-storage/src/sqlite/durable.rs</code>), the way reopen and complete already do.</p>
 </lf-component>
 
-<lf-component name="decision" id="f4" title="4. Ready to complete, not Completing" recommendation="Fix here">
-<p><em>This work — applied to the plan.</em> With no PR holding and no error, nothing is in progress: the
-sentence reads <code>LOO-12 is ready to complete; run lf work complete LOO-12</code>. The row word now
-says the same thing.</p>
-</lf-component>
-
-<lf-component name="decision" id="f5" title="5. completionPriority removed" recommendation="Fix here">
-<p><em>This work — applied to the plan.</em> The real tie is an attending laptop and the always-on Machine
-both reporting Idle. <code>strongestLive</code> breaks it toward the report with a completion, inline.</p>
-<lf-file path="swift/LoopflowMac/Work/WorkTreeProjection.swift" lines="557-560"></lf-file>
-</lf-component>
-
-<lf-component name="decision" id="f6" title="6. Desktop compares two Rust sentences" recommendation="Drop">
-<p><em>Note.</em> The Workflow facet shows <code>completion.sentence</code> under the state sentence only
-when the two strings differ. Both come from Rust on the same DTO, so it is deterministic. Worth a wire
-flag only if a second consumer needs the same answer.</p>
+<lf-component name="decision" id="f4" title="4. MetaLine gained a mode for one caller" recommendation="Drop">
+<p><em>Note.</em> <code>MetaLine(_, truncatesLastFact: false)</code> exists for the sidebar row, so the
+queued word drops whole before the title truncates. It replaced a <code>ViewThatFits</code> wrapper and
+is documented in <code>DESIGN.md</code>. Fine while the sidebar is the only caller; if a second row wants
+it, ask whether dropping whole should be the only behavior.</p>
+<lf-diff path="swift/LoopflowDesign/Data/MetaLine.swift"></lf-diff>
 </lf-component>
 
 <h3>Notes</h3>
 <ul>
+<li><code>Ready to complete</code> only stands between a merge and its observation, or when settlement has
+not yet run. Its sentence asks for <code>lf work complete</code>, which is correct but usually unnecessary.</li>
+<li>A queued Task with no live Workspace, Run, open view or hold appears in <code>lf work show</code> and
+not on a Desktop row. No real case found; the one open queued Task in the local store has a Workspace.</li>
 <li><code>TaskCompleted.pending</code> stays a string (questions.md 5). Collapse it into
 <code>QueuedCompletion</code> when Mobile renders the standing state.</li>
-<li>Rows written before #2515 hold errors that already say "cannot complete"; the failed sentence wraps
-them in "could not complete: … Retry:". Ages out as those requests settle.</li>
+<li>Errors written before #2515 already say "cannot complete"; the failed sentence wraps them in "could
+not complete: … Retry:". Ages out as those requests settle.</li>
 <li>Speculative: a Machine reporting Working outranks the Machine holding the request, and the row shows
-no queued word. No real case found.</li>
+no queued word.</li>
 </ul>
 
-<p>Nothing here is irreversible. The wire shape (<code>completion: {status, word, sentence} | null</code>,
-protocol 77) is unchanged by this review.</p>
+<p>Nothing here is irreversible. Protocol 78 is an exact-match bump, so Desktop, Mobile, the CLI and every
+Machine server update together; <code>release/unreleased/protocol-78-queued-completion.md</code> says so.</p>

@@ -1,0 +1,18 @@
+warning: ignoring `registry.global-min-publish-age` without `-Zmin-publish-age`
+   Compiling loopflow v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/482414-show-queued-completion/rust/loopflow)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `loopflow` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.76s
+     Running unittests src/lib.rs (target/debug/deps/loopflow-2a256d5762033838)
+
+running 4 tests
+test pr_tests::task_complete_queues_an_open_leaf_and_reports_it_on_show ... ok
+test server::service::tests::no_common_revision_names_the_side_to_update_then_closes ... ok
+test server::service::tests::oldest_supported_revision_is_welcomed ... ok
+test task_graph_launch_tests::queued_completion_at_paused_end_agrees_across_task_and_roadmap_until_reopened ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 808 filtered out; finished in 4.54s
+

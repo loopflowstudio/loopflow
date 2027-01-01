@@ -1168,155 +1168,216 @@ button.lf-mark-number {
 
 <p>Area: the queued completion request on a Task, from <code>lf work complete</code> through storage, the
 Rust projections, the wire, and Desktop rows. Setup: one laptop running Desktop and one always-on Machine
-holding the Task's Workspace. This is a plan review; no code exists on the branch yet. The fixes below are
-already applied to <code>.lf/scratch/plan.md</code>.</p>
+holding the Task's Workspace. This is a built review of <code>76dbcf116f</code> (four build passes plus one
+compress pass). Decision: <strong>advance</strong>. Nothing below blocks the outcome.</p>
 
 <h2>Domain vs code concepts</h2>
 
 <table>
-<thead><tr><th>Domain concept</th><th>Code today</th><th>Plan as written</th><th>Verdict</th></tr></thead>
+<thead><tr><th>Domain concept</th><th>Code at HEAD</th><th>Verdict</th></tr></thead>
 <tbody>
-<tr><td>A queued completion is one fact about a Task on one Machine</td>
-<td><code>work_local.completion_request</code> / <code>completion_error</code>; sentence built by
-<code>completion_pending_text</code> from three separate reads</td>
-<td>One constructor <code>QueuedCompletion::of</code>, fed by four separate reads</td>
-<td><strong>Mismatch, fixed in plan.</strong> One constructor does not make one fact when callers pass
-different inputs. See below.</td></tr>
+<tr><td>A queued completion is one fact about an open Task on one Machine</td>
+<td><code>QueuedCompletion { status, word, sentence }</code>, built only by
+<code>QueuedCompletion::of</code>, read only by <code>task_deliveries_in</code></td>
+<td><strong>Matches.</strong> The three hand-assembled reads and <code>completion_pending_text</code> are
+gone. Machine state, <code>lf work status</code>, <code>lf work pane</code> and <code>lf work show</code>
+all go through the one reader.</td></tr>
+<tr><td>The sentence and the PR it names are read together</td>
+<td><code>TaskDelivery { pr, completion }</code>, one snapshot</td>
+<td><strong>Matches, and better than planned.</strong> The plan named a completion-only reader
+(<code>queued_completions_in</code>). The build returns the PR alongside, so a caller cannot pair a
+sentence with a different PR read.</td></tr>
 <tr><td>The Task's name in the sentence</td>
-<td>Receipt and <code>lf work show</code> use the Work label; <code>lf task status</code> and roadmap use
-the tracker identifier</td>
-<td>Unchanged, plus a Machine-state read using the label</td>
-<td><strong>Mismatch, fixed in plan.</strong> One label rule, inside the one reader.</td></tr>
-<tr><td>Waiting on merge, ready, or stuck</td>
-<td><code>CompletionHold</code> plus the saved error</td>
-<td><code>QueuedCompletionStatus {waiting, failed}</code> with a Rust-owned word</td>
-<td>Matches. One word was wrong: <code>Completing</code> sat beside a sentence telling the person to run a
-command. Now <code>Ready to complete</code>.</td></tr>
-<tr><td>The request lives on one Machine</td>
-<td><code>work_local</code> is Machine-local</td>
-<td><code>completionPriority</code> ranking <code>failed &gt; waiting &gt; none</code> across Machines</td>
-<td><strong>Over-modelled, fixed in plan.</strong> Two Machines never both hold a request for one Task.
-An inline tie-break toward the report that has one is enough.</td></tr>
+<td><code>work_tree::label_sql()</code>: path name, else tracker identifier, else shortest unique ID</td>
+<td><strong>Matches.</strong> Receipt, <code>work show</code>, <code>work status</code> and roadmap rows
+now agree for a path-named Work.</td></tr>
+<tr><td>Only a leaf that is still open can be queued</td>
+<td>Reader filters on open Work and undeleted planning rows. <code>complete_task</code> clears the request
+when it finds open children</td>
+<td><strong>Matches.</strong> Checked because <code>Ready to complete</code> would be wrong on a parent
+waiting for children; that state cannot stand.</td></tr>
 <tr><td>Run state and completion state are separate</td>
-<td><code>WorkExecution.status</code> is Run, checkpoint, and landing state</td>
-<td><code>completion</code> is a sibling field; status untouched</td>
-<td>Matches recorded direction. Challenged below (finding 1).</td></tr>
-<tr><td>Only an open Task can be waiting to complete</td>
-<td>Abandoning a Task leaves the request row behind</td>
-<td>Not addressed</td>
-<td><strong>Mismatch, fixed in plan</strong> at the reader; root fix deferred (finding 2).</td></tr>
+<td><code>WorkExecution.completion</code> is a sibling of <code>status</code>;
+<code>status</code>, <code>failed</code>, <code>status_word</code> untouched</td>
+<td>Matches recorded direction. Still challenged (finding 1).</td></tr>
+<tr><td>At Run end there is one sentence</td>
+<td><code>project_execution</code> swaps the ended-Run, checkout and idle sentences for the queued one;
+<code>CompletionReason</code> does the same for paused and finished Tasks</td>
+<td><strong>Matches in Rust.</strong> Three clients then compare two Rust strings to avoid printing the
+sentence twice (finding 2).</td></tr>
+<tr><td>The request lives on one Machine</td>
+<td><code>strongestLive</code> breaks an equal status toward the report holding a request;
+<code>ownExecution</code> keeps a collapsed parent from borrowing a child's</td>
+<td>Matches. No <code>completionPriority</code>.</td></tr>
 </tbody>
 </table>
 
 <h2>Review targets</h2>
-<p>None recorded in <code>plan.md</code>, and none added: nothing is built yet, so the fixes went straight
-into the plan.</p>
+<p><code>plan.md</code> has no <code>## Review targets</code> section and this review adds none. The four
+passes are built; the demo's behaviors are pinned by tests at each layer:</p>
+<ul>
+<li>Machine state through queue, Run end, closed PR and reopen:
+<code>queued_completion_replaces_run_end_until_reopened</code>.</li>
+<li>Task and roadmap rows agree, one occurrence in text output:
+<code>queued_completion_at_paused_end_agrees_across_task_and_roadmap_until_reopened</code>.</li>
+<li>Desktop row after the Notice expires:
+<code>queuedCompletionSurvivesNoticeExpiryAndStaysOnItsLeaf</code>, and 12 PNGs in
+<code>.lf/scratch/screenshots/</code>.</li>
+</ul>
+<p>Not checked here, left to gate and CI: the full Rust and Swift suites, and demo steps 3–4 against a real
+GitHub PR with a display.</p>
 
-<h2>Biggest mismatch: one fact, four hand-assembled reads</h2>
-
-<p>The outcome is "one typed fact shown consistently everywhere". Today three callers each gather the
-request, the PR, and a name, and they do not agree on the name. For a Task with a path name, the receipt
-says <code>platform/sync will complete when PR #1979 merges</code> and <code>lf task status</code> says
-<code>LOO-12 will complete when PR #1979 merges</code>. The plan kept all three and added a fourth.</p>
+<h2>Biggest mismatch, now closed: one fact, one read</h2>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-<p><code>lf task status</code> — tracker identifier</p>
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/task/snapshot.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/task/snapshot.rs</span><span class="lf-codeblock-range">:210-216</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="210"><td class="lf-ln lf-ln-single">210</td><td>    let completion_pending = store</td></tr>
-<tr class="lf-code-row" data-line="211"><td class="lf-ln lf-ln-single">211</td><td>        .sqlite</td></tr>
-<tr class="lf-code-row" data-line="212"><td class="lf-ln lf-ln-single">212</td><td>        .task_completion_pending(&amp;task.id)</td></tr>
-<tr class="lf-code-row" data-line="213"><td class="lf-ln lf-ln-single">213</td><td>        .map_err(task_error)?</td></tr>
-<tr class="lf-code-row" data-line="214"><td class="lf-ln lf-ln-single">214</td><td>        .map(|(_, reason)| {</td></tr>
-<tr class="lf-code-row" data-line="215"><td class="lf-ln lf-ln-single">215</td><td>            completion_pending_text(&amp;task.identifier, pr.as_ref(), reason.as_deref())</td></tr>
-<tr class="lf-code-row" data-line="216"><td class="lf-ln lf-ln-single">216</td><td>        });</td></tr>
+<p><code>lf task status</code> named the Task by tracker identifier</p>
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/task/snapshot.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/task/snapshot.rs</span><span class="lf-codeblock-range">:210-216 at base</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="210"><td class="lf-ln lf-ln-single">210</td><td>    let completion_pending = store</td></tr>
+<tr class="lf-code-row" data-old-line="211"><td class="lf-ln lf-ln-single">211</td><td>        .sqlite</td></tr>
+<tr class="lf-code-row" data-old-line="212"><td class="lf-ln lf-ln-single">212</td><td>        .task_completion_pending(&amp;task.id)</td></tr>
+<tr class="lf-code-row" data-old-line="213"><td class="lf-ln lf-ln-single">213</td><td>        .map_err(task_error)?</td></tr>
+<tr class="lf-code-row" data-old-line="214"><td class="lf-ln lf-ln-single">214</td><td>        .map(|(_, reason)| {</td></tr>
+<tr class="lf-code-row" data-old-line="215"><td class="lf-ln lf-ln-single">215</td><td>            completion_pending_text(&amp;task.identifier, pr.as_ref(), reason.as_deref())</td></tr>
+<tr class="lf-code-row" data-old-line="216"><td class="lf-ln lf-ln-single">216</td><td>        });</td></tr>
 </tbody></table></div></div>
-<p><code>lf roadmap</code> — tracker identifier, from a batched read</p>
-<div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/waves.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/waves.rs</span><span class="lf-codeblock-range">:1902-1908</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="1902"><td class="lf-ln lf-ln-single">1902</td><td>    let pending = facts.completion_pending.get(&amp;task.id).map(|reason| {</td></tr>
-<tr class="lf-code-row" data-line="1903"><td class="lf-ln lf-ln-single">1903</td><td>        loopflow_execution::ops::task::completion_pending_text(</td></tr>
-<tr class="lf-code-row" data-line="1904"><td class="lf-ln lf-ln-single">1904</td><td>            &amp;work.identifier,</td></tr>
-<tr class="lf-code-row" data-line="1905"><td class="lf-ln lf-ln-single">1905</td><td>            pr,</td></tr>
-<tr class="lf-code-row" data-line="1906"><td class="lf-ln lf-ln-single">1906</td><td>            reason.as_deref(),</td></tr>
-<tr class="lf-code-row" data-line="1907"><td class="lf-ln lf-ln-single">1907</td><td>        )</td></tr>
-<tr class="lf-code-row" data-line="1908"><td class="lf-ln lf-ln-single">1908</td><td>    });</td></tr>
-</tbody></table></div></div>
-<p><code>lf work show</code> — Work label</p>
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/work.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/work.rs</span><span class="lf-codeblock-range">:163-171</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="163"><td class="lf-ln lf-ln-single">163</td><td>    let Some((_, error)) = store.task_completion_pending(id)? else {</td></tr>
-<tr class="lf-code-row" data-line="164"><td class="lf-ln lf-ln-single">164</td><td>        return Ok((auto, None));</td></tr>
-<tr class="lf-code-row" data-line="165"><td class="lf-ln lf-ln-single">165</td><td>    };</td></tr>
-<tr class="lf-code-row" data-line="166"><td class="lf-ln lf-ln-single">166</td><td>    let pending = super::task::completion_pending_text(</td></tr>
-<tr class="lf-code-row" data-line="167"><td class="lf-ln lf-ln-single">167</td><td>        &amp;store.work_label(id)?,</td></tr>
-<tr class="lf-code-row" data-line="168"><td class="lf-ln lf-ln-single">168</td><td>        store.active_task_pr(id)?.as_ref(),</td></tr>
-<tr class="lf-code-row" data-line="169"><td class="lf-ln lf-ln-single">169</td><td>        error.as_deref(),</td></tr>
-<tr class="lf-code-row" data-line="170"><td class="lf-ln lf-ln-single">170</td><td>    );</td></tr>
-<tr class="lf-code-row" data-line="171"><td class="lf-ln lf-ln-single">171</td><td>    Ok((auto, Some(pending)))</td></tr>
+<p><code>lf work show</code> named it by Work label, from its own three reads</p>
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/work.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/work.rs</span><span class="lf-codeblock-range">:155-171 at base</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="155"><td class="lf-ln lf-ln-single">155</td><td>pub fn local_status(</td></tr>
+<tr class="lf-code-row" data-old-line="156"><td class="lf-ln lf-ln-single">156</td><td>    id: &amp;WorkId,</td></tr>
+<tr class="lf-code-row" data-old-line="157"><td class="lf-ln lf-ln-single">157</td><td>) -&gt; anyhow::Result&lt;(Option&lt;loopflow_storage::sqlite::Auto&gt;, Option&lt;String&gt;)&gt; {</td></tr>
+<tr class="lf-code-row" data-old-line="158"><td class="lf-ln lf-ln-single">158</td><td>    let Some(store) = work_reader()? else {</td></tr>
+<tr class="lf-code-row" data-old-line="159"><td class="lf-ln lf-ln-single">159</td><td>        return Ok((None, None));</td></tr>
+<tr class="lf-code-row" data-old-line="160"><td class="lf-ln lf-ln-single">160</td><td>    };</td></tr>
+<tr class="lf-code-row" data-old-line="161"><td class="lf-ln lf-ln-single">161</td><td>    let _snapshot = store.read_snapshot()?;</td></tr>
+<tr class="lf-code-row" data-old-line="162"><td class="lf-ln lf-ln-single">162</td><td>    let auto = store.task_auto(id)?;</td></tr>
+<tr class="lf-code-row" data-old-line="163"><td class="lf-ln lf-ln-single">163</td><td>    let Some((_, error)) = store.task_completion_pending(id)? else {</td></tr>
+<tr class="lf-code-row" data-old-line="164"><td class="lf-ln lf-ln-single">164</td><td>        return Ok((auto, None));</td></tr>
+<tr class="lf-code-row" data-old-line="165"><td class="lf-ln lf-ln-single">165</td><td>    };</td></tr>
+<tr class="lf-code-row" data-old-line="166"><td class="lf-ln lf-ln-single">166</td><td>    let pending = super::task::completion_pending_text(</td></tr>
+<tr class="lf-code-row" data-old-line="167"><td class="lf-ln lf-ln-single">167</td><td>        &amp;store.work_label(id)?,</td></tr>
+<tr class="lf-code-row" data-old-line="168"><td class="lf-ln lf-ln-single">168</td><td>        store.active_task_pr(id)?.as_ref(),</td></tr>
+<tr class="lf-code-row" data-old-line="169"><td class="lf-ln lf-ln-single">169</td><td>        error.as_deref(),</td></tr>
+<tr class="lf-code-row" data-old-line="170"><td class="lf-ln lf-ln-single">170</td><td>    );</td></tr>
+<tr class="lf-code-row" data-old-line="171"><td class="lf-ln lf-ln-single">171</td><td>    Ok((auto, Some(pending)))</td></tr>
 </tbody></table></div></div>
 
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-<p><em>Proposed, not built.</em> One reader in <code>sqlite/work_local.rs</code>; all four surfaces call
-it.</p>
-<pre><code>// loopflow-storage already depends on loopflow-model
-pub(super) fn queued_completions_in(
-    conn: &amp;Connection,
-    ids_json: &amp;str,
-) -> StoreResult&lt;HashMap&lt;WorkId, QueuedCompletion&gt;&gt;
-
-// 1. work_local rows with a request (primary key)
-// 2. only if any: newest active PR + label, open Work only
-// 3. QueuedCompletion::of(label, pr.completion_hold(), error)</code></pre>
-<p>Callers: <code>work_facts_in</code> (Machine state, Desktop rows), <code>TaskDetailFacts</code>
-(roadmap), <code>snapshot.rs</code>, <code>local_status</code>.
-<code>QueuedCompletionFacts</code> and <code>completion_pending_text</code> are not needed.</p>
+<p>One reader returns the PR and the sentence that describes it</p>
+<div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/task_details.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/task_details.rs</span><span class="lf-codeblock-range">:255-312</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="255"><td class="lf-ln lf-ln-single">255</td><td>pub(super) fn task_deliveries_in(</td></tr>
+<tr class="lf-code-row" data-line="256"><td class="lf-ln lf-ln-single">256</td><td>    conn: &amp;Connection,</td></tr>
+<tr class="lf-code-row" data-line="257"><td class="lf-ln lf-ln-single">257</td><td>    ids: &amp;str,</td></tr>
+<tr class="lf-code-row" data-line="258"><td class="lf-ln lf-ln-single">258</td><td>) -&gt; StoreResult&lt;HashMap&lt;WorkId, TaskDelivery&gt;&gt; {</td></tr>
+<tr class="lf-code-row" data-line="259"><td class="lf-ln lf-ln-single">259</td><td>    let mut deliveries = keyed(</td></tr>
+<tr class="lf-code-row" data-line="260"><td class="lf-ln lf-ln-single">260</td><td>        conn,</td></tr>
+<tr class="lf-code-row" data-line="261"><td class="lf-ln lf-ln-single">261</td><td>        &amp;format!(</td></tr>
+<tr class="lf-code-row" data-line="262"><td class="lf-ln lf-ln-single">262</td><td>            &quot;{TASK_PR_COLUMNS} WHERE rowid IN (</td></tr>
+<tr class="lf-code-row" data-line="263"><td class="lf-ln lf-ln-single">263</td><td>                 SELECT (SELECT rowid FROM pull_requests WHERE task_id=value AND historical=0</td></tr>
+<tr class="lf-code-row" data-line="264"><td class="lf-ln lf-ln-single">264</td><td>                         ORDER BY sequence DESC LIMIT 1) FROM json_each(?1)</td></tr>
+<tr class="lf-code-row" data-line="265"><td class="lf-ln lf-ln-single">265</td><td>             )&quot;</td></tr>
+<tr class="lf-code-row" data-line="266"><td class="lf-ln lf-ln-single">266</td><td>        ),</td></tr>
+<tr class="lf-code-row" data-line="267"><td class="lf-ln lf-ln-single">267</td><td>        ids,</td></tr>
+<tr class="lf-code-row" data-line="268"><td class="lf-ln lf-ln-single">268</td><td>        |row| {</td></tr>
+<tr class="lf-code-row" data-line="269"><td class="lf-ln lf-ln-single">269</td><td>            let pr: TaskPr = map_task_pr_row(row)?;</td></tr>
+<tr class="lf-code-row" data-line="270"><td class="lf-ln lf-ln-single">270</td><td>            Ok((</td></tr>
+<tr class="lf-code-row" data-line="271"><td class="lf-ln lf-ln-single">271</td><td>                pr.task_id.clone(),</td></tr>
+<tr class="lf-code-row" data-line="272"><td class="lf-ln lf-ln-single">272</td><td>                TaskDelivery {</td></tr>
+<tr class="lf-code-row" data-line="273"><td class="lf-ln lf-ln-single">273</td><td>                    pr: Some(pr),</td></tr>
+<tr class="lf-code-row" data-line="274"><td class="lf-ln lf-ln-single">274</td><td>                    completion: None,</td></tr>
+<tr class="lf-code-row" data-line="275"><td class="lf-ln lf-ln-single">275</td><td>                },</td></tr>
+<tr class="lf-code-row" data-line="276"><td class="lf-ln lf-ln-single">276</td><td>            ))</td></tr>
+<tr class="lf-code-row" data-line="277"><td class="lf-ln lf-ln-single">277</td><td>        },</td></tr>
+<tr class="lf-code-row" data-line="278"><td class="lf-ln lf-ln-single">278</td><td>    )?;</td></tr>
+<tr class="lf-code-row" data-line="279"><td class="lf-ln lf-ln-single">279</td><td>    let mut query = conn.prepare_cached(&amp;format!(</td></tr>
+<tr class="lf-code-row" data-line="280"><td class="lf-ln lf-ln-single">280</td><td>        &quot;SELECT w.id,{},local.completion_error FROM work_local local</td></tr>
+<tr class="lf-code-row" data-line="281"><td class="lf-ln lf-ln-single">281</td><td>         CROSS JOIN tasks w ON w.id=local.work_id</td></tr>
+<tr class="lf-code-row" data-line="282"><td class="lf-ln lf-ln-single">282</td><td>         WHERE local.work_id IN (SELECT value FROM json_each(?1))</td></tr>
+<tr class="lf-code-row" data-line="283"><td class="lf-ln lf-ln-single">283</td><td>           AND local.completion_request IS NOT NULL AND {} AND w.planning_deleted_at IS NULL&quot;,</td></tr>
+<tr class="lf-code-row" data-line="284"><td class="lf-ln lf-ln-single">284</td><td>        super::work_tree::label_sql(),</td></tr>
+<tr class="lf-code-row" data-line="285"><td class="lf-ln lf-ln-single">285</td><td>        super::durable::task_open_sql(&quot;w&quot;),</td></tr>
+<tr class="lf-code-row" data-line="286"><td class="lf-ln lf-ln-single">286</td><td>    ))?;</td></tr>
+<tr class="lf-code-row" data-line="287"><td class="lf-ln lf-ln-single">287</td><td>    let queued = query</td></tr>
+<tr class="lf-code-row" data-line="288"><td class="lf-ln lf-ln-single">288</td><td>        .query_map([ids], |row| {</td></tr>
+<tr class="lf-code-row" data-line="289"><td class="lf-ln lf-ln-single">289</td><td>            Ok((</td></tr>
+<tr class="lf-code-row" data-line="290"><td class="lf-ln lf-ln-single">290</td><td>                row.get::&lt;_, WorkId&gt;(0)?,</td></tr>
+<tr class="lf-code-row" data-line="291"><td class="lf-ln lf-ln-single">291</td><td>                row.get::&lt;_, Option&lt;String&gt;&gt;(1)?,</td></tr>
+<tr class="lf-code-row" data-line="292"><td class="lf-ln lf-ln-single">292</td><td>                row.get::&lt;_, Option&lt;String&gt;&gt;(2)?,</td></tr>
+<tr class="lf-code-row" data-line="293"><td class="lf-ln lf-ln-single">293</td><td>            ))</td></tr>
+<tr class="lf-code-row" data-line="294"><td class="lf-ln lf-ln-single">294</td><td>        })?</td></tr>
+<tr class="lf-code-row" data-line="295"><td class="lf-ln lf-ln-single">295</td><td>        .collect::&lt;rusqlite::Result&lt;Vec&lt;_&gt;&gt;&gt;()?;</td></tr>
+<tr class="lf-code-row" data-line="296"><td class="lf-ln lf-ln-single">296</td><td>    let mut prefixes = super::children::short_task_prefixes(</td></tr>
+<tr class="lf-code-row" data-line="297"><td class="lf-ln lf-ln-single">297</td><td>        conn,</td></tr>
+<tr class="lf-code-row" data-line="298"><td class="lf-ln lf-ln-single">298</td><td>        queued</td></tr>
+<tr class="lf-code-row" data-line="299"><td class="lf-ln lf-ln-single">299</td><td>            .iter()</td></tr>
+<tr class="lf-code-row" data-line="300"><td class="lf-ln lf-ln-single">300</td><td>            .filter(|(_, label, _)| label.is_none())</td></tr>
+<tr class="lf-code-row" data-line="301"><td class="lf-ln lf-ln-single">301</td><td>            .map(|(id, ..)| id),</td></tr>
+<tr class="lf-code-row" data-line="302"><td class="lf-ln lf-ln-single">302</td><td>    )?;</td></tr>
+<tr class="lf-code-row" data-line="303"><td class="lf-ln lf-ln-single">303</td><td>    for (id, label, error) in queued {</td></tr>
+<tr class="lf-code-row" data-line="304"><td class="lf-ln lf-ln-single">304</td><td>        let label = label</td></tr>
+<tr class="lf-code-row" data-line="305"><td class="lf-ln lf-ln-single">305</td><td>            .or_else(|| prefixes.remove(&amp;id))</td></tr>
+<tr class="lf-code-row" data-line="306"><td class="lf-ln lf-ln-single">306</td><td>            .unwrap_or_else(|| id.to_string());</td></tr>
+<tr class="lf-code-row" data-line="307"><td class="lf-ln lf-ln-single">307</td><td>        let delivery = deliveries.entry(id).or_default();</td></tr>
+<tr class="lf-code-row" data-line="308"><td class="lf-ln lf-ln-single">308</td><td>        let hold = delivery.pr.as_ref().and_then(TaskPr::completion_hold);</td></tr>
+<tr class="lf-code-row" data-line="309"><td class="lf-ln lf-ln-single">309</td><td>        delivery.completion = Some(QueuedCompletion::of(&amp;label, hold, error.as_deref()));</td></tr>
+<tr class="lf-code-row" data-line="310"><td class="lf-ln lf-ln-single">310</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="311"><td class="lf-ln lf-ln-single">311</td><td>    Ok(deliveries)</td></tr>
+<tr class="lf-code-row" data-line="312"><td class="lf-ln lf-ln-single">312</td><td>}</td></tr>
+</tbody></table></div></div>
 
   </div>
 </div>
 
 
-<p>The plan's storage design also rested on a wrong premise: that <code>pull_requests</code> has no index
-on <code>task_id</code>, so the active PR needed a <code>UNION ALL</code> through <code>workspaces</code>.
-The table has <code>UNIQUE (task_id, sequence)</code>, and the roadmap read already uses it:</p>
-
-<div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/task_details.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/task_details.rs</span><span class="lf-codeblock-range">:154-164</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="154"><td class="lf-ln lf-ln-single">154</td><td>            active_prs: keyed(</td></tr>
-<tr class="lf-code-row" data-line="155"><td class="lf-ln lf-ln-single">155</td><td>                &amp;snapshot,</td></tr>
-<tr class="lf-code-row" data-line="156"><td class="lf-ln lf-ln-single">156</td><td>                &amp;format!(</td></tr>
-<tr class="lf-code-row" data-line="157"><td class="lf-ln lf-ln-single">157</td><td>                    &quot;{TASK_PR_COLUMNS} WHERE historical=0 AND task_id IN (SELECT value FROM json_each(?1)) ORDER BY task_id, sequence&quot;</td></tr>
-<tr class="lf-code-row" data-line="158"><td class="lf-ln lf-ln-single">158</td><td>                ),</td></tr>
-<tr class="lf-code-row" data-line="159"><td class="lf-ln lf-ln-single">159</td><td>                &amp;json,</td></tr>
-<tr class="lf-code-row" data-line="160"><td class="lf-ln lf-ln-single">160</td><td>                |row| {</td></tr>
-<tr class="lf-code-row" data-line="161"><td class="lf-ln lf-ln-single">161</td><td>                    let pr: TaskPr = map_task_pr_row(row)?;</td></tr>
-<tr class="lf-code-row" data-line="162"><td class="lf-ln lf-ln-single">162</td><td>                    Ok((pr.task_id.clone(), pr))</td></tr>
-<tr class="lf-code-row" data-line="163"><td class="lf-ln lf-ln-single">163</td><td>                },</td></tr>
-<tr class="lf-code-row" data-line="164"><td class="lf-ln lf-ln-single">164</td><td>            )?,</td></tr>
+<h3>What is left: who owns the sentence is asked three times</h3>
+<p>Rust decides when the queued sentence replaces the state sentence. Each client that prints both then
+asks "are these the same string?" so it prints once.</p>
+<div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/work.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/work.rs</span><span class="lf-codeblock-range">:296-305</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="296"><td class="lf-ln lf-ln-single">296</td><td>    if let Some(state) = detail.execution {</td></tr>
+<tr class="lf-code-row" data-line="297"><td class="lf-ln lf-ln-single">297</td><td>        let completion = state.completion.as_ref();</td></tr>
+<tr class="lf-code-row" data-line="298"><td class="lf-ln lf-ln-single">298</td><td>        if completion.is_some_and(|queued| queued.sentence == state.sentence) {</td></tr>
+<tr class="lf-code-row" data-line="299"><td class="lf-ln lf-ln-single">299</td><td>            println!(&quot;  completion: {}{auto}&quot;, state.sentence);</td></tr>
+<tr class="lf-code-row" data-line="300"><td class="lf-ln lf-ln-single">300</td><td>        } else {</td></tr>
+<tr class="lf-code-row" data-line="301"><td class="lf-ln lf-ln-single">301</td><td>            println!(&quot;{}{auto}&quot;, execution_line(&amp;state));</td></tr>
+<tr class="lf-code-row" data-line="302"><td class="lf-ln lf-ln-single">302</td><td>            if let Some(queued) = completion {</td></tr>
+<tr class="lf-code-row" data-line="303"><td class="lf-ln lf-ln-single">303</td><td>                println!(&quot;  completion: {}&quot;, queued.sentence);</td></tr>
+<tr class="lf-code-row" data-line="304"><td class="lf-ln lf-ln-single">304</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="305"><td class="lf-ln lf-ln-single">305</td><td>        }</td></tr>
 </tbody></table></div></div>
-
-<pre><code>$ sqlite3 loopflow.db "EXPLAIN QUERY PLAN SELECT id FROM pull_requests
-    WHERE historical=0 AND task_id IN (SELECT value FROM json_each('[]'))"
-|--SEARCH pull_requests USING INDEX sqlite_autoindex_pull_requests_2 (task_id=?)</code></pre>
-
-<h3>What the local store says</h3>
-<p>Read-only query of the five rows with a queued request on this Machine:</p>
-<table>
-<thead><tr><th>Task</th><th>Task state</th><th>Live Workspaces</th><th>Active PR</th><th>Saved error</th></tr></thead>
-<tbody>
-<tr><td>bb3ada</td><td>abandoned</td><td>0</td><td>#987, closed</td><td>pull request has not merged</td></tr>
-<tr><td>LOO-912</td><td>abandoned</td><td>0</td><td>#2015, closed</td><td>pull request has not merged</td></tr>
-<tr><td>e2826b</td><td>abandoned</td><td>0</td><td>#396, closed</td><td>pull request has not merged</td></tr>
-<tr><td>task_676…</td><td>abandoned</td><td>0</td><td>none</td><td>An abandoned Task cannot be completed</td></tr>
-<tr><td>e2f657</td><td>open</td><td>1</td><td>unpublished</td><td>pull request has not merged</td></tr>
-</tbody>
-</table>
-<p>Two things follow. Four of five requests are on abandoned Tasks, so the reader must return nothing for
-ended Work or <code>lf work show</code> tells someone to retry completing an abandoned Task. And the one
-open case has a live Workspace, so it reaches Desktop: the assumption in questions.md 6 holds on the only
-real example.</p>
+<div class="lf-codeblock" data-path="rust/loopflow/src/bin/lf.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/bin/lf.rs</span><span class="lf-codeblock-range">:826-836</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="826"><td class="lf-ln lf-ln-single">826</td><td>        let actions = &amp;snapshot.actions;</td></tr>
+<tr class="lf-code-row" data-line="827"><td class="lf-ln lf-ln-single">827</td><td>        if let Some(recommended) = actions.recommended {</td></tr>
+<tr class="lf-code-row" data-line="828"><td class="lf-ln lf-ln-single">828</td><td>            if snapshot</td></tr>
+<tr class="lf-code-row" data-line="829"><td class="lf-ln lf-ln-single">829</td><td>                .completion</td></tr>
+<tr class="lf-code-row" data-line="830"><td class="lf-ln lf-ln-single">830</td><td>                .as_ref()</td></tr>
+<tr class="lf-code-row" data-line="831"><td class="lf-ln lf-ln-single">831</td><td>                .is_some_and(|queued| queued.sentence == actions.reason)</td></tr>
+<tr class="lf-code-row" data-line="832"><td class="lf-ln lf-ln-single">832</td><td>            {</td></tr>
+<tr class="lf-code-row" data-line="833"><td class="lf-ln lf-ln-single">833</td><td>                println!(&quot;  action: {}&quot;, recommended.as_str());</td></tr>
+<tr class="lf-code-row" data-line="834"><td class="lf-ln lf-ln-single">834</td><td>            } else {</td></tr>
+<tr class="lf-code-row" data-line="835"><td class="lf-ln lf-ln-single">835</td><td>                println!(&quot;  action: {}  ({})&quot;, recommended.as_str(), actions.reason);</td></tr>
+<tr class="lf-code-row" data-line="836"><td class="lf-ln lf-ln-single">836</td><td>            }</td></tr>
+</tbody></table></div></div>
+<div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkDetailView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkDetailView.swift</span><span class="lf-codeblock-range">:240-250</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="240"><td class="lf-ln lf-ln-single">240</td><td>    private func runFacet(_ report: WorkTreeProjection.Report&lt;WorkExecution&gt;) -&gt; some View {</td></tr>
+<tr class="lf-code-row" data-line="241"><td class="lf-ln lf-ln-single">241</td><td>        WorkFacet(&quot;Workflow&quot;) {</td></tr>
+<tr class="lf-code-row" data-line="242"><td class="lf-ln lf-ln-single">242</td><td>            Text(workEvidence(report)).metadataStyle(palette)</td></tr>
+<tr class="lf-code-row" data-line="243"><td class="lf-ln lf-ln-single">243</td><td>            if report.value.sentence != report.value.completion?.sentence {</td></tr>
+<tr class="lf-code-row" data-line="244"><td class="lf-ln lf-ln-single">244</td><td>                Text(report.value.sentence)</td></tr>
+<tr class="lf-code-row" data-line="245"><td class="lf-ln lf-ln-single">245</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="246"><td class="lf-ln lf-ln-single">246</td><td>            if let completion = report.value.completion {</td></tr>
+<tr class="lf-code-row" data-line="247"><td class="lf-ln lf-ln-single">247</td><td>                Text(completion.sentence)</td></tr>
+<tr class="lf-code-row" data-line="248"><td class="lf-ln lf-ln-single">248</td><td>                    .foregroundStyle(completion.tone?.ink(in: palette) ?? palette.text)</td></tr>
+<tr class="lf-code-row" data-line="249"><td class="lf-ln lf-ln-single">249</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="250"><td class="lf-ln lf-ln-single">250</td><td>            if report.value.primaryRun != nil, CompanionMode.modes(for: report.value.workId).contains(.workflow) {</td></tr>
+</tbody></table></div></div>
+<p>The rule itself lives once, in Rust; the clients only dedupe two fields of one DTO, and a precedence
+change in Rust carries through without touching them. That is why it stays below the bar. It was one
+consumer in the plan and is three now.</p>
 
 <h2>Findings and open questions</h2>
 
@@ -1327,23 +1388,11 @@ real example.</p>
   </div>
   <div class="lf-decision-body">
 <p><em>Separate outcome — challenged constraint, reversible.</em> <code>lf work complete</code> on an open
-PR is a promise to finish unattended. If the PR is closed instead, the plan shows
-<strong>Completion failed</strong> in warning ink on the row and nothing else: the Task stays Idle, is not
+PR is a promise to finish unattended. If the PR is closed instead, the row reads
+<strong>Completion failed</strong> in warning ink and nothing else happens: the Task stays Idle, is not
 counted in "1 waiting", and sends no notification. A blocked landing is the same kind of fact and already
-counts as Waiting:</p>
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/machine_state.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/machine_state.rs</span><span class="lf-codeblock-range">:352-359</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="352"><td class="lf-ln lf-ln-single">352</td><td>    let (status, failed) = work_status(</td></tr>
-<tr class="lf-code-row" data-line="353"><td class="lf-ln lf-ln-single">353</td><td>        facts.held,</td></tr>
-<tr class="lf-code-row" data-line="354"><td class="lf-ln lf-ln-single">354</td><td>        person_checkpoint.is_some() || blocked_landing.is_some(),</td></tr>
-<tr class="lf-code-row" data-line="355"><td class="lf-ln lf-ln-single">355</td><td>        run_state,</td></tr>
-<tr class="lf-code-row" data-line="356"><td class="lf-ln lf-ln-single">356</td><td>        workspaces</td></tr>
-<tr class="lf-code-row" data-line="357"><td class="lf-ln lf-ln-single">357</td><td>            .iter()</td></tr>
-<tr class="lf-code-row" data-line="358"><td class="lf-ln lf-ln-single">358</td><td>            .any(|workspace| workspace.ended_at.is_none() &amp;&amp; workspace.ci_incident.is_some()),</td></tr>
-<tr class="lf-code-row" data-line="359"><td class="lf-ln lf-ln-single">359</td><td>    );</td></tr>
-</tbody></table></div></div>
-<p>The plan keeps status about Runs and checkpoints, as recorded. The alternative is one more Waiting cause
-in that call; it moves rollup counts, Next Waiting, and notifications, which is why it is not folded in
-here. Cost: small in Rust, plus a pass over Desktop and Mobile counts.</p>
+counts as Waiting. Kept as recorded (questions.md 2). The alternative is a third Waiting cause in
+<code>work_status</code>: one line in Rust, plus a pass over Desktop and Mobile counts and notifications.</p>
 </div>
   <div data-choice="f1" data-label="1. A stuck completion is not Waiting, but a blocked landing is">
     <button type="button" data-value="Fix here">Fix here</button>
@@ -1355,16 +1404,14 @@ here. Cost: small in Rust, plus a pass over Desktop and Mobile counts.</p>
 
 <div class="lf-decision" data-decision-id="f2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">2. Abandoning a Task leaves its queued request behind</span>
-    <span class="lf-decision-rec">Recommended: File Task</span>
+    <span class="lf-decision-title">2. Three clients dedupe the queued sentence by string equality</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p><em>Separate outcome, small.</em> The four stale rows above. This Task hides them in the reader. The
-root fix is to clear the request in the abandon write
-(<code>rust/loopflow-storage/src/sqlite/durable.rs</code>, around lines 316–342), the way reopen and
-complete already do.</p>
+<p><em>Note for ship-review.</em> See above. If a fourth surface needs it, or the comparison ever spans
+two DTOs, send the answer on the wire instead. Cost then: one field and a protocol bump.</p>
 </div>
-  <div data-choice="f2" data-label="2. Abandoning a Task leaves its queued request behind">
+  <div data-choice="f2" data-label="2. Three clients dedupe the queued sentence by string equality">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1374,15 +1421,15 @@ complete already do.</p>
 
 <div class="lf-decision" data-decision-id="f3">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">3. The sentence uses the Work label everywhere</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">3. Abandoning a Task leaves its queued request behind</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-<p><em>This work — applied to the plan.</em> <code>lf task status --json</code> and
-<code>lf roadmap --json</code> will name a path-named Work by its label in this sentence instead of its
-tracker identifier, matching the receipt. Reversible inside the reader. Recorded as questions.md 11.</p>
+<p><em>Separate outcome, small.</em> Four of the five requests in the local store sit on abandoned Tasks.
+The reader hides them. The root fix is to clear the request in the abandon write
+(<code>rust/loopflow-storage/src/sqlite/durable.rs</code>), the way reopen and complete already do.</p>
 </div>
-  <div data-choice="f3" data-label="3. The sentence uses the Work label everywhere">
+  <div data-choice="f3" data-label="3. Abandoning a Task leaves its queued request behind">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1392,56 +1439,58 @@ tracker identifier, matching the receipt. Reversible inside the reader. Recorded
 
 <div class="lf-decision" data-decision-id="f4">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">4. Ready to complete, not Completing</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-<p><em>This work — applied to the plan.</em> With no PR holding and no error, nothing is in progress: the
-sentence reads <code>LOO-12 is ready to complete; run lf work complete LOO-12</code>. The row word now
-says the same thing.</p>
-</div>
-  <div data-choice="f4" data-label="4. Ready to complete, not Completing">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f5">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">5. completionPriority removed</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-<p><em>This work — applied to the plan.</em> The real tie is an attending laptop and the always-on Machine
-both reporting Idle. <code>strongestLive</code> breaks it toward the report with a completion, inline.</p>
-<div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkTreeProjection.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkTreeProjection.swift</span><span class="lf-codeblock-range">:557-560</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="557"><td class="lf-ln lf-ln-single">557</td><td>    private static func strongestLive(_ reports: [Report&lt;WorkExecution&gt;], machine: String? = nil) -&gt; Report&lt;WorkExecution&gt;? {</td></tr>
-<tr class="lf-code-row" data-line="558"><td class="lf-ln lf-ln-single">558</td><td>        reports.lazy.filter { $0.cachedAt == nil &amp;&amp; (machine == nil || $0.machine == machine) }</td></tr>
-<tr class="lf-code-row" data-line="559"><td class="lf-ln lf-ln-single">559</td><td>            .max { $0.value.statusPriority &lt; $1.value.statusPriority }</td></tr>
-<tr class="lf-code-row" data-line="560"><td class="lf-ln lf-ln-single">560</td><td>    }</td></tr>
-</tbody></table></div></div>
-</div>
-  <div data-choice="f5" data-label="5. completionPriority removed">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f6">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">6. Desktop compares two Rust sentences</span>
+    <span class="lf-decision-title">4. MetaLine gained a mode for one caller</span>
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p><em>Note.</em> The Workflow facet shows <code>completion.sentence</code> under the state sentence only
-when the two strings differ. Both come from Rust on the same DTO, so it is deterministic. Worth a wire
-flag only if a second consumer needs the same answer.</p>
+<p><em>Note.</em> <code>MetaLine(_, truncatesLastFact: false)</code> exists for the sidebar row, so the
+queued word drops whole before the title truncates. It replaced a <code>ViewThatFits</code> wrapper and
+is documented in <code>DESIGN.md</code>. Fine while the sidebar is the only caller; if a second row wants
+it, ask whether dropping whole should be the only behavior.</p>
+<div class="lf-codeblock" data-path="swift/LoopflowDesign/Data/MetaLine.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowDesign/Data/MetaLine.swift</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -45,17 +45,18 @@ public struct MetaLine: View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="45" data-line="45"><td class="lf-ln lf-ln-old">45</td><td class="lf-ln lf-ln-new">45</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="46" data-line="46"><td class="lf-ln lf-ln-old">46</td><td class="lf-ln lf-ln-new">46</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="47" data-line="47"><td class="lf-ln lf-ln-old">47</td><td class="lf-ln lf-ln-new">47</td><td class="lf-sign"> </td><td>    private let facts: [Fact]</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="48"><td class="lf-ln lf-ln-old">48</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    private let priorityOrder: [Int]</td></tr>
+<tr class="lf-add lf-code-row" data-line="48"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">48</td><td class="lf-sign">+</td><td>    private let layout: FactsLayout</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="49" data-line="49"><td class="lf-ln lf-ln-old">49</td><td class="lf-ln lf-ln-new">49</td><td class="lf-sign"> </td><td>    @Environment(\.palette) private var palette</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="50" data-line="50"><td class="lf-ln lf-ln-old">50</td><td class="lf-ln lf-ln-new">50</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-del lf-code-row" data-old-line="51"><td class="lf-ln lf-ln-old">51</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    public init(_ facts: [Fact]) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="51"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">51</td><td class="lf-sign">+</td><td>    public init(_ facts: [Fact], truncatesLastFact: Bool = true) {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="52" data-line="52"><td class="lf-ln lf-ln-old">52</td><td class="lf-ln lf-ln-new">52</td><td class="lf-sign"> </td><td>        let facts = facts.filter { !$0.text.isEmpty }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="53" data-line="53"><td class="lf-ln lf-ln-old">53</td><td class="lf-ln lf-ln-new">53</td><td class="lf-sign"> </td><td>        self.facts = facts</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="54"><td class="lf-ln lf-ln-old">54</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        self.priorityOrder = facts.indices.sorted { facts[$0].priority &gt; facts[$1].priority }</td></tr>
+<tr class="lf-add lf-code-row" data-line="54"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">54</td><td class="lf-sign">+</td><td>        let order = facts.indices.sorted { facts[$0].priority &gt; facts[$1].priority }</td></tr>
+<tr class="lf-add lf-code-row" data-line="55"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">55</td><td class="lf-sign">+</td><td>        self.layout = FactsLayout(priorityOrder: order, truncatesLastFact: truncatesLastFact)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="55" data-line="56"><td class="lf-ln lf-ln-old">55</td><td class="lf-ln lf-ln-new">56</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="56" data-line="57"><td class="lf-ln lf-ln-old">56</td><td class="lf-ln lf-ln-new">57</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="57" data-line="58"><td class="lf-ln lf-ln-old">57</td><td class="lf-ln lf-ln-new">58</td><td class="lf-sign"> </td><td>    public var body: some View {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="58"><td class="lf-ln lf-ln-old">58</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        FactsLayout(priorityOrder: priorityOrder) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="59"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">59</td><td class="lf-sign">+</td><td>        layout {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="59" data-line="60"><td class="lf-ln lf-ln-old">59</td><td class="lf-ln lf-ln-new">60</td><td class="lf-sign"> </td><td>            ForEach(facts.indices, id: \.self) { index in</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="60" data-line="61"><td class="lf-ln lf-ln-old">60</td><td class="lf-ln lf-ln-new">61</td><td class="lf-sign"> </td><td>                let fact = facts[index]</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="61" data-line="62"><td class="lf-ln lf-ln-old">61</td><td class="lf-ln lf-ln-new">62</td><td class="lf-sign"> </td><td>                Text(verbatim: fact.text)</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -78,6 +79,7 @@ public struct MetaLine: View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="78" data-line="79"><td class="lf-ln lf-ln-old">78</td><td class="lf-ln lf-ln-new">79</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="79" data-line="80"><td class="lf-ln lf-ln-old">79</td><td class="lf-ln lf-ln-new">80</td><td class="lf-sign"> </td><td>    private struct FactsLayout: Layout {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="80" data-line="81"><td class="lf-ln lf-ln-old">80</td><td class="lf-ln lf-ln-new">81</td><td class="lf-sign"> </td><td>        let priorityOrder: [Int]</td></tr>
+<tr class="lf-add lf-code-row" data-line="82"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">82</td><td class="lf-sign">+</td><td>        let truncatesLastFact: Bool</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="81" data-line="83"><td class="lf-ln lf-ln-old">81</td><td class="lf-ln lf-ln-new">83</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="82" data-line="84"><td class="lf-ln lf-ln-old">82</td><td class="lf-ln lf-ln-new">84</td><td class="lf-sign"> </td><td>        func makeCache(subviews: Subviews) -&gt; [CGSize] {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="83" data-line="85"><td class="lf-ln lf-ln-old">83</td><td class="lf-ln lf-ln-new">85</td><td class="lf-sign"> </td><td>            subviews.map { $0.sizeThatFits(.unspecified) }</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -112,7 +114,7 @@ public struct MetaLine: View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="112" data-line="114"><td class="lf-ln lf-ln-old">112</td><td class="lf-ln lf-ln-new">114</td><td class="lf-sign"> </td><td>            let separator = sizes.last?.width ?? 0</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="113" data-line="115"><td class="lf-ln lf-ln-old">113</td><td class="lf-ln lf-ln-new">115</td><td class="lf-sign"> </td><td>            for fact in priorityOrder {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="114" data-line="116"><td class="lf-ln lf-ln-old">114</td><td class="lf-ln lf-ln-new">116</td><td class="lf-sign"> </td><td>                let next = width + sizes[2 * fact].width + (facts.isEmpty ? 0 : separator)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="115"><td class="lf-ln lf-ln-old">115</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                if next &gt; limit &amp;&amp; !facts.isEmpty { break }</td></tr>
+<tr class="lf-add lf-code-row" data-line="117"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">117</td><td class="lf-sign">+</td><td>                if next &gt; limit &amp;&amp; (!truncatesLastFact || !facts.isEmpty) { break }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="116" data-line="118"><td class="lf-ln lf-ln-old">116</td><td class="lf-ln lf-ln-new">118</td><td class="lf-sign"> </td><td>                facts.insert(fact)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="117" data-line="119"><td class="lf-ln lf-ln-old">117</td><td class="lf-ln lf-ln-new">119</td><td class="lf-sign"> </td><td>                width = min(next, limit)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="118" data-line="120"><td class="lf-ln lf-ln-old">118</td><td class="lf-ln lf-ln-new">120</td><td class="lf-sign"> </td><td>                if next &gt; limit { break }</td></tr>
+</tbody></table></div></div>
 </div>
-  <div data-choice="f6" data-label="6. Desktop compares two Rust sentences">
+  <div data-choice="f4" data-label="4. MetaLine gained a mode for one caller">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1451,18 +1500,22 @@ flag only if a second consumer needs the same answer.</p>
 
 <h3>Notes</h3>
 <ul>
+<li><code>Ready to complete</code> only stands between a merge and its observation, or when settlement has
+not yet run. Its sentence asks for <code>lf work complete</code>, which is correct but usually unnecessary.</li>
+<li>A queued Task with no live Workspace, Run, open view or hold appears in <code>lf work show</code> and
+not on a Desktop row. No real case found; the one open queued Task in the local store has a Workspace.</li>
 <li><code>TaskCompleted.pending</code> stays a string (questions.md 5). Collapse it into
 <code>QueuedCompletion</code> when Mobile renders the standing state.</li>
-<li>Rows written before #2515 hold errors that already say "cannot complete"; the failed sentence wraps
-them in "could not complete: … Retry:". Ages out as those requests settle.</li>
+<li>Errors written before #2515 already say "cannot complete"; the failed sentence wraps them in "could
+not complete: … Retry:". Ages out as those requests settle.</li>
 <li>Speculative: a Machine reporting Working outranks the Machine holding the request, and the row shows
-no queued word. No real case found.</li>
+no queued word.</li>
 </ul>
 
-<p>Nothing here is irreversible. The wire shape (<code>completion: {status, word, sentence} | null</code>,
-protocol 77) is unchanged by this review.</p>
+<p>Nothing here is irreversible. Protocol 78 is an exact-match bump, so Desktop, Mobile, the CLI and every
+Machine server update together; <code>release/unreleased/protocol-78-queued-completion.md</code> says so.</p>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"482414"},"steer":{"kind":"work","work_id":"4824146c-b4ff-882d-8120-84dd6c667700"},"operations":[],"images":[],"base":"bd6597cd414cfa3f4ca5f1fc41aa5bd1b9cf1c43","head":"bd6597cd41","path":".lf/scratch/concept-review.html","build_id":"1578161225ac3347","controls":[{"kind":"choice","id":"f1","label":"1. A stuck completion is not Waiting, but a blocked landing is","reference":"`.lf/scratch/concept-review.html` § 1. A stuck completion is not Waiting, but a blocked landing is: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"2. Abandoning a Task leaves its queued request behind","reference":"`.lf/scratch/concept-review.html` § 2. Abandoning a Task leaves its queued request behind: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"3. The sentence uses the Work label everywhere","reference":"`.lf/scratch/concept-review.html` § 3. The sentence uses the Work label everywhere: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"4. Ready to complete, not Completing","reference":"`.lf/scratch/concept-review.html` § 4. Ready to complete, not Completing: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f5","label":"5. completionPriority removed","reference":"`.lf/scratch/concept-review.html` § 5. completionPriority removed: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f6","label":"6. Desktop compares two Rust sentences","reference":"`.lf/scratch/concept-review.html` § 6. Desktop compares two Rust sentences: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":75,"min_revision":75}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"482414"},"steer":{"kind":"work","work_id":"4824146c-b4ff-882d-8120-84dd6c667700"},"operations":[],"images":[],"base":"main","head":"76dbcf116f","path":".lf/scratch/concept-review.html","build_id":"e128f10df3241197","controls":[{"kind":"choice","id":"f1","label":"1. A stuck completion is not Waiting, but a blocked landing is","reference":"`.lf/scratch/concept-review.html` § 1. A stuck completion is not Waiting, but a blocked landing is: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"2. Three clients dedupe the queued sentence by string equality","reference":"`.lf/scratch/concept-review.html` § 2. Three clients dedupe the queued sentence by string equality: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"3. Abandoning a Task leaves its queued request behind","reference":"`.lf/scratch/concept-review.html` § 3. Abandoning a Task leaves its queued request behind: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"4. MetaLine gained a mode for one caller","reference":"`.lf/scratch/concept-review.html` § 4. MetaLine gained a mode for one caller: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":77,"min_revision":77}}</script>
 <script>
 (function () {
   "use strict";

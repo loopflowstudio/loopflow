@@ -16,8 +16,8 @@ running build (`executable_sha256`) and [Work readiness](#server-readiness-and-s
 Older servers that answer only the legacy probe report `unknown`.
 
 Update Loopflow Desktop, Loopflow Mobile, the CLI, and all connected Machine
-servers together. Protocol revision 77 requires an exact match
-(`x-revision: 77`, `x-min-revision: 77`). Older clients receive `incompatible`.
+servers together. Protocol revision 78 requires an exact match
+(`x-revision: 78`, `x-min-revision: 78`). Older clients receive `incompatible`.
 
 Run `lf server describe --json` to see the request and response schemas.
 Each operation lists its permitted callers (`x-callers`), visibility
@@ -184,12 +184,14 @@ $ lf ready --json
               "auto": false,
               "status": "waiting",
               "failed": false,
+              "status_word": "Waiting",
+              "completion": null,
               "primary_run": { "...": "..." },
+              "agent": null,
               "checkpoints": [ { "run_step_id": "step_00000000000000000000000000000001", "generation": 2, "...": "..." } ],
               "workspaces": [],
               "sessions": [],
               "primary_session_id": null,
-              "completion": null,
               "sentence": "Waiting for your reply at ship-review."
             }
           ],
@@ -517,12 +519,13 @@ restarted. For example, saving a sent draft returns the following conflict.
       "status": "waiting",
       "failed": false,
       "status_word": "Waiting",
+      "completion": null,
       "primary_run": null,
+      "agent": null,
       "checkpoints": [],
       "workspaces": [],
       "sessions": [],
       "primary_session_id": null,
-      "completion": null,
       "sentence": "Waiting for your reply at explore."
     }
   },
@@ -937,9 +940,9 @@ Both `Stopped` and `Failed` match the `stopped` filter.
 lf machine state --json | jq '.machines[].reading.value.works[]? | {work_id, status, failed, status_word, completion}'
 ```
 
-`WorkExecution.completion` is required-nullable (`QueuedCompletion | null`). It
-reports a standing queued completion request recorded on that Machine for an
-open Work, or `null` when none is queued (omitting the key fails decoding).
+Every `WorkExecution` must include `completion`. Its value is the queued
+request recorded on that Machine for open Work, or `null` when none is queued.
+Omitting the key fails decoding.
 
 ```json
 {
@@ -957,9 +960,9 @@ open Work, or `null` when none is queued (omitting the key fails decoding).
 }
 ```
 
-Rust derives `status`, `word`, and `sentence` from the Work’s label (path name,
-or short ID when unnamed), its active PR phase, and any recorded settlement
-error:
+Rust derives the three `QueuedCompletion` fields from the Work’s label (path
+name, or short ID when unnamed), its active PR phase, and any recorded
+settlement error.
 
 | Recorded state | `status` | `word` | `sentence` |
 |---|---|---|---|

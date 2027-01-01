@@ -183,6 +183,27 @@ public struct WorkAgent: Codable, Equatable, Sendable {
     }
 }
 
+public enum QueuedCompletionStatus: String, Codable, Equatable, Sendable {
+    case waiting, failed
+}
+
+public struct QueuedCompletion: Codable, Equatable, Sendable {
+    public let status: QueuedCompletionStatus
+    public let word: String
+    public let sentence: String
+
+    private enum CodingKeys: String, CodingKey, CaseIterable {
+        case status, word, sentence
+    }
+
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.contractFields(CodingKeys.self)
+        status = try fields.decode(QueuedCompletionStatus.self, forKey: .status)
+        word = try fields.decode(String.self, forKey: .word)
+        sentence = try fields.decode(String.self, forKey: .sentence)
+    }
+}
+
 public struct WorkExecution: Codable, Equatable, Sendable {
     public let workId: WorkId
     public let attended: Bool
@@ -190,6 +211,7 @@ public struct WorkExecution: Codable, Equatable, Sendable {
     public let status: WorkExecutionStatus
     public let failed: Bool
     public let statusWord: String?
+    public let completion: QueuedCompletion?
     public let primaryRun: RunStatus?
     /// The live agent running the primary Run's current step on this Machine while this Work is working.
     public let agent: WorkAgent?
@@ -201,7 +223,7 @@ public struct WorkExecution: Codable, Equatable, Sendable {
     public let sentence: String
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
-        case workspaces, sessions, sentence, attended, auto, status, failed, agent
+        case workspaces, sessions, sentence, attended, auto, status, failed, completion, agent
         case statusWord = "status_word"
         case workId = "work_id"
         case primaryRun = "primary_run"
@@ -217,6 +239,7 @@ public struct WorkExecution: Codable, Equatable, Sendable {
         status = try fields.decode(WorkExecutionStatus.self, forKey: .status)
         failed = try fields.decode(Bool.self, forKey: .failed)
         statusWord = try fields.decode(String?.self, forKey: .statusWord)
+        completion = try fields.decode(QueuedCompletion?.self, forKey: .completion)
         primaryRun = try fields.decode(RunStatus?.self, forKey: .primaryRun)
         agent = try fields.decode(WorkAgent?.self, forKey: .agent)
         checkpoints = try fields.decode([Checkpoint].self, forKey: .checkpoints)
@@ -234,6 +257,7 @@ public struct WorkExecution: Codable, Equatable, Sendable {
         try fields.encode(status, forKey: .status)
         try fields.encode(failed, forKey: .failed)
         try fields.encode(statusWord, forKey: .statusWord)
+        try fields.encode(completion, forKey: .completion)
         try fields.encode(primaryRun, forKey: .primaryRun)
         try fields.encode(agent, forKey: .agent)
         try fields.encode(checkpoints, forKey: .checkpoints)

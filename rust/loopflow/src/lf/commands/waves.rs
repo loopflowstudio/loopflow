@@ -1418,16 +1418,17 @@ async fn roadmap_snapshot(
     let repository = repo_scope
         .map(loopflow_execution::repository::discover)
         .transpose()?
-        .map(|repo| store.sqlite.repository_id(&repo.to_string()))
-        .transpose()?
-        .flatten();
-    let tasks = if repo_scope.is_some() && repository.is_none() {
-        Vec::new()
-    } else if let Some(selector) = task {
+        .map(|repo| repo.to_string());
+    let tasks = if let Some(selector) = task {
+        let identity = repository
+            .as_deref()
+            .map(|path| store.sqlite.repository_identity(path))
+            .transpose()?
+            .flatten();
         // Identifiers may repeat across repositories. Resolve within each owner,
         // including cached repositories whose Git checkout is unavailable.
         let paths: HashSet<_> = match &repository {
-            Some(repo) => store.sqlite.repository_path(repo)?.into_iter().collect(),
+            Some(repo) => HashSet::from([repo.clone()]),
             None => store
                 .sqlite
                 .task_identity_candidates(selector)?
@@ -1446,9 +1447,10 @@ async fn roadmap_snapshot(
         let mut tasks = Vec::new();
         for id in selected {
             if let Some(task) = store.sqlite.task(&id)? {
-                let in_scope = repository
-                    .as_ref()
-                    .is_none_or(|repo| repo == &task.repository_id);
+                let in_scope = repository.is_none()
+                    || identity
+                        .as_ref()
+                        .is_some_and(|plan| plan.locators.contains(&task.repository_id));
                 if in_scope && !store.sqlite.task_deleted(&task)? {
                     tasks.push(task);
                 }
@@ -1456,7 +1458,7 @@ async fn roadmap_snapshot(
         }
         tasks
     } else {
-        store.sqlite.roadmap_work(repository.as_ref())?
+        store.sqlite.roadmap_work(repository.as_deref())?
     };
     let inventory = snapshot_tasks(store, tasks, false, &shared);
     let tasks: Evidence<RoadmapTask> = Evidence::from_result(inventory.map(|tasks| (tasks, false)));

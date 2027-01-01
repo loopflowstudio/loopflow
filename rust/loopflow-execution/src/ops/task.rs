@@ -1909,7 +1909,7 @@ async fn file_task_in(
         Some(named) => {
             let selected = store
                 .sqlite
-                .work_at(&main.to_string_lossy(), named)
+                .work_for_edit(&main.to_string_lossy(), named, None)
                 .map_err(task_error)?;
             match selected {
                 Some(work) => Some(

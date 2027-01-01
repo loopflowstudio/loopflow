@@ -103,6 +103,17 @@ pub fn bind_repository(store: &SqliteStore, path: &str, id: &RepositoryId) {
     .unwrap();
 }
 
+/// Select a fresh plan, retaining the checkout's existing locators.
+#[cfg(test)]
+pub(crate) fn rebind_repository(store: &SqliteStore, path: &str) -> RepositoryId {
+    let next = RepositoryId::new();
+    let inputs = store.repository_registration(path).unwrap();
+    assert!(store
+        .register_repository(path, &inputs, &next, true, None)
+        .unwrap());
+    next
+}
+
 /// One exchange over the same outbox and cursor the SSH carrier uses.
 pub fn exchange(local: &SqliteStore, local_repo: &str, hub: &SqliteStore, hub_repo: &str) {
     exchange_with_tracker(local, local_repo, hub, hub_repo, None)

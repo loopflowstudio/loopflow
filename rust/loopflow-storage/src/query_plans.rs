@@ -776,6 +776,36 @@ mod tests {
     }
 
     #[test]
+    fn rebound_checkout_reads_by_index() {
+        let (_home, store, task, _) = crate::test_fixture::task();
+        store.seed_unplaced_task(&task);
+        let path = store.repository_path(&task.repository_id).unwrap().unwrap();
+        crate::test_fixture::rebind_repository(&store, &path);
+        let traced = statements(&store, || {
+            for scope in [None, Some(task.wave_id.as_ref().unwrap().as_str())] {
+                assert!(!store
+                    .work_list(
+                        &path,
+                        &crate::sqlite::work_tree::WorkListQuery {
+                            scope,
+                            ..Default::default()
+                        }
+                    )
+                    .unwrap()
+                    .is_empty());
+            }
+            store.open_workspace_tasks(&path, None).unwrap();
+            assert!(store
+                .roadmap_work(Some(&path))
+                .unwrap()
+                .iter()
+                .any(|row| row.id == task.id));
+        });
+        let scans = growing_scans(&store, &traced);
+        assert!(scans.is_empty(), "{}", scans.join("\n"));
+    }
+
+    #[test]
     fn a_wave_lists_tasks_and_sessions_by_index() {
         let (_home, store, task, _) = crate::test_fixture::task();
         let wave = task.wave_id.as_ref().unwrap();

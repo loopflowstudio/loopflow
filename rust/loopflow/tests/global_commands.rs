@@ -2179,7 +2179,7 @@ fn repository_identity_binding_is_explicit_and_does_not_select_planning() {
     .unwrap();
     assert_eq!(success(rebound).trim(), other.as_str());
     assert_eq!(store.repository_id(&repo).unwrap(), Some(other));
-    assert!(!task_list().contains(task_id));
+    assert!(task_list().contains(task_id));
     let prior = loopflow_execution::durable::RepositoryId::parse(&id).unwrap();
     assert_eq!(store.repository_path(&prior).unwrap(), Some(repo.clone()));
     let prior_path = success(
@@ -2226,6 +2226,118 @@ fn repository_identity_binding_is_explicit_and_does_not_select_planning() {
     assert!(explained.contains(task_id));
     assert!(explained.contains(through_prior.id.as_str()));
     assert!(store.plan_carrier(&repo).unwrap().is_none());
+}
+
+#[test]
+fn rebound_checkout_keeps_earlier_work_visible_and_explains_edits() {
+    use serde_json::Value;
+    let repo = TestRepo::new();
+    let home = tempfile::tempdir().unwrap();
+    let _env = support::EnvGuard::with_home(&[], Some(home.path()));
+    let invoke = |args: &[&str]| command(home.path(), repo.path(), args).output().unwrap();
+    let run = |args: &[&str]| success(invoke(args));
+    let json = |args: &[&str]| serde_json::from_str::<Value>(&run(args)).unwrap();
+    let old = run(&["repo"]);
+    let old = old.trim();
+    let area = json(&["work", "create", "--name", "billing", "--json"]);
+    let area_id = area["task"]["id"].as_str().unwrap();
+    let child = json(&[
+        "work",
+        "create",
+        "Earlier invoice fix",
+        "--parent",
+        "billing",
+        "--json",
+    ]);
+    let child_id = child["task"]["id"].as_str().unwrap();
+    let started = json(&["work", "create", "Started earlier", "--json"]);
+    let started_id = started["task"]["id"].as_str().unwrap();
+    let db = rusqlite::Connection::open(home.path().join(".lf/loopflow.db")).unwrap();
+    db.execute(
+        "INSERT INTO workspaces(work_id,repo_id,path) VALUES(?1,?2,?3)",
+        rusqlite::params![started_id, old, repo.path().to_string_lossy()],
+    )
+    .unwrap();
+    let other = loopflow_execution::durable::RepositoryId::new();
+    run(&["repo", "--bind", other.as_str()]);
+    run(&["work", "create", "New channel task"]);
+    for args in [
+        &["work", "ls", "--json"][..],
+        &["task", "list", "--json"],
+        &["work", "ls", "--all", "--json"],
+    ] {
+        let listed = run(args);
+        assert!(
+            listed.contains(child_id)
+                && listed.contains(started_id)
+                && listed.contains(area_id)
+                && listed.contains("New channel task"),
+            "{listed}"
+        );
+    }
+    for args in [
+        ["work", "ls", "--work", "billing", "--json"],
+        ["task", "list", "--wave", "billing", "--json"],
+    ] {
+        let scoped = run(&args);
+        assert!(
+            scoped.contains(child_id) && !scoped.contains("New channel task"),
+            "{scoped}"
+        );
+    }
+    assert!(run(&["work", "show", "billing", "--json"]).contains(area_id));
+    let heading = format!("Earlier ID {old}");
+    let plain = run(&["work", "ls"]);
+    let (selected, earlier) = plain.split_once(&heading).unwrap();
+    assert!(
+        selected.contains("New channel task") && earlier.contains("Earlier invoice fix"),
+        "{plain}"
+    );
+    assert!(run(&["work", "ls", "--work", "billing"]).contains(&heading));
+    for args in [
+        &["work", "update", "billing", "--title", "X"][..],
+        &["work", "abandon", area_id],
+        &["work", "create", "Child", "--parent", "billing"],
+    ] {
+        let output = invoke(args);
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            !output.status.success()
+                && error.contains(&format!(
+                    "belongs to earlier ID {old}. Run `lf repo --bind {old}` to edit it here."
+                )),
+            "{args:?}: {error}"
+        );
+    }
+    let set_aside = || {
+        let fleet = json(&["machine", "state", "--json"]);
+        assert!(
+            fleet["machines"][0]["reading"]["value"]["repositories"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|row| row["repository_id"] == old && row["standing"] == "earlier_id"),
+            "{fleet}"
+        );
+        fleet["set_aside"]["repositories"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|id| id == old)
+    };
+    assert!(!set_aside());
+    db.execute(
+        "UPDATE workspaces SET ended_at=unixepoch() WHERE work_id=?1",
+        [started_id],
+    )
+    .unwrap();
+    assert!(set_aside());
+    run(&["work", "complete", child_id]);
+    assert!(run(&["work", "ls", "--closed"]).contains(&heading));
+    assert!(run(&["work", "ls", "--closed", "--json"]).contains(child_id));
+    run(&["repo", "--bind", old]);
+    run(&["work", "update", "billing", "--title", "Billing v2"]);
+    assert!(run(&["work", "ls", "--closed", "--json"]).contains(child_id));
 }
 
 #[test]

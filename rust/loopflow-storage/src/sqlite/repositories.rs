@@ -133,6 +133,24 @@ pub(super) fn register_in(
     Ok(true)
 }
 
+/// Checkout reads include retained plans. Like repo_paths, removal from the
+/// active fleet does not erase a checkout's recorded location.
+const CHECKOUT_PLANS: &str = "SELECT id,selected FROM repository_plans WHERE repo=?1";
+
+/// Drive the join from the few locators even with statistics favoring a Task scan.
+pub(super) fn checkout_tasks() -> String {
+    format!("({CHECKOUT_PLANS}) plan CROSS JOIN tasks t ON t.repository_id=plan.id")
+}
+
+pub(super) fn repository_ids_in(
+    conn: &Connection,
+    repo: &str,
+) -> StoreResult<Vec<(RepositoryId, bool)>> {
+    let mut stmt = conn.prepare_cached(&format!("{CHECKOUT_PLANS} ORDER BY selected DESC,id"))?;
+    let rows = stmt.query_map([repo], |row| Ok((row.get(0)?, row.get(1)?)))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
 pub(crate) fn repository_id_in(conn: &Connection, repo: &str) -> StoreResult<Option<RepositoryId>> {
     // Git checkout discovery reads this before an upgrade can create the repo_paths view.
     Ok(conn
@@ -406,24 +424,14 @@ impl SqliteStore {
     pub fn repository_identity(&self, repo: &str) -> StoreResult<Option<RepositoryIdentity>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         // A single statement prevents a concurrent bind from mixing generations.
-        let mut statement = conn.prepare_cached(
-            "SELECT selected.id, locator.id FROM repository_plans selected
-             JOIN repository_plans locator ON locator.repo=selected.repo
-             WHERE selected.repo=?1 AND selected.selected=1 ORDER BY locator.id",
-        )?;
-        let rows = statement.query_map([repo], |row| Ok((row.get(0)?, row.get(1)?)))?;
-        let mut identity: Option<RepositoryIdentity> = None;
-        for row in rows {
-            let (selected, locator) = row?;
-            identity
-                .get_or_insert_with(|| RepositoryIdentity {
-                    id: selected,
-                    locators: Vec::new(),
-                })
-                .locators
-                .push(locator);
-        }
-        Ok(identity)
+        let plans = repository_ids_in(&conn, repo)?;
+        let Some((id, true)) = plans.first() else {
+            return Ok(None);
+        };
+        let id = id.clone();
+        let mut locators: Vec<_> = plans.into_iter().map(|(id, _)| id).collect();
+        locators.sort_unstable();
+        Ok(Some(RepositoryIdentity { id, locators }))
     }
 
     pub fn active_repository_paths(&self) -> StoreResult<Vec<PathBuf>> {

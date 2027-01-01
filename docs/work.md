@@ -1057,7 +1057,8 @@ stays readable from the checkout, grouped under its earlier ID:
 ```console
 $ lf repo --bind repo_9c41f0a2b7e84d1583c60e12a4f59b01
 $ lf work create "New channel task"
-New channel task · 2548b8
+2548b8 · New channel task
+  parent: repository
 
 $ lf work ls
 payments · open Work

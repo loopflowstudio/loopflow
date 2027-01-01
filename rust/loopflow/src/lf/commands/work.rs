@@ -519,23 +519,32 @@ pub fn list(directory: &Path, args: &crate::lf::TaskListArgs, json: bool) -> Res
         } else {
             println!("{}", selected_answer(&tasks)?);
         }
-    } else if args.closed {
-        println!("{heading} · closed Work");
-        for row in &rows {
-            let task = &row.planning.work;
-            let ended = task
-                .ended_at
-                .map(loopflow_execution::output::format_time)
-                .unwrap_or_else(|| "-".into());
-            let state = inventory_state(row.word, "");
-            println!("{}{state} · {ended} · {}", task.identifier, task.title);
+    } else {
+        let state = if args.closed { "closed" } else { "open" };
+        println!("{heading} · {state} Work");
+        // Group only after choosing the chronological page and its cursor.
+        rows.sort_by(|a, b| a.planning.earlier_id.cmp(&b.planning.earlier_id));
+        for group in rows.chunk_by(|a, b| a.planning.earlier_id == b.planning.earlier_id) {
+            if let Some(id) = &group[0].planning.earlier_id {
+                println!("\nEarlier ID {id} · edit with `lf repo --bind {id}`");
+            }
+            if !args.closed {
+                print_tree(group);
+                continue;
+            }
+            for row in group {
+                let task = &row.planning.work;
+                let ended = task
+                    .ended_at
+                    .map(loopflow_execution::output::format_time)
+                    .unwrap_or_else(|| "-".into());
+                let state = inventory_state(row.word, "");
+                println!("{}{state} · {ended} · {}", task.identifier, task.title);
+            }
         }
         if let Some(next) = next {
             println!("more: lf work ls --closed --after {next} (keep the same filters)");
         }
-    } else {
-        println!("{heading} · open Work");
-        print_tree(&rows);
     }
     Ok(())
 }
@@ -768,6 +777,16 @@ fn spend_lines(spend: &loopflow_model::contract::WorkSpend) -> Vec<String> {
         .collect()
 }
 
+pub(super) fn lookup_for_edit(directory: &Path, address: &str) -> Result<Option<WorkRow>> {
+    let Some(store) = read_existing_registry()? else {
+        return Ok(None);
+    };
+    let repo = discover(directory)?;
+    Ok(store
+        .sqlite
+        .work_for_edit(&repo.to_string(), address, Some(directory))?)
+}
+
 pub fn lookup(directory: &Path, address: &str) -> Result<Option<WorkRow>> {
     let Some(store) = read_existing_registry()? else {
         return Ok(None);
@@ -812,7 +831,7 @@ pub fn label(id: &WorkId) -> Result<String> {
 fn require_work(store: &Store, repo: &str, address: &str) -> Result<WorkRow> {
     store
         .sqlite
-        .work_at(repo, address)?
+        .work_for_edit(repo, address, None)?
         .with_context(|| format!("unknown Work {address:?}"))
 }
 

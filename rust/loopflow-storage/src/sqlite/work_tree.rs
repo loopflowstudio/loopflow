@@ -9,7 +9,7 @@ use loopflow_model::plan::PublishedPullRequest;
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
 
-use super::repositories::repository_id_in;
+use super::repositories::{repository_id_in, repository_ids_in};
 use super::work_detail::WORK_COLUMNS;
 use super::{work_records, SqliteStore};
 use crate::execution::TaskState;
@@ -75,6 +75,7 @@ pub struct ContextParent {
 /// The planning facts and recorded claim behind one Work inventory row.
 #[derive(Debug)]
 pub struct ListedWork {
+    pub earlier_id: Option<RepositoryId>,
     pub work: WorkRow,
     pub closed: Option<TaskState>,
     pub context_parent: Option<ContextParent>,
@@ -149,6 +150,39 @@ pub(super) fn selected(
     }
 }
 
+fn select_in_repo<'a>(
+    conn: &Connection,
+    plans: &'a [(RepositoryId, bool)],
+    selector: &WorkSelector<'_>,
+    checkout: Option<&Path>,
+) -> StoreResult<Option<(WorkId, Option<&'a RepositoryId>)>> {
+    let mut earlier = None;
+    for (repository, selected) in plans {
+        let owner = checkout
+            .map(|root| super::task_work::checkout_owner_in(conn, root, Some(repository)))
+            .transpose()?
+            .flatten();
+        if let Some(id) = select_in_scope(
+            conn,
+            repository,
+            selector,
+            owner.as_ref().map(WorkId::as_str),
+        )? {
+            if *selected {
+                return Ok(Some((id, None)));
+            }
+            if earlier.is_some() {
+                return Err(StoreError::InvalidData(format!(
+                    "Work {:?} is ambiguous; use its ID",
+                    selector.input
+                )));
+            }
+            earlier = Some((id, Some(repository)));
+        }
+    }
+    Ok(earlier)
+}
+
 pub(super) fn select_anywhere(
     conn: &Connection,
     repo: Option<&str>,
@@ -157,19 +191,9 @@ pub(super) fn select_anywhere(
 ) -> StoreResult<Option<WorkId>> {
     let selector = WorkSelector::parse(address);
     if let Some(repo) = repo {
-        if let Some(repository) = repository_id_in(conn, repo)? {
-            let scope = checkout
-                .map(|root| super::task_work::checkout_owner_in(conn, root, Some(&repository)))
-                .transpose()?
-                .flatten();
-            if let Some(id) = select_in_scope(
-                conn,
-                &repository,
-                &selector,
-                scope.as_ref().map(WorkId::as_str),
-            )? {
-                return Ok(Some(id));
-            }
+        let plans = repository_ids_in(conn, repo)?;
+        if let Some((id, _)) = select_in_repo(conn, &plans, &selector, checkout)? {
+            return Ok(Some(id));
         }
     }
     let exact = if address.eq_ignore_ascii_case("My Work") {
@@ -256,13 +280,24 @@ impl SqliteStore {
     pub fn work_list(&self, repo: &str, query: &WorkListQuery<'_>) -> StoreResult<Vec<ListedWork>> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let conn = conn.savepoint()?;
-        let Some(root) = selected(&conn, repo, query.scope)? else {
+        let plans = repository_ids_in(&conn, repo)?;
+        if plans.is_empty() {
             return Ok(Vec::new());
+        }
+        let resolve = |address: &str| {
+            select_in_repo(&conn, &plans, &WorkSelector::parse(address), None)?
+                .map(|(id, _)| id)
+                .ok_or_else(|| StoreError::InvalidData(format!("unknown Work {address:?}")))
         };
-        let after = query
-            .after
-            .map(|after| selected(&conn, repo, Some(after))?.ok_or(StoreError::NotFound))
-            .transpose()?;
+        let roots = match query.scope {
+            Some(address) => super::children::ids_json([resolve(address)?.as_str()]),
+            None => super::children::ids_json(plans.iter().map(|(id, _)| id.as_str())),
+        };
+        let after = query.after.map(resolve).transpose()?;
+        let selected = plans
+            .iter()
+            .find(|(_, selected)| *selected)
+            .map(|(id, _)| id);
         let open = super::durable::task_open_sql("w");
         let parent_open = super::durable::task_open_sql("parent");
         let project_filter = query
@@ -315,7 +350,7 @@ impl SqliteStore {
                     COALESCE(parent.short_name,parent.issue_identifier) AS parent_label,
                     COALESCE(parent.issue_title,parent.short_name,parent.issue_identifier) AS parent_title,
                     {PUBLICATION} AS planning_pull_request,
-                    EXISTS(SELECT 1 FROM work_local p WHERE p.work_id=w.id AND p.paused_at IS NOT NULL) AS held
+                    EXISTS(SELECT 1 FROM work_local p WHERE p.work_id=w.id AND p.paused_at IS NOT NULL) AS held, w.repository_id AS plan_id
              FROM subtree b CROSS JOIN tasks w ON w.id=b.id
              LEFT JOIN tasks parent ON parent.id=w.parent_task_id
              WHERE (b.depth>0 OR ?2) AND (?11 IS NULL OR b.depth<=?11)
@@ -326,13 +361,13 @@ impl SqliteStore {
                 OR instr(lower(w.issue_identifier),?6)
                 OR (?12<>'' AND instr(replace(lower({id_body}),'-',''),?12)=1))
              {project_filter} {closed}",
-            crate::work::ancestry::subtree("?1"),
+            crate::work::ancestry::subtree("SELECT value FROM json_each(?1)"),
         );
         let mut statement = conn.prepare_cached(&sql)?;
         let rows = statement
             .query_and_then(
                 params![
-                    root,
+                    roots,
                     query.scope.is_some(),
                     query.named,
                     query.pinned,
@@ -373,6 +408,8 @@ impl SqliteStore {
                         parent,
                         row.get::<_, Option<String>>("planning_pull_request")?,
                         row.get::<_, bool>("held")?,
+                        Some(row.get::<_, RepositoryId>("plan_id")?)
+                            .filter(|id| Some(id) != selected),
                     ))
                 },
             )?
@@ -383,9 +420,10 @@ impl SqliteStore {
         let ids = super::children::ids_json(rows.iter().map(|(row, ..)| row.id.as_str()));
         let (local, mut owners) = super::task_ownership::ownerships_in(&conn, &ids)?;
         rows.into_iter()
-            .map(|(work, abandoned, context_parent, pr, held)| {
+            .map(|(work, abandoned, context_parent, pr, held, earlier_id)| {
                 let ownership = owners.remove(&work.id);
                 Ok(ListedWork {
+                    earlier_id,
                     work,
                     closed: query.closed.then_some(if abandoned {
                         TaskState::Abandoned
@@ -418,6 +456,31 @@ impl SqliteStore {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let snapshot = conn.savepoint()?;
         select_anywhere(&snapshot, repo, checkout, address)
+    }
+
+    /// Resolve a person-addressed plan edit, explaining retained matches before
+    /// callers try tracker or global resolution.
+    pub fn work_for_edit(
+        &self,
+        repo: &str,
+        address: &str,
+        checkout: Option<&Path>,
+    ) -> StoreResult<Option<WorkRow>> {
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let snapshot = conn.savepoint()?;
+        let plans = repository_ids_in(&snapshot, repo)?;
+        let Some((id, earlier)) =
+            select_in_repo(&snapshot, &plans, &WorkSelector::parse(address), checkout)?
+        else {
+            return Ok(None);
+        };
+        if let Some(root) = earlier {
+            return Err(StoreError::EarlierPlan {
+                address: address.into(),
+                repository: root.clone(),
+            });
+        }
+        at(&snapshot, &id)
     }
 
     pub fn work_at_from(
@@ -646,6 +709,80 @@ pub(super) fn work_links_in(
 mod tests {
     use super::*;
     use crate::work::task::NewTask;
+
+    #[test]
+    fn rebound_checkout_resolves_selected_then_unique_earlier_names() {
+        let home = tempfile::tempdir().unwrap();
+        let store = crate::test_fixture::open(&home.path().join("db")).unwrap();
+        let repo = "/repo";
+        let first = crate::test_fixture::repository(&store, repo);
+        let area = |parent: WorkId, name: &str| {
+            let id = WorkId::new();
+            store
+                .save_work(
+                    &id,
+                    &[
+                        PlanField::Parent(Some(parent)),
+                        PlanField::ShortName(Some(name.into())),
+                        PlanField::Title(Some(name.into())),
+                    ],
+                    None,
+                )
+                .unwrap();
+            id
+        };
+        let old = area((&first).into(), "billing");
+        let second = crate::test_fixture::rebind_repository(&store, repo);
+        let resolve = || store.select_work_anywhere(Some(repo), None, "billing");
+        let list = |scope: &str| {
+            store.work_list(
+                repo,
+                &WorkListQuery {
+                    scope: Some(scope),
+                    ..Default::default()
+                },
+            )
+        };
+        assert_eq!(resolve().unwrap(), Some(old.clone()));
+        assert_eq!(list("billing").unwrap()[0].earlier_id, Some(first));
+        assert!(store.work_at(repo, "billing").unwrap().is_none());
+        let new = area(area(second.into(), "finance"), "billing");
+        assert_eq!(resolve().unwrap(), Some(new.clone()));
+        assert_eq!(list("billing").unwrap()[0].work.id, new);
+        assert_eq!(list(old.as_str()).unwrap()[0].work.id, old);
+        store
+            .conn
+            .lock()
+            .unwrap()
+            .execute(
+                "UPDATE tasks SET planning_state='completed',planning_completed_at=CASE id
+             WHEN ?1 THEN '2026-01-02T00:00:00Z' ELSE '2026-01-01T00:00:00Z' END
+             WHERE id IN (?1,?2)",
+                params![old, new],
+            )
+            .unwrap();
+        let page = |after: Option<&str>| {
+            store
+                .work_list(
+                    repo,
+                    &WorkListQuery {
+                        closed: true,
+                        limit: 1,
+                        after,
+                        ..Default::default()
+                    },
+                )
+                .unwrap()
+        };
+        assert_eq!(page(None)[0].work.id, old);
+        assert_eq!(page(Some(old.as_str()))[0].work.id, new);
+        crate::test_fixture::rebind_repository(&store, repo);
+        assert!(resolve().unwrap_err().to_string().contains("ambiguous"));
+        assert!(list("billing")
+            .unwrap_err()
+            .to_string()
+            .contains("ambiguous"));
+    }
 
     #[test]
     fn unlinked_tasks_share_short_labels_across_work_and_session_reads() {

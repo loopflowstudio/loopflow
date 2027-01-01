@@ -187,8 +187,7 @@ pub fn wake(
     } = conversation;
     // Decode the original argv only for a pending wake, never on idle scans.
     let launch = store
-        .agent_process(&adapter.agent_process_id)?
-        .and_then(|agent| agent.command)
+        .agent_command(adapter)?
         .context("missing Antigravity launch")?;
     let argv: Vec<String> = serde_json::from_str(&launch)?;
     let (program, args) = argv.split_first().context("empty Antigravity launch")?;
@@ -286,14 +285,25 @@ fn submit(
     let mut offset = before;
     let deadline = Instant::now() + timeout;
     let mut check_stop = Instant::now();
+    let mut master_open = true;
     let result = (|| {
         let mut buffer = [0u8; 16384];
         loop {
             // Bound each drain so a busy renderer cannot starve the deadline.
-            for _ in 0..32 {
-                match master.read(&mut buffer) {
-                    Ok(0) | Err(_) => break,
-                    Ok(_) => {}
+            if master_open {
+                for _ in 0..32 {
+                    match master.read(&mut buffer) {
+                        Ok(0) => {
+                            master_open = false;
+                            break;
+                        }
+                        Ok(_) => {}
+                        Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
+                        Err(_) => {
+                            master_open = false;
+                            break;
+                        }
+                    }
                 }
             }
             let exit = child.try_wait()?;
@@ -311,11 +321,32 @@ fn submit(
             if let Some(status) = exit {
                 anyhow::bail!("Antigravity wake client exited before turn start ({status})");
             }
-            ensure!(
-                Instant::now() < deadline,
-                "Antigravity turn start timed out"
-            );
-            std::thread::sleep(Duration::from_millis(20));
+            let now = Instant::now();
+            ensure!(now < deadline, "Antigravity turn start timed out");
+            let wait = (deadline - now).min(Duration::from_millis(20));
+            if master_open {
+                let mut pollfd = libc::pollfd {
+                    fd: master.as_raw_fd(),
+                    events: libc::POLLIN,
+                    revents: 0,
+                };
+                // SAFETY: pollfd names one live descriptor owned by master.
+                let ready = unsafe {
+                    libc::poll(
+                        &mut pollfd,
+                        1,
+                        i32::try_from(wait.as_millis()).unwrap_or(20),
+                    )
+                };
+                if ready > 0
+                    && (pollfd.revents & libc::POLLIN) == 0
+                    && (pollfd.revents & (libc::POLLHUP | libc::POLLERR | libc::POLLNVAL)) != 0
+                {
+                    master_open = false;
+                }
+            } else {
+                std::thread::sleep(wait);
+            }
         }
     })();
     // Unblock teardown writes before terminating only the disposable group.

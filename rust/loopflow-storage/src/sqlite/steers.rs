@@ -34,6 +34,20 @@ impl SqliteStore {
         Ok(query.query_row([thread], |row| row.get(0))?)
     }
 
+    /// The recorded launch argv of the Session's current agent process.
+    pub fn agent_command(&self, adapter: &SteerAdapter) -> StoreResult<Option<String>> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        let mut query = conn.prepare_cached(
+            "SELECT s.agent_command FROM agent_sessions s WHERE s.id=?1 AND s.agent_process_id=?2",
+        )?;
+        Ok(query
+            .query_row(params![adapter.session, adapter.agent_process_id], |row| {
+                row.get(0)
+            })
+            .optional()?
+            .flatten())
+    }
+
     pub fn reserve_steer_adapter(
         &self,
         session: &str,

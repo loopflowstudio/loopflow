@@ -1826,6 +1826,7 @@ fn antigravity_chat_wake(exit: ChatWakeExit) {
     let thread = thread.expect("the first turn selected a conversation");
     let initial_input = fixture.received()["input"].clone();
     if exit == ChatWakeExit::Server {
+        assert_eq!(args(&fixture.received())[0], "--server");
         fs::write(home.join("agy-check-wake"), "").unwrap();
     }
     if exit == ChatWakeExit::Wedged {

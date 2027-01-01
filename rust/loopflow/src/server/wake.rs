@@ -1728,8 +1728,8 @@ mod tests {
             .unwrap()
             .parse()
             .unwrap();
-        // SAFETY: signal zero only checks existence.
         assert_eq!(
+            // SAFETY: signal zero only checks existence.
             unsafe { libc::kill(pid, 0) },
             -1,
             "disposable client still alive"

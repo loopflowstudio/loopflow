@@ -1,0 +1,17 @@
+at: 3ac7ea542ce2aace3c42c09fe7d8b7a0ae59dd06
+first:
+  - path: docs/sessions.md
+    why: Behavior contract for held terminals and takeover
+  - path: rust/loopflow-execution/src/transport/hosted.rs
+    why: Host decides whether a close yields to viewers
+  - path: rust/loopflow-execution/src/transport.rs
+  - path: rust/loopflow-execution/src/transport/registry.rs
+  - path: rust/loopflow-execution/src/ops/task/retirement.rs
+    why: Retirement holds for viewed terminals
+  - path: rust/loopflow-storage/src/sqlite/task_retirement.rs
+  - path: rust/loopflow-execution/src/ops/session.rs
+    why: take_over_required refusal
+  - path: rust/loopflow/tests/
+hide:
+  - path: tests/fixtures/dto/
+    why: regenerated wire fixtures

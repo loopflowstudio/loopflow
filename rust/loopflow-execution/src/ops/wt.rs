@@ -2,6 +2,8 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use loopflow_model::contract::RetirementCause;
+
 use crate::git::scratch;
 use crate::git::worktrees::{
     github_repo_nwo, list_porcelain, main_repo_root, sibling_worktree_name,
@@ -23,6 +25,25 @@ pub(crate) struct BranchDeletion {
     force: bool,
 }
 
+pub(super) fn retained_delivery(branch: &str, detail: &str) -> OpsError {
+    let selector = shlex::try_quote(branch).expect("Git refs cannot contain NUL");
+    OpsError::retained(
+        RetirementCause::UnsettledDelivery,
+        format!("{detail} Remove it: lf worktree rm {selector}"),
+    )
+}
+
+pub(super) fn changed_checkout(branch: &str) -> OpsError {
+    retained_delivery(branch, "Checkout or branch changed after the Work ended.")
+}
+
+pub(super) fn incomplete_pr(branch: &str) -> OpsError {
+    retained_delivery(
+        branch,
+        "Checkout was kept because its PR state is incomplete.",
+    )
+}
+
 impl BranchDeletion {
     pub(crate) fn require_checkout(&self, branch: &str, checkout: &Path) -> OpsResult<()> {
         let resolved = match checkout.canonicalize() {
@@ -35,9 +56,7 @@ impl BranchDeletion {
             None => resolved.is_some(),
         };
         if self.branch != branch || changed {
-            return Err(OpsError::Message(
-                "Task checkout changed; retained resources".into(),
-            ));
+            return Err(changed_checkout(branch));
         }
         Ok(())
     }
@@ -48,10 +67,13 @@ impl BranchDeletion {
             .flatten()
             .any(|head| head != merged_head)
         {
-            return Err(OpsError::Message(format!(
-                "{} has work beyond its merged head; retained checkout and branches",
+            return Err(retained_delivery(
+                &self.branch,
+                &format!(
+                "{} has commits its merged PR does not. Save them before removing the checkout.",
                 self.branch
-            )));
+            ),
+            ));
         }
         Ok(())
     }
@@ -121,8 +143,9 @@ pub(crate) fn prepare_delete(
     if let Some((path, _)) = &worktree {
         crate::git::worktrees::require_no_running_session(path, &[])?;
         if path.try_exists()? && !force && !is_clean(path)? {
-            return Err(OpsError::Message(
-                "worktree has uncommitted changes; use --force to discard them".into(),
+            return Err(OpsError::retained(
+                RetirementCause::UncommittedChanges,
+                "worktree has uncommitted changes; use --force to discard them",
             ));
         }
     }
@@ -201,7 +224,10 @@ pub(crate) fn prepare_task_retirement(
     deletion.require_merged_head(merged_head)?;
     deletion.require_checkout(branch, checkout)?;
     if checkout.try_exists()? && crate::git::worktrees::is_persistent_worktree(checkout)? {
-        return Err(OpsError::Message("Retained persistent checkout".into()));
+        return Err(OpsError::retained(
+            RetirementCause::Persistent,
+            "Retained persistent checkout",
+        ));
     }
     Ok(deletion)
 }
@@ -222,14 +248,13 @@ pub(crate) fn apply_delete(deletion: BranchDeletion, progress: &impl Progress) -
         .transpose()?;
     let current_head = ref_tip(&repo, &format!("refs/heads/{branch}"))?;
     if local_head.is_some() && current_head != local_head {
-        return Err(OpsError::Message(
-            "local branch changed during deletion; retained its branches".into(),
-        ));
+        return Err(changed_checkout(&branch));
     }
     if let Some(path) = &worktree {
         if path.try_exists()? && !force && !is_clean(path)? {
-            return Err(OpsError::Message(
-                "worktree changed during deletion; retained its branches".into(),
+            return Err(OpsError::retained(
+                RetirementCause::UncommittedChanges,
+                "worktree changed during deletion; retained its branches",
             ));
         }
     }

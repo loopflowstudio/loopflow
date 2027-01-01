@@ -4,12 +4,14 @@ use std::fs::File;
 use std::path::Path;
 
 use super::{block_on_task, task_error, task_store};
-use crate::ops::{NullProgress, OpsResult};
+use crate::error::GitError;
+use crate::ops::{NullProgress, OpsError, OpsResult};
 use crate::store::{
     sqlite::{SqliteStore, TaskRetirement, TerminalHold, ViewerHold},
     SharedStore,
 };
 use crate::transport::{self, wire::CloseCause, CloseNoticeOutcome};
+use loopflow_model::contract::RetirementCause;
 use loopflow_model::durable::WorkStatus;
 use loopflow_model::id::{TerminalId, WorkId};
 use loopflow_storage::lock_file;
@@ -214,6 +216,21 @@ pub fn run(issue: Option<&str>) -> OpsResult<()> {
     })
 }
 
+pub(super) fn record_retained(
+    store: &SqliteStore,
+    task: &WorkId,
+    error: &OpsError,
+) -> OpsResult<()> {
+    match error {
+        OpsError::Retained { cause, detail } => store.hold_retained(task, *cause, detail),
+        OpsError::Git(GitError::RunningSession { .. }) => {
+            store.hold_retained(task, RetirementCause::Running, &error.to_string())
+        }
+        _ => store.fail_retirement(task, now(), &error.to_string()),
+    }
+    .map_err(task_error)
+}
+
 async fn sweep(store: &SharedStore, tasks: &[WorkId]) -> OpsResult<()> {
     let Some(_guard) = lock_file::try_lock_exclusive_verified(&lock_path("sweep")?)? else {
         return Ok(());
@@ -227,10 +244,7 @@ async fn sweep(store: &SharedStore, tasks: &[WorkId]) -> OpsResult<()> {
             };
             if let Some(task) = store.get_task(id).await.map_err(task_error)? {
                 if let Err(error) = advance(store, &task).await {
-                    store
-                        .sqlite
-                        .fail_retirement(id, now(), &error.to_string())
-                        .map_err(task_error)?;
+                    record_retained(&store.sqlite, id, &error)?;
                     return Err(error);
                 }
             }
@@ -281,7 +295,11 @@ async fn advance(store: &SharedStore, task: &Task) -> OpsResult<()> {
     if let Some(reason) = unsettled_work(&store.sqlite, &task.id, Some(checkout))? {
         store
             .sqlite
-            .retirement_progress(&intent, &intent.phase, Some(&reason))
+            .retirement_progress(
+                &intent,
+                &intent.phase,
+                Some((RetirementCause::Running, &reason)),
+            )
             .map_err(task_error)?;
         return Ok(());
     }
@@ -300,7 +318,11 @@ async fn advance(store: &SharedStore, task: &Task) -> OpsResult<()> {
     if !blockers.is_empty() {
         store
             .sqlite
-            .retirement_progress(&intent, "closing", Some(&blockers.join("; ")))
+            .retirement_progress(
+                &intent,
+                "closing",
+                Some((RetirementCause::Running, &blockers.join("; "))),
+            )
             .map_err(task_error)?;
         return Ok(());
     }
@@ -308,7 +330,8 @@ async fn advance(store: &SharedStore, task: &Task) -> OpsResult<()> {
     // Check merged delivery only once execution has settled and deletion is next.
     let deletion = prepare_deletion(store, task, &intent).await?;
     if !crate::desktop::shells::jobs_settled(&store.sqlite, &task.id).map_err(task_error)? {
-        return Err(task_error(
+        return Err(OpsError::retained(
+            RetirementCause::Running,
             "Shell owner ended without confirmed job cleanup; retained checkout",
         ));
     }
@@ -344,22 +367,26 @@ async fn prepare_deletion(
         .map_err(task_error)?
         .filter(|pr| pr.phase() != PrPhase::Working)
     else {
-        return Err(task_error("Retained PR-less checkout"));
+        return Err(crate::ops::wt::retained_delivery(
+            &intent.branch,
+            "Work ended without a PR, so its checkout was kept.",
+        ));
     };
     if pr.branch != intent.branch {
-        return Err(task_error(
-            "Task delivery branch changed; retained checkout",
-        ));
+        return Err(crate::ops::wt::changed_checkout(&intent.branch));
     }
     if pr.blocks_completion() {
-        return Err(task_error("Delivery is unresolved"));
+        return Err(OpsError::retained(
+            RetirementCause::UnsettledDelivery,
+            "Checkout stays until its PR is merged or closed.",
+        ));
     }
     let repo = crate::git::worktrees::main_repo_root(&super::repository_for_task(store, task)?)?;
     crate::ops::wt::prepare_task_retirement(
         &repo,
         &intent.branch,
         pr.head_sha()
-            .ok_or_else(|| task_error("Merged PR has no recorded head"))?,
+            .ok_or_else(|| crate::ops::wt::incomplete_pr(&intent.branch))?,
         Path::new(&intent.checkout),
     )
 }
@@ -405,8 +432,9 @@ fn unsettled_work(
         }
     }
     if let Some(path) = checkout {
-        if let Err(error) = crate::git::worktrees::require_no_running_session(path, &closing) {
-            return Ok(Some(error.to_string()));
+        match crate::git::worktrees::require_no_running_session(path, &closing) {
+            Err(error @ GitError::RunningSession { .. }) => return Ok(Some(error.to_string())),
+            result => result?,
         }
     }
     Ok(None)

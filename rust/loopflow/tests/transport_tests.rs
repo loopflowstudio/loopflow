@@ -2535,7 +2535,7 @@ fn completed_task_cleanup_ends_its_held_shell_and_settles_jobs() {
     let cleanup = sweep();
     assert!(!cleanup.status.success(), "a PR-less checkout must remain");
     assert!(
-        String::from_utf8_lossy(&cleanup.stderr).contains("Retained PR-less checkout"),
+        String::from_utf8_lossy(&cleanup.stderr).contains("Work ended without a PR"),
         "{cleanup:?}"
     );
     fixture.held_ends(&owner);

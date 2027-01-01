@@ -4,6 +4,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use super::SqliteStore;
 use crate::{StoreError, StoreResult};
 
+use loopflow_model::contract::RetirementCause;
 use loopflow_model::id::{TerminalId, WorkId};
 
 pub const WORKSPACE_GRACE: i64 = 15 * 60;
@@ -139,9 +140,9 @@ impl SqliteStore {
                 ],
             )?;
         }
-        let reason = matches!(hold, Some(ViewerHold::Viewed(_))).then_some(VIEWED);
+        let viewed = matches!(hold, Some(ViewerHold::Viewed(_)));
         for task in viewer_retirements(&tx, terminal, hold)? {
-            hold_retirement(&tx, &task, reason)?;
+            hold_retirement(&tx, &task, viewed)?;
         }
         tx.commit()?;
         Ok(())
@@ -207,9 +208,24 @@ impl SqliteStore {
 
     pub fn fail_retirement(&self, task: &WorkId, now: i64, reason: &str) -> StoreResult<()> {
         self.conn.lock().expect("store mutex poisoned").execute(
-            "UPDATE task_retirements SET reason=?3,retry_at=?2+MIN(3600,60*(1 << MIN(failures,6))),failures=failures+1
+            "UPDATE task_retirements SET cause='other',reason=?3,retry_at=?2+MIN(3600,60*(1 << MIN(failures,6))),failures=failures+1
              WHERE task_id=?1 AND phase!='retired' AND due_at IS NOT NULL",
             params![task.as_str(), now, reason])?;
+        Ok(())
+    }
+
+    /// Known holds can be rechecked immediately and interrupt a failure streak.
+    pub fn hold_retained(
+        &self,
+        task: &WorkId,
+        cause: RetirementCause,
+        reason: &str,
+    ) -> StoreResult<()> {
+        self.conn.lock().expect("store mutex poisoned").execute(
+            "UPDATE task_retirements SET cause=?2,reason=?3,retry_at=NULL,failures=0
+             WHERE task_id=?1 AND phase!='retired' AND due_at IS NOT NULL",
+            params![task.as_str(), cause.as_str(), reason],
+        )?;
         Ok(())
     }
 
@@ -245,7 +261,7 @@ impl SqliteStore {
             params![task.as_str(), now, grace],
         )?;
         match hold {
-            Some(ViewerHold::Viewed(_)) => hold_retirement(&tx, task, Some(VIEWED))?,
+            Some(ViewerHold::Viewed(_)) => hold_retirement(&tx, task, true)?,
             absent => {
                 let absent_since = absent.map(ViewerHold::at);
                 // A viewer can reconnect and leave between cleanup passes,
@@ -257,10 +273,10 @@ impl SqliteStore {
                     |row| row.get(0),
                 )?;
                 if renewed {
-                    hold_retirement(&tx, task, None)?;
+                    hold_retirement(&tx, task, false)?;
                 }
                 tx.execute(
-                    "UPDATE task_retirements SET due_at=?2+?3,reason=NULL
+                    "UPDATE task_retirements SET due_at=?2+?3,cause=NULL,reason=NULL
                      WHERE task_id=?1 AND phase='waiting' AND due_at IS NULL",
                     params![task.as_str(), absent_since.unwrap_or(now), grace],
                 )?;
@@ -299,11 +315,13 @@ impl SqliteStore {
         &self,
         intent: &TaskRetirement,
         phase: &str,
-        reason: Option<&str>,
+        hold: Option<(RetirementCause, &str)>,
     ) -> StoreResult<bool> {
         // A deadline authorizes cleanup, but cannot hold a path already gone.
         Ok(self.conn.lock().expect("store mutex poisoned").execute(
-            "UPDATE task_retirements SET phase=?5,reason=?6
+            "UPDATE task_retirements SET phase=?5,cause=?6,reason=?7,
+               failures=CASE WHEN ?6 IS NULL AND ?5!='retired' THEN failures ELSE 0 END,
+               retry_at=NULL
              WHERE task_id=?1 AND completion=?2 AND checkout=?3 AND branch=?4
                AND phase!='retired' AND (due_at IS NOT NULL OR ?5='retired')",
             params![
@@ -312,7 +330,8 @@ impl SqliteStore {
                 intent.checkout,
                 intent.branch,
                 phase,
-                reason
+                hold.map(|(cause, _)| cause.as_str()),
+                hold.map(|(_, reason)| reason)
             ],
         )? == 1)
     }
@@ -369,13 +388,13 @@ fn viewer_retirements(
 }
 
 // A returning viewer resets checkout cleanup, including its retry deadline.
-fn hold_retirement(conn: &Connection, task: &WorkId, reason: Option<&str>) -> StoreResult<()> {
+fn hold_retirement(conn: &Connection, task: &WorkId, viewed: bool) -> StoreResult<()> {
     conn.execute(
-        "UPDATE task_retirements SET due_at=NULL,phase='waiting',reason=?2,retry_at=NULL,failures=0
+        "UPDATE task_retirements SET due_at=NULL,phase='waiting',reason=?2,cause=?3,retry_at=NULL,failures=0
          WHERE task_id=?1 AND phase!='retired'
            AND (due_at IS NOT NULL OR phase!='waiting' OR reason IS NOT ?2
                 OR retry_at IS NOT NULL OR failures!=0)",
-        params![task.as_str(), reason],
+        params![task.as_str(), viewed.then_some(VIEWED), viewed.then_some(RetirementCause::Viewed.as_str())],
     )?;
     Ok(())
 }
@@ -384,6 +403,30 @@ fn hold_retirement(conn: &Connection, task: &WorkId, reason: Option<&str>) -> St
 mod tests {
     use super::{SqliteStore, TerminalId, ViewerHold, WorkId, WORKSPACE_GRACE};
     use rusqlite::params;
+
+    #[test]
+    fn upgrade_preserves_viewers_and_marks_unknown_failures_for_recheck() {
+        use crate::migration_runner::fixtures::{apply_before_migration, apply_migration_section};
+        use crate::test_fixture::{build, observers};
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        apply_before_migration(&observers(), &build(), &conn, "retirement_cause");
+        conn.execute_batch(
+            "PRAGMA foreign_keys=OFF;
+            INSERT INTO task_retirements(task_id,completion,checkout,branch,phase,reason)
+            VALUES ('scheduled','done','/a','a','waiting',NULL),
+                   ('viewed','done','/b','b','waiting','Retained by an open Task terminal viewer'),
+                   ('failed','done','/c','c','closing','offline');",
+        )
+        .unwrap();
+        apply_migration_section(&conn, "retirement_cause");
+        let causes: String = conn.query_row(
+            "SELECT group_concat(coalesce(cause,'-'),',' ORDER BY task_id) FROM task_retirements",
+            [], |row| row.get(0)).unwrap();
+        assert_eq!(causes, "other,-,viewed");
+        assert!(conn
+            .execute("UPDATE task_retirements SET cause='invalid'", [])
+            .is_err());
+    }
 
     fn fixture() -> (tempfile::TempDir, SqliteStore, WorkId) {
         let home = tempfile::tempdir().unwrap();

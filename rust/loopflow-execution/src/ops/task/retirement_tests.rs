@@ -9,8 +9,9 @@ use rusqlite::params;
 use super::{advance, now, sweep, NullProgress, SqliteStore};
 use crate::store::{SharedStore, StorageConfig};
 
+use loopflow_model::contract::RetirementCause;
 use loopflow_model::id::{LfProcessId, TerminalId, WorkId};
-use loopflow_storage::sqlite::ViewerHold;
+use loopflow_storage::sqlite::{machine_state::RetirementFacts, ViewerHold};
 use loopflow_storage::work::task::Task;
 
 struct Workspace {
@@ -65,7 +66,12 @@ fn live_checkout_defers_retirement_for_an_unrelated_terminal() {
         fixture.due();
         advance(&fixture.store, &fixture.task).await.unwrap();
         fixture.assert_retained();
-        assert!(fixture.diagnostics().0.unwrap().contains("Session visitor"));
+        assert_eq!(fixture.retirement().cause, Some(RetirementCause::Running));
+        assert!(fixture
+            .retirement()
+            .detail
+            .unwrap()
+            .contains("Session visitor"));
         store.end_terminal(&terminal, Some(0)).unwrap();
         advance(&fixture.store, &fixture.task).await.unwrap();
         assert!(!fixture.checkout.exists());
@@ -90,8 +96,8 @@ fn retirement_open_viewers_hold_completed_checkout_and_an_ordinary_shell_does_no
         advance(&fixture.store, &fixture.task).await.unwrap();
         let intent = fixture.intent();
         assert_eq!(
-            (intent.due_at, fixture.diagnostics().0.as_deref()),
-            (None, Some("Retained by an open Task terminal viewer"))
+            (intent.due_at, fixture.retirement().cause),
+            (None, Some(RetirementCause::Viewed))
         );
         // A passive or hidden viewer is still an attached viewer: its exit alone releases.
         fixture
@@ -245,7 +251,7 @@ fn retirement_waits_for_final_work_and_shell_job_settlement() {
         // Closing waits for the conversation's agent to exit.
         advance(&fixture.store, &fixture.task).await.unwrap();
         assert_eq!(fixture.intent().phase, "closing");
-        let reason = fixture.diagnostics().0.unwrap_or_default();
+        let reason = fixture.retirement().detail.unwrap_or_default();
         assert!(reason.contains("Session final-turn"), "{reason}");
         let _ = worker.0.kill();
         worker.0.wait().unwrap();
@@ -333,7 +339,7 @@ fn cleanup_ends_a_done_tasks_held_conversation() {
             .execute("UPDATE agent_sessions SET agent_process_id=?1 WHERE id='held'", [&agent])
             .unwrap();
         advance(&fixture.store, &fixture.task).await.unwrap();
-        let reason = fixture.diagnostics().0.unwrap_or_default();
+        let reason = fixture.retirement().detail.unwrap_or_default();
         assert!(!reason.contains("still has live"), "{reason}");
         assert_eq!(fixture.intent().phase, "closing");
         // Past the viewing grace since completion, cleanup names the terminal.
@@ -433,8 +439,15 @@ fn retirement_ends_a_pr_less_tasks_conversations_and_keeps_its_checkout() {
             .unwrap();
         let terminal = fixture.session_terminal("pr-less", None);
         fixture.due();
-        let error = advance(&fixture.store, &fixture.task).await.unwrap_err();
-        assert!(error.to_string().contains("Retained PR-less checkout"));
+        sweep(&fixture.store, std::slice::from_ref(&fixture.task.id))
+            .await
+            .unwrap_err();
+        let retirement = fixture.retirement();
+        assert_eq!(retirement.cause, Some(RetirementCause::UnsettledDelivery));
+        assert!(retirement
+            .detail
+            .unwrap()
+            .ends_with(&format!("lf worktree rm {}", fixture.branch)));
         assert_eq!(fixture.intent().phase, "closing");
         fixture
             .sql()
@@ -579,13 +592,14 @@ impl Workspace {
             .unwrap()
     }
 
-    fn diagnostics(&self) -> (Option<String>, u32) {
-        self.sql()
-            .query_row(
-                "SELECT reason,failures FROM task_retirements WHERE task_id=?1",
-                [self.task.id.as_str()],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )
+    fn retirement(&self) -> RetirementFacts {
+        self.store
+            .sqlite
+            .live_workspace_facts(Some(&self.task.id))
+            .unwrap()
+            .pop()
+            .unwrap()
+            .retirement
             .unwrap()
     }
 
@@ -687,13 +701,14 @@ fn retirement_retries_after_remote_deletion_and_worktree_failure() {
             "one failure starved the next Task"
         );
         let failed = fixture.intent();
-        let (reason, failures) = fixture.diagnostics();
-        assert_eq!(failures, 1);
+        let retirement = fixture.retirement();
+        assert_eq!(retirement.cause, Some(RetirementCause::Other));
+        assert_eq!(retirement.failures, 1);
         assert!(failed.retry_at.unwrap() >= before_sweep + 60);
-        assert!(reason.unwrap().contains("locked"));
+        assert!(retirement.detail.unwrap().contains("locked"));
         // The next invocation observes backoff without changing the absence deadline.
         sweep(&fixture.store, &tasks).await.unwrap();
-        assert_eq!(fixture.diagnostics().1, 1);
+        assert_eq!(fixture.retirement().failures, 1);
         assert_eq!(fixture.intent().due_at, failed.due_at);
         assert!(error.to_string().contains("locked"), "{error}");
         assert!(git(
@@ -983,10 +998,10 @@ esac
         assert!(result
             .unwrap_err()
             .to_string()
-            .contains("Delivery is unresolved"));
+            .contains("Checkout stays until its PR is merged or closed."));
         assert_eq!(
-            fixture.diagnostics().0.as_deref(),
-            Some("Delivery is unresolved")
+            fixture.retirement().detail.as_deref(),
+            Some("Checkout stays until its PR is merged or closed.")
         );
     });
 }
@@ -1196,18 +1211,15 @@ fn abandoned_checkout_retries_after_live_work_exits_and_keeps_dirty_files() {
             pending().contains(&task.id),
             "ending the last terminal lost cleanup"
         );
-        fixture
-            .sql()
-            .execute("UPDATE task_retirements SET retry_at=0", [])
-            .unwrap();
         let (visitor, held) = visiting_session(&fixture.checkout);
         let error = sweep(&fixture.store, &pending()).await.unwrap_err();
         assert!(error.to_string().contains("Session visitor"), "{error}");
         fixture.assert_retained();
+        assert_eq!(fixture.retirement().cause, Some(RetirementCause::Running));
         visitor.end_terminal(&held, Some(0)).unwrap();
-        fixture.sql().execute("UPDATE task_retirements SET retry_at=0", []).unwrap();
         let error = sweep(&fixture.store, &pending()).await.unwrap_err();
         assert!(error.to_string().contains("uncommitted changes"), "{error}");
+        assert_eq!(fixture.retirement().cause, Some(RetirementCause::UncommittedChanges));
         fixture.assert_retained();
         std::fs::remove_file(fixture.checkout.join("discard-me")).unwrap();
         // End the Session too. An ended worker alone need not remove its
@@ -1264,13 +1276,13 @@ fn sweep_retries_dirty_abandoned_checkout_without_a_pr() {
         let pending = || fixture.store.sqlite.pending_retirements().unwrap();
         let error = sweep(&fixture.store, &pending()).await.unwrap_err();
         assert!(error.to_string().contains("uncommitted changes"), "{error}");
+        assert_eq!(
+            fixture.retirement().cause,
+            Some(RetirementCause::UncommittedChanges)
+        );
         fixture.assert_retained();
 
         std::fs::remove_file(fixture.checkout.join("discard-me")).unwrap();
-        fixture
-            .sql()
-            .execute("UPDATE task_retirements SET retry_at=0", [])
-            .unwrap();
         sweep(&fixture.store, &pending()).await.unwrap();
         assert_eq!(fixture.intent().phase, "retired");
         assert!(!fixture.checkout.exists());
@@ -1280,5 +1292,102 @@ fn sweep_retries_dirty_abandoned_checkout_without_a_pr() {
             &["ls-remote", "--heads", "origin", &fixture.branch]
         )
         .is_empty());
+    });
+}
+
+#[test]
+fn repeated_non_git_failures_clear_when_the_directory_is_removed() {
+    let _ledger = crate::journal::TestLedgerGuard::new();
+    tokio::runtime::Runtime::new().unwrap().block_on(async {
+        let fixture = Workspace::new().await;
+        fixture.due();
+        std::fs::remove_file(fixture.checkout.join(".git")).unwrap();
+        let tasks = std::slice::from_ref(&fixture.task.id);
+        for attempt in 1..=3 {
+            sweep(&fixture.store, tasks).await.unwrap_err();
+            let facts = fixture.retirement();
+            assert_eq!(facts.cause, Some(RetirementCause::Other));
+            assert_eq!(facts.failures, attempt);
+            assert!(facts.retry_at.is_some());
+            fixture
+                .sql()
+                .execute("UPDATE task_retirements SET retry_at=0", [])
+                .unwrap();
+        }
+        std::fs::remove_dir_all(&fixture.checkout).unwrap();
+        sweep(&fixture.store, tasks).await.unwrap();
+        assert!(!fixture.listed());
+        assert_eq!(fixture.intent().phase, "retired");
+    });
+}
+
+#[test]
+fn persistent_checkout_ends_a_failure_streak_and_stays_visible() {
+    let _ledger = crate::journal::TestLedgerGuard::new();
+    tokio::runtime::Runtime::new().unwrap().block_on(async {
+        let fixture = Workspace::new().await;
+        fixture.due();
+        let id = &fixture.task.id;
+        for _ in 0..2 {
+            fixture
+                .store
+                .sqlite
+                .fail_retirement(id, now() - 300, "offline")
+                .unwrap();
+        }
+        assert_eq!(fixture.retirement().failures, 2);
+        crate::git::worktrees::mark_persistent(&fixture.checkout, &fixture.branch).unwrap();
+        sweep(&fixture.store, std::slice::from_ref(id))
+            .await
+            .unwrap_err();
+        let facts = fixture.retirement();
+        assert_eq!(facts.cause, Some(RetirementCause::Persistent));
+        assert_eq!((facts.failures, facts.retry_at), (0, None));
+        fixture.assert_retained();
+        assert!(fixture.listed());
+    });
+}
+
+#[test]
+fn settling_children_records_dirty_checkout_before_the_first_sweep() {
+    use loopflow_storage::sqlite::children::{ChildChoice, ChildPolicy};
+    let _ledger = crate::journal::TestLedgerGuard::new();
+    tokio::runtime::Runtime::new().unwrap().block_on(async {
+        let fixture = Workspace::new().await;
+        let store = &fixture.store.sqlite;
+        let mut parent = fixture.task.clone();
+        parent.id = WorkId::new();
+        parent.tracker_id = None;
+        store.seed_unplaced_task(&parent);
+        fixture
+            .sql()
+            .execute_batch(
+                "DELETE FROM pull_requests;
+            UPDATE tasks SET planning_state='started',planning_completed_at=NULL;",
+            )
+            .unwrap();
+        fixture
+            .sql()
+            .execute(
+                "UPDATE tasks SET parent_task_id=?1 WHERE id=?2",
+                [parent.id.as_str(), fixture.task.id.as_str()],
+            )
+            .unwrap();
+        let decision = store
+            .abandon_task_now(
+                &parent.id,
+                "cancel tree",
+                Some(&ChildChoice::any(ChildPolicy::Abandon)),
+            )
+            .unwrap();
+        super::super::settle_children(&fixture.store, &decision.children).await;
+        let facts = fixture.retirement();
+        assert_eq!(facts.cause, Some(RetirementCause::UncommittedChanges));
+        assert_eq!((facts.failures, facts.retry_at), (0, None));
+        assert_eq!(
+            facts.selector,
+            &fixture.task.id.as_str().trim_start_matches("task_")[..6]
+        );
+        fixture.assert_retained();
     });
 }

@@ -1316,6 +1316,43 @@ fn cli_creation_follows_named_remote_default_and_its_tracking_branch() {
 }
 
 #[test]
+fn completed_work_without_a_pr_can_be_removed_with_the_printed_command() {
+    let repo = TestRepo::new();
+    let home = tempfile::tempdir().unwrap();
+    let run = |args: &[&str]| lf_stdout(home.path(), repo.path(), args);
+    let created: serde_json::Value =
+        serde_json::from_str(&run(&["task", "create", "Retire notes", "--json"])).unwrap();
+    let id = created["task"]["id"].as_str().unwrap();
+    let placed: serde_json::Value =
+        serde_json::from_str(&run(&["task", "checkout", id, "--json"])).unwrap();
+    let checkout = Path::new(placed["worktree"].as_str().unwrap());
+    run(&["work", "complete", id]);
+    let db = rusqlite::Connection::open(home.path().join("loopflow.db")).unwrap();
+    db.execute(
+        "UPDATE task_retirements SET due_at=0 WHERE task_id=?1",
+        [id],
+    )
+    .unwrap();
+    let error = lf_error(home.path(), repo.path(), &["machine", "cleanup", id]);
+    let (_, command) = error
+        .split_once("Remove it: lf ")
+        .expect("checkout recovery command");
+    let args = command.split_whitespace().collect::<Vec<_>>();
+    assert_eq!(args, ["worktree", "rm", placed["branch"].as_str().unwrap()]);
+    assert!(checkout.exists());
+    run(&args);
+    assert!(!checkout.exists());
+    let live: bool = db
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM workspaces WHERE work_id=?1 AND ended_at IS NULL)",
+            [id],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert!(!live);
+}
+
+#[test]
 fn task_abandonment_without_a_pr_retires_checkout_and_backups() {
     use std::os::unix::fs::PermissionsExt;
 
@@ -1349,7 +1386,7 @@ cat "$HOME/prs"
         let output = lf_command(home)
             .current_dir(repo.path())
             .env("PATH", &path)
-            .args(["task", "abandon", id])
+            .args(["work", "abandon", id])
             .args(extra)
             .output()
             .unwrap();
@@ -1434,7 +1471,12 @@ cat "$HOME/prs"
             assert_present(true);
         }
         fs::write(home.join("prs"), "[]").unwrap();
-        abandon(&id, if blocked { &["--force"] } else { &[] }, canceled);
+        if blocked {
+            let selector = &id.trim_start_matches("task_")[..6];
+            abandon(selector, &["--force"], canceled);
+        } else {
+            abandon(&id, &[], canceled);
+        }
         assert_present(false);
         let db = rusqlite::Connection::open(home.join("loopflow.db")).unwrap();
         let retired: bool = db

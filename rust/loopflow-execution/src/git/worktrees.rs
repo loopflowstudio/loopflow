@@ -1116,11 +1116,8 @@ pub(crate) fn require_no_running_session(path: &Path, closing: &[String]) -> Res
         stderr: format!("{error:#}"),
     })?;
     if let Some(session) = ownership.running_session(path) {
-        return Err(GitError::CommandFailed {
-            command: "remove worktree".into(),
-            stderr: format!(
-                "Session {session} is running in this worktree; stop it before removing"
-            ),
+        return Err(GitError::RunningSession {
+            session: session.clone(),
         });
     }
     Ok(())

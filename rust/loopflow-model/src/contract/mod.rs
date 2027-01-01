@@ -73,7 +73,7 @@ pub use work_review::{
     FollowUp, FollowUpKind, LandedPr, LandedRow, PrBody, RetainedPageRow, RetainedReviewPage,
     ReviewPageRow, WorkFollows, WorkReview,
 };
-pub use workspace::{CiIncident, Landing, PullRequest, Workspace, WorkspaceList};
+pub use workspace::{CiIncident, Landing, PullRequest, RetirementCause, Workspace, WorkspaceList};
 
 #[cfg(test)]
 mod tests;

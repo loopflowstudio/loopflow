@@ -100,6 +100,7 @@ pub(super) fn project_with_repair(
 ) -> anyhow::Result<(Workspace, Option<String>)> {
     let repair = repair_sentence(&facts);
     let WorkspaceFacts {
+        retirement: _,
         workspace,
         pr,
         landing,

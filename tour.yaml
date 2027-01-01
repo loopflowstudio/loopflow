@@ -1,0 +1,13 @@
+at: 240ac1c92550210f31d45fda13068fc310fe984d
+first:
+  - path: docs/work.md
+    why: states the Waiting rule
+  - path: rust/loopflow-execution/src/ops/machine_state.rs
+    why: single wait reason drives status and sentence
+  - path: rust/loopflow/src/lf/commands/machine.rs
+    why: lf ready and ls output
+  - path: swift/LoopflowMac/Work/WorkTreeProjection.swift
+    why: Desktop WaitingItem for failed completion
+hide:
+  - path: tests/fixtures/dto/
+    why: fixture follows status change

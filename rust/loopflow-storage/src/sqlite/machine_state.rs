@@ -477,7 +477,7 @@ mod tests {
         assert_eq!(
             queued.completion.as_ref().unwrap().sentence,
             format!(
-                "{0} is ready to complete; run lf work complete {0}",
+                "Completion is queued. Finish now: lf work complete {}",
                 store.work_label(&open).unwrap()
             )
         );

@@ -37,6 +37,8 @@ struct WorkPortfolioTests {
             #expect(waiting.ownExecution?.completionHelp == "LOO-12 will complete when PR #1979 merges · Desk")
             #expect(waiting.ownExecution?.value.completion?.fact.tone == nil)
             #expect(waiting.state(in: tree, narrow: true) == "Completes on merge")
+            let guide = try #require(window.sidebarEntries.first { $0.id == WorkId("guide") })
+            #expect(guide.state(in: tree, narrow: true) == "Completion queued")
             let failed = try #require(window.sidebarEntries.first { $0.title == "CLI" })
             #expect(failed.state(in: tree, narrow: false) == "Waiting · Completion failed")
             #expect(failed.ownExecution?.value.completion?.fact.tone == .warning)
@@ -629,11 +631,11 @@ struct PortfolioFixture {
                 row["work_id"] = id
                 desk.append(row)
             }
-            var ready = execution("guide", .idle)
-            let sentence = "guide is ready to complete; run lf work complete guide"
-            ready["completion"] = ["status": "waiting", "word": "Ready to complete", "sentence": sentence]
-            ready["sentence"] = sentence
-            desk.append(ready)
+            var guide = execution("guide", .idle)
+            let sentence = "Completion is queued. Finish now: lf work complete guide"
+            guide["completion"] = ["status": "waiting", "word": "Completion queued", "sentence": sentence]
+            guide["sentence"] = sentence
+            desk.append(guide)
             travel.append(execution("docs", .idle))
         }
         desk += [waiting, working, stopped]

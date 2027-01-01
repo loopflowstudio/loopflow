@@ -210,12 +210,7 @@ fn print_state(
             .as_ref()
             .filter(|c| c.status == QueuedCompletionStatus::Failed)
         {
-            // Settlement errors already name the Work. Closed PRs name the PR.
-            if let Some(detail) = completion.sentence.strip_prefix(&format!("{label} ")) {
-                println!("  {label}{attended} {detail}");
-            } else {
-                println!("  {label}{attended}: {}", completion.sentence);
-            }
+            println!("  {label}{attended}: {}", completion.sentence);
         }
     }
     Ok(())

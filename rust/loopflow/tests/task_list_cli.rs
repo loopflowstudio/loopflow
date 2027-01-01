@@ -456,8 +456,14 @@ fn failed_queued_completion_without_a_run_appears_in_ready_and_inventory() {
     let waiting = &fleet["machines"][0]["reading"]["value"]["works"][0];
     assert_eq!(waiting["work_id"], task.as_str());
     let sentence = waiting["sentence"].as_str().unwrap();
-    assert!(sentence.contains("could not complete: tracker offline"));
-    assert!(ready().lines().any(|line| line.trim() == sentence));
+    let label = tasks.store.work_label(&task).unwrap();
+    assert_eq!(
+        sentence,
+        format!("Could not complete: tracker offline. Retry: lf work complete {label}")
+    );
+    assert_eq!(waiting["completion"]["sentence"], sentence);
+    let expected = format!("  {label}: {sentence}");
+    assert!(ready().lines().any(|line| line == expected));
     assert_eq!(inventory()[0]["lifecycle"], "waiting");
 
     tasks.store.reopen_task(&task, None).unwrap();

@@ -52,7 +52,7 @@
       "completion": {
         "status": "failed",
         "word": "Completion failed",
-        "sentence": "W2-SOURCE could not complete: follow-through needs resolution. Retry: lf work complete W2-SOURCE"
+        "sentence": "Could not complete: follow-through needs resolution. Retry: lf work complete W2-SOURCE"
       },
       "reason": "ready",
       "updated_at": "2026-07-14T22:00:00Z",
@@ -69,18 +69,18 @@
     },
     "next_move": {
       "owner": "work",
-      "reason": "W2-SOURCE could not complete: follow-through needs resolution. Retry: lf work complete W2-SOURCE"
+      "reason": "Could not complete: follow-through needs resolution. Retry: lf work complete W2-SOURCE"
     },
     "section": "working",
     "owned_by_you": false,
     "runs_on": null,
     "actions": {
       "recommended": "no_action",
-      "reason": "W2-SOURCE could not complete: follow-through needs resolution. Retry: lf work complete W2-SOURCE"
+      "reason": "Could not complete: follow-through needs resolution. Retry: lf work complete W2-SOURCE"
     },
     "condition": {
       "state": "waiting",
-      "reason": "W2-SOURCE could not complete: follow-through needs resolution. Retry: lf work complete W2-SOURCE",
+      "reason": "Could not complete: follow-through needs resolution. Retry: lf work complete W2-SOURCE",
       "observed_at": "2026-07-15T00:01:00Z",
       "evidence_age_secs": 7260,
       "local_progress": {

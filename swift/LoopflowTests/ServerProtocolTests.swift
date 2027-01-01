@@ -747,7 +747,7 @@ struct ServerProtocolTests {
         func open(_ work: WorkId?) throws -> JSONValue {
             try encoded(.request(id: "open-1", operation: .sessionOpen(
                 session: "session_5e55105e000040008000000000000001", request: "3f2a7c1e-9b4d-4e8a-a1c6-5d0e7f9b2c34",
-                rows: 40, cols: 60, task: work), idempotencyKey: nil))
+                rows: 40, cols: 60, task: work, machine: nil, takeOver: false), idempotencyKey: nil))
         }
         #expect(try open(WorkId("task_00000000000000000000000000000001")) == value("session_open"))
         guard case .object(let operation) = try open(nil)["operation"] else {

@@ -47,6 +47,7 @@ pub(super) struct Start {
     pub cols: u16,
     pub settings: Option<String>,
     pub placement: Option<String>,
+    pub take_over: bool,
 }
 
 impl Start {
@@ -58,6 +59,7 @@ impl Start {
             cols: 0,
             settings: None,
             placement: None,
+            take_over: false,
         }
     }
 }
@@ -197,7 +199,7 @@ pub(super) fn wake(
             if !Error::is_outcome_unknown(&error) {
                 store.release_launch_steers(&adapter.session, &ids, claimed_at)?;
             }
-            if !super::reader_floor_unmet(&error) {
+            if !super::reader_floor_unmet(&error) && !session::is_take_over_required(&error) {
                 store.record_wake_failure(adapter, &format!("{error:#}"))?;
             }
             return Err(error);
@@ -283,6 +285,7 @@ fn start_locked(
         store,
         snapshot,
         &start.request,
+        start.take_over,
         agent.as_deref(),
         &env,
         continuation,
@@ -359,7 +362,7 @@ fn start_locked(
         )
     });
     if let Err(error) = &started {
-        if super::reader_floor_unmet(error) {
+        if super::reader_floor_unmet(error) || session::is_take_over_required(error) {
             return started;
         }
         if let Err(record) = store

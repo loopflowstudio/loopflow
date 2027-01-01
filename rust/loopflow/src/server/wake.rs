@@ -258,6 +258,10 @@ fn start_stopped(
             Some(failure) => Some(failure),
             None => match start(&session, wake.steer.clone()) {
                 Ok(()) => None,
+                // A client can claim the Session between selection and the launch lock.
+                Err(error) if loopflow_execution::ops::session::is_take_over_required(&error) => {
+                    continue
+                }
                 Err(error) if super::reader_floor_unmet(&error) => return Err(error),
                 Err(error) => Some(format!("{error:#}")),
             },
@@ -2290,6 +2294,63 @@ mod tests {
             3,
             "unread until the started conversation takes them"
         );
+    }
+
+    #[test]
+    fn wake_leaves_a_bound_unshared_client_and_its_steer_alone() {
+        let fixture = fixture("wake-unshared");
+        let _home = pin_lf_home(fixture.home.path());
+        let registry = Registry::open(TEST_BUILD, Default::default()).unwrap();
+        let store = &fixture.store;
+        let session = &fixture.adapter.session;
+        store
+            .conn
+            .lock()
+            .unwrap()
+            .execute(
+                "UPDATE agent_sessions SET held_terminal_id=NULL WHERE id=?1",
+                [session],
+            )
+            .unwrap();
+        // The first steer sees a live process. Without a birth time the
+        // second reaches the launch lock, where taking over is refused.
+        for known in [true, false] {
+            if !known {
+                store
+                    .conn
+                    .lock()
+                    .unwrap()
+                    .execute(
+                        "UPDATE agent_sessions SET agent_os_started_at=NULL WHERE id=?1",
+                        [session],
+                    )
+                    .unwrap();
+            }
+            store
+                .save_session_steer(
+                    session,
+                    "Fixture author",
+                    "continue",
+                    steer::SteerDeliveryMode::Immediate,
+                )
+                .unwrap();
+            let mut attempted = false;
+            start_stopped(
+                store,
+                |_| Ok(None),
+                |id, request| {
+                    attempted = true;
+                    super::hold(&registry, id, request)
+                },
+            )
+            .unwrap();
+            assert_eq!(attempted, !known);
+            assert_eq!(
+                store.session_steer_waiter(session).unwrap().start_failure,
+                None
+            );
+        }
+        assert_eq!(store.session_steers(session, 0, 8).unwrap().pending, 2);
     }
 
     #[test]

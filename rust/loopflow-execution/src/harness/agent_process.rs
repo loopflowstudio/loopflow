@@ -11,7 +11,7 @@ use crate::store::{StoreError, StoreResult};
 use anyhow::{anyhow, Result};
 
 use loopflow_model::id::{LfSessionId, WorkId};
-use loopflow_storage::process::AgentProcessState;
+use loopflow_storage::process::{AgentProcessState, SessionAttachment};
 use loopflow_storage::sqlite::{task_pause::StoppingSession, SqliteStore};
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
@@ -282,27 +282,23 @@ pub(crate) fn stop_native(
     .map_err(Into::into)
 }
 
-/// Moving a Session stops its provider under the takeover fence.
-/// A native provider shares the terminal's group, so signal only its exact PID.
-/// Headless providers retain the existing descendant/group stop policy.
-/// `departure` says where the conversation goes, for the terminal it leaves.
-pub(crate) fn stop_session_agent(
+/// Settle a provably dead attachment. Return any client that still
+/// needs explicit permission to stop, including one of unknown liveness.
+pub(crate) fn unsettled_session_agent(
     store: &SqliteStore,
     session: &str,
-    departure: crate::process::Departure,
-) -> Result<()> {
+) -> Result<Option<(SessionAttachment, AgentProcessState)>> {
     let Some(attachment) = store.session_attachment(session)? else {
-        return Ok(());
+        return Ok(None);
     };
     let Some(agent) = store
         .agent_state(&attachment.agent_process_id)?
         .filter(|agent| agent.ended_at.is_none())
     else {
-        return Ok(());
+        return Ok(None);
     };
-    // Already-dead providers have no observed interruption outcome. Preserve that
-    // uncertainty instead of attributing their death to this Move request.
-    // When its own exit settled it first, stop whatever the Session holds now.
+    // Preserve the unknown outcome of a dead provider. If its own exit
+    // settled it first, recheck what the Session holds now.
     if agent_evidence(store, &agent.id) == ProcessIdentityEvidence::Dead {
         let settled = attachment::settle_agent_process(store, &agent, || {
             if agent_evidence(store, &agent.id) != ProcessIdentityEvidence::Dead {
@@ -313,10 +309,25 @@ pub(crate) fn stop_session_agent(
             Ok(())
         })?;
         if !settled {
-            return stop_session_agent(store, session, departure);
+            return unsettled_session_agent(store, session);
         }
-        return Ok(());
+        return Ok(None);
     }
+    Ok(Some((attachment, agent)))
+}
+
+/// Moving a Session stops its provider under the takeover fence.
+/// A native provider shares the terminal's group, so signal only its exact PID.
+/// Headless providers retain the existing descendant/group stop policy.
+/// `departure` says where the conversation goes, for the terminal it leaves.
+pub(crate) fn stop_session_agent(
+    store: &SqliteStore,
+    session: &str,
+    departure: crate::process::Departure,
+) -> Result<()> {
+    let Some((attachment, agent)) = unsettled_session_agent(store, session)? else {
+        return Ok(());
+    };
     attachment::finish_session_attachment(
         store,
         session,

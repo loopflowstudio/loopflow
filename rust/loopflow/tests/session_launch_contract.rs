@@ -2439,7 +2439,7 @@ fn wave_targets_prepare_reuse_and_open_in_the_selected_checkout_in_both_formats(
     pair(&continued, "--resume", &native);
     pair(&continued, "--model", "sonnet");
     assert!(continued["input"].to_string().contains("next Wave turn"));
-    // One prepared shape: the argv itself takes over whatever holds the conversation.
+    // The prepared command always opens without permission to stop another client.
     let prepared = fixture
         .command()
         .args(["resume", id, "--prepare", "--json"])

@@ -4,9 +4,9 @@ import Foundation
 /// and requests multiplexed by id. Mirrors `rust/loopflow-execution/src/machine/wire.rs`;
 /// carriers add no Work authority.
 public enum ServerProtocol {
-    /// Revision 74 adds bulk Skill routes and preference writes.
-    public static let revision = 74
-    public static let minRevision = 73
+    /// Revision 75 requires explicit consent to take over an unshared Session.
+    public static let revision = 75
+    public static let minRevision = 75
     static func compatibleRevision(_ revision: Int, minimum: Int) throws -> Int {
         let selected = min(Self.revision, revision)
         guard selected >= minRevision, selected >= minimum else {
@@ -276,7 +276,7 @@ public enum ServerOperation: Encodable, Sendable {
     /// Open an existing Session in its Machine's environment, answered
     /// `{terminal_id}`. Repeating `request` starts nothing. Naming the Task
     /// opens it wherever it runs.
-    case sessionOpen(session: String, request: String, rows: Int, cols: Int, task: WorkId?, machine: String? = nil)
+    case sessionOpen(session: String, request: String, rows: Int, cols: Int, task: WorkId?, machine: String?, takeOver: Bool)
     /// Start a shell named `shellID` in a Workspace, answered `{terminal_id}`;
     /// repeating `shellID` starts nothing.
     case workspaceShellStart(WorkspaceId, machine: String?, shellID: String, rows: Int, cols: Int)
@@ -335,10 +335,10 @@ public enum ServerOperation: Encodable, Sendable {
             try TaggedFields("session.attach", [
                 "session_id": session, "work_id": task, "machine": machine, "terminal_id": nil,
             ]).encode(to: encoder, tag: "kind")
-        case .sessionOpen(let session, let request, let rows, let cols, let task, let machine):
+        case .sessionOpen(let session, let request, let rows, let cols, let task, let machine, let takeOver):
             try TaggedFields("session.open", [
                 "session_id": session, "work_id": task, "machine": machine, "request": request,
-                "rows": rows, "cols": cols, "settings": nil, "placement": nil,
+                "rows": rows, "cols": cols, "settings": nil, "placement": nil, "take_over": takeOver,
             ]).encode(to: encoder, tag: "kind")
         case .workspaceShellStart(let workspace, let machine, let shellID, let rows, let cols):
             var box = encoder.container(keyedBy: Keys.self)

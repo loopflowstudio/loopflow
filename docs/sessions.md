@@ -40,7 +40,7 @@ support (`desktop`, `rex`, `cmux`, `herdr`, `tmux`, `terminal`).
 
 ```console
 $ lf resume session_675c…
-Session session_675c… is running in another terminal. Use `lf resume session_675c… --take-over` to stop it and continue here, or `lf resume session_675c… --fork` to start a new Session.
+Session session_675c… is running in another terminal. Run lf resume session_675c… --take-over to stop it and continue here, or lf resume session_675c… --fork to start a new Session.
 
 $ lf resume session_675c… --take-over
 Stopped the claude client that had this conversation; continuing here.

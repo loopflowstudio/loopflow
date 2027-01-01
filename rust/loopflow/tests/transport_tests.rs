@@ -4418,6 +4418,7 @@ read -r answer < /dev/tty
 
 fn held_session_open(session: &LfSessionId, request: &str) -> ServerOperation {
     ServerOperation::SessionOpen {
+        take_over: false,
         session_id: session.clone(),
         request: request.to_owned(),
         rows: 40,
@@ -4597,6 +4598,104 @@ printf 'still=%s\n' "${LOOPFLOW_QA_SNAPSHOT-unset}"
     let (terminal, viewer) = open("unset");
     finish(&terminal, viewer, "unset");
     EpochFence::lock(home).unwrap().stop_server().unwrap();
+}
+
+#[test]
+fn unshared_pty_requires_take_over_before_resume_or_handoff() {
+    let fixture = Fixture::new();
+    let path = fixture.waiting_provider();
+    let service = ServerProof::start(&fixture, false);
+    let mut launch = service.command(&["-i", "-a", "claude", ":", "keep typing"]);
+    launch.env("PATH", &path);
+    take_controlling_terminal(&mut launch);
+    let mut original = Terminal::spawn_with_placement(launch, Some(false));
+    original.wait_text("ready for");
+    let line = fixture.launches(1).pop().unwrap();
+    let pid: libc::pid_t = line.split(':').next().unwrap().parse().unwrap();
+    let session = session_of(&fixture.sql(), &line);
+    let attachment = || {
+        fixture
+            .sql()
+            .query_row(
+                "SELECT agent_process_id FROM agent_sessions
+             WHERE id=?1 AND agent_pid=?2 AND held_terminal_id IS NULL AND start_failure IS NULL",
+                rusqlite::params![session, pid],
+                |row| row.get::<_, String>(0),
+            )
+            .unwrap()
+    };
+    let before = attachment();
+    for args in [
+        vec!["resume", &session],
+        vec!["open", "--session", &session, "--here"],
+        vec!["-a", "codex", "resume", &session],
+    ] {
+        let output = service.command(&args).env("PATH", &path).output().unwrap();
+        let text = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            !output.status.success() && text.contains("--take-over") && text.contains("--fork"),
+            "{output:?}"
+        );
+        assert_eq!(attachment(), before);
+        assert!(alive(pid));
+    }
+    for fork in [false, true] {
+        let mut prepare = service.command(&["resume", &session, "--prepare", "--json"]);
+        if fork {
+            prepare.arg("--fork");
+        }
+        let output = prepare.output().unwrap();
+        assert!(output.status.success(), "{output:?}");
+        let record: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(record["id"] != session, fork);
+        assert_eq!(attachment(), before);
+    }
+
+    // Binding a running chat changes its routing but leaves the original PTY in charge.
+    let task = loopflow_model::id::WorkId::new();
+    fixture.shell_task(task.as_str());
+    let bound = service
+        .command(&["session", "bind", &session, "--work", task.as_str()])
+        .output()
+        .unwrap();
+    assert!(bound.status.success(), "{bound:?}");
+    let id = session.as_str().into();
+    let mut client = service.connect();
+    client.send(held_session_open(&id, "implicit")).unwrap();
+    let reply = client.receive().unwrap().unwrap();
+    let ServerMessage::Error {
+        code,
+        data: Some(data),
+        ..
+    } = reply
+    else {
+        panic!("expected refusal, got {reply:?}");
+    };
+    assert_eq!(code, loopflow_execution::engine::ErrorCode::Conflict);
+    assert_eq!(
+        data,
+        json!({"reason":"take_over_required","session_id":session})
+    );
+    assert_eq!(attachment(), before);
+    original.assert_viewing("unshared client");
+    assert!(alive(pid));
+
+    // The CLI forwards explicit permission to session.open for a bound chat.
+    let mut confirm = service.command(&["resume", &session, "--take-over"]);
+    confirm.env("PATH", &path);
+    let mut viewer = Terminal::spawn_with_placement(confirm, Some(false));
+    viewer.wait_text("ready for");
+    original.wait_exit();
+    assert!(!alive(pid));
+    let terminal = fixture.terminal_of(&session);
+    viewer
+        .keyboard
+        .as_mut()
+        .unwrap()
+        .write_all(b"done\n")
+        .unwrap();
+    assert!(viewer.wait_exit().success());
+    fixture.held_ends(&terminal);
 }
 
 #[test]

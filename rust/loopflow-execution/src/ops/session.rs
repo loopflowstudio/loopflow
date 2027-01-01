@@ -344,7 +344,7 @@ pub(crate) fn opening(
         ),
         SessionResumeIntent::TakeOver => (
             "Take over",
-            "Continue here; the client that has it ends, unsent text there is lost".into(),
+            "Use --take-over with lf resume to stop the other client and continue here. Unsent text there will be lost.".into(),
         ),
         SessionResumeIntent::Resume => ("Open here", "Open this Session in a terminal".into()),
         SessionResumeIntent::Start if launch_consumed(session) => (
@@ -1210,13 +1210,61 @@ fn work_selector(session: &LfSession) -> Option<String> {
     }
 }
 
-/// `lf resume`: open a Session here, doing what `invocation_intent` says. A live
-/// held terminal gains a view; a provider running in a client lf can't share
-/// ends and continues here; a cold, large thread continues from its log.
-/// A Task that never ran its Graph is set up first, unless another terminal
-/// holds its conversation. With `fork`, the holder keeps it and a new Session
-/// continues from its log. A Run is refused; it is never taken over or
-/// resumed. Without `resume`, nothing launches.
+/// What the caller authorized when opening an existing conversation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ResumeMode {
+    Resume,
+    TakeOver,
+    Fork,
+}
+
+const TAKE_OVER_REQUIRED: &str = "take_over_required";
+
+pub fn is_take_over_required(error: &anyhow::Error) -> bool {
+    error
+        .downcast_ref::<crate::engine::Error>()
+        .is_some_and(|error| {
+            error.code == crate::engine::ErrorCode::Conflict
+                && error
+                    .data
+                    .as_ref()
+                    .and_then(|data| data.get("reason"))
+                    .is_some_and(|reason| reason == TAKE_OVER_REQUIRED)
+        })
+}
+
+fn take_over_required(id: &str) -> crate::engine::Error {
+    crate::engine::Error::new(
+        crate::engine::ErrorCode::Conflict,
+        format!("Session {id} is running in another terminal. Run lf resume {id} --take-over to stop it and continue here, or lf resume {id} --fork to start a new Session."),
+    )
+    .with(serde_json::json!({"reason": TAKE_OVER_REQUIRED, "session_id": id}))
+}
+
+/// Check under the launch lock, before Task setup or a fresh thread can
+/// replace the provider. A refusal is not a start attempt.
+fn admit_resume(
+    store: &SharedStore,
+    session: &LfSession,
+    request: Option<&str>,
+    take_over: bool,
+) -> Result<crate::session::SessionSummary> {
+    let summary = current_summary(store, &session.id)?;
+    if !take_over && resume_intent(&summary) == SessionResumeIntent::TakeOver {
+        return Err(take_over_required(&session.id).into());
+    }
+    crate::ops::recovery::record_start(
+        &store.sqlite,
+        &session.id,
+        request,
+        loopflow_storage::rows::now_unix(),
+    )?;
+    Ok(summary)
+}
+
+/// Open a held terminal as another viewer. An unshared client keeps its
+/// terminal unless the caller chose `ResumeMode::TakeOver`. A fork starts
+/// a separate Session from the log. Without `resume`, nothing launches.
 #[allow(clippy::too_many_arguments)]
 pub async fn open(
     store: &SharedStore,
@@ -1224,7 +1272,7 @@ pub async fn open(
     session_id: &str,
     agent: Option<&str>,
     request_id: Option<&str>,
-    fork: bool,
+    mode: ResumeMode,
     resume: bool,
     viewer: crate::transport::ViewerOptions,
 ) -> Result<Opening> {
@@ -1241,7 +1289,7 @@ pub async fn open(
     if let Some(refusal) = run_refusal(&store.sqlite, &target)? {
         bail!(refusal);
     }
-    if fork {
+    if mode == ResumeMode::Fork {
         drop(progress);
         return self::fork(store, &target, resume, viewer).await;
     }
@@ -1254,11 +1302,12 @@ pub async fn open(
         }
         return surface(store, &target).await.map(Opening::Done);
     }
+    let take_over = mode == ResumeMode::TakeOver;
     // The server checks for an existing terminal under the same lock as
     // launch. A terminal bound during preparation cannot yet serve a view.
     if crate::transport::machine_opens_session(&target.id) {
         drop(progress);
-        crate::transport::open_held_session(&target.id, request_id, viewer)?;
+        crate::transport::open_held_session(&target.id, request_id, take_over, viewer)?;
         return surface(store, &target).await.map(Opening::Done);
     }
     // One launch lock covers the decision and the launch it chooses.
@@ -1269,6 +1318,7 @@ pub async fn open(
         .session(&target.id)
         .await?
         .ok_or_else(|| session_not_found(&target.id))?;
+    let summary = admit_resume(store, &target, request_id, take_over)?;
     // A viewer of a held terminal attaches; the holder does the setup.
     let held_elsewhere = target.interactive && store.sqlite.session_terminal(&target.id)?.is_some();
     let session = match setup::owed(store, &target)? {
@@ -1281,7 +1331,6 @@ pub async fn open(
         }
         _ => primary::admit_workspace(store, target).await?,
     };
-    let summary = current_summary(store, &session.id)?;
     let cold = rollover::on_open(&store.sqlite, &session, &summary, loopflow_storage::rows::now_unix())
         .inspect_err(|error| tracing::warn!(%error, session = %session.id, "could not check the thread's age and size"))
         .unwrap_or_default();
@@ -1311,8 +1360,6 @@ pub async fn open(
         }
     }
     let result = surface(store, &session).await?;
-    // Opening takes over a client lf can't share, `lf <skill>`'s own
-    // terminal included, and a held terminal whose view ended under it.
     if intent == TakeOver {
         crate::harness::agent_process::stop_session_agent(
             &store.sqlite,
@@ -1435,7 +1482,7 @@ async fn open_prepared(
     viewer: crate::transport::ViewerOptions,
 ) -> Result<Option<ConversationLaunch>> {
     if crate::transport::machine_opens_session(id) {
-        crate::transport::open_held_session(&id.into(), None, viewer)?;
+        crate::transport::open_held_session(&id.into(), None, false, viewer)?;
         Ok(None)
     } else {
         open_waiting(store, id, crate::transport::session_kind(id)).await
@@ -1543,6 +1590,7 @@ pub fn restart_provider(store: &SqliteStore, session: &LfSession) -> Result<()> 
     )?;
     drop(launch);
     server.request(crate::machine::wire::ServerOperation::SessionOpen {
+        take_over: false,
         session_id: session.id.clone(),
         request: uuid::Uuid::new_v4().to_string(),
         rows: 0,
@@ -1596,6 +1644,12 @@ async fn open_waiting_locked(
     launch_lock: File,
     kind: crate::harness::LaunchKind,
 ) -> Result<Option<ConversationLaunch>> {
+    // A prepared launch reacquires the lock. Another client may have
+    // claimed the Session since preparation, even before a pending switch.
+    if crate::harness::agent_process::unsettled_session_agent(&store.sqlite, &session.id)?.is_some()
+    {
+        return Err(take_over_required(&session.id).into());
+    }
     match prepare_input(store, session, None, &resume_diagnostic).await? {
         SessionInput::Fresh(session) => {
             crate::agent_input_timing::record("fresh_launch_selected", &session.id);
@@ -1604,11 +1658,6 @@ async fn open_waiting_locked(
                 .map(Some)
         }
         SessionInput::Resume(session, thread) => {
-            crate::harness::agent_process::stop_session_agent(
-                &store.sqlite,
-                &session.id,
-                departure_here(),
-            )?;
             crate::agent_input_timing::record("native_resume_selected", &session.id);
             crate::harness::native_session::resume_recorded_session(
                 &store.sqlite,
@@ -1689,10 +1738,12 @@ fn can_retry_captured_prompt(provider: &str, key: &str) -> Result<bool> {
     Ok(manifest.process.is_some())
 }
 
+#[allow(clippy::too_many_arguments)]
 pub async fn prepare_held_input(
     store: &SharedStore,
     mut session: LfSession,
     request: &str,
+    take_over: bool,
     agent: Option<&str>,
     env: &BTreeMap<String, String>,
     continuation: Option<String>,
@@ -1702,18 +1753,12 @@ pub async fn prepare_held_input(
     if let Some(reason) = run_refusal(&store.sqlite, &session)? {
         bail!(reason);
     }
-    crate::ops::recovery::record_start(
-        &store.sqlite,
-        &session.id,
-        Some(request),
-        loopflow_storage::rows::now_unix(),
-    )?;
+    let summary = admit_resume(store, &session, Some(request), take_over)?;
     crate::harness::native_session::require_session_task(&store.sqlite, &session)?;
     session = match setup::owed(store, &session)? {
         Some(owed) => setup::finish(store, session, owed, Some(request), agent, progress).await?,
         None => primary::admit_workspace(store, session).await?,
     };
-    let summary = current_summary(store, &session.id)?;
     let intent = invocation_intent(&session, &summary, false, false, continuation.is_some());
     if intent == NewThread {
         return replace_thread(store, session, agent, continuation)

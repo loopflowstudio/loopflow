@@ -69,11 +69,9 @@ impl SessionResumeExplanation {
                     "View its running terminal here; if it ended, resume saved provider history"
                 }
                 SessionResumeIntent::TakeOver => {
-                    "Take over from the client running it; that client ends, unsent text there is lost"
+                    "Use --take-over to stop the other client and continue here"
                 }
-                SessionResumeIntent::NewThread => {
-                    "Start a new thread from this conversation's log"
-                }
+                SessionResumeIntent::NewThread => "Start a new thread from this conversation's log",
             };
             let agent = action
                 .agent
@@ -278,7 +276,11 @@ async fn read_resume(
     }
     report.state = Some(super::session_state(&metadata));
     report.opening = match intent {
-        SessionResumeIntent::NewThread => super::opening(intent, &metadata),
+        SessionResumeIntent::NewThread
+            if super::resume_intent(&metadata) != SessionResumeIntent::TakeOver =>
+        {
+            super::opening(intent, &metadata)
+        }
         _ => super::session_action(&metadata),
     };
     if let (Some(action), Some(cold)) = (&mut report.opening, cold) {

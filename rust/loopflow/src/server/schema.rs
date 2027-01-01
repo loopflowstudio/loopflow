@@ -922,6 +922,7 @@ mod tests {
                     "max_bytes",
                 ][..],
             ),
+            ("session_open", &["work_id", "machine", "take_over"][..]),
             ("checkpoint_get", &["work_id", "machine"][..]),
             ("harness_catalog", &["work_id", "machine"][..]),
             ("creation_get", &["work_id", "machine"][..]),

@@ -144,8 +144,7 @@ fn present(target: &mut Resolved, args: &OpenArgs, focus_new: bool) -> Result<Op
             ));
         }
         // Desktop shows a conversation once, and an agent is already in its own;
-        // anywhere else, opening adds a view or takes it over from a client lf
-        // can't share.
+        // elsewhere resume adds a view or refuses an unshared client.
         let own = loopflow_execution::journal::agent_caller()
             .is_some_and(|caller| target.conversation() == Some(caller.session_id.as_str()));
         if (mode == Mode::Desktop && view.in_desktop && !focus_new) || own {
@@ -302,6 +301,7 @@ fn routed_terminal(target: &Resolved) -> Result<RoutedTerminal> {
         let started: SessionStarted = serde_json::from_value(
             client
                 .request(ServerOperation::SessionOpen {
+                    take_over: false,
                     session_id: session.clone(),
                     request: uuid::Uuid::new_v4().to_string(),
                     rows,

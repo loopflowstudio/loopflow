@@ -285,7 +285,16 @@ pub(super) fn run_with_io(
         ))?;
         let record = serde_json::from_slice(&bytes)?;
         if !connection.prepare {
-            let record = viewed_remotely(record, &target, forward_agent)?;
+            let take_over = matches!(
+                &cli.command,
+                Some(crate::lf::Commands::Session {
+                    cmd: crate::lf::SessionCommand::Resume {
+                        take_over: true,
+                        ..
+                    },
+                })
+            );
+            let record = viewed_remotely(record, &target, forward_agent, take_over)?;
             anyhow::ensure!(
                 !record.open_argv.is_empty(),
                 "Session has no viewer launch command"
@@ -388,6 +397,7 @@ fn viewed_remotely(
     mut record: SessionRecord,
     target: &Machine,
     forward_agent: bool,
+    take_over: bool,
 ) -> anyhow::Result<SessionRecord> {
     anyhow::ensure!(
         record
@@ -397,6 +407,10 @@ fn viewed_remotely(
         "Session reply does not belong to the addressed Machine"
     );
     if !record.open_argv.is_empty() {
+        // Consent belongs to this invocation, never to a saved viewer command.
+        if take_over {
+            record.open_argv.push("--take-over".into());
+        }
         let script = build_preamble(
             &record.open_argv,
             &[

@@ -12154,6 +12154,7 @@
               "rows": 40,
               "session_id": "session_5e55105e000040008000000000000001",
               "settings": null,
+              "take_over": false,
               "work_id": "task_00000000000000000000000000000001"
             }
           ],
@@ -12201,6 +12202,10 @@
                 "null"
               ]
             },
+            "take_over": {
+              "description": "Allow stopping the client in an unshared terminal.",
+              "type": "boolean"
+            },
             "work_id": {
               "anyOf": [
                 {
@@ -12222,7 +12227,8 @@
             "work_id",
             "machine",
             "settings",
-            "placement"
+            "placement",
+            "take_over"
           ],
           "type": "object",
           "x-audience": "public",
@@ -23040,8 +23046,8 @@
     }
   ],
   "title": "Loopflow server protocol",
-  "x-min-revision": 73,
-  "x-revision": 74,
+  "x-min-revision": 75,
+  "x-revision": 75,
   "x-terminal-close": {
     "payload": {
       "$ref": "#/$defs/Close"

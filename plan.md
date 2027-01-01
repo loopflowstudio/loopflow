@@ -2,95 +2,89 @@
 
 ## Outcome & demo
 
-1. **Poisoned `agy` daemon cannot hijack `lf` tool attribution, and warns on start.** If someone manually runs `agy server start` from inside an `lf` Session, the daemon inherits that Session's `LF_AGENT_CALLER` (and other `LF_*` bindings). Previously, `antigravity::server::restore_tool_environment()` bailed out whenever `LF_AGENT_CALLER` was already set, so every `lf` tool invoked by other `agy --server` Sessions ran as the wrong Session. Now:
-   - `restore_tool_environment()` checks `ANTIGRAVITY_ROOT_CONVERSATION_ID` -> `antigravity_server_agent(&thread)` first and overrides any mismatched `LF_AGENT_CALLER` with that conversation's `agy-<agent>.env` (and strips the mismatched caller if the env file is unreadable).
-   - `hook.sh` detects when the daemon environment already carries `LF_AGENT_CALLER` before sourcing `agy-<agent>.env`, and passes `LF_AGY_DAEMON_CALLER=1` to `lf __context-block`, which logs a `tracing::warn!` and adds a one-sentence notice to the `Start` context block telling the session to reset the daemon with `agy server stop` outside an `lf` Session.
-2. **Inactive-daemon wakes record a truthful wake failure.** When `agy server` stops under an open TUI (held Work session or direct Chat), `antigravity::server::wake()` keeps steers unread and `yielded = 1` as before, and now records `store.record_wake_failure(adapter, ...)` so `lf steer`, `lf session steers`, `steer.get`, and `steer.preview` report `could not start for the steer (Antigravity server unavailable)` instead of `is set to wake` / `is set to wake in its terminal`. Once the daemon starts again and a wake (or manual turn) succeeds, `start_failure` clears automatically.
+1. **A poisoned `agy` daemon cannot hijack `lf` tool attribution.** If someone manually runs `agy server start` from inside an `lf` Session, the daemon inherits that Session's `LF_AGENT_CALLER` (and other `LF_*` bindings). Today `antigravity::server::restore_tool_environment()` bails out whenever `LF_AGENT_CALLER` is already set, so every `lf` tool invoked by other `agy --server` Sessions runs as the wrong Session. Now the registry decides: when `ANTIGRAVITY_ROOT_CONVERSATION_ID` names a live `--server` launch, `restore_tool_environment()` removes whatever `LF_AGENT_CALLER` the daemon carried and applies that launch's `agy-<agent>.env`. No warning, no new env var, no `hook.sh` or `__context-block` change (see "What goes").
+2. **A failed `agy --server` wake shows on the receipt.** When `agy server` stops under an open TUI (held Work session or direct Chat), the wake keeps steers unread and `yielded = 1` as before, and the dispatcher now records `store.record_wake_failure(adapter, ...)` so `lf steer`, `lf session steers`, `steer.get`, and `steer.preview` report `could not start for the steer (Antigravity server unavailable)` instead of `is set to wake` / `is set to wake in its terminal`. The periodic wake pass retries; once the daemon runs again and a wake (or manual turn) succeeds, `start_failure` clears.
 
 **Headless acceptance check:**
 ```bash
 env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow-execution --lib harness::antigravity::tests:: < /dev/null
 env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow --lib server::wake::tests::antigravity_server_ < /dev/null
-env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow --test context_block_tests --test session_launch_contract antigravity_server < /dev/null
+env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow --test session_launch_contract antigravity_server < /dev/null
 ```
-All pass: poisoned-daemon `lf` tools resolve to their own Session, poisoned-daemon `hook.sh` -> `lf __context-block` emits the `Start` warning (clean daemons and standalone fallbacks emit none), and inactive-daemon wakes record `Antigravity server unavailable` on receipts for both held Work sessions and direct Chats and clear it on recovery.
+All pass: a tool in a poisoned daemon resolves to its own conversation's Session, and inactive-daemon wakes put `Antigravity server unavailable` on receipts for both held Work sessions and direct Chats and clear it on recovery.
 
 ## Noun inventory
 
 | Noun | Disposition | Distinct behavior / notes |
 |---|---|---|
-| `antigravity::server::restore_tool_environment` | survives (reshaped) | Recovers an `agy --server` tool's launch env from `ANTIGRAVITY_ROOT_CONVERSATION_ID` before CLI admission; now overrides mismatched `LF_AGENT_CALLER` instead of yielding to it. |
-| Early `if var_os(AGENT_CALLER_ENV).is_some()` guard in `restore_tool_environment` | deleted | Replaced by `ANTIGRAVITY_ROOT_CONVERSATION_ID`-first lookup + `agent_process_id` match check. |
-| `antigravity::server::DAEMON_CALLER_ENV` (`LF_AGY_DAEMON_CALLER`) | survives (new internal env var) | Single-invocation signal from `hook.sh` to `lf __context-block` that the daemon carried `LF_AGENT_CALLER` before `agy-<agent>.env` was sourced. Backwards-compatible across `lf` upgrades (unlike adding a CLI flag to `__context-block`). |
-| `antigravity::hook_script` (`hook.sh`) | survives (reshaped) | Captures `[ -n "${LF_AGENT_CALLER:-}" ]` inside `if [ -r <env> ]` before sourcing `<env>` and passes `LF_AGY_DAEMON_CALLER` on the `lf __context-block` invocation only. |
-| `lf::commands::context::emit_block` (`lf __context-block`) | survives (reshaped) | Emits `tracing::warn!` + one-sentence `Start` system notice when `kind == Antigravity`, `moment == Start`, and `LF_AGY_DAEMON_CALLER` is non-empty. |
-| `antigravity::server::wake` | survives (reshaped) | Records `store.record_wake_failure(adapter, ...)` on pre-`record_woken` failures (inactive `agy server status`, status spawn/timeout, bad `agent_command`, `validate_terminal_turn`) while keeping steers unclaimed and `yielded = 1`. |
-| `SqliteStore::record_wake_failure` & `agent_sessions.start_failure` | survives (unchanged) | Existing canonical wake-failure record, already read by `SteerDeliveryContext::state` for `Wake` / `ChatWake` / `NeedsReopen` and cleared by `record_woken` / `record_native_turn`. |
+| `antigravity::server::restore_tool_environment` | survives (reshaped) | Recovers an `agy --server` tool's launch env from `ANTIGRAVITY_ROOT_CONVERSATION_ID` before CLI admission. The registry match alone decides; an inherited `LF_AGENT_CALLER` is no longer consulted. |
+| Early `if var_os(AGENT_CALLER_ENV).is_some()` guard | deleted | It encoded "a nested launch already carrying its own caller wins", but a nested launch never carries `ANTIGRAVITY_ROOT_CONVERSATION_ID` (`remove_caller_session_env` strips it; `agy-<agent>.env` unsets it). With the ID set and a live `--server` launch matched, any caller present came from the daemon. |
+| "caller already matches this agent" check (earlier plan) | deleted before built | Same argument: the state "ID set, server launch matched, caller already correct" has no real producer, so parsing `AgentCaller` to compare `agent_process_id` guards nothing. Remove the caller and apply the file unconditionally. |
+| `LF_AGY_DAEMON_CALLER` / `DAEMON_CALLER_ENV`, `hook.sh` capture, `emit_block` Start notice (earlier plan) | deleted before built | See "What goes": the only conversations that could show the notice are the ones the override already repairs, its reader is the model, and its advice stops the shared daemon under every open TUI. |
+| `antigravity::hook_script` (`hook.sh`) | survives (unchanged) | Already sources `agy-<agent>.env` unconditionally, so hooks were never misattributed. |
+| `antigravity::server::wake` | survives (unchanged) | Still returns its error; steers stay unclaimed or are released; `undo_wake` still records a post-reservation failure. |
+| `server::wake::wake` dispatcher, `Reach::AntigravityServer` arm | survives (reshaped) | Records `record_wake_failure` for any failed server wake except `ReaderFloorUnmet`, the same way `session_runtime::wake` does for held terminals. One rule ("a failed wake is recorded") instead of a pre-/post-`record_woken` partition. |
+| `SqliteStore::record_wake_failure` & `agent_sessions.start_failure` | survives (unchanged) | Existing wake-failure record, read by `SteerDeliveryContext::state` for `Wake` / `ChatWake` / `NeedsReopen`, cleared by `record_woken` / `record_native_turn`. Idempotent (`start_failure IS NOT ?3`), so periodic retries and the `undo_wake` overlap write nothing new. |
 
-**Migration-only pieces:** none. Zero schema changes, zero migrations, zero wire DTO changes, zero new CLI flags.
+**Migration-only pieces:** none. Zero schema changes, migrations, wire DTO changes, CLI flags, or env vars.
 
 ## Source of truth & affected surfaces
 
-- **Tool identity (`agy --server`):** canonical ownership lives in `agent_sessions` (`provider_thread`, `agent_process_id`, `agent_ended_at IS NULL`, `AGY_SERVER_ATTACHED`, unique `count(*)=1`) paired with `LF_HOME/context-deliveries/agy-<agent>.env`.
+- **Tool identity (`agy --server`):** ownership lives in `agent_sessions` (`provider_thread`, `agent_process_id`, `agent_ended_at IS NULL`, `AGY_SERVER_ATTACHED`, unique `count(*)=1`) paired with `LF_HOME/context-deliveries/agy-<agent>.env`. The file exports or unsets every name in `caller_session_env()` (including `LF_AGENT_CALLER`, `LF_PROCESS_ID`, `LF_EXECUTION_ID`, `ANTIGRAVITY_ROOT_CONVERSATION_ID`), so applying it replaces the whole inherited `lf` identity, not just the caller.
   - Consumers: `journal::with_process` -> `restore_tool_environment` -> `journal::agent_caller()` (all `lf` CLI commands invoked from daemon tools).
-  - Absent/error states:
-    - `ANTIGRAVITY_ROOT_CONVERSATION_ID` unset (all non-Antigravity commands and nested `lf` launches, which strip it via `remove_caller_session_env()` and `agy-<agent>.env`): instant no-op.
-    - Registry absent or `antigravity_server_agent(&thread)` is `None` (standalone `agy`, ended `--server` launch, ambiguous `count(*) > 1`, raw `agy --server`): env left untouched, so standalone `agy` keeps its own `LF_AGENT_CALLER`.
-    - `antigravity_server_agent(&thread)` is `Some(agent)` and `LF_AGENT_CALLER` already parses to `agent_process_id == Some(agent)`: already restored, no-op.
-    - `Some(agent)` with absent or mismatched `LF_AGENT_CALLER`: strip any mismatched `LF_AGENT_CALLER` first, then parse and apply `agy-<agent>.env` (which installs this launch's `LF_AGENT_CALLER`, `LF_HELD_TERMINAL`, `LOOPFLOW_DIRECTIVE_FILE`, `LF_CAPTURE_KEY`, `LF_HOME`, configured env, and unsets `ANTIGRAVITY_ROOT_CONVERSATION_ID`). If `agy-<agent>.env` is unreadable, the mismatched caller stays removed so the wrong Session is never attributed.
-- **Poisoned-daemon detection (`hook.sh` -> `lf __context-block`):**
-  - Only active when `agy-<agent>.env` is readable (`[ -r <path> ]`), which is true exclusively for `--server` launches (standalone fallback never writes the env file; headless `agy` omits the env block).
-  - Sets `LF_AGY_DAEMON_CALLER="$daemon_caller"` on the `lf __context-block` command line alone (`""` when clean, `"1"` when poisoned), preventing ambient inheritance.
-  - `emit_block` warns only on `ContextMoment::Start` (once per launch / `/new` / `/fork` / `/resume`, never spamming tool calls or stops). Because Antigravity uses `ContextChannel::Task` (steers go in `userMessage`), passing the notice into `delivery.block_with_prefix(moment, ...)` places it cleanly in `systemMessage` without colliding with steers.
-- **Wake failures (`agy --server`):** canonical record is `agent_sessions.start_failure` updated via `store.record_wake_failure(adapter, ...)`.
-  - Consumers: `SteerDeliveryContext::state()` (`rust/loopflow-execution/src/engine/steer.rs`) powers `lf steer`, `lf session steers`, `steer.get`, `steer.preview`, and Desktop/Mobile receipts. `state()` already turns `Delivery::Wake | Delivery::ChatWake | Delivery::NeedsReopen` into `Delivery::StartFailed(reason)` whenever `reader.start_failure` is `Some`.
-  - Recovery: `store.record_woken(adapter)` (on a later successful wake) and `store.record_native_turn(adapter, ..., yielded=true, ...)` (on a manual turn) both clear `start_failure = NULL`.
-  - Error states: `StoreError::ReaderFloorUnmet` propagates without attempting `record_wake_failure`. If `record_wake_failure` itself fails, log `tracing::warn!` and still return the original wake error.
-- **Sibling harness comparison (chat vs work session):**
-  - Claude (`Reach::Inbox(Claude)`), OpenCode and Pi (`Reach::Inbox(Socket)`): wake endpoints live inside the provider process itself — no separate shared daemon can stop while the TUI remains open.
-  - Codex (`Reach::Codex`): per-Session app-server owned by the launch, not a shared cross-Session daemon.
-  - Standalone Antigravity: held Work sessions (`Reach::Terminal`) already call `record_wake_failure` in `server::session_runtime::wake`; direct Chats (`Reach::AntigravityChat`) already call `record_start_failure` in `harness::native_session`.
-  - `agy --server` (`Reach::AntigravityServer`): covers both held Work sessions (`chat = false`) and direct Chats (`chat = true`). Both route through `antigravity::server::wake` and both map `start_failure` to `Delivery::StartFailed` in `SteerDeliveryContext::state`.
+  - States:
+    - `ANTIGRAVITY_ROOT_CONVERSATION_ID` unset (non-Antigravity commands, nested `lf` launches, hook-run `lf` after `hook.sh` sourced the file): instant no-op, no SQLite.
+    - Registry absent or `antigravity_server_agent(&thread)` is `None` (standalone `agy`, ended `--server` launch, ambiguous `count(*) > 1`, raw `agy --server`): env untouched, so standalone `agy` keeps its own `LF_AGENT_CALLER`.
+    - `Some(agent)`: remove `LF_AGENT_CALLER`, then parse and apply `agy-<agent>.env`. If the file is unreadable or invalid the caller stays removed, so the wrong Session is never attributed; `with_process` already logs the error.
+- **Wake failures (`agy --server`):** the record is `agent_sessions.start_failure` via `store.record_wake_failure(adapter, ...)`, written in the `Reach::AntigravityServer` arm of `rust/loopflow/src/server/wake.rs::wake`.
+  - Consumers: `SteerDeliveryContext::state()` (`rust/loopflow-execution/src/engine/steer.rs`) powers `lf steer`, `lf session steers`, `steer.get`, `steer.preview`, and Desktop/Mobile receipts; it already turns `Wake | ChatWake | NeedsReopen` into `StartFailed(reason)` when `start_failure` is set.
+  - Recovery: the periodic wake pass calls `wake_idle` again; `record_woken` (successful wake) and `record_native_turn` (manual turn) clear `start_failure`.
+  - Error states: `reader_floor_unmet` errors propagate unrecorded. If `record_wake_failure` itself fails, `tracing::warn!` and return the original wake error.
+  - The arm runs only after `has_steers_to_wake`, so a failure is never recorded with nothing pending.
+- **Sibling harnesses:** Claude, OpenCode, Pi inboxes and the per-Session Codex app-server have no shared daemon that can stop under an open TUI. Standalone Antigravity already records (`session_runtime::wake` for held terminals, `native_session` for direct Chats). `Reach::AntigravityServer` covers both held Work sessions and direct Chats through the one arm.
 
 ## Boundaries & security
 
-- **Latency & write amplification:**
-  - `restore_tool_environment` skips SQLite entirely when `ANTIGRAVITY_ROOT_CONVERSATION_ID` is unset.
-  - `record_wake_failure` executes `UPDATE agent_sessions SET start_failure=?3 WHERE id=?1 AND agent_process_id=?2 AND start_failure IS NOT ?3`, so periodic watcher retries while the daemon stays stopped do not repeatedly rewrite the row or clobber a replacement launch.
-  - `hook.sh` adds zero subprocesses; `daemon_caller` is pure POSIX shell test syntax.
-- **Security and privacy:**
-  - Never log or emit raw `LF_AGENT_CALLER` or env values in warnings or the `Start` notice (only the boolean fact that the daemon inherited `LF_AGENT_CALLER`).
-  - Stripping a mismatched `LF_AGENT_CALLER` even when `agy-<agent>.env` is unreadable prevents cross-Session identity misattribution on partial failures.
-  - No auth, secrets, outbound data, or untrusted input changes — `lf security-review` is not required.
+- `restore_tool_environment` skips SQLite when `ANTIGRAVITY_ROOT_CONVERSATION_ID` is unset; nothing is added to the hot path.
+- Never log `LF_AGENT_CALLER` or env values.
+- Removing an inherited caller when `agy-<agent>.env` is unreadable prevents cross-Session misattribution on partial failure.
+- No auth, secrets, outbound data, or untrusted input changes — `lf security-review` is not required.
 
 ## What goes
 
-- Delete the unconditional `if std::env::var_os(crate::process::AGENT_CALLER_ENV).is_some() { return Ok(()); }` early return in `rust/loopflow-execution/src/harness/antigravity/server.rs`.
-- Replace the stale `AGENT_CALLER_ENV = "nested"` assertion in `rust/loopflow-execution/src/harness/antigravity.rs::tests::server_hooks_and_tools_recover_only_the_live_launch` (which asserted the buggy precedence) with focused assertions for poisoned-daemon override, unreadable-env stripping, standalone `agy` preservation, and nested-launch preservation.
-- **Exclusions:** Do not auto-restart an inactive `agy` daemon during wake (respect explicit `agy server stop`), do not add a new CLI flag to `__context-block`, do not touch SQLite schema or other harnesses.
+- The `if std::env::var_os(AGENT_CALLER_ENV).is_some() { return Ok(()); }` early return in `rust/loopflow-execution/src/harness/antigravity/server.rs`, and its doc sentence "A nested launch already carrying its own caller wins."
+- The `AGENT_CALLER_ENV = "nested"` assertion in `antigravity::tests::server_hooks_and_tools_recover_only_the_live_launch`: it sets the root conversation ID and a caller together, a state no nested launch produces.
+- **The poisoned-daemon `Start` warning, before it is built.** Reasons, in order of weight:
+  1. `hook.sh` exists only in folders `lf` launched, and only reads `agy-<agent>.env` for `--server` launches. Those are exactly the conversations the override repairs completely (the env file resets every `lf` marker). The conversations still affected — a raw `agy --server` conversation — have no `lf` hook and would never see it.
+  2. The `Start` block is read by the model. The action ("`agy server stop` outside an `lf` Session") is one it cannot take from inside its own Session.
+  3. Following the advice stops the shared daemon under every open `agy --server` TUI, which is the failure half 2 of this Task reports.
+  The brief offered warn **or** strip/ignore; this takes strip/ignore.
+- **Exclusions:** no daemon restart during wake (see Deferred findings f1), no CLI flag or env var, no SQLite schema change, no other harness.
 
 ## Passes
 
-### Pass 1: Harden `agy --server` daemon env recovery and `hook.sh` / `__context-block` warning
+### Pass 1: registry-first tool environment
 
-1. `rust/loopflow-execution/src/harness/antigravity/server.rs`:
-   - Add `pub const DAEMON_CALLER_ENV: &str = "LF_AGY_DAEMON_CALLER";`.
-   - Rewrite `restore_tool_environment()` to read `ANTIGRAVITY_ROOT_CONVERSATION_ID` and query `antigravity_server_agent(&thread)` first; if `Some(agent)` and `LF_AGENT_CALLER` does not parse to `agent_process_id == Some(agent)`, remove `LF_AGENT_CALLER` and load/apply `agy-<agent>.env`.
-2. `rust/loopflow-execution/src/harness/antigravity.rs`:
-   - Update `hook_script()` when `env` is `Some(path)` to record `daemon_caller=1` when `LF_AGENT_CALLER` is non-empty before sourcing `<path>`, and pass `LF_AGY_DAEMON_CALLER="$daemon_caller"` on the `lf __context-block` command line.
-3. `rust/loopflow/src/lf/commands/context.rs`:
-   - In `emit_block()`, when `kind == HarnessKind::Antigravity && moment == ContextMoment::Start` and `LF_AGY_DAEMON_CALLER` is non-empty, log `tracing::warn!` and prepend a concise reference notice to `delivery.block_with_prefix(...)`.
-4. Tests:
-   - Update `antigravity::tests::server_hooks_and_tools_recover_only_the_live_launch` to cover poisoned-daemon override (caller + `LF_HELD_TERMINAL` + `LOOPFLOW_DIRECTIVE_FILE`), unreadable env file stripping mismatched caller, standalone `agy` preservation, nested-launch preservation (without `ANTIGRAVITY_ROOT_CONVERSATION_ID`), and `hook.sh` passing `LF_AGY_DAEMON_CALLER=1` only when `[ -r <env> ]` and `LF_AGENT_CALLER` was set.
-   - Add a focused test in `rust/loopflow/tests/context_block_tests.rs` verifying `lf __context-block --moment tool --harness agy` emits the warning notice on `Start` when `LF_AGY_DAEMON_CALLER=1` and emits none when unset or on later tool calls.
-   - Extend the `agy --server` tool test in `rust/loopflow/tests/session_launch_contract.rs` (or add a focused case) verifying a tool running `lf steer` with a foreign `LF_AGENT_CALLER` in the daemon env still records `sender_session_id` as the live Session.
+1. `rust/loopflow-execution/src/harness/antigravity/server.rs`: in `restore_tool_environment()`, delete the early return; after `antigravity_server_agent(&thread)` returns `Some(agent)`, `std::env::remove_var(AGENT_CALLER_ENV)` and then read/parse/apply the file as today. Update the doc comment to say the registry match decides.
+2. Tests:
+   - `antigravity::tests::server_hooks_and_tools_recover_only_the_live_launch`: replace the "nested wins" assertion with (a) daemon carries a foreign `LF_AGENT_CALLER` plus root ID -> caller, `LF_HELD_TERMINAL`, `LOOPFLOW_DIRECTIVE_FILE` are this launch's; (b) env file missing -> returns an error and `LF_AGENT_CALLER` is unset; (c) caller set with no root ID -> untouched; (d) root ID that matches no live `--server` launch (existing ended-launch case) with a caller set -> caller untouched.
+   - `rust/loopflow/tests/session_launch_contract.rs`: extend the `agy --server` tool case so a tool running `lf steer` with a foreign `LF_AGENT_CALLER` in the daemon env records `sender_session_id` as the live Session.
 
-### Pass 2: Record inactive-daemon wake failures and verify receipts
+### Pass 2: record failed server wakes
 
-1. `rust/loopflow-execution/src/harness/antigravity/server.rs`:
-   - In `wake()`, wrap the pre-`record_woken` steps (`agent_command`, `agy server status`, `validate_terminal_turn`) so any non-`ReaderFloorUnmet` error before `record_woken` calls `store.record_wake_failure(adapter, &format!("{error:#}"))` (logging a warning if recording fails) while leaving steers unclaimed/released and `yielded = 1`.
-2. `docs/sessions.md`:
-   - Update the Antigravity server-unreachable sentence so it states that steers stay queued and the receipt reports the wake failure until the server runs again.
+1. `rust/loopflow/src/server/wake.rs`: in the `Reach::AntigravityServer` arm, on `Err(error)` where `!super::reader_floor_unmet(&error)`, call `store.record_wake_failure(adapter, &format!("{error:#}"))` (warn if that fails) and return the error. `antigravity::server::wake` is not changed.
+2. `docs/sessions.md`: updated in place (environment restoration overrides inherited daemon Session markers; unreachable-server wake failure receipt example and retry/recovery behavior).
 3. Tests (`rust/loopflow/src/server/wake.rs`):
-   - Extend `antigravity_server_wakes_a_yielded_turn_with_timers_and_releases_refused_input` to assert that after an inactive-daemon wake, `waiter.start_failure` is `Some("Antigravity server unavailable")`, steers remain unread and unclaimed, `SteerDeliveryContext::Server(None).read` and `.page` report `could not start for the steer (Antigravity server unavailable)` instead of `is set to wake`, and a subsequent successful wake clears `start_failure` to `None`.
-   - Add a focused check for direct `agy --server` chats (`chat = true`) when the daemon is inactive (receipt reports `could not start for the steer (Antigravity server unavailable)` instead of `is set to wake in its terminal`) and for `validate_terminal_turn` failure recording `start_failure` + releasing steers.
+   - Extend `antigravity_server_wakes_a_yielded_turn_with_timers_and_releases_refused_input`: after an inactive-daemon wake, `start_failure` is `Some("Antigravity server unavailable")`, steers stay unread and unclaimed, `SteerDeliveryContext::Server(None)` reads `could not start for the steer (Antigravity server unavailable)`, and the next successful wake clears `start_failure`.
+   - Direct `agy --server` chat (`chat = true`) with the daemon inactive: receipt reads the failure instead of `is set to wake in its terminal`.
+
+## Edited docs
+
+- `docs/sessions.md`
+
+## Deferred findings
+
+- **f1 — restart the daemon on wake? (challenged constraint, note)** The earlier rationale for not restarting was "respect an explicit `agy server stop`", but `docs/sessions.md` already says "Stopping the daemon does not opt out. The next interactive Antigravity launch tries to start it again", and `attach()` runs `agy server start` on every launch. The constraint stays for a different reason: nobody has observed what an open `agy --server` TUI does when its daemon stops and a new one starts. If the TUI does not reattach, a wake client would deliver the steer into a conversation the open terminal no longer shows. Needs one manual observation (`agy --server`, `agy server stop`, `agy server start`, type a turn) before it can be decided. Separate outcome; small once observed.
+- **f2 — raw `agy --server` conversations in a poisoned daemon (separate outcome).** A conversation `lf` did not launch matches no registry row, so its `lf` tool calls still run as the Session that started the daemon. Telling it from a standalone `lf`-launched `agy` (legitimate caller, also unmatched) needs a second lookup: does the caller's agent process own this root conversation? That adds a query and a `/new`-`/fork` timing question for a setup nobody has reported. Cost: roughly half a day with tests.
+- **f3 — one owner for wake failures (note).** `wake_idle` logs every failed wake but only held terminals and, after this Task, `agy --server` record it. Recording in `wake_idle` for every reach would make "failed wake -> receipt" one rule, but changes Claude/OpenCode/Pi/Codex receipts and needs each harness's clearing path checked. Separate outcome.
+- **f4 — receipt wording (note).** `could not start for the steer (…)` describes an open, idle conversation that could not be *woken*. The sentence is shared with stopped-Session starts and lives once in Rust; a distinct `WakeFailed` sentence is a wire-visible wording change for another Task.

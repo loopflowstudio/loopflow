@@ -1,5 +1,8 @@
-# Kickoff assumptions (headless)
+# Assumptions (headless)
 
-1. **Override + warn for poisoned `agy` daemon (`LF_AGENT_CALLER`).** The brief offered "detect and warn via `hook.sh` / `lf __context-block` (or strip/ignore mismatched caller)." Doing both: `restore_tool_environment()` overrides any mismatched `LF_AGENT_CALLER` using `ANTIGRAVITY_ROOT_CONVERSATION_ID` -> `agy-<agent>.env` so `lf` tools in other Sessions work immediately without user intervention, and `hook.sh` -> `lf __context-block` warns once at `Start` because non-`lf` tools and raw `agy --server` conversations still inherit the daemon's stale environment until `agy server stop`.
-2. **Invocation-scoped `LF_AGY_DAEMON_CALLER` env var instead of a new `__context-block` CLI flag.** Passing an env var from `hook.sh` to `lf __context-block` stays backwards-compatible across `lf` upgrades (an older `lf` ignores unknown env vars instead of failing clap parsing) and leaves the CLI surface unchanged.
-3. **Record wake failure without auto-restarting an inactive daemon.** When `agy server status` reports inactive during wake, `antigravity::server::wake` records `start_failure` and leaves steers unread rather than calling `agy server start`, respecting an explicit `agy server stop`.
+1. **Strip/ignore the poisoned daemon's `LF_AGENT_CALLER`; no warning.** The brief offered "detect and warn via `hook.sh` / `lf __context-block` (or strip/ignore mismatched caller)". Kickoff planned both; concept review dropped the warning before it was built. The only conversations that would see it are `lf`-launched `--server` ones, which the override already repairs in full; its reader is the model, which cannot run `agy server stop` outside its own Session; and that advice stops the shared daemon under every open TUI. Reversible: the hook-side detection can be added later without touching the override.
+2. **Record the wake failure; do not restart an inactive daemon during wake.** Not because `agy server stop` is an opt-out (`docs/sessions.md` says it is not), but because nobody has observed whether an open `agy --server` TUI reattaches to a restarted daemon. See plan `## Deferred findings` f1.
+
+# Open, needs a person at a terminal
+
+- What does an open `agy --server` TUI do when the daemon is stopped and started again — reattach, error, or sit on a dead connection? Decides f1.

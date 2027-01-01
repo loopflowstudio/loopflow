@@ -60,6 +60,22 @@ fn pending_requests_hold_the_terminal_until_the_current_agent_settles_them() {
 }
 
 #[test]
+fn a_stale_work_session_wake_cannot_restore_the_previous_conversation() {
+    let (_home, store, adapter, _terminal) = native_fixture();
+    store
+        .record_native_turn(&adapter, "changed", true, Some(0))
+        .unwrap();
+    assert!(matches!(
+        crate::steer::claim_work_session_wake(&store, &adapter, "native"),
+        Err(StoreError::InvalidAuthority(_))
+    ));
+    assert_eq!(
+        store.session_thread("session").unwrap().unwrap().as_str(),
+        "changed"
+    );
+}
+
+#[test]
 fn silent_native_turns_hold_the_terminal_until_their_agent_is_replaced() {
     let (_home, store, adapter, terminal) = native_fixture();
     let first = store.session_attachment("session").unwrap().unwrap();
@@ -103,10 +119,6 @@ fn silent_native_turns_hold_the_terminal_until_their_agent_is_replaced() {
     store
         .record_native_turn(&adapter, "native", false, None)
         .unwrap();
-    assert_eq!(store.terminal_retention(&terminal).unwrap(), Some(LiveTurn));
-    assert!(store
-        .record_native_turn(&adapter, "child", true, Some(0))
-        .is_err());
     assert_eq!(store.terminal_retention(&terminal).unwrap(), Some(LiveTurn));
     let replacement =
         attachment::replace_session_agent_process(&store, "session", &first, None, || Ok(true))

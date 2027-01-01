@@ -330,6 +330,7 @@ pub(super) fn abandon_task_in(
     reason: &str,
     at: i64,
 ) -> StoreResult<bool> {
+    super::task_pause::require_settled_in(conn, task)?;
     let abandoned = conn.execute(
         &format!(
             "UPDATE tasks AS t SET abandoned_at=?2,abandon_reason=?3 WHERE t.id=?1 AND {}",
@@ -338,8 +339,6 @@ pub(super) fn abandon_task_in(
         params![task.as_str(), at, reason],
     )? == 1;
     if abandoned {
-        super::task_pause::clear_in(conn, task)?;
-        super::work_local::clear_completion_in(conn, task)?;
         super::task_state::decide_in(conn, task, "canceled")?;
         super::plan_carriers::record_change(
             conn,

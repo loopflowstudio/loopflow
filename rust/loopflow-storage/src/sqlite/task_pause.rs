@@ -222,13 +222,28 @@ mod tests {
         store
             .take_up_task_graph(&id, r#"{"name":"code","steps":[]}"#)
             .unwrap();
+        store
+            .begin_task_pause(&id, &Starter::Person { name: None }, vec![])
+            .unwrap();
+        let state = store.task_state(&id).unwrap();
+        for error in [
+            store.complete_task_now(&task, None, None).unwrap_err(),
+            store
+                .abandon(&WorkRef::Task(id.clone()), "superseded")
+                .unwrap_err(),
+        ] {
+            assert!(error.to_string().contains("still stopping"), "{error}");
+        }
+        assert_eq!(store.task_state(&id).unwrap(), state);
+        assert!(store.stopping_sessions(&id).unwrap().is_some());
+        store.settle_task_pause(&id, false).unwrap();
+
         let pause = || {
             store
                 .begin_task_pause(&id, &Starter::Person { name: None }, vec![])
                 .unwrap();
             store.settle_task_pause(&id, false).unwrap();
         };
-        pause();
         // The refusal names the Task the way people type it, not its stored key.
         let refusal = store.require_task_unpaused(&id).unwrap_err().to_string();
         assert!(

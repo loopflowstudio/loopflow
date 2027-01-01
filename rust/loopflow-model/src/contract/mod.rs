@@ -19,6 +19,7 @@ mod work_proof;
 mod work_review;
 mod workspace;
 
+pub use crate::delivery::{QueuedCompletion, QueuedCompletionStatus};
 pub use file_access::{FileAccess, FileAccessSubject, FullDiskAccess};
 pub use harness_models::{
     HarnessCatalog, HarnessDetail, HarnessModel, HarnessModelOption, ModelSwitchCapability,

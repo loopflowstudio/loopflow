@@ -151,17 +151,7 @@ impl SqliteStore {
                 &json,
                 |row| Ok((row.get::<_, WorkId>(0)?, row.get::<_, u32>(1)?)),
             )?,
-            active_prs: keyed(
-                &snapshot,
-                &format!(
-                    "{TASK_PR_COLUMNS} WHERE historical=0 AND task_id IN (SELECT value FROM json_each(?1)) ORDER BY task_id, sequence"
-                ),
-                &json,
-                |row| {
-                    let pr: TaskPr = map_task_pr_row(row)?;
-                    Ok((pr.task_id.clone(), pr))
-                },
-            )?,
+            active_prs: active_prs_in(&snapshot, &json)?,
             parent_prs: keyed(
                 &snapshot,
                 &format!(
@@ -245,6 +235,23 @@ fn auto_marks_in(conn: &Connection, ids: &str) -> StoreResult<HashMap<WorkId, Au
         marks.insert(row.get::<_, WorkId>(0)?, Auto::read(row)?);
     }
     Ok(marks)
+}
+
+pub(super) fn active_prs_in(conn: &Connection, ids: &str) -> StoreResult<HashMap<WorkId, TaskPr>> {
+    keyed(
+        conn,
+        &format!(
+            "{TASK_PR_COLUMNS} WHERE rowid IN (
+                 SELECT (SELECT rowid FROM pull_requests WHERE task_id=value AND historical=0
+                         ORDER BY sequence DESC LIMIT 1) FROM json_each(?1)
+             )"
+        ),
+        ids,
+        |row| {
+            let pr: TaskPr = map_task_pr_row(row)?;
+            Ok((pr.task_id.clone(), pr))
+        },
+    )
 }
 
 fn keyed<K: std::hash::Hash + Eq, V>(

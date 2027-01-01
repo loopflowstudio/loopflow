@@ -1685,22 +1685,47 @@ pub(super) fn shorten_task_label(
     if let Some(key) = identifier {
         return Ok(key);
     }
-    let Some(hex) = shortenable_hex(id.as_str()) else {
-        return Ok(id.to_string());
-    };
-    // Both Work ID spellings share the same prefix space.
-    let prefix = &hex[..6];
-    let legacy = format!("task_{prefix}");
+    Ok(short_task_prefixes(conn, [id])?
+        .remove(id)
+        .unwrap_or_else(|| id.to_string()))
+}
+
+/// Check collisions for a batch of unnamed, unlinked Tasks. Both spellings
+/// share a prefix space, including Tasks outside the requested set.
+pub(super) fn short_task_prefixes<'a>(
+    conn: &Connection,
+    ids: impl IntoIterator<Item = &'a WorkId>,
+) -> StoreResult<HashMap<WorkId, String>> {
+    let mut labels = HashMap::new();
+    let mut ranges = Vec::new();
+    for id in ids {
+        if let Some(hex) = shortenable_hex(id.as_str()) {
+            let prefix = &hex[..6];
+            ranges.push((id, prefix.to_owned()));
+            ranges.push((id, format!("task_{prefix}")));
+            labels.insert(id.clone(), hex);
+        }
+    }
+    if ranges.is_empty() {
+        return Ok(labels);
+    }
     let mut query = conn.prepare_cached(
-        "SELECT id FROM tasks WHERE id!=?1 AND
-         ((id>=?2 AND id<?2||'~') OR (id>=?3 AND id<?3||'~'))",
+        "SELECT value->>0, t.id FROM json_each(?1)
+         CROSS JOIN tasks t ON t.id>=value->>1 AND t.id<(value->>1)||'~'
+         WHERE t.id!=value->>0",
     )?;
-    let others = query
-        .query_map(params![id.as_str(), prefix, legacy], |row| {
-            Ok(work_hex(&row.get::<_, String>(0)?))
-        })?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
-    Ok(shortest_unique_prefix(&hex, &others))
+    let mut rows = query.query([serde_json::to_string(&ranges)?])?;
+    let mut collisions = HashMap::<WorkId, Vec<String>>::new();
+    while let Some(row) = rows.next()? {
+        collisions
+            .entry(row.get(0)?)
+            .or_default()
+            .push(work_hex(&row.get::<_, String>(1)?));
+    }
+    for (id, hex) in &mut labels {
+        *hex = shortest_unique_prefix(hex, collisions.get(id).into_iter().flatten());
+    }
+    Ok(labels)
 }
 
 fn work_hex(id: &str) -> String {

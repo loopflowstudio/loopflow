@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use loopflow_model::contract::Checkpoint;
+use loopflow_model::contract::{Checkpoint, QueuedCompletion};
 
 use loopflow_model::id::{LfSessionId, RunId, RunStepId, WorkId, WorkspaceId};
 use rusqlite::{Connection, Params};
@@ -53,6 +53,7 @@ pub struct WorkFacts {
     /// The Task's auto setting is on.
     pub auto: bool,
     pub held: bool,
+    pub completion: Option<QueuedCompletion>,
     /// The Task's saved primary conversation, until it is completed.
     pub primary_session: Option<LfSessionId>,
     pub primary: Option<SavedTaskGraphRow>,
@@ -273,6 +274,7 @@ fn work_facts_in(
         "WITH carried(work_id) AS ({carried})
          SELECT {attempt}, {SAVED_GRAPH_COLUMNS}, c.work_id,
                 l.open_at IS NOT NULL AS open,l.paused_at IS NOT NULL AS held,
+                l.completion_request IS NOT NULL AS queued,
                 EXISTS(SELECT 1 FROM task_auto m WHERE m.task_id=c.work_id AND m.state='on') AS auto,
                 (p.run_id IS NOT NULL AND p.ended_at IS NULL) AS primary_unended,
                 (SELECT ps.id FROM task_primary_sessions tp
@@ -297,6 +299,7 @@ fn work_facts_in(
     let mut rows = query.query(args)?;
     let processes = super::runs::open_processes(conn)?;
     let mut works = Vec::new();
+    let mut queued = Vec::new();
     while let Some(row) = rows.next()? {
         let primary = if row.get::<_, Option<String>>("run_id")?.is_some() {
             Some(read_saved_graph(&processes, row)?)
@@ -313,8 +316,13 @@ fn work_facts_in(
             }),
             None => None,
         };
+        let work: WorkId = row.get("work_id")?;
+        if row.get("queued")? {
+            queued.push(work.clone());
+        }
         works.push(WorkFacts {
-            work: row.get("work_id")?,
+            work,
+            completion: None,
             open: row.get("open")?,
             auto: row.get("auto")?,
             primary_session: row
@@ -327,6 +335,13 @@ fn work_facts_in(
             checkpoints: Vec::new(),
             workspaces: Vec::new(),
         });
+    }
+    if !queued.is_empty() {
+        let ids = super::children::ids_json(queued.iter().map(WorkId::as_str));
+        let mut completions = super::work_local::queued_completions_in(conn, &ids)?;
+        for facts in &mut works {
+            facts.completion = completions.remove(&facts.work);
+        }
     }
     let stopped: Vec<_> = works
         .iter()
@@ -413,6 +428,8 @@ mod tests {
                        ('run_wait','{held}',NULL,'{{}}','wait',3);
                  UPDATE runs SET run_start=json_quote('cursor'),lf_process_id='{latest}' WHERE run_id='run_1';
                  INSERT INTO work_local(work_id,open_at) VALUES('{open}',5),('{ended}',NULL);
+                 UPDATE tasks SET issue_identifier=NULL WHERE id='{open}';
+                 UPDATE work_local SET completion_request=1 WHERE work_id='{open}';
                  INSERT INTO run_attempts(lf_process_id,run_id,graph,compiled,started_at,ended_at)
                  VALUES('limit_attempt','run_1','review','{{}}',1,2);
                  INSERT INTO run_attempts(lf_process_id,run_id,graph,compiled,started_at,ended_at,
@@ -455,6 +472,14 @@ mod tests {
             }));
         });
         let facts = facts.unwrap();
+        let queued = facts.works.iter().find(|work| work.work == open).unwrap();
+        assert_eq!(
+            queued.completion.as_ref().unwrap().sentence,
+            format!(
+                "{0} is ready to complete; run lf work complete {0}",
+                store.work_label(&open).unwrap()
+            )
+        );
         let mut works = facts
             .works
             .iter()
@@ -584,9 +609,11 @@ mod tests {
                 let work = WorkId::new();
                 let workspace = WorkspaceId::new();
                 conn.execute(
-                    "INSERT INTO tasks(id,repository_id,issue_identifier,created_at) VALUES(?1,?2,?3,9)",
-                    rusqlite::params![work.as_str(), repo, format!("EXTRA-{i}")],
-                ).unwrap();
+                    "INSERT INTO tasks(id,repository_id,created_at) VALUES(?1,?2,9)",
+                    rusqlite::params![work.as_str(), repo],
+                )
+                .unwrap();
+                super::super::work_local::request_completion_in(&conn, &work, 1).unwrap();
                 conn.execute(
                     "INSERT INTO workspaces(id,work_id,repo_id,path) VALUES(?1,?2,?3,?4)",
                     rusqlite::params![
@@ -609,6 +636,14 @@ mod tests {
             let facts = store.machine_facts(&[]).unwrap();
             assert_eq!(facts.unbound_workspaces.len(), 1);
             assert_eq!(facts.works.len(), 43);
+            assert_eq!(
+                facts
+                    .works
+                    .iter()
+                    .filter(|w| w.completion.is_some())
+                    .count(),
+                41
+            );
         });
         assert_eq!(
             with_more.len(),

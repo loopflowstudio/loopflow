@@ -133,6 +133,7 @@
         "attended": false,
         "auto": false,
         "failed": false,
+        "completion": null,
         "status_word": "Waiting",
         "status": "waiting"
       }

@@ -1,4 +1,7 @@
 //! Open, pause and completion are independent, Machine-local facts about Work.
+use std::collections::HashMap;
+
+use loopflow_model::delivery::QueuedCompletion;
 use loopflow_model::id::WorkId;
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 
@@ -151,6 +154,55 @@ pub(super) fn settle_pause_in(conn: &Connection, task: &WorkId) -> StoreResult<(
     Ok(())
 }
 
+/// Project only requests that still belong to open Work in this snapshot.
+pub(super) fn queued_completions_in(
+    conn: &Connection,
+    ids: &str,
+) -> StoreResult<HashMap<WorkId, QueuedCompletion>> {
+    let mut query = conn.prepare_cached(&format!(
+        "SELECT w.id,{},local.completion_error FROM work_local local
+         CROSS JOIN tasks w ON w.id=local.work_id
+         WHERE local.work_id IN (SELECT value FROM json_each(?1))
+           AND local.completion_request IS NOT NULL AND {} AND w.planning_deleted_at IS NULL",
+        super::work_tree::label_sql(),
+        super::durable::task_open_sql("w"),
+    ))?;
+    let queued = query
+        .query_map([ids], |row| {
+            Ok((
+                row.get::<_, WorkId>(0)?,
+                row.get::<_, Option<String>>(1)?,
+                row.get::<_, Option<String>>(2)?,
+            ))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    if queued.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let ids = super::children::ids_json(queued.iter().map(|(id, ..)| id.as_str()));
+    let prs = super::task_details::active_prs_in(conn, &ids)?;
+    let mut prefixes = super::children::short_task_prefixes(
+        conn,
+        queued
+            .iter()
+            .filter(|(_, label, _)| label.is_none())
+            .map(|(id, ..)| id),
+    )?;
+    Ok(queued
+        .into_iter()
+        .map(|(id, label, error)| {
+            let label = label.or_else(|| prefixes.remove(&id));
+            let hold = prs.get(&id).and_then(|pr| pr.completion_hold());
+            let completion = QueuedCompletion::of(
+                label.as_deref().unwrap_or(id.as_str()),
+                hold,
+                error.as_deref(),
+            );
+            (id, completion)
+        })
+        .collect())
+}
+
 pub(super) fn request_completion_in(
     conn: &Connection,
     task: &WorkId,
@@ -193,6 +245,65 @@ mod tests {
     use crate::process::Starter;
     use crate::query_plans::{assert_no_empty_writes, growing_scans, statements};
     use crate::test_fixture::store_with_task;
+
+    #[test]
+    fn queued_completion_uses_the_work_path_and_newest_current_pr_while_open() {
+        let (_home, store, task) = crate::test_fixture::unowned_task();
+        let workspace = loopflow_model::id::WorkspaceId::new();
+        store.conn.lock().unwrap().execute_batch(&format!(
+            "UPDATE tasks SET short_name='sync',issue_identifier='LOO-12' WHERE id='{task}';
+             INSERT INTO workspaces(id,work_id,repo_id,path,branch,base_commit)
+             SELECT '{workspace}',id,repository_id,'/work','topic','abc' FROM tasks WHERE id='{task}';
+             INSERT INTO pull_requests(id,task_id,workspace_id,sequence,slug,branch,base_commit,
+                 github_number,github_url,publication_requested_at,created_at,updated_at)
+             VALUES ('pr_00000000000000000000000000000001','{task}',NULL,1,'old','old','abc',1,'https://example.com/pull/1',1,1,1),
+                    ('pr_00000000000000000000000000000002','{task}','{workspace}',2,'topic','topic','abc',2,'https://example.com/pull/2',1,1,1);"
+        )).unwrap();
+        let read = || store.work_execution_facts(task.clone()).unwrap().completion;
+        assert_eq!(read(), None);
+        store.request_task_completion(&task, None).unwrap().unwrap();
+        assert_eq!(store.work_label(&task).unwrap(), "sync");
+        assert_eq!(
+            read().unwrap().sentence,
+            "sync will complete when PR #2 merges"
+        );
+        store.abandon_task_now(&task, "superseded", None).unwrap();
+        assert_eq!(read(), None);
+    }
+
+    #[test]
+    fn queued_completion_changes_advance_planning() {
+        let (_home, store, task) = crate::test_fixture::unowned_task();
+        let planning = || store.revision_map().unwrap().0["planning"];
+        let before = planning();
+        let request = store.request_task_completion(&task, None).unwrap().unwrap();
+        let queued = planning();
+        assert!(queued > before);
+        store
+            .set_completion_error(&task, request, Some("blocked"))
+            .unwrap();
+        let failed = planning();
+        assert!(failed > queued);
+        store.reopen_task(&task, None).unwrap();
+        assert!(planning() > failed);
+        assert!(store
+            .work_execution_facts(task.clone())
+            .unwrap()
+            .completion
+            .is_none());
+
+        let request = store.request_task_completion(&task, None).unwrap().unwrap();
+        let queued = planning();
+        store
+            .complete_task(&store.task(&task).unwrap().unwrap(), request)
+            .unwrap();
+        assert!(planning() > queued);
+        assert!(store
+            .work_execution_facts(task)
+            .unwrap()
+            .completion
+            .is_none());
+    }
 
     #[test]
     fn requeueing_clears_only_the_current_error_and_keeps_the_request() {

@@ -3261,22 +3261,6 @@ fn completion_of_a_closed_pr_is_refused_without_queueing() {
         .task_completion_pending(&fx.task.id)
         .unwrap()
         .is_none());
-    assert_eq!(
-        super::completion_pending_text("WORK-1", Some(&pr), None),
-        error.to_string()
-    );
-}
-
-#[test]
-fn completion_status_distinguishes_ready_from_failed_settlement() {
-    assert_eq!(
-        super::completion_pending_text("WORK-1", None, None),
-        "WORK-1 is ready to complete; run lf work complete WORK-1"
-    );
-    assert_eq!(
-        super::completion_pending_text("WORK-1", None, Some("blocked")),
-        "WORK-1 could not complete: blocked. Retry: lf work complete WORK-1"
-    );
 }
 
 #[test]

@@ -5,6 +5,7 @@
     "auto": false,
     "status": "stopped",
     "failed": true,
+    "completion": null,
     "status_word": "Failed",
     "primary_run": {
       "id": "run_00000000000000000000000000000081",
@@ -24,6 +25,7 @@
     "auto": false,
     "status": "idle",
     "failed": false,
+    "completion": null,
     "status_word": null,
     "primary_run": null,
     "agent": null,
@@ -32,5 +34,53 @@
     "sessions": [],
     "primary_session_id": null,
     "sentence": "Idle here."
+  },
+  {
+    "work_id": "00000000-0000-4000-8000-000000000083",
+    "attended": false,
+    "auto": false,
+    "status": "idle",
+    "failed": false,
+    "completion": {
+      "status": "waiting",
+      "word": "Completes on merge",
+      "sentence": "LOO-12 will complete when PR #1979 merges"
+    },
+    "status_word": null,
+    "primary_run": {
+      "id": "run_00000000000000000000000000000083",
+      "state": "ended",
+      "current_step_id": null
+    },
+    "agent": null,
+    "checkpoints": [],
+    "workspaces": [],
+    "sessions": [],
+    "primary_session_id": null,
+    "sentence": "LOO-12 will complete when PR #1979 merges"
+  },
+  {
+    "work_id": "00000000-0000-4000-8000-000000000084",
+    "attended": false,
+    "auto": false,
+    "status": "idle",
+    "failed": false,
+    "completion": {
+      "status": "failed",
+      "word": "Completion failed",
+      "sentence": "PR #1980 was closed without merging; publish again or abandon the Task"
+    },
+    "status_word": null,
+    "primary_run": {
+      "id": "run_00000000000000000000000000000084",
+      "state": "ended",
+      "current_step_id": null
+    },
+    "agent": null,
+    "checkpoints": [],
+    "workspaces": [],
+    "sessions": [],
+    "primary_session_id": null,
+    "sentence": "PR #1980 was closed without merging; publish again or abandon the Task"
   }
 ]

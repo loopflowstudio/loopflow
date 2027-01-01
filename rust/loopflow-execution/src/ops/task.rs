@@ -2798,15 +2798,12 @@ fn carrier_status(store: &Store, repo: &str) -> OpsResult<String> {
 
 /// A request can outlive publication. Describe the current PR while it blocks.
 pub fn completion_pending_text(label: &str, pr: Option<&TaskPr>, error: Option<&str>) -> String {
-    if let Some(hold) = pr.and_then(TaskPr::completion_hold) {
-        return hold.wait(label).unwrap_or_else(|| hold.refusal());
-    }
-    match error {
-        Some(reason) => {
-            format!("{label} could not complete: {reason}. Retry: lf work complete {label}")
-        }
-        None => format!("{label} is ready to complete; run lf work complete {label}"),
-    }
+    loopflow_model::delivery::QueuedCompletion::of(
+        label,
+        pr.and_then(TaskPr::completion_hold),
+        error,
+    )
+    .sentence
 }
 
 enum CompletionTrigger {

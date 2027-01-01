@@ -1,0 +1,12 @@
+warning: ignoring `registry.global-min-publish-age` without `-Zmin-publish-age`
+   Compiling loopflow-definitions v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/d017de-wake-interactive-antigravity/rust/loopflow-definitions)
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/d017de-wake-interactive-antigravity/rust/loopflow-execution)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 35.55s
+     Running unittests src/lib.rs (target/debug/deps/loopflow_execution-a875ce42a99a1668)
+
+running 2 tests
+test harness::antigravity::tests::server_hooks_and_tools_recover_only_the_live_launch ... ok
+test harness::antigravity::tests::a_terminal_starts_the_prompt_and_resumes_by_conversation ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 2106 filtered out; finished in 1.22s
+

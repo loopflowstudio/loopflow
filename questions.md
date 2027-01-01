@@ -6,7 +6,13 @@ Probed on `agy 1.6.7` during concept review: under `agy --server`, every command
 
 What a person sees under each option:
 
-- **Default on (assumed; the brief asks for it).** `lf steer` reaches an open `agy` TUI at once, drafts and timers untouched. A command the agent runs that needs a variable from the launching shell fails as if the variable were unset. The way back is to stop the daemon (`agy server stop`), after which lf launches standalone.
+- **Default on (assumed; the brief asks for it).** `lf steer` reaches an open `agy` TUI at once, drafts and timers untouched. A command the agent runs that needs a variable from the launching shell fails as if the variable were unset. Stopping the daemon does not opt out. The next interactive launch tries to start it again.
 - **Opt-in through harness config.** Nothing changes for anyone until they ask. Steers to `agy` keep waiting behind drafts and timers, which is the problem this Task exists to fix.
 
 Reversible either way: the mode is one launch argument. Taken: default on, with the loss stated in `release/unreleased/` and `docs/sessions.md`.
+
+## 2. Pass 1 choices
+
+Keep automatic startup without adding a config flag. The brief requires startup. Limit the daemon environment to shell basics, locale and platform directories so later conversations cannot inherit arbitrary credentials from the first shell. Tool caller lookup uses the selected Machine store. For a custom `LF_HOME` absent from a daemon tool shell, set it on agent-run `lf` commands. Do not store a global directory of other Machines or discover authority from a checkout.
+
+Keep the hook folder stable by Session and name the private env file by AgentProcess. A late exit cannot delete a successor's file. Move the Reach variant and its idle predicate to Pass 2 with the actual transient delivery consumer so the interim build cannot choose an unimplemented transport.

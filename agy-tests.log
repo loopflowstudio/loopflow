@@ -1,0 +1,22 @@
+warning: ignoring `registry.global-min-publish-age` without `-Zmin-publish-age`
+   Compiling loopflow-storage v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/d017de-wake-interactive-antigravity/rust/loopflow-storage)
+   Compiling loopflow-model v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/d017de-wake-interactive-antigravity/rust/loopflow-model)
+   Compiling loopflow-definitions v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/d017de-wake-interactive-antigravity/rust/loopflow-definitions)
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/d017de-wake-interactive-antigravity/rust/loopflow-execution)
+   Compiling loopflow-harness v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/d017de-wake-interactive-antigravity/rust/loopflow-harness)
+   Compiling loopflow-terminal v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/d017de-wake-interactive-antigravity/rust/loopflow-terminal)
+   Compiling loopflow-test-support v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/d017de-wake-interactive-antigravity/rust/loopflow-test-support)
+error[E0603]: function `environment_path` is private
+   --> rust/loopflow-execution/src/harness/native_session.rs:847:80
+    |
+847 |         .then(|| tempfile::TempPath::try_from_path(super::antigravity::server::environment_path(
+    |                                                                                ^^^^^^^^^^^^^^^^ private function
+    |
+note: the function `environment_path` is defined here
+   --> rust/loopflow-execution/src/harness/antigravity/server.rs:44:1
+    |
+ 44 | pub(super) fn environment_path(home: &Path, agent: &AgentProcessId) -> PathBuf {
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+For more information about this error, try `rustc --explain E0603`.
+error: could not compile `loopflow-execution` (lib test) due to 1 previous error

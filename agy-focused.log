@@ -1,0 +1,19 @@
+warning: ignoring `registry.global-min-publish-age` without `-Zmin-publish-age`
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/d017de-wake-interactive-antigravity/rust/loopflow-execution)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 16s
+     Running unittests src/lib.rs (target/debug/deps/loopflow_execution-a875ce42a99a1668)
+
+running 10 tests
+test harness::antigravity::tests::live_basic_turn_completes ... ignored, drives the real agy; needs the antigravity-cli and its sign-in
+test harness::antigravity::tests::only_a_managed_launch_reports_its_turn_ends ... ok
+test harness::antigravity::tests::a_launch_follows_the_conversation_a_person_is_in ... ok
+test store::file_retention::tests::prune_removes_ended_logs_deliveries_backups_and_locks_while_preserving_active_ones ... ok
+test harness::antigravity::tests::server_hooks_and_tools_recover_only_the_live_launch ... ok
+test harness::antigravity::tests::a_terminal_in_a_worktree_lf_created_is_trusted_for_that_session ... ok
+test harness::antigravity::tests::a_terminal_starts_the_prompt_and_resumes_by_conversation ... ok
+test harness::antigravity::tests::the_hook_script_starts_lf_inside_a_turn_only_when_a_steer_may_wait ... ok
+test harness::antigravity::tests::each_turn_is_one_run_that_continues_the_conversation_agy_named ... ok
+test harness::antigravity::tests::a_refused_run_fails_the_turn_with_what_agy_said ... ok
+
+test result: ok. 9 passed; 0 failed; 1 ignored; 0 measured; 2098 filtered out; finished in 11.48s
+

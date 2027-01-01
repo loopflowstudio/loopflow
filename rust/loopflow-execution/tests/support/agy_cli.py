@@ -210,6 +210,11 @@ def _terminal():
 
 
 def main():
+    if sys.argv[1:3] == ["server", "start"]:
+        if not (HOME / "agy-server-mode").exists():
+            sys.exit(1)
+        _write_atomic(HOME / "agy-server-env.json", json.dumps(sorted(os.environ)))
+        sys.exit(0)
     if "--output-format" not in sys.argv:
         return _terminal()
     line = sys.stdin.readline()

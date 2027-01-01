@@ -145,13 +145,16 @@ to pick up changes to startup files for future launches. Already-running
 providers keep their environment.
 
 Exports made only in the terminal you opened and per-checkout environment
-changes do not travel with `lf resume`. A chat runs in the shell that opens it,
-except under Antigravity's shared CLI server (`agy --server`): commands the
-agent runs there inherit the `agy server` daemon's environment rather than the
-launching shell's. Loopflow restores its own Session context so agent-run `lf`
-commands still resolve the same Session and holder terminal, but per-shell
-exports (such as `doppler run` secrets, activated virtualenvs, or `direnv`
-variables) do not reach tool commands in a server-attached Antigravity Session.
+changes do not travel with `lf resume`. A direct chat normally inherits your
+shell environment. Under `agy --server`, Antigravity runs commands in the
+shared daemon's environment. Loopflow restores the Session and holder
+terminal for agent-run `lf` commands. If you use a custom `LF_HOME`, set it on
+those commands so they can find that Machine's store.
+
+Run `doppler run` or `uv run` inside tool commands that need secrets or a
+virtual environment. Exports from the launching shell, including `direnv`
+settings, may be missing. Stopping the daemon does not opt out. The next
+interactive Antigravity launch tries to start it again.
 
 Launch flags (`-a`, `--yolo`, `--docs`, `--clipboard`) apply
 when the open starts a provider, and `--docs` and `--clipboard` shape the first

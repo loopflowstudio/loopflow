@@ -1,7 +1,7 @@
 //! Context callbacks carry provider authority, independently of the attached client.
 use std::path::Path;
 
-use loopflow_model::id::{SteerId, WorkId};
+use loopflow_model::id::{AgentProcessId, SteerId, WorkId};
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 
 use super::sessions::SESSION_GRAPH;
@@ -16,7 +16,24 @@ use crate::steer::{
 };
 use crate::{StoreError, StoreResult};
 
+const AGY_SERVER_ATTACHED: &str = "s.provider='agy' AND s.provider_thread IS NOT NULL
+    AND CASE WHEN json_valid(s.agent_command) THEN json_extract(s.agent_command,'$[1]')='--server' ELSE 0 END";
+
 impl SqliteStore {
+    /// A daemon tool names only its root conversation. Never guess between
+    /// two live launches attached to the same conversation.
+    pub fn antigravity_server_agent(&self, thread: &str) -> StoreResult<Option<AgentProcessId>> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        let mut query = conn.prepare_cached(&format!(
+            "SELECT s.agent_process_id FROM agent_sessions s
+             WHERE s.provider_thread=?1 AND s.agent_process_id IS NOT NULL
+               AND s.agent_ended_at IS NULL AND {AGY_SERVER_ATTACHED} LIMIT 2"
+        ))?;
+        let mut rows = query.query([thread])?;
+        let first = rows.next()?.map(|row| row.get(0)).transpose()?;
+        Ok(if rows.next()?.is_none() { first } else { None })
+    }
+
     pub fn reserve_steer_adapter(
         &self,
         session: &str,

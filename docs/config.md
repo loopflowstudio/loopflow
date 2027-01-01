@@ -596,14 +596,15 @@ Saved 0199a2f1 · "Summarize open issues" is set to wake in its terminal
 ```
 
 Reopen an Antigravity Task conversation with `lf resume LOO-12`; waiting steers
-or Task updates arrive on the opening turn before you type. Because commands
-the agent runs under `agy --server` inherit the shared daemon's environment
-rather than the launching terminal's, per-shell exports (`doppler run`,
-activated virtualenvs, `direnv`) do not reach tool commands (Loopflow restores
-its own Session context so agent-run `lf` commands still resolve the Session).
-When `agy server` is unavailable or before the first turn, `lf` falls back to
-standalone `agy`, which restarts in place only once the prompt is empty and
-active timers finish.
+or Task updates arrive on the opening turn before you type.
+
+The daemon supplies the [tool environment](sessions.md#four-kinds-of-launch).
+Run `doppler run` or `uv run` inside tool commands that need them.
+Each interactive launch tries to start the server, even after `agy server stop`.
+If startup fails or takes more than five seconds, the terminal opens standalone.
+Standalone sessions and sessions without a conversation ID wake by restarting
+`agy` in the same terminal. Held terminals wait for active timers to finish
+and for you to submit any draft.
 
 Usage counts the conversation lf started, not its subagents. A plain `agy`
 conversation is not listed in `lf session ls`. Headless question detection,

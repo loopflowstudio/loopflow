@@ -4699,6 +4699,7 @@ fn open_held_antigravity(fixture: &Fixture) -> (MachineServer, Terminal) {
         "agy",
         r#"#!/bin/sh
 if [ "$1" = --version ]; then printf '1.5.13\n'; exit; fi
+if [ "$1" = server ]; then exec python3 "$HOME/bin/agy_fixture.py" "$@"; fi
 printf '%s:%s:\n' "$$" "$LF_CAPTURE_KEY" >> "$HOME/launches"
 if [ -n "$LF_LAUNCH_STEERS" ]; then
   printf 'steer opened in the same terminal\r\n'

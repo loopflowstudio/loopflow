@@ -7,10 +7,8 @@ schedule timers, and in-TUI toggles untouched. Existing Antigravity sessions
 started before upgrading stay open; quit `agy` and reopen them with `lf resume`
 to attach to `agy --server`.
 
-Under `agy --server`, commands the agent runs inherit the shared `agy server`
-daemon's environment rather than the launching terminal's. Loopflow restores
-its own Session context so agent-run `lf` commands still resolve the Session
-and holder terminal, but per-shell exports (`doppler run` secrets, activated
-virtualenvs, `direnv` variables) do not reach tool commands in server-attached
-sessions. Run `doppler run` or `uv run` inside tool commands instead of
-wrapping `lf -a agy`.
+Commands the agent runs inherit the shared daemon's environment. Run
+`doppler run` or `uv run` inside tool commands that need secrets or a virtual
+environment. Loopflow restores the Session and holder terminal for agent-run
+`lf` commands. If you use a custom `LF_HOME`, set it on those commands too.
+The next interactive launch tries to start the daemon even after `agy server stop`.

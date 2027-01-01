@@ -43,7 +43,8 @@ impl Prepared {
         })
     }
 
-    fn configure_context(&mut self, launch: &Launch<'_>, home: &Path) -> Result<()> {
+    /// Returns the private environment to remove when this process exits.
+    fn configure_context(&mut self, launch: &Launch<'_>, home: &Path) -> Result<Option<PathBuf>> {
         // A remote client uses the context of its surviving provider.
         if self.remote.is_none() {
             let delivery = self
@@ -58,8 +59,19 @@ impl Prepared {
             )? {
                 self.launch.env(name, value);
             }
+            if launch.harness.kind() == loopflow_harness::HarnessKind::Antigravity
+                && self.launch.argv.get(1).is_some_and(|arg| arg == "--server")
+            {
+                match super::antigravity::server::write_environment(home, launch, &self.launch) {
+                    Ok(path) => return Ok(Some(path)),
+                    Err(error) => {
+                        tracing::warn!(%error, "cannot share the Antigravity launch environment, starting standalone");
+                        self.launch.argv.remove(1);
+                    }
+                }
+            }
         }
-        Ok(())
+        Ok(None)
     }
 }
 
@@ -210,6 +222,7 @@ pub struct HeldProvider {
 
 impl HeldProvider {
     pub(crate) fn failed(&self) {
+        self.exit.remove_launch_environment();
         let owner = Recording {
             store: self.store.clone(),
             session: self.exit.session.clone(),
@@ -314,13 +327,13 @@ pub fn prepare_held_provider(
                 None,
             )?;
         }
-        client.configure_context(&launch, &context.home)?;
         if client.launch.executable().is_none() {
             bail!(missing_agent_message(harness.kind()));
         }
         if !remote {
             owner.record_agent(&config)?;
         }
+        client.configure_context(&launch, &context.home)?;
         let (leave, detach) = crate::transport::return_lines(session.id.as_str(), &session.title);
         Ok(HeldProvider {
             client,
@@ -834,7 +847,11 @@ fn run_provider(
         elapsed_ms = started.elapsed().as_millis(),
         "prepared native provider launch"
     );
-    client.configure_context(launch, home)?;
+    // A held launch hands cleanup to its persisted exit receipt instead.
+    let _environment = client
+        .configure_context(launch, home)?
+        .map(tempfile::TempPath::try_from_path)
+        .transpose()?;
     let inherit_stderr = client.launch.stderr.is_none();
     let mut process = client.launch.into_command()?;
     drop(client.input);

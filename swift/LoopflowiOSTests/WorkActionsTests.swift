@@ -199,6 +199,34 @@ final class WorkActionsTests: XCTestCase {
         return first...last
     }
 
+    func testFailedCompletionInWaitingListAndDetail() async throws {
+        let machine = "home_\(UUID().uuidString.lowercased())"
+        let server = try HeldServer(machineID: machine)
+        let sentence = "PR #1980 was closed without merging; publish again or abandon the Task"
+        await server.failCompletion(on: 2, sentence: sentence)
+        let client = server.client()
+        let feed = WorkFeed(client: client)
+        defer { try? feed.forget() }
+        await feed.start()
+        let watch = Task { await feed.ready.follow(client) }
+        defer { watch.cancel() }
+        try await Self.until { feed.loaded && feed.ready.loaded }
+        let id = WorkId(HeldServer.task(2))
+        feed.filter = .waiting
+        XCTAssertEqual(feed.shown(in: nil).rows.map(\.id), [id])
+        XCTAssertEqual(feed.tree?.parentRollup(WorkId(HeldServer.repository))?.waiting, 1)
+        let row = try XCTUnwrap(feed.row(id))
+        let work = try XCTUnwrap(feed.ready.reports[machine]?.state?.works.first)
+        let waiting = MobileReadyView(feed: feed, visible: true, retry: {}, open: { _ in }, openDeepLink: { _ in })
+        let detail = waiting.detail(.init(machine: machine, title: row.title, work: work))
+        XCTAssertNoThrow(try waiting.inspect().find(text: sentence))
+        XCTAssertNoThrow(try detail.inspect().find(text: sentence))
+        for theme in try themes() {
+            try await capture(waiting.scene(theme), name: "completion-list-\(theme.name)")
+            try await capture(NavigationStack { detail }.scene(theme), name: "completion-detail-\(theme.name)")
+        }
+    }
+
     func testSheetNoticesInsetAcrossThemes() async throws {
         let server = try HeldServer(machineID: "home_\(UUID().uuidString.lowercased())", run: "waiting")
         let feed = WorkFeed(client: server.client())

@@ -38,16 +38,18 @@ struct WorkPortfolioTests {
             #expect(waiting.ownExecution?.value.completion?.fact.tone == nil)
             #expect(waiting.state(in: tree, narrow: true) == "Completes on merge")
             let failed = try #require(window.sidebarEntries.first { $0.title == "CLI" })
-            #expect(failed.state(in: tree, narrow: false) == "Completion failed")
+            #expect(failed.state(in: tree, narrow: false) == "Waiting · Completion failed")
             #expect(failed.ownExecution?.value.completion?.fact.tone == .warning)
-            #expect(failed.ownExecution?.value.status == .idle)
+            #expect(failed.ownExecution?.value.status == .waiting)
             #expect(failed.ownExecution?.completionHelp?.contains("PR #1980 was closed without merging") == true)
             let area = try #require(tree.scopeParent(of: parent))
             let collapsed = try #require(tree.sidebarEntries(.init(root: area)).first { $0.id == parent })
             #expect(collapsed.execution?.value.completion != nil)
             #expect(collapsed.ownExecution == nil)
-            #expect(collapsed.state(in: tree, narrow: true).isEmpty)
-            #expect(collapsed.activity.waiting == 0 && collapsed.activity.stopped == 0)
+            #expect(collapsed.state(in: tree, narrow: true) == "1 waiting")
+            #expect(collapsed.activity.waiting == 1 && collapsed.activity.stopped == 0)
+            #expect(tree.activity(in: parent).waiting == 1)
+            #expect(tree.waitingItems(for: failed.id).map(\.id) == [.completion(machine: "z-desk", work: failed.id)])
         }
     }
 

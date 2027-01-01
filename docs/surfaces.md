@@ -331,7 +331,7 @@ workflow alongside it.
     expansions intact. Narrower canvases keep **Work**,
     **Open**, and **State**, folding counts into phrases such as
     `2 waiting · 1 stopped`. **Waiting** counts each Work once. The header
-    `● N` trigger counts live stops.
+    `● N` trigger counts live waiting items.
   - **Names and disambiguation.** Each row shows the short name or title on
     one line. Hover the name for the full title and tracker identifier. Open
     the Work to see its title in the window header. When repositories share a
@@ -476,11 +476,12 @@ workflow alongside it.
   once. A collapsed parent row can represent several matches. Expand it, scope
   into it, open **Agents**, or click `● N` for waiting items.
 
-  **Waiting** matches `lf ready`, including unattended Work with a checkpoint
-  addressed to you or a blocked PR landing. Checkpoints addressed to a parent’s
-  Session stay out of Waiting. **Working** shows live working Runs outside
-  Waiting. Failed Runs and CI incidents appear under **Stopped** in **All
-  repositories** / **All Work**. New failures trigger notifications.
+  **Waiting** matches `lf ready`. It includes checkpoints addressed to you,
+  blocked PR landings, and failed queued completions, even on unattended
+  Work. Checkpoints addressed to a parent’s Session stay out of Waiting.
+  **Working** shows live working Runs outside Waiting. Failed Runs and CI
+  incidents appear under **Stopped** in **All repositories** / **All Work**.
+  New failures trigger notifications.
 
   Combine **Attended** with a status or choose a **Machine** to narrow the
   list. Filters keep enclosing branches visible. Their summaries still cover
@@ -490,11 +491,10 @@ workflow alongside it.
   sidebar scope header. It carries icon buttons for Back/Forward (`‹ ›`),
   clickable muted ancestors (using short names and dropping left ancestors when
   narrow) beside the active Work's full title once in crisp semibold sans, a
-  trailing `● N` waiting trigger (opening the Waiting popover listing every live
-  checkpoint and blocked landing across all Machines), and a compact warning
-  icon plus count when any Machine has a disk notice or cached/unreachable report
-  (opening the Machine health popover with each Machine's name, verbatim
-  sentence, **as of** time, and **Retry**). When the sidebar is visible in a
+  trailing `● N` trigger for the Waiting popover, and a compact warning
+  icon plus count when any Machine has a disk notice or cached/unreachable
+  report. The icon opens the Machine health popover with each Machine's name,
+  verbatim sentence, **as of** time, and **Retry**. When the sidebar is visible in a
   scoped window, the breadcrumb trail omits the scope and every ancestor above
   it so location is never repeated; collapse the sidebar (**⌘\\**) to show full
   crumbs (including the scope crumb on **All Work**). Click the **All
@@ -525,10 +525,10 @@ workflow alongside it.
   the same window. Add **Shift** to go backward. Release **Control** to open
   the selection or press **Esc** to cancel.
 - **Next waiting.** Click `● N` in the header to choose a live waiting item, or
-  press **⌘⇧U** to cycle through the same app-wide list. The list includes
-  unanswered checkpoints addressed to you and blocked PR landings across
-  Machines. The **Waiting** filter shows Works below the window's scope with
-  items in that list. Choosing a checkpoint routes to its Work (focusing a
+  press **⌘⇧U** to cycle through the same list across all Machines. The
+  **Waiting** filter shows Work in the window’s scope with items in that list.
+  Blocked landings and failed queued completions open **Companion**.
+  Choosing a checkpoint routes to its Work (focusing a
   containing window or widening the current one), switches the Session pane
   from **TUI** to **Chat** if needed, mounts a Session pane even when the Work
   has zero Sessions yet, and focuses the answering Checkpoint card. Failed Runs
@@ -770,7 +770,7 @@ workflow alongside it.
 | **⌘↑** | Go to the parent scope, outside editors, terminals and web views |
 | **⌘\\** | Toggle the sidebar |
 | **⌃Tab** / **⌃⇧Tab** | Open the hold-release recent switcher for this window's visits (restoring scope and Place) |
-| **⌘⇧U** | Jump to the next live waiting item (checkpoint addressed to you or blocked landing) |
+| **⌘⇧U** | Jump to the next live Waiting item |
 | **⌘[** / **⌘]** | Step Back / Forward inside this window across scopes, Repos, Machines, panes, and scroll positions |
 | **⌘1–9** | Open the 1st–9th Work in the current scope's sidebar order, even with the sidebar hidden |
 | **⌘W** | Close the window. Attendance stays the same. Closing the last Work window keeps its scope and place so clicking the Dock icon reopens it or restores a minimized window. |
@@ -1395,22 +1395,27 @@ After the six-second Notice expires, the sidebar row, the **State** column in
 **All Work**, and the children list in the parent’s **Brief** keep showing
 the completion label.
 
-- **Completes on merge** (neutral) while waiting for an open or publishing PR
-  to merge.
-- **Ready to complete** (neutral) when the request has no blocking PR and no
-  recorded error.
-- **Completion failed** (warning ink) if the PR closes without merging or
-  settlement records an error.
+- **Completes on merge** while the PR is open or being published.
+- **Ready to complete** when no PR blocks the request and no error is recorded.
+- **Completion failed** in warning ink when the PR closes without merging
+  or settlement records an error.
+
+The first two labels leave Work status unchanged. A failed completion
+makes the Work **Waiting** when no hold applies and the Run has ended or
+never started. The sidebar shows an amber dot. **All Work** and **Brief →
+Children** show `Waiting · Completion failed`. Starting a Run clears the
+wait and keeps the label. If the failure persists at Run end, the item
+returns to **Waiting** and can trigger another notification.
 
 Hover the row or **State** cell for the full sentence and Machine, even
 when a narrow sidebar hides the label to make room for the title. In
 **Brief → Workflow**, the sentence replaces the Run-end message or appears
 below an active Run or hold.
 
-A collapsed parent never inherits a child’s completion label. Queued
-completion leaves dots, filters, counts, and notifications unchanged.
+A collapsed parent counts Waiting children without inheriting their labels.
 
-To cancel the request and clear the inline state, run `lf work reopen LOO-12`.
+To cancel the request and clear the inline state and Waiting item, run
+`lf work reopen LOO-12`.
 
 When every Task in a **Complete** batch finishes, the Notice offers **Reopen**
 for parents whose children moved or ended. **⌘Z** reopens the other Tasks that
@@ -1504,8 +1509,8 @@ counts update live.
 #### Act on Work
 
 **Open Work window** takes you to the selected repository. **Waiting for you**
-lists checkpoints and blocked landings first, then stopped Work. Choose a
-title to open that Work or **Show N more** to see rows beyond the first four.
+lists Waiting items first, then stopped Work. Choose a title to open that
+Work or **Show N more** to see rows beyond the first four.
 **Reply** opens a checkpoint inline and holds your answer if its Machine is
 offline. **Steer instead** opens the Work window. Use **Run again** for a
 failed Run or **Continue** for an interrupted Run.
@@ -1704,8 +1709,9 @@ once and distinguishes connection errors from ended rentals.
 ## Loopflow Mobile
 
 Loopflow Mobile opens on **Waiting**. Tap a checkpoint to review the question
-and choose an answer, or tap a blocked PR landing to see what needs attention.
-**Open Work** takes you to the full conversation and Companion.
+and choose an answer, or tap a blocked PR landing or failed queued completion
+to see what needs attention. **Open Work** takes you to the full conversation
+and Companion.
 
 Suppose you tap **Continue** and lose the connection while the card says
 **Sending**. Return to **Waiting** or open the Work in **Chat**. Even if the

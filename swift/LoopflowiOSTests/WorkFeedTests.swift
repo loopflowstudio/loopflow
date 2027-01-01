@@ -241,6 +241,13 @@ actor HeldServer: ServerCarrier {
         else { publishWaiting() }
     }
 
+    func failCompletion(on number: Int, sentence: String) {
+        var row = Self.execution(number, status: "waiting", session: nil, workspace: nil, sentence: sentence)
+        row["completion"] = ["status": "failed", "word": "Completion failed", "sentence": sentence]
+        executions[number - 1] = row
+        publishWaiting()
+    }
+
     func showQuestion(on number: Int, generation: Int = 2, pagePath: String? = nil) {
         let index = number - 1
         var question = Self.checkpoint

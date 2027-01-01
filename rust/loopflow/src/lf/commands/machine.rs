@@ -16,7 +16,8 @@ use loopflow_execution::machine_route::bounded_ssh_args;
 use loopflow_execution::ops::plan_hub;
 use loopflow_execution::store::{machines::display_label, Store};
 use loopflow_model::contract::{
-    CheckpointParty, FleetState, MachineReadingValue, MachineState, WorkExecutionStatus,
+    CheckpointParty, FleetState, MachineReadingValue, MachineState, QueuedCompletionStatus,
+    WorkExecutionStatus,
 };
 use loopflow_model::delivery::PrLandingState;
 use loopflow_model::durable::{DefaultScope, Machine, MachineDefault, MachineSetting};
@@ -66,7 +67,7 @@ pub fn run(cmd: &MachineCommand, batch: bool, args: &[String], json: bool) -> an
     loopflow_execution::runtime::block_on(run_async(cmd, batch, json))
 }
 
-/// `lf ready`: checkpoints and blocked landings waiting on a person.
+/// `lf ready`: checkpoints, blocked landings, and failed queued completions.
 pub fn ready(subscribe: bool, json: bool) -> anyhow::Result<()> {
     execution(Some(vec![WorkExecutionStatus::Waiting]), json, subscribe)
 }
@@ -202,6 +203,18 @@ fn print_state(
         {
             if landing.state == PrLandingState::Blocked {
                 println!("  {label}{attended}: {}", landing.sentence);
+            }
+        }
+        if let Some(completion) = work
+            .completion
+            .as_ref()
+            .filter(|c| c.status == QueuedCompletionStatus::Failed)
+        {
+            // Settlement errors already name the Work. Closed PRs name the PR.
+            if let Some(detail) = completion.sentence.strip_prefix(&format!("{label} ")) {
+                println!("  {label}{attended} {detail}");
+            } else {
+                println!("  {label}{attended}: {}", completion.sentence);
             }
         }
     }

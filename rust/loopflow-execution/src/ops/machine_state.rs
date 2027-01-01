@@ -6,8 +6,9 @@ use std::path::{Path, PathBuf};
 
 use loopflow_harness::named_model;
 use loopflow_model::contract::{
-    CheckpointParty, MachineState, ProviderLimit, RegistrationStanding, RepositoryRegistration,
-    RunState, RunStatus, SessionStatus, UnixSeconds, WorkAgent, WorkExecution, WorkExecutionStatus,
+    CheckpointParty, MachineState, ProviderLimit, QueuedCompletionStatus, RegistrationStanding,
+    RepositoryRegistration, RunState, RunStatus, SessionStatus, UnixSeconds, WorkAgent,
+    WorkExecution, WorkExecutionStatus,
 };
 use loopflow_model::delivery::PrLandingState;
 
@@ -49,9 +50,9 @@ pub(super) fn local_store() -> anyhow::Result<SqliteStore> {
     Ok(crate::store::opening::open_read_only_validated(&path)?)
 }
 
-/// Report Work with an open view, a hold, an unended primary Run, a live
-/// Workspace, or a live or wanted dormant Session. Dormant Sessions read
-/// as `Closed` so a client can still wake them.
+/// Report Work with an open view, hold, queued completion, unended primary
+/// Run, live Workspace, or live or wanted dormant Session. Dormant Sessions
+/// read as `Closed` so a client can still wake them.
 pub fn machine_state(store: &SqliteStore) -> anyhow::Result<MachineState> {
     let activity = activity(store)?;
     let home = crate::store::lf_home_dir();
@@ -350,9 +351,28 @@ fn project_execution(
         .filter_map(|workspace| workspace.landing.as_ref())
         .find(|landing| landing.state == PrLandingState::Blocked);
     let run_state = primary_run.as_ref().map(|run| run.state);
+    let completion = facts
+        .completion
+        .as_ref()
+        .filter(|_| matches!(run_state, None | Some(RunState::Ended)));
+    let waiting = match (person_checkpoint, blocked_landing) {
+        (Some(checkpoint), Some(landing)) => Some(format!(
+            "Waiting for your reply at {}; landing blocked: {}",
+            checkpoint.question, landing.sentence
+        )),
+        (Some(checkpoint), None) => {
+            let question = &checkpoint.question;
+            let suffix = if question.ends_with('?') { "" } else { "." };
+            Some(format!("Waiting for your reply at {question}{suffix}"))
+        }
+        (None, Some(landing)) => Some(format!("Landing blocked: {}", landing.sentence)),
+        (None, None) => completion
+            .filter(|c| c.status == QueuedCompletionStatus::Failed)
+            .map(|c| c.sentence.clone()),
+    };
     let (status, failed) = work_status(
         facts.held,
-        person_checkpoint.is_some() || blocked_landing.is_some(),
+        waiting.is_some(),
         run_state,
         workspaces
             .iter()
@@ -364,33 +384,22 @@ fn project_execution(
         }
         _ => None,
     };
-    let progress = match (run_state, &facts.completion) {
-        (None | Some(RunState::Ended), Some(completion)) => Some(completion.sentence.clone()),
-        _ => run_sentence,
-    };
-    let sentence = match (facts.held, person_checkpoint, blocked_landing) {
-        (true, _, _) => "Held here.".into(),
-        (false, Some(checkpoint), Some(landing)) => format!(
-            "Waiting for your reply at {}; landing blocked: {}",
-            checkpoint.question, landing.sentence
-        ),
-        (false, Some(checkpoint), None) => format!(
-            "Waiting for your reply at {}{}",
-            checkpoint.question,
-            if checkpoint.question.ends_with('?') {
-                ""
-            } else {
-                "."
-            }
-        ),
-        (false, None, Some(landing)) => format!("Landing blocked: {}", landing.sentence),
-        (false, None, None) => match (repair.or(progress), workspaces.first()) {
-            (Some(sentence), _) => sentence,
-            (None, Some(workspace)) => format!("Checked out at {}.", workspace.path),
-            (None, None) if !sessions.is_empty() => "A Session is here.".into(),
-            (None, None) if facts.open => "Attending here with nothing running.".into(),
-            (None, None) => "Idle here.".into(),
-        },
+    let sentence = if facts.held {
+        "Held here.".into()
+    } else if let Some(sentence) = waiting.or(repair) {
+        sentence
+    } else if let Some(completion) = completion {
+        completion.sentence.clone()
+    } else if let Some(sentence) = run_sentence {
+        sentence
+    } else if let Some(workspace) = workspaces.first() {
+        format!("Checked out at {}.", workspace.path)
+    } else if !sessions.is_empty() {
+        "A Session is here.".into()
+    } else if facts.open {
+        "Attending here with nothing running.".into()
+    } else {
+        "Idle here.".into()
     };
     Ok((
         WorkExecution {
@@ -1188,6 +1197,17 @@ mod tests {
         assert_eq!(queued.sentence, running.sentence);
         assert_eq!(queued.completion.as_ref().unwrap().status, Waiting);
 
+        let set_abandoned_at = |at: Option<i64>| {
+            conn.execute("UPDATE pull_requests SET abandoned_at=?1", [at])
+                .unwrap();
+        };
+        set_abandoned_at(Some(3));
+        let repairing = read();
+        assert_eq!(repairing.completion.unwrap().status, Failed);
+        assert_eq!(repairing.status, WorkExecutionStatus::Working);
+        assert_eq!(repairing.sentence, running.sentence);
+        set_abandoned_at(None);
+
         conn.execute_batch(
             "UPDATE run_attempts SET ended_at=2,pid=NULL,os_started_at=NULL,exit_code=0;
              UPDATE runs SET step='end',run_start=NULL,lf_process_id=NULL;",
@@ -1200,13 +1220,10 @@ mod tests {
         assert_eq!(ended.sentence, "LOO-12 will complete when PR #1979 merges");
         assert_eq!(ended.sentence, ended.completion.unwrap().sentence);
 
-        conn.execute(
-            "UPDATE pull_requests SET abandoned_at=3 WHERE github_number=1979",
-            [],
-        )
-        .unwrap();
+        set_abandoned_at(Some(3));
         let closed = read();
-        assert_eq!(closed.status, WorkExecutionStatus::Idle);
+        assert_eq!(closed.status, WorkExecutionStatus::Waiting);
+        assert_eq!(closed.status_word.as_deref(), Some("Waiting"));
         assert!(!closed.failed);
         assert_eq!(closed.completion.unwrap().status, Failed);
         assert_eq!(
@@ -1214,8 +1231,23 @@ mod tests {
             "PR #1979 was closed without merging; publish again or abandon the Task"
         );
 
+        // The landing watcher may still be reporting a repair when closure arrives.
+        conn.execute_batch(&format!(
+            "INSERT INTO pr_landings(id,repo,pr_number,worktree,branch,task_id,
+                  requested_head_sha,observed_head_sha,state,generation,created_at,updated_at,
+                  workspace_id,repair_waiting_on,repair_waiting_since)
+             VALUES('landing_00000000000000000000000000000001','/repo',1979,'/work','topic','{task}',
+                  'abc','abc','watching',1,1,1,'{workspace}','Graph run example',unixepoch());"
+        )).unwrap();
+        let watching = execution(&store, &task).unwrap();
+        let landing = watching.workspaces[0].landing.as_ref().unwrap();
+        assert!(landing.sentence.contains("Graph run example"));
+        assert_eq!(watching.sentence, closed.sentence);
+        conn.execute("DELETE FROM pr_landings", []).unwrap();
+
         store.reopen_task(&task, None).unwrap();
         let reopened = read();
+        assert_eq!(reopened.status, WorkExecutionStatus::Idle);
         assert_eq!(reopened.completion, None);
         assert!(reopened.sentence.starts_with("Reached the end of "));
     }
@@ -1227,14 +1259,19 @@ mod tests {
         assert!(read().is_none());
         let request = store.request_task_completion(&task, None).unwrap().unwrap();
         let ready = read().unwrap();
+        assert_eq!(ready.status, WorkExecutionStatus::Idle);
         assert_eq!(ready.completion.unwrap().word, "Ready to complete");
         store
             .set_completion_error(&task, request, Some("blocked"))
             .unwrap();
         let stuck = read().unwrap();
-        assert_eq!(stuck.completion.unwrap().word, "Completion failed");
+        assert_eq!(stuck.completion.as_ref().unwrap().word, "Completion failed");
         assert!(stuck.sentence.contains("could not complete: blocked"));
-        assert_eq!(stuck.status, WorkExecutionStatus::Idle);
+        assert_eq!(stuck.status, WorkExecutionStatus::Waiting);
+        assert_eq!(stuck.status_word.as_deref(), Some("Waiting"));
+        assert!(!stuck.failed);
+
+        assert_eq!(machine_state(&store).unwrap().works, [stuck]);
     }
 
     #[test]

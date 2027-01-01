@@ -27,6 +27,11 @@ public struct WaitingStop: Identifiable, Codable, Sendable {
 }
 
 extension WorkExecution {
+    public var failedCompletion: QueuedCompletion? {
+        guard status == .waiting, let completion, completion.status == .failed else { return nil }
+        return completion
+    }
+
     public func waitingStops(on machine: String) -> [WaitingStop] {
         guard status == .waiting else { return [] }
         return checkpoints.compactMap { checkpoint in

@@ -150,6 +150,9 @@ private struct MobileReadyDetail: View {
             ForEach(landing, id: \.id) { landing in
                 Text(landing.sentence).listRowGround()
             }
+            if let completion = work?.failedCompletion {
+                Text(completion.sentence).listRowGround()
+            }
             if !entry.work.sessions.isEmpty {
                 Section("Conversations") {
                     ForEach(entry.work.sessions, id: \.id) { session in

@@ -344,7 +344,15 @@ fn wake(
                 thread,
                 terminals.map(Registry::terminal_environment),
                 TURN_START_DEADLINE,
-            );
+            )
+            .inspect_err(|error| {
+                if super::reader_floor_unmet(error) {
+                    return;
+                }
+                if let Err(error) = store.record_wake_failure(adapter, &format!("{error:#}")) {
+                    tracing::warn!(%session, %error, "Antigravity wake failure unrecorded");
+                }
+            });
         }
         (Reach::AntigravityChat(socket), _) => {
             let mut stream = open_socket(socket)?;
@@ -1669,35 +1677,44 @@ mod tests {
                 steer::SteerDeliveryMode::AfterTurn,
             )
             .unwrap();
-        let receipt = SteerDeliveryContext::Server(None)
-            .read(store, &steer.id)
-            .unwrap();
-        assert!(
-            receipt.sessions[0].sentence.contains("is set to wake"),
-            "{receipt:?}"
-        );
+        let assert_receipt = |expected: &str| {
+            let receipt = SteerDeliveryContext::Server(None)
+                .read(store, &steer.id)
+                .unwrap();
+            assert!(
+                receipt.sessions[0].sentence.ends_with(expected),
+                "{receipt:?}"
+            );
+        };
+        assert_receipt("is set to wake");
         let wake = || wake_idle(store, Some(session), None).unwrap();
+        let waiter = || store.session_steer_waiter(session).unwrap();
+        let assert_queued = || {
+            let reader = waiter();
+            assert!(
+                reader.idle && !reader.claimed && reader.start_failure.is_some(),
+                "{reader:?}"
+            );
+            assert_eq!(store.session_steers(session, 0, 8).unwrap().pending, 1);
+        };
         // Status inactive exits zero. Do not launch or reserve the input.
         wake();
         assert!(!home.join("wake-pid").exists());
-        assert!(!store.session_steer_waiter(session).unwrap().claimed);
+        assert_queued();
+        assert_receipt("could not start for the steer (Antigravity server unavailable)");
 
         fs::write(home.join("agy-server-mode"), "").unwrap();
         fs::write(home.join("agy-refuse"), "").unwrap();
         wake();
-        let waiter = store.session_steer_waiter(session).unwrap();
-        assert!(
-            waiter.idle && !waiter.claimed && waiter.start_failure.is_some(),
-            "{waiter:?}"
-        );
-        assert_eq!(store.session_steers(session, 0, 8).unwrap().pending, 1);
+        assert_queued();
 
         // Retry immediately. A fresh claim should not have to wait for a lease.
         fs::remove_file(home.join("agy-refuse")).unwrap();
         wake();
         let page = store.session_steers(session, 0, 8).unwrap();
-        assert_eq!(page.pending, 0, "{:?}", store.session_steer_waiter(session));
+        assert_eq!(page.pending, 0, "{:?}", waiter());
         assert!(page.items[0].delivered_at.is_some());
+        assert!(waiter().start_failure.is_none());
         assert!(!store.has_yielded(&fixture.adapter).unwrap());
         let received: serde_json::Value =
             serde_json::from_slice(&fs::read(home.join("received.json")).unwrap()).unwrap();

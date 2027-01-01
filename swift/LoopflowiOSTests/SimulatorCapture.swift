@@ -237,7 +237,8 @@ extension XCTestCase {
                 XCTFail("\(name) is still changing after 4 s. Freeze the animation or wait for it in interact.")
                 return image
             }
-            // Glass shadows can pause between updates even after navigation completes.
+            // Even 600 ms can miss a delayed glass update. At .large on iOS 26.5
+            // the Agents toolbar shadow held for at least 650 ms, then changed again.
             if pixels != previous {
                 previous = pixels
                 unchangedSince = now

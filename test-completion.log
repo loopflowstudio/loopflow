@@ -1,0 +1,19 @@
+warning: ignoring `registry.global-min-publish-age` without `-Zmin-publish-age`
+   Compiling loopflow-storage v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/51272a-count-failed-queued/rust/loopflow-storage)
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/51272a-count-failed-queued/rust/loopflow-execution)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2m 49s
+     Running unittests src/lib.rs (target/debug/deps/loopflow_execution-a875ce42a99a1668)
+
+running 2 tests
+test ops::machine_state::tests::observed_execution_retains_a_request_without_a_workspace_or_run ... ok
+test ops::machine_state::tests::queued_completion_replaces_run_end_until_reopened ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 2115 filtered out; finished in 0.27s
+
+     Running unittests src/lib.rs (target/debug/deps/loopflow_storage-9da8f0f626471df5)
+
+running 1 test
+test sqlite::machine_state::tests::machine_facts_cover_live_work_and_unowned_workspaces_by_search ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 667 filtered out; finished in 0.39s
+

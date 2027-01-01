@@ -1,0 +1,65 @@
+Another instance of SwiftPM (PID: 78737) is already running using '/Users/jack/.lf/workspaces/loopflow-306e2db2/51272a-count-failed-queued/swift/.build', waiting until that process has finished execution...[0/1] Planning build
+Test Suite 'Selected tests' started at 2027-01-01 09:10:34.440.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2027-01-01 09:10:34.455.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2027-01-01 09:10:34.456.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2027-01-01 09:10:34.456.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.016) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite "Frozen wire contracts" started.
+◇ Test failedCompletionWaitsWithoutMarkingTheRunFailed() started.
+✔ Test failedCompletionWaitsWithoutMarkingTheRunFailed() passed after 0.129 seconds.
+✔ Suite "Frozen wire contracts" passed after 0.129 seconds.
+◇ Suite "Design discipline" started.
+◇ Test "The design module owns visuals independently of app and renderer modules" started.
+✔ Test "The design module owns visuals independently of app and renderer modules" passed after 0.247 seconds.
+◇ Test "No view draws a leading-edge stripe" started.
+✔ Test "No view draws a leading-edge stripe" passed after 8.237 seconds.
+◇ Test "Shared and app views set every font from the ramp" started.
+✔ Test "Shared and app views set every font from the ramp" passed after 8.953 seconds.
+◇ Test "Failure callouts preserve guidance and diagnostics" started.
+✔ Test "Failure callouts preserve guidance and diagnostics" passed after 11.181 seconds.
+◇ Test "Plain UI strings omit Markdown backticks" started.
+✔ Test "Plain UI strings omit Markdown backticks" passed after 0.759 seconds.
+◇ Test "LoopflowMac draws every empty or failed pane as StateView" started.
+✔ Test "LoopflowMac draws every empty or failed pane as StateView" passed after 0.194 seconds.
+◇ Test "Font sizes, padding, spacing and radii use design tokens" started.
+✔ Test "Font sizes, padding, spacing and radii use design tokens" passed after 2.865 seconds.
+◇ Test "Shared and app views draw buttons from LoopflowButtonStyle" started.
+✔ Test "Shared and app views draw buttons from LoopflowButtonStyle" passed after 0.643 seconds.
+◇ Test "Desktop and Mobile Work views compose strictly from shared Design controls" started.
+✔ Test "Desktop and Mobile Work views compose strictly from shared Design controls" passed after 0.684 seconds.
+◇ Test "InputField owns SwiftUI text input with one external Mobile selection tint caller" started.
+✔ Test "InputField owns SwiftUI text input with one external Mobile selection tint caller" passed after 8.693 seconds.
+◇ Test "Work frame composition uses the scaffold and framed panes" started.
+✔ Test "Work frame composition uses the scaffold and framed panes" passed after 7.638 seconds.
+◇ Test "Serif is reserved for reading pages and repository titles" started.
+✔ Test "Serif is reserved for reading pages and repository titles" passed after 1.090 seconds.
+◇ Test "Ghostty routes terminal focus through GhosttyMetalView.requestFocus" started.
+✔ Test "Ghostty routes terminal focus through GhosttyMetalView.requestFocus" passed after 0.137 seconds.
+◇ Test "Phone views draw buttons, states and spacing from the shared design" started.
+✔ Test "Phone views draw buttons, states and spacing from the shared design" passed after 0.376 seconds.
+✔ Suite "Design discipline" passed after 51.715 seconds.
+◇ Suite DesignRatchetTests started.
+◇ Test countsMatchReviewedBaselines() started.
+✔ Test countsMatchReviewedBaselines() passed after 0.178 seconds.
+✔ Suite DesignRatchetTests passed after 0.178 seconds.
+◇ Suite WorkAttentionTests started.
+◇ Test failedCompletionNotifiesOnceWhenItAppearsOrReturnsAfterRepair() started.
+✔ Test failedCompletionNotifiesOnceWhenItAppearsOrReturnsAfterRepair() passed after 0.103 seconds.
+✔ Suite WorkAttentionTests passed after 0.103 seconds.
+◇ Suite WorkDesktopNavigationTests started.
+◇ Test nextWaitingOpensFailedCompletionInCompanion() started.
+✔ Test nextWaitingOpensFailedCompletionInCompanion() passed after 0.069 seconds.
+✔ Suite WorkDesktopNavigationTests passed after 0.069 seconds.
+◇ Suite WorkPortfolioTests started.
+◇ Test queuedCompletionSurvivesNoticeExpiryAndStaysOnItsLeaf() started.
+✔ Test queuedCompletionSurvivesNoticeExpiryAndStaysOnItsLeaf() passed after 0.098 seconds.
+◇ Test workflowShowsOneQueuedSentenceEvenWithoutAPrimaryRun() started.
+✔ Test workflowShowsOneQueuedSentenceEvenWithoutAPrimaryRun() passed after 1.230 seconds.
+◇ Test reusedStateCellOnlyWarnsOnTheFailedCompletionWord() started.
+✔ Test reusedStateCellOnlyWarnsOnTheFailedCompletionWord() passed after 0.147 seconds.
+✔ Suite WorkPortfolioTests passed after 1.480 seconds.
+✔ Test run with 21 tests in 6 suites passed after 53.678 seconds.

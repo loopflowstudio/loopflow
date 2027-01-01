@@ -1,0 +1,47 @@
+warning: ignoring `registry.global-min-publish-age` without `-Zmin-publish-age`
+   Compiling loopflow-storage v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/51272a-count-failed-queued/rust/loopflow-storage)
+   Compiling loopflow-model v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/51272a-count-failed-queued/rust/loopflow-model)
+   Compiling loopflow-definitions v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/51272a-count-failed-queued/rust/loopflow-definitions)
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/51272a-count-failed-queued/rust/loopflow-execution)
+   Compiling loopflow-harness v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/51272a-count-failed-queued/rust/loopflow-harness)
+   Compiling loopflow-terminal v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/51272a-count-failed-queued/rust/loopflow-terminal)
+   Compiling loopflow-test-support v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/51272a-count-failed-queued/rust/loopflow-test-support)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 9m 58s
+     Running unittests src/lib.rs (target/debug/deps/loopflow_execution-a875ce42a99a1668)
+
+running 19 tests
+test ops::machine_state::tests::checkout_standing_needs_positive_evidence_to_hide_an_existing_path ... ok
+test ops::machine_state::tests::work_status_distinguishes_holds_failures_and_person_waits ... ok
+test ops::machine_state::tests::empty_manual_list_reports_moved_and_deleted_temporary_checkouts ... ok
+test ops::task_actions::tests::queued_completion_replaces_end_prompts_but_keeps_the_open_pr_action ... ok
+test ops::machine_state::tests::forgetting_a_missing_checkout_hides_it_until_explicitly_restored ... ok
+test ops::machine_state::tests::registration_observes_manual_membership_and_symlink_changes ... ok
+test ops::machine_state::tests::missing_registrations_observe_only_unregistered_main_checkouts_without_git ... ok
+test ops::machine_state::tests::repository_conversation_keeps_its_work_visible_even_when_parked ... ok
+test ops::machine_state::tests::waiting_work_names_the_checkpoint_and_the_blocked_landing ... ok
+test ops::machine_state::tests::machine_and_work_read_only_sessions_that_may_still_be_here ... ok
+test ops::machine_state::tests::observed_execution_retains_a_request_without_a_workspace_or_run ... FAILED
+test ops::machine_state::tests::machine_state_keeps_only_wanted_dormant_sessions ... ok
+test ops::machine_state::tests::only_the_live_agent_of_the_running_step_appears_on_work ... ok
+test ops::machine_state::tests::queued_completion_replaces_run_end_until_reopened ... ok
+test ops::machine_state::tests::observed_execution_and_machine_state_protect_the_same_repositories ... ok
+test ops::machine_state::tests::registration_launchability_matches_launch_across_standings ... ok
+test ops::machine_state::tests::registration_launchability_reports_unreadable_checkout_on_both_launch_paths ... ok
+test ops::machine_state::tests::machine_keeps_each_registration_and_its_selected_identity_across_filters ... ok
+test ops::task::tests::queued_completion_follows_publication_without_a_retry ... ok
+
+failures:
+
+---- ops::machine_state::tests::observed_execution_retains_a_request_without_a_workspace_or_run stdout ----
+
+thread 'ops::machine_state::tests::observed_execution_retains_a_request_without_a_workspace_or_run' (59701760) panicked at rust/loopflow-execution/src/ops/machine_state.rs:1265:58:
+called `Option::unwrap()` on a `None` value
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    ops::machine_state::tests::observed_execution_retains_a_request_without_a_workspace_or_run
+
+test result: FAILED. 18 passed; 1 failed; 0 ignored; 0 measured; 2098 filtered out; finished in 13.98s
+
+error: test failed, to rerun pass `-p loopflow-execution --lib`

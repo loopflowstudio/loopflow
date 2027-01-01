@@ -25,3 +25,8 @@ Assumptions taken in `plan.md`; each is reversible.
    matching `"Stopped · Completion failed"`. Alternative: suppress `"Waiting"`
    when `completion.status == .failed`. Kept the unspecial-cased composition;
    sidebar already uses `StatusDot` + `"Completion failed"` without repetition.
+
+7. Added a partial index for queued requests because Machine state omitted
+   Work with a request alone. The single-Work projection already kept it.
+8. In `lf ready`, keep the sentence's leading Work label when it matches
+   the CLI label, printing it once with the attendance marker if applicable.

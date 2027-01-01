@@ -52,7 +52,7 @@ and detail show the sentence, and `lf ready` prints the sentence. Running
 | `WaitingItem.completion(work:machine:sentence:)` + `ID.completion(machine:work:)` | **survives** | Distinct Desktop wait target alongside `.stop` and `.landing`; plugs failed completion into `collectWaiting()`, Waiting chip, top-bar popover, Repositories Waiting, portfolio `.waiting` filter, **Next Waiting**, and `AttentionNotificationService` with no parallel plumbing. |
 | `WorkOutlinerTable` / `WorkDetailView` state text | **collapsed** | Existing `[statusWord, completion?.word]` composition renders `"Waiting · Completion failed"` (secondary + warning ink via `applyDetail`), matching `"Stopped · Completion failed"` without special-casing. |
 
-Migration-only pieces: none (no SQLite migration, no wire protocol bump).
+One partial SQLite index for request-only Work. No wire protocol bump.
 
 ## Source of truth & affected surfaces
 
@@ -98,7 +98,7 @@ unchanged and still win when present.
 
 **Consumers.**
 - **CLI `lf ready` (`rust/loopflow/src/lf/commands/machine.rs:141`, `lf/mod.rs:814`)**:
-  `lf ready --json` and `lf ready -s` work automatically via
+  `lf ready --json` and `lf ready -s --json` work automatically via
   `Read::MachinesState { status: Some(vec![Waiting]) }`. In `print_state`
   (`ready == true`), after checkpoints and blocked landings, print
   `  {label}{attended}: {completion.sentence}` when
@@ -160,7 +160,7 @@ unchanged and still win when present.
 
 - **Performance & scale:** one boolean check per Work in `project_execution`,
   one optional unwrap per live Waiting execution in `collectWaiting()` and
-  `print_state`. Zero extra DB queries, IPC round-trips, or wire fields.
+  `print_state`. The existing batched delivery read now includes queued requests without other activity. No added IPC round-trips or wire fields.
 - **Security & privacy:** no changes to auth, secrets, outbound data, credential
   forwarding, server endpoints, or untrusted input parsing. `lf security-review`
   is not required.
@@ -192,30 +192,7 @@ unchanged; no Mobile push/local notifications.
 
 ## Passes
 
-1. **Rust rule, CLI, and DTO fixture (riskiest).** Update `project_execution`
-   in `rust/loopflow-execution/src/ops/machine_state.rs`, `print_state` + docs
-   in `rust/loopflow/src/lf/commands/machine.rs` and `lf/mod.rs`, local-status
-   filter in `rust/loopflow-execution/src/ops/work.rs`, and
-   `tests/fixtures/dto/contract_work_executions.json`. Update/add unit tests in
-   `machine_state.rs` (closed PR → `Waiting`, Running Run + closed PR →
-   `Working`, request-only settlement error → `Waiting`, failed completion beside
-   a live repair landing in another Workspace → sentence is the completion's,
-   request-only **Ready to complete** stays Unstarted in `lf work ls`) plus a
-   CLI `lf ready` / `lf work ls` test.
-2. **Shared Swift & Desktop.** Add `WorkExecution.failedCompletion` in
-   `swift/Loopflow/Services/CheckpointReply.swift`, `WaitingItem.completion` +
-   `collectWaiting()` in `WorkTreeProjection.swift`, and switch cases in
-   `WorkWindow.swift` and `WorkTopBarView.swift`. Update `ContractFixtureTests`,
-   `WorkPortfolioTests`, `WorkAttentionTests` (new item notifies once; baseline
-   quiet; re-notifies after repair Run ends still failed),
-   `WorkDesktopNavigationTests` (**Next Waiting** visits `.completion`), and
-   `OffscreenSnapshotHarnessTests.swift:708`.
-3. **Mobile detail & visual verification.** Add failed-completion sentence row
-   to `MobileReadyDetail` in `swift/LoopflowiOS/MobileReadyView.swift` plus an
-   iOS test verifying it renders. Run `DesignDisciplineTests|DesignRatchetTests`
-   (committing any lowered ratchet baseline), render Desktop screenshots and iOS
-   Simulator Mobile Waiting detail, and inspect every affected PNG across
-   `Loopflow Dark`, `Loopflow Light`, and `Terracotta`.
+Built all three in `26eeae037b`. Request-only Work needed an indexed fleet read. Rust, CLI, migration, 21 Desktop checks and the iOS 26.2 test passed. Inspected 12 Desktop and six Mobile captures under `.lf/scratch/screenshots/`.
 
 ## Visual Intent
 
@@ -279,3 +256,14 @@ Updated in place during `write-docs`:
 - `docs/view-ontology.md`
 - `docs/lf-reference.md`
 - `docs/dev/reference.md`
+
+## Implementation finding
+
+The plan assumed that the fleet retained every request returned by
+`observed_execution`. In `sqlite/machine_state.rs`, `machine_facts` only
+selected Work with a Run, Workspace, open or held mark, or Session. A queued
+request alone therefore never reached the CLI or clients. Include pending
+requests using the partial `work_local_completion` index (one additive
+migration). This keeps the existing batched delivery read and the same DTO.
+Landing projection also requires a matching published PR. Test the overlap
+with the watcher still reporting a repair on the closed PR.

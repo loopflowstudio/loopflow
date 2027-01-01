@@ -1,0 +1,26 @@
+[0/1] Planning build
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite "Offscreen UI snapshots" started.
+◇ Test captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "queued-table", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $112c48794).Scene.queuedTable, viewports: [(name: "narrow", width: 900, height: 720)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "queued-waiting", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $112c48794).Scene.queuedWaiting, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "queued-failed", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $112c48794).Scene.queuedFailed, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "queued-children", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $112c48794).Scene.queuedChildren, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+✔ Test captureRequestedSnapshots(surface:) with 4 test cases passed after 27.374 seconds.
+✔ Suite "Offscreen UI snapshots" passed after 27.381 seconds.
+✔ Test run with 1 test in 1 suite passed after 27.381 seconds.
+/Users/jack/.lf/workspaces/loopflow-306e2db2/51272a-count-failed-queued/.lf/scratch/screenshots/desktop-queued-children-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/51272a-count-failed-queued/.lf/scratch/screenshots/desktop-queued-children-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/51272a-count-failed-queued/.lf/scratch/screenshots/desktop-queued-children-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/51272a-count-failed-queued/.lf/scratch/screenshots/desktop-queued-failed-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/51272a-count-failed-queued/.lf/scratch/screenshots/desktop-queued-failed-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/51272a-count-failed-queued/.lf/scratch/screenshots/desktop-queued-failed-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/51272a-count-failed-queued/.lf/scratch/screenshots/desktop-queued-table-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/51272a-count-failed-queued/.lf/scratch/screenshots/desktop-queued-table-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/51272a-count-failed-queued/.lf/scratch/screenshots/desktop-queued-table-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/51272a-count-failed-queued/.lf/scratch/screenshots/desktop-queued-waiting-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/51272a-count-failed-queued/.lf/scratch/screenshots/desktop-queued-waiting-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/51272a-count-failed-queued/.lf/scratch/screenshots/desktop-queued-waiting-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/51272a-count-failed-queued/.lf/scratch/screenshots/manifest.json

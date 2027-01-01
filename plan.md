@@ -38,6 +38,7 @@ Must pass including a new Pause test that fails at `5151d2e06c`: `publishRoute(m
 
 - Pass 1 built in `bacf57bbf2`. `WorkStore.pauseTarget(for:)` returns the existing `WorkTreeProjection.RunPosition`. The regression failed on the previous code with four issues, including two writes after a route change. All 134 focused tests passed together in the final run (`.lf/scratch/triage-final.log`). An embedded WebKit page timed out on the first run and passed both separately and in the combined run with unchanged timing.
 - Pass 2 verified `docs/surfaces.md` at `bacf57bbf2` and inspected sidebar triage, Abandon in the palette, and both Review widths across Loopflow Dark, Loopflow Light and Terracotta. All 117 offscreen cases passed. Captures in `.lf/scratch/screenshots/manifest.json`.
+- Pass 3 (concept review at `a0993c0675`): each gate matches where the server runs its action; no finding met the bar for another pass. Page: `.lf/scratch/concept-review.html`. The 134-test focused run predates the compress commit; 9 tests in 3 suites passed after it (`.lf/scratch/triage-compress.log`), so the full focused suite is left to gate.
 
 ## Visual Intent
 
@@ -54,3 +55,4 @@ For `ship-review`. None blocks this Task.
 - **Abandon's cached-only rule protects one of two equal cases.** `work.abandon` runs on this Mac either way. Work held by an offline Machine is refused; Work running on a live Machine is abandoned here without stopping its Run there. Separate outcome (route `work.abandon` to the holding Machine, Rust catalog + tests); see `.lf/scratch/questions.md`.
 - **Complete and Abandon now reach a teammate's Task from this Mac.** Matches `lf complete` / `lf abandon` on the same Mac. If it should be off, it needs an ownership rule, not Machine liveness. Separate outcome.
 - **Disabled Pause gives no reason.** Attend's tooltip names the offline Machine; Pause on the same Machine is silently grey. Small follow-up in `WorkSidebarView`.
+- **The list route and the server's pause route are computed separately.** `work_routes` feeds `routes[id]`; `task_execution_route` decides on the Machine. Both read the same claim and placement, and a disagreement ends in the server's refusal Notice. Note only; no real case found.

@@ -1,71 +1,49 @@
 <h1>Concept review — Desktop triage gates (Task 85c362)</h1>
-<p>Area: the gates on Desktop's <strong>Unattend</strong>, <strong>Pause</strong>, <strong>Complete</strong> and <strong>Abandon</strong>, for one laptop plus an always-on Mini with <code>machine.tasks mini</code>, and Work owned by a teammate or a released rental. This is a plan review: <code>HEAD</code> is still the base commit, no code exists. The plan has no <code>## Review targets</code> yet, so there is nothing to mark met or unmet.</p>
+<p>Area: the gates on Desktop's <strong>Unattend</strong>, <strong>Pause</strong>, <strong>Complete</strong> and <strong>Abandon</strong>, for one laptop plus an always-on Mini with <code>machine.tasks mini</code>, and Work owned by a teammate or a released rental. Built review of <code>a0993c0675</code>. The plan carries no <code>## Review targets</code>; the outcome in <code>plan.md</code> is the bar, and it holds.</p>
 
 <h2>Domain vs code concepts</h2>
 <table>
-<thead><tr><th>Action</th><th>Where the server runs it</th><th>Desktop gate today</th><th>Plan</th><th>Verdict</th></tr></thead>
+<thead><tr><th>Action</th><th>Where the server runs it</th><th>Desktop gate at HEAD</th><th>Verdict</th></tr></thead>
 <tbody>
-<tr><td>Unattend</td><td>every holding Machine (<code>work.attend</code>)</td><td><code>holders(of:)</code> all live</td><td>unchanged</td><td>matches</td></tr>
-<tr><td>Pause</td><td>the Machine holding the Run (<code>run.pause</code>, <code>Runs::OnWork</code>; refuses unless <code>task_pause_route</code> is itself)</td><td><code>owner ?? any report ?? this Mac</code>, sent unpinned</td><td><code>routes[id]</code> reports a live Run and is live; write pinned to it</td><td>matches; stricter than Mobile during a move (f2)</td></tr>
-<tr><td>Complete</td><td>this Mac (<code>Runs::Here</code>)</td><td>same guess as Pause</td><td>this Mac live</td><td>matches</td></tr>
-<tr><td>Abandon</td><td>this Mac (<code>Runs::Here</code>)</td><td>same guess as Pause</td><td>this Mac live, unless every report is cached</td><td>matches the server; the cached rule is half a protection (f3)</td></tr>
+<tr><td>Unattend</td><td>every holding Machine (<code>work.attend</code>)</td><td><code>isAttended &amp;&amp; canSetAttended</code> over <code>holders(of:)</code></td><td>matches, unchanged</td></tr>
+<tr><td>Pause</td><td>the Machine that executes the Task (<code>run.pause</code>, <code>Runs::OnWork</code>; <code>pause.rs</code> refuses unless <code>task_pause_route</code> is itself)</td><td><code>pauseTarget(for:)</code>: <code>routes[id]</code> has a live report with a non-ended <code>primaryRun</code>; the write is pinned to it</td><td>matches; stricter than the server while a move is leaving (f2)</td></tr>
+<tr><td>Complete</td><td>this Mac (<code>Runs::Here</code>)</td><td><code>endRoute(.complete)</code>: this Mac live</td><td>matches</td></tr>
+<tr><td>Abandon</td><td>this Mac (<code>Runs::Here</code>)</td><td><code>endRoute(.abandon)</code>: this Mac live, unless every report is cached</td><td>matches the server; the cached rule is half a protection (f3)</td></tr>
 </tbody>
 </table>
-<p>Checked against the code: <code>catalog.rs</code> rows for <code>work.complete</code>, <code>work.abandon</code> (default <code>Here</code>) and <code>run.pause</code> (<code>OnWork</code>); <code>pause.rs</code> refusing with <code>Task … runs on Machine …</code>; <code>route_to(work, Some(machine))</code> sending a pinned write to the named Machine; Mobile pinning <code>run.pause</code> to <code>runningRun.machine</code>. The plan's server claims hold and no Rust change is needed.</p>
+<p>One real example, followed end to end. A Task with no placement lists <code>routes[id] = this Mac</code> (<code>work_routes</code> inserts the local Machine for every Work without a saved placement), so the one-laptop setup keeps Pause: the new test requires <code>canApply(.pause)</code> before it touches the route. With <code>machine.tasks mini</code> the list names the claimed Machine, else the placement; Mini reports the Run; Desktop sends <code>run.pause</code> with <code>machine: mini</code>; Mini checks <code>task_pause_route == self</code> and pauses. A stale route at click time reaches the named Machine, which refuses, and <code>triageFailure</code> posts the Notice.</p>
+<p>One function per rule, no guess left: <code>triageRoute</code> and <code>currentRun(of:)</code> are gone, and <code>pauseTarget</code> returns the existing <code>WorkTreeProjection.RunPosition</code> instead of a new pair type.</p>
 
-<h2>Biggest mismatch and recommendation</h2>
-<p>The plan replaced one action-blind guess with one action-aware function, <code>triageRoute(_ action:for:)</code>. The domain has three rules with three owners, and that function could answer only two of them honestly: its Unattend arm had no caller (<code>canApply</code> answers Unattend itself) and needed a dead <code>case .unattend: return nil</code> to compile, and Pause never shows the <code>WriteRoute</code> reason it would return. I changed the plan to one function per rule. Nothing a person sees differs from the previous plan.</p>
+<h2>Biggest mismatch, now closed</h2>
+<p>Before, three actions shared one guess (<code>owner ?? any report ?? this Mac</code>) and Pause went out unpinned. The guess was wrong in both directions: it blocked Complete on an offline owner that Complete never contacts, and it enabled Pause on a Machine the server would refuse.</p>
 <lf-component name="before-after">
 <div slot="before">
-<p>Today at <code>HEAD</code>: one guess for three actions.</p>
-<lf-file path="swift/LoopflowMac/Work/WorkStore.swift" lines="304-347"></lf-file>
+<lf-file path="swift/LoopflowMac/Work/WorkStore.swift" lines="304-348" rev="base"></lf-file>
 </div>
 <div slot="after">
-<p><strong>Proposed (in <code>plan.md</code>, not built):</strong></p>
-<pre><code>private func triageable(_ id: WorkId) -&gt; Bool { … }   // open, inside a repository
-
-/// Complete and Abandon run on this Mac (Runs::Here).
-func endRoute(_ ending: WorkEnding, for id: WorkId) -&gt; WriteRoute? {
-    guard triageable(id) else { return nil }
-    let reports = projection.states[id] ?? []
-    if ending == .abandon, let first = reports.first,
-       reports.allSatisfy({ $0.cachedAt != nil }) {
-        return .offline(reports.allSatisfy { $0.machine == first.machine }
-                        ? first.machine : nil)
-    }
-    return route(through: localMachineId.map { [$0] } ?? [])
-}
-
-func canApply(_ action: WorkTriageAction, to id: WorkId) -&gt; Bool {
-    switch action {
-    case .unattend: return isAttended(id) &amp;&amp; canSetAttended(id)
-    case .pause: return triageable(id)
-        &amp;&amp; currentRun(of: id).map { isLive($0.machine) } == true
-    case .end(let ending): return endRoute(ending, for: id) == .live
-    }
-}
-
-/// The Run the Work's route Machine reports live.
-func currentRun(of id: WorkId) -&gt; (run: RunId, machine: String)? { … }</code></pre>
+<lf-file path="swift/LoopflowMac/Work/WorkStore.swift" lines="304-352"></lf-file>
 </div>
 </lf-component>
+<p>The write side re-reads the same gate at send time, so a route that changes between enable and click sends nothing:</p>
+<lf-diff path="swift/LoopflowMac/Work/WorkWindow.swift"></lf-diff>
 
 <h2>Findings</h2>
-<lf-component name="decision" id="f1" title="f1 · One gate function per rule (this work, applied to the plan)" recommendation="Fix here">
-<p><code>endRoute(_:for:)</code> serves Complete and Abandon; Pause is <code>currentRun(of:)</code> on a live Machine; Unattend stays with attendance. <code>abandonAction</code> calls <code>endRoute(.abandon, for:)</code>. Same tests, same behavior, about the same line count, no dead arm. Reversible.</p>
-</lf-component>
+<p>None meets the bar for another pass. All are in <code>plan.md</code> under Deferred findings for <code>ship-review</code>.</p>
 <lf-component name="decision" id="f2" title="f2 · Pause is stricter on Desktop than Mobile during a Work move (deferred)" recommendation="Drop">
-<p>Both pin the Machine that reports the Run. Desktop also requires <code>routes[id]</code> to equal it. While a move is leaving, the source still holds pause and reports the Run but <code>routes[id]</code> names the destination, so Mobile can pause and Desktop shows Pause greyed. Kept: the Task's direction is that Attend and Pause never name different Machines, and the route picks one report if two Machines report a live Run. Alternative: gate on the Run's Machine alone. Not verified on a real move; recorded under Deferred findings.</p>
+<p>While a move is leaving, the source still holds pause and reports the Run, but <code>routes[id]</code> names the destination. Mobile can pause; Desktop shows Pause grey. Kept by direction: Attend and Pause never name different Machines. Alternative: gate on the Run's Machine alone. Not exercised on a real move.</p>
 </lf-component>
 <lf-component name="decision" id="f3" title="f3 · Abandon's cached-only rule protects one of two equal cases (separate outcome)" recommendation="File Task">
-<p><code>work.abandon</code> runs on this Mac either way. Work held by an offline Machine is refused; Work running on a live Mini is abandoned here without stopping its Run there. This plan keeps today's behavior. Making it real means routing <code>work.abandon</code> to the holding Machine: a Rust catalog change plus peer tests, roughly a day. Whether the holding Machine cleans up after sync is still unverified.</p>
+<p><code>work.abandon</code> runs on this Mac either way. Work held by an offline Machine is refused; Work running on a live Mini is abandoned here without stopping its Run there. Making it real means routing <code>work.abandon</code> to the holding Machine: Rust catalog plus peer tests, roughly a day. Whether the holding Machine cleans up after sync is unverified.</p>
 </lf-component>
 <lf-component name="decision" id="f4" title="f4 · Complete and Abandon reach a teammate's Task from this Mac (separate outcome)" recommendation="Drop">
-<p>This is the widening the plan intends, and it matches <code>lf complete</code> and <code>lf abandon</code> on the same Mac. Abandon still asks first. If it should be off, it needs an ownership rule. Undo is one gate in <code>endRoute</code>.</p>
+<p>Intended widening; matches <code>lf complete</code> and <code>lf abandon</code> on the same Mac. Abandon still asks first. Turning it off needs an ownership rule, not Machine liveness.</p>
 </lf-component>
 <lf-component name="decision" id="f5" title="f5 · Disabled Pause gives no reason (note)" recommendation="Drop">
-<p>Attend's tooltip names the offline Machine; Pause on that same Machine is silently grey. Already excluded by the plan as a follow-up.</p>
+<p><code>pauseTarget</code> returns <code>nil</code> for ineligible, offline and no-Run alike, so the button is silently grey where Attend's tooltip names the Machine. Small follow-up in <code>WorkSidebarView</code>.</p>
+</lf-component>
+<lf-component name="decision" id="f6" title="f6 · The list route and the server's pause route are computed separately (note)" recommendation="Drop">
+<p><code>work_routes</code> (claim the fleet knows, else placement) feeds Desktop; <code>task_execution_route</code> decides on the server. They read the same claim and placement, and any disagreement ends in the server's refusal Notice rather than a wrong pause. Speculative; no real case found.</p>
 </lf-component>
 
 <h2>Open questions</h2>
-<p>None blocks implementation. The two in <code>.lf/scratch/questions.md</code> (where Abandon should run, and teammate-owned Work in triage) are f3 and f4; both are reversible from Desktop's side.</p>
+<p>None blocks. The two in <code>.lf/scratch/questions.md</code> are f3 and f4. Left to gate and CI: the full focused Desktop suite at <code>a0993c0675</code> (the 134-test run predates the compress commit; after it, 9 tests in 3 suites ran and passed).</p>

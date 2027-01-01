@@ -1,0 +1,16 @@
+at: 4ac42256fdc1728a3389de6484fa2727d02fc2d1
+first:
+  - path: docs/sessions.md
+    why: Behavior and fallback, in prose
+  - path: rust/loopflow-execution/src/harness/antigravity/server.rs
+    why: Shared-server attach and wake client
+  - path: rust/loopflow-execution/src/harness/antigravity.rs
+    why: Launch wiring and fallback
+  - path: rust/loopflow/src/server/wake.rs
+    why: Wake rules for live chats
+  - path: rust/loopflow-storage/src/sqlite/steers.rs
+    why: Steer delivery receipts
+  - path: rust/loopflow/tests/
+hide:
+  - path: tests/fixtures/dto/
+    why: Regenerated wire snapshots

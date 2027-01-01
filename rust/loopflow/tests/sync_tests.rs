@@ -3138,7 +3138,7 @@ mod dirty_unarmed_task_pr {
 
     struct Fixture {
         _env: EnvGuard,
-        _repo: TestRepo,
+        repo: TestRepo,
         home: tempfile::TempDir,
         checkout: PathBuf,
         task: support::RegisteredTask,
@@ -3187,7 +3187,7 @@ esac
             git(repo.path(), &["reset", "--hard", &base]);
             let fixture = Self {
                 _env: env,
-                _repo: repo,
+                repo,
                 home,
                 checkout,
                 task,
@@ -3219,6 +3219,13 @@ esac
                 support::github_merge_response(42, &self.head, state, merge, request),
             )
             .unwrap();
+        }
+        fn set_pr_field(&self, field: &str, value: serde_json::Value) {
+            let path = self.home.path().join("pr.json");
+            let mut response: serde_json::Value =
+                serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+            response["data"]["repository"]["pullRequest"][field] = value;
+            fs::write(path, response.to_string()).unwrap();
         }
         fn run(&self, expected: &str) -> serde_json::Value {
             let output = lf(
@@ -3359,15 +3366,7 @@ subprocess.run(['{}','sync','--continue'],check=True,stdout=subprocess.DEVNULL)"
             let fixture = Fixture::new("");
             let id = &fixture.task.task.id;
             let db = &fixture.task.store.sqlite;
-            git(
-                &fixture.checkout,
-                &[
-                    "remote",
-                    "set-url",
-                    "origin",
-                    "https://github.com/fixture/repo.git",
-                ],
-            );
+            support::set_fixture_github_origin(&fixture.repo);
             lf(&fixture.checkout, &["work", "complete", id.as_str()]);
             assert!(db.task_completion_pending(id).unwrap().is_some());
             fs::remove_file(fixture.home.path().join("gh.log")).unwrap();
@@ -3443,11 +3442,7 @@ subprocess.run(['{}','sync','--continue'],check=True,stdout=subprocess.DEVNULL)"
     fn incomplete_merge_is_retried_without_settling_the_pr() {
         let fixture = Fixture::new("");
         fixture.observe("MERGED", "UNKNOWN", None);
-        let path = fixture.home.path().join("pr.json");
-        let mut response: serde_json::Value =
-            serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
-        response["data"]["repository"]["pullRequest"]["mergeCommit"] = serde_json::Value::Null;
-        fs::write(path, response.to_string()).unwrap();
+        fixture.set_pr_field("mergeCommit", serde_json::Value::Null);
         assert!(fixture.run("failed")["error"]
             .as_str()
             .unwrap()
@@ -3471,20 +3466,16 @@ subprocess.run(['{}','sync','--continue'],check=True,stdout=subprocess.DEVNULL)"
     #[test]
     fn skips_armed_unknown_and_local_work() {
         let fixture = Fixture::new("");
-        for (state, merge, request) in [
-            ("OPEN", "UNKNOWN", None),
-            ("OPEN", "DIRTY", Some("auto")),
-            ("OPEN", "DIRTY", Some("queued:abc")),
+        for (merge, request) in [
+            ("UNKNOWN", None),
+            ("DIRTY", Some("auto")),
+            ("DIRTY", Some("queued:abc")),
         ] {
-            fixture.observe(state, merge, request);
+            fixture.observe("OPEN", merge, request);
             fixture.run("skipped");
         }
         fixture.observe("OPEN", "DIRTY", None);
-        let path = fixture.home.path().join("pr.json");
-        let mut draft: serde_json::Value =
-            serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
-        draft["data"]["repository"]["pullRequest"]["isDraft"] = true.into();
-        fs::write(path, draft.to_string()).unwrap();
+        fixture.set_pr_field("isDraft", true.into());
         fixture.run("skipped");
         fixture.observe("OPEN", "BEHIND", None);
         fixture.run("clean");

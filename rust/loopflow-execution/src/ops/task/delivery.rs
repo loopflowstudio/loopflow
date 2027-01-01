@@ -1187,8 +1187,6 @@ async fn apply_task_pr_observation(
         ))
     })?;
     let url = github_pr.url.clone();
-    let previous_phase = previous.phase();
-    let previous_github = previous.github().cloned();
     let publication = pr.publication.get_or_insert(PrPublication {
         requested_at: now,
         presentation: None,
@@ -1267,7 +1265,7 @@ async fn apply_task_pr_observation(
             {
                 pr.ci_observation = Some(ci_observation);
             }
-            Some(TaskEventKind::PrOpened {
+            (previous.github() != pr.github()).then(|| TaskEventKind::PrOpened {
                 pr_id: pr.id.clone(),
                 sequence: pr.sequence,
                 number,
@@ -1276,45 +1274,36 @@ async fn apply_task_pr_observation(
         }
     };
 
-    let pr_changed = pr != previous;
-    if pr_changed {
-        pr.updated_at = now;
-        if pr.phase() == PrPhase::Merged {
-            let outcome = store
-                .settle_task_pr_merged(&pr, authoritative_merged_at)
-                .await
-                .map_err(task_error)?;
-            if let Some(path) = task.worktree.as_deref() {
-                crate::ops::review_evidence::retain_from_checkout(&task.id, path);
-            }
-            if let crate::store::TaskPrMergeEvidenceOutcome::Conflict { accepted_at } = outcome {
-                let reason =
-                    format!("GitHub merged_at conflicts with first accepted value {accepted_at}");
-                pr.github_observation = Some(GithubObservation {
-                    checked_at: now,
-                    result: GithubObservationResult::Partial { reason },
-                });
-            }
-        } else if pr.is_settled() {
-            store.settle_task_pr(&pr).await.map_err(task_error)?;
-        } else {
-            store.update_task_pr(&pr).await.map_err(task_error)?;
-        }
+    if pr == previous {
+        return Ok(pr);
     }
-    if pr_changed {
-        if let Some(event) = pr_event {
-            let should_append = match &event {
-                TaskEventKind::PrOpened { .. } => previous_github.as_ref() != pr.github(),
-                TaskEventKind::PrMerged { .. } => previous_phase != PrPhase::Merged,
-                _ => true,
-            };
-            if should_append {
-                store
-                    .append_task_event(&task.id, &event)
-                    .await
-                    .map_err(task_error)?;
-            }
+    pr.updated_at = now;
+    if pr.phase() == PrPhase::Merged {
+        let outcome = store
+            .settle_task_pr_merged(&pr, authoritative_merged_at)
+            .await
+            .map_err(task_error)?;
+        if let Some(path) = task.worktree.as_deref() {
+            crate::ops::review_evidence::retain_from_checkout(&task.id, path);
         }
+        if let crate::store::TaskPrMergeEvidenceOutcome::Conflict { accepted_at } = outcome {
+            let reason =
+                format!("GitHub merged_at conflicts with first accepted value {accepted_at}");
+            pr.github_observation = Some(GithubObservation {
+                checked_at: now,
+                result: GithubObservationResult::Partial { reason },
+            });
+        }
+    } else if pr.is_settled() {
+        store.settle_task_pr(&pr).await.map_err(task_error)?;
+    } else {
+        store.update_task_pr(&pr).await.map_err(task_error)?;
+    }
+    if let Some(event) = pr_event {
+        store
+            .append_task_event(&task.id, &event)
+            .await
+            .map_err(task_error)?;
     }
     Ok(pr)
 }

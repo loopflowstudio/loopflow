@@ -1181,6 +1181,7 @@ mod tests {
     #[test]
     fn finished_work_edits_delete_local_state_by_key() {
         use super::super::planning_write;
+        use crate::query_plans::{assert_no_empty_writes, growing_scans, statements};
         use crate::work::edit::WorkEdit;
         use loopflow_model::plan::{Disposition, WorkValue};
 
@@ -1195,7 +1196,6 @@ mod tests {
             ] {
                 let (_home, store, task) = test_fixture::store_with_task();
                 let edits = WorkEdit::for_target(task.as_str(), &[value]);
-                store.set_work_attended(&task, true, None).unwrap();
                 let conn = store.conn.lock().unwrap();
                 conn.set_db_config(
                     rusqlite::config::DbConfig::SQLITE_DBCONFIG_TRIGGER_EQP,
@@ -1203,14 +1203,15 @@ mod tests {
                 )
                 .unwrap();
                 conn.execute(
-                    "UPDATE work_local SET paused_at=5,paused_by='{}',stopping_sessions='[]',
-                     completion_request=6,completion_error='merge required' WHERE work_id=?1",
-                    [task.as_str()],
+                    "INSERT INTO work_local(work_id,open_at,paused_at,paused_by,stopping_sessions,
+                                            completion_request,completion_error)
+                     VALUES(?1,4,5,'{}','[]',6,'merge required')",
+                    [&task],
                 )
                 .unwrap();
                 drop(conn);
-                let mut traced = crate::query_plans::assert_no_empty_writes(&store, || {
-                    crate::query_plans::statements(&store, || {
+                let mut traced = assert_no_empty_writes(&store, || {
+                    statements(&store, || {
                         let mut conn = store.conn.lock().unwrap();
                         let tx = conn.transaction().unwrap();
                         assert!(write(&tx, &edits).unwrap());
@@ -1219,17 +1220,13 @@ mod tests {
                 });
                 traced.retain(|sql| sql.starts_with("UPDATE tasks"));
                 assert!(!traced.is_empty());
-                let scans = crate::query_plans::growing_scans(&store, &traced);
+                let scans = growing_scans(&store, &traced);
                 assert!(scans.is_empty(), "{scans:#?}");
-                assert!(!store
-                    .conn
-                    .lock()
+                let conn = store.conn.lock().unwrap();
+                assert!(!conn
+                    .prepare("SELECT 1 FROM work_local WHERE work_id=?1")
                     .unwrap()
-                    .query_row(
-                        "SELECT EXISTS(SELECT 1 FROM work_local WHERE work_id=?1)",
-                        [task.as_str()],
-                        |r| r.get::<_, bool>(0)
-                    )
+                    .exists([&task])
                     .unwrap());
             }
         }

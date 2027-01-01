@@ -222,9 +222,12 @@ mod tests {
         store
             .take_up_task_graph(&id, r#"{"name":"code","steps":[]}"#)
             .unwrap();
-        store
-            .begin_task_pause(&id, &Starter::Person { name: None }, vec![])
-            .unwrap();
+        let begin_pause = || {
+            store
+                .begin_task_pause(&id, &Starter::Person { name: None }, vec![])
+                .unwrap();
+        };
+        begin_pause();
         let state = store.task_state(&id).unwrap();
         for error in [
             store.complete_task_now(&task, None, None).unwrap_err(),
@@ -239,9 +242,7 @@ mod tests {
         store.settle_task_pause(&id, false).unwrap();
 
         let pause = || {
-            store
-                .begin_task_pause(&id, &Starter::Person { name: None }, vec![])
-                .unwrap();
+            begin_pause();
             store.settle_task_pause(&id, false).unwrap();
         };
         // The refusal names the Task the way people type it, not its stored key.

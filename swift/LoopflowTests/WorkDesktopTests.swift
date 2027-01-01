@@ -29,7 +29,7 @@ struct WorkDesktopTests {
 
         try await withLiveFixture { workWindow, _ in
             let work = try #require(workWindow.store.projection.waiting.first?.work)
-            try #require(await workWindow.store.setAttended(true, for: work, notices: workWindow.notices)?.value == true)
+            try #require(await workWindow.store.setAttended(true, for: work, notices: workWindow.notices)?.value.count == 1)
             workWindow.navigate(to: .init(place: .work(work)))
             let monitor = WorkKeyMonitor.Coordinator(workWindow: workWindow)
             let window = NSWindow(contentRect: .zero, styleMask: [.titled, .closable], backing: .buffered, defer: false)
@@ -81,7 +81,7 @@ struct WorkDesktopTests {
             _ = try sidebar.inspect().find(text: "delivery")
             _ = try sidebar.inspect().find(text: "studio")
 
-            try #require(await workWindow.store.setAttended(true, for: task.id, notices: workWindow.notices)?.value == true)
+            try #require(await workWindow.store.setAttended(true, for: task.id, notices: workWindow.notices)?.value.count == 1)
             #expect(workWindow.store.isAttended(area.id))
             workWindow.navigate(to: .init(place: .work(task.id)))
             #expect(workWindow.store.isAttended(task.id))
@@ -116,7 +116,7 @@ struct WorkDesktopTests {
             let work = try #require(workWindow.store.projection.waiting.first?.work)
             let ancestors = workWindow.store.projection.ancestors(of: work)
             let area = try #require(ancestors.first)
-            try #require(await workWindow.store.setAttended(true, for: area.id, notices: workWindow.notices)?.value == true)
+            try #require(await workWindow.store.setAttended(true, for: area.id, notices: workWindow.notices)?.value.count == 1)
             try await awaitWorkChange { workWindow.store.projection.states[area.id]?.contains(where: \.value.attended) == true }
             for node in ancestors {
                 let page = WorkDetailView(window: workWindow, selection: .work(node.id))

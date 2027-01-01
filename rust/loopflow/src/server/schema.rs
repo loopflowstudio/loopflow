@@ -302,6 +302,11 @@ const RESPONSES: &[(&str, &str, &str)] = &[
         include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_turn_changes_answer.json"),
     ),
     (
+        "session_turn_patch_answer",
+        "session.turn_patch",
+        include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_turn_patch_answer.json"),
+    ),
+    (
         "work_review_pr_answer",
         "work.review.pr",
         include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_review_pr_answer.json"),
@@ -993,6 +998,22 @@ mod tests {
         assert_eq!(serde_json::to_value(&fork).unwrap(), result);
         result["work"] = fork.identifier.into();
         assert!(serde_json::from_value::<TurnFork>(result).is_err());
+    }
+
+    #[test]
+    fn turn_patch_requires_only_the_computed_fields() {
+        use loopflow_model::contract::SessionTurnPatch;
+        let fixture = fixtures().remove("session_turn_patch_answer").unwrap();
+        let mut result = fixture["result"].clone();
+        let patch: SessionTurnPatch = serde_json::from_value(result.clone()).unwrap();
+        assert_eq!(serde_json::to_value(patch).unwrap(), result);
+        for field in ["patch", "binary", "truncated"] {
+            let mut missing = result.clone();
+            missing.as_object_mut().unwrap().remove(field);
+            assert!(serde_json::from_value::<SessionTurnPatch>(missing).is_err());
+        }
+        result["base_commit"] = "before".into();
+        assert!(serde_json::from_value::<SessionTurnPatch>(result).is_err());
     }
 
     #[test]

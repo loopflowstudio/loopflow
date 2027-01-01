@@ -19,9 +19,9 @@ pub use loopflow_storage::sqlite::Revisions;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// Revision 74 adds config.routes and config.prefer.
-pub const REVISION: u32 = 74;
-pub const MIN_REVISION: u32 = 73;
+/// Revision 75 removes echoed request fields from session.turn_patch.
+pub const REVISION: u32 = 75;
+pub const MIN_REVISION: u32 = 75;
 
 pub fn compatible_revision(revision: u32, min_revision: u32) -> Option<u32> {
     let selected = REVISION.min(revision);

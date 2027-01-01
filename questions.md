@@ -30,3 +30,7 @@ LaunchContext::current always starts with steers=None. Antigravity::open claims 
 ## 5. Pass 4 choices
 
 The proposed caller demo used `lf session steers --json` with no ID. Clap requires an ID. Keep the CLI intact and verify sender exclusion instead. A fixture tool runs `lf steer <task> FROM_TOOL` with just the custom Machine home and Antigravity root ID. The saved sender must be the calling Session, and this direction must not wake it. Use detached::spawn to reopen a Task directly because an ordinary resume asks the Machine for a holder.
+
+## 6. Pass 5 choices
+
+The hook does not name the client that submitted a prompt. Treat a shared turn that was already active at hook receipt as reserved. For any other shared prompt, clear the draft only if the viewer's last editing key was Enter, outside a bracketed paste. This covers an unreserved timer turn without keeping draft text. Unknown keyboard encodings may conservatively delay rollover until the next recognized submit. Standalone keeps its existing turn and Stop resets.

@@ -135,13 +135,7 @@ Pass 3 built in 0b4f395ab0. Non-holder agy listeners, Work direction and child n
 
 Pass 4 built in c8c1ce7578 and 0636353432. The fixture finishes turns after client exit. Held drafts and timers, cold rollover, direct Chat and WorkSession after opening steers, Task notices, and tool sender identity passed. A resumed Session can retain an ended holder ID, so receipts now join the same live terminal as delivery. 74 focused tests passed plus fmt. Live verification deferred. A separate second-cold-wake probe failed (Pass 5).
 
-### Pass 5: Keep a held draft protected across server turns
-
-The plan assumed bypassing cycle readiness for a server wake was enough. Reproduced against 0636353432 with `git apply .lf/scratch/repeat-wake.patch` then `cargo test -p loopflow --test transport_tests antigravity_steer_keeps_the_draft_and_timer`. Patch saved, not applied. After PELICAN completed with the original viewer draft, aging the same thread and sending HERON failed with “the second cold wake restarted a drafted terminal”. The test should submit the original draft unchanged after BOTH steers. Preserve the existing no-draft cold rollover and standalone cases.
-
-- `rust/loopflow/src/server/boundary.rs` resets the held draft for every UserPromptSubmit and also for agy Stop. A transient client issues both hooks without touching the open terminal. The reset unprotects both the existing draft and anything typed during the turn when the next cold wake or parking check runs. See `rust/loopflow-execution/src/transport/hosted.rs` and `rust/loopflow/src/server/session_runtime.rs`.
-- Distinguish the server's wake turn from actual viewer submission. One lead is that `harness/antigravity/server.rs::wake` already marks the activity busy via record_woken BEFORE starting the transient client. `rust/loopflow-storage/src/sqlite/steers.rs::record_native_turn` reads previous activity before updating it and the store already has AGY_SERVER_ATTACHED. Consider the timer case too. A Stop alone cannot prove a draft was submitted. Preserve protection for edits made while the turn is running. Verify a real viewer submission still allows rollover and leave standalone behavior intact.
-- Run the focused held Antigravity transport tests, the affected boundary/wake or draft tests, and fmt. Keep the live agy verification with QA.
+Pass 5 built in 20bf04b938. Reproduced second-wake draft loss on 0636353432. Shared-server hooks now preserve drafts through reserved turns and Stop, with viewer Enter evidence for unreserved prompts. PELICAN and HERON preserved the PID, thread, timer and exact draft. EGRET rolled over after submission. All 23 focused tests passed (transport run serially after parallel startup timeouts), plus fmt and Ruff. Live agy 1.6.7 verification remains with QA per the demo above.
 
 ---
 

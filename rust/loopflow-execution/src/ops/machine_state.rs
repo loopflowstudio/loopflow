@@ -50,9 +50,9 @@ pub(super) fn local_store() -> anyhow::Result<SqliteStore> {
     Ok(crate::store::opening::open_read_only_validated(&path)?)
 }
 
-/// Report Work with an open view, a hold, an unended primary Run, a live
-/// Workspace, or a live or wanted dormant Session. Dormant Sessions read
-/// as `Closed` so a client can still wake them.
+/// Report Work with an open view, hold, queued completion, unended primary
+/// Run, live Workspace, or live or wanted dormant Session. Dormant Sessions
+/// read as `Closed` so a client can still wake them.
 pub fn machine_state(store: &SqliteStore) -> anyhow::Result<MachineState> {
     let activity = activity(store)?;
     let home = crate::store::lf_home_dir();
@@ -355,10 +355,24 @@ fn project_execution(
         .completion
         .as_ref()
         .filter(|_| matches!(run_state, None | Some(RunState::Ended)));
-    let failed_completion = completion.filter(|c| c.status == QueuedCompletionStatus::Failed);
+    let waiting = match (person_checkpoint, blocked_landing) {
+        (Some(checkpoint), Some(landing)) => Some(format!(
+            "Waiting for your reply at {}; landing blocked: {}",
+            checkpoint.question, landing.sentence
+        )),
+        (Some(checkpoint), None) => {
+            let question = &checkpoint.question;
+            let suffix = if question.ends_with('?') { "" } else { "." };
+            Some(format!("Waiting for your reply at {question}{suffix}"))
+        }
+        (None, Some(landing)) => Some(format!("Landing blocked: {}", landing.sentence)),
+        (None, None) => completion
+            .filter(|c| c.status == QueuedCompletionStatus::Failed)
+            .map(|c| c.sentence.clone()),
+    };
     let (status, failed) = work_status(
         facts.held,
-        person_checkpoint.is_some() || blocked_landing.is_some() || failed_completion.is_some(),
+        waiting.is_some(),
         run_state,
         workspaces
             .iter()
@@ -370,34 +384,22 @@ fn project_execution(
         }
         _ => None,
     };
-    let progress = failed_completion
-        .map(|c| c.sentence.clone())
-        .or(repair)
-        .or_else(|| completion.map(|c| c.sentence.clone()))
-        .or(run_sentence);
-    let sentence = match (facts.held, person_checkpoint, blocked_landing) {
-        (true, _, _) => "Held here.".into(),
-        (false, Some(checkpoint), Some(landing)) => format!(
-            "Waiting for your reply at {}; landing blocked: {}",
-            checkpoint.question, landing.sentence
-        ),
-        (false, Some(checkpoint), None) => format!(
-            "Waiting for your reply at {}{}",
-            checkpoint.question,
-            if checkpoint.question.ends_with('?') {
-                ""
-            } else {
-                "."
-            }
-        ),
-        (false, None, Some(landing)) => format!("Landing blocked: {}", landing.sentence),
-        (false, None, None) => match (progress, workspaces.first()) {
-            (Some(sentence), _) => sentence,
-            (None, Some(workspace)) => format!("Checked out at {}.", workspace.path),
-            (None, None) if !sessions.is_empty() => "A Session is here.".into(),
-            (None, None) if facts.open => "Attending here with nothing running.".into(),
-            (None, None) => "Idle here.".into(),
-        },
+    let sentence = if facts.held {
+        "Held here.".into()
+    } else if let Some(sentence) = waiting.or(repair) {
+        sentence
+    } else if let Some(completion) = completion {
+        completion.sentence.clone()
+    } else if let Some(sentence) = run_sentence {
+        sentence
+    } else if let Some(workspace) = workspaces.first() {
+        format!("Checked out at {}.", workspace.path)
+    } else if !sessions.is_empty() {
+        "A Session is here.".into()
+    } else if facts.open {
+        "Attending here with nothing running.".into()
+    } else {
+        "Idle here.".into()
     };
     Ok((
         WorkExecution {
@@ -1195,20 +1197,16 @@ mod tests {
         assert_eq!(queued.sentence, running.sentence);
         assert_eq!(queued.completion.as_ref().unwrap().status, Waiting);
 
-        let close_pr = || {
-            conn.execute(
-                "UPDATE pull_requests SET abandoned_at=3 WHERE github_number=1979",
-                [],
-            )
-            .unwrap()
+        let set_abandoned_at = |at: Option<i64>| {
+            conn.execute("UPDATE pull_requests SET abandoned_at=?1", [at])
+                .unwrap();
         };
-        close_pr();
+        set_abandoned_at(Some(3));
         let repairing = read();
         assert_eq!(repairing.completion.unwrap().status, Failed);
         assert_eq!(repairing.status, WorkExecutionStatus::Working);
         assert_eq!(repairing.sentence, running.sentence);
-        conn.execute("UPDATE pull_requests SET abandoned_at=NULL", [])
-            .unwrap();
+        set_abandoned_at(None);
 
         conn.execute_batch(
             "UPDATE run_attempts SET ended_at=2,pid=NULL,os_started_at=NULL,exit_code=0;
@@ -1222,7 +1220,7 @@ mod tests {
         assert_eq!(ended.sentence, "LOO-12 will complete when PR #1979 merges");
         assert_eq!(ended.sentence, ended.completion.unwrap().sentence);
 
-        close_pr();
+        set_abandoned_at(Some(3));
         let closed = read();
         assert_eq!(closed.status, WorkExecutionStatus::Waiting);
         assert_eq!(closed.status_word.as_deref(), Some("Waiting"));
@@ -1241,14 +1239,10 @@ mod tests {
              VALUES('landing_00000000000000000000000000000001','/repo',1979,'/work','topic','{task}',
                   'abc','abc','watching',1,1,1,'{workspace}','Graph run example',unixepoch());"
         )).unwrap();
-        let repairing = execution(&store, &task).unwrap();
-        assert!(repairing.workspaces[0]
-            .landing
-            .as_ref()
-            .unwrap()
-            .sentence
-            .contains("Graph run example"));
-        assert_eq!(repairing.sentence, closed.sentence);
+        let watching = execution(&store, &task).unwrap();
+        let landing = watching.workspaces[0].landing.as_ref().unwrap();
+        assert!(landing.sentence.contains("Graph run example"));
+        assert_eq!(watching.sentence, closed.sentence);
         conn.execute("DELETE FROM pr_landings", []).unwrap();
 
         store.reopen_task(&task, None).unwrap();

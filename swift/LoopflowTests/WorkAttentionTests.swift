@@ -16,44 +16,25 @@ struct WorkAttentionTests {
             live.stateReach = .live
             return live
         }
-        let work = try #require(machines[laptop]?.state?.works.first?.workId)
+        let state = try #require(machines[laptop]?.state)
+        let work = try #require(state.works.first?.workId)
         let cached = WorkTreeProjection(works: works, machines: snapshot.machines)
         let ready = WorkTreeProjection(works: works, machines: machines)
-        func changes(_ previous: WorkTreeProjection, _ next: WorkTreeProjection, focused: WorkId? = nil) -> [AttentionNotification] {
-            AttentionNotificationService.changes(from: previous, to: next, focused: focused)
-        }
         #expect(changes(cached, ready).isEmpty)
         #expect(changes(ready, cached).isEmpty)
         #expect(changes(ready, ready).isEmpty)
 
         var running = machines
-        var state = try #require(running[laptop]?.state)
-        var frame = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(state)) as? [String: Any])
-        var executions = try #require(frame["works"] as? [[String: Any]])
-        executions[0].setExecutionStatus(.idle)
-        frame["works"] = executions
-        state = try JSONDecoder().decode(MachineState.self, from: JSONSerialization.data(withJSONObject: frame))
-        running[laptop]?.state = state
+        running[laptop]?.state = try state.editingExecution(work) { $0.setExecutionStatus(.idle) }
         let idle = WorkTreeProjection(works: works, machines: running)
         #expect(changes(idle, ready).filter { $0.work == work }.map(\.sentence) == ["Land the checked head?"])
         #expect(changes(idle, ready, focused: work).allSatisfy { $0.work != work })
 
-        var run = try #require(executions[0]["primary_run"] as? [String: Any])
-        run["state"] = "failed"
-        executions[0]["primary_run"] = run
-        executions[0].setExecutionStatus(.stopped, failed: true)
-        executions[0]["sentence"] = "Implement exited with status 1."
-        frame["works"] = executions
-        running[laptop]?.state = try JSONDecoder().decode(MachineState.self, from: JSONSerialization.data(withJSONObject: frame))
+        running[laptop]?.state = try state.stoppingRun(work, .failed, "Implement exited with status 1.")
         let failed = WorkTreeProjection(works: works, machines: running)
         #expect(changes(idle, failed).map(\.sentence) == ["Implement exited with status 1."])
 
-        run["state"] = "interrupted"
-        executions[0]["primary_run"] = run
-        executions[0].setExecutionStatus(.stopped)
-        executions[0]["sentence"] = "Held here."
-        frame["works"] = executions
-        running[laptop]?.state = try JSONDecoder().decode(MachineState.self, from: JSONSerialization.data(withJSONObject: frame))
+        running[laptop]?.state = try state.stoppingRun(work, .interrupted, "Held here.")
         let held = WorkTreeProjection(works: works, machines: running)
         #expect(changes(failed, held).isEmpty)
     }
@@ -67,23 +48,25 @@ struct WorkAttentionTests {
         machines["desk"]?.stateReach = .cached
         let cached = WorkTreeProjection(works: fixture.list.works, machines: machines)
         #expect(cached.waitingItems(for: work).isEmpty)
-        #expect(AttentionNotificationService.changes(from: cached, to: waiting, focused: nil).isEmpty)
+        #expect(changes(cached, waiting).isEmpty)
 
-        let state = try #require(machines["desk"]?.state)
-        var frame = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(state)) as? [String: Any])
-        var rows = try #require(frame["works"] as? [[String: Any]])
-        let index = try #require(rows.firstIndex { $0["work_id"] as? String == "cli" })
-        rows[index].setExecutionStatus(.working)
-        rows[index]["primary_run"] = ["id": "run_repair", "state": "running", "current_step_id": NSNull()] as [String: Any]
-        frame["works"] = rows
         machines["desk"]?.stateReach = .live
-        machines["desk"]?.state = try JSONDecoder().decode(MachineState.self, from: JSONSerialization.data(withJSONObject: frame))
+        let state = try #require(machines["desk"]?.state)
+        machines["desk"]?.state = try state.editingExecution(work) { row in
+            row.setExecutionStatus(.working)
+            row["primary_run"] = ["id": "run_repair", "state": "running", "current_step_id": NSNull()] as [String: Any]
+        }
         let repair = WorkTreeProjection(works: fixture.list.works, machines: machines)
         #expect(repair.waitingItems(for: work).isEmpty)
-        #expect(AttentionNotificationService.changes(from: waiting, to: repair, focused: nil).isEmpty)
-        #expect(AttentionNotificationService.changes(from: repair, to: waiting, focused: nil).map(\.sentence) == [sentence])
-        #expect(AttentionNotificationService.changes(from: waiting, to: waiting, focused: nil).isEmpty)
-        #expect(AttentionNotificationService.changes(from: repair, to: waiting, focused: work).isEmpty)
+        #expect(changes(waiting, repair).isEmpty)
+        #expect(changes(repair, waiting).map(\.sentence) == [sentence])
+        #expect(changes(waiting, waiting).isEmpty)
+        #expect(changes(repair, waiting, focused: work).isEmpty)
+    }
+
+    private func changes(_ previous: WorkTreeProjection, _ next: WorkTreeProjection,
+                         focused: WorkId? = nil) -> [AttentionNotification] {
+        AttentionNotificationService.changes(from: previous, to: next, focused: focused)
     }
 
     @Test func waitingUsesMachineStepAndGenerationEvenWhenQuestionsMatch() async throws {
@@ -99,26 +82,23 @@ struct WorkAttentionTests {
         }
         let previous = WorkTreeProjection(works: works, machines: machines)
         let prior = try #require(previous.waiting.first)
-        var frame = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(original)) as? [String: Any])
-        var executions = try #require(frame["works"] as? [[String: Any]])
-        let checkpoints = try #require(executions[0]["checkpoints"] as? [[String: Any]])
-        let first = try #require(checkpoints.first)
-        var reissued = first
-        let generation = try #require(first["generation"] as? Int)
-        reissued["generation"] = generation + 1
-        var forSession = first
-        forSession["addressee"] = ["kind": "session", "session_id": "session_fixture"]
-        forSession["generation"] = generation + 2
-        executions[0]["checkpoints"] = [first, first, reissued, forSession]
-        frame["works"] = executions
-        machines[laptop.key]?.state = try JSONDecoder().decode(MachineState.self, from: JSONSerialization.data(withJSONObject: frame))
+        machines[laptop.key]?.state = try original.editingExecution(prior.work) { row in
+            let checkpoints = try #require(row["checkpoints"] as? [[String: Any]])
+            let first = try #require(checkpoints.first)
+            var reissued = first
+            let generation = try #require(first["generation"] as? Int)
+            reissued["generation"] = generation + 1
+            var forSession = first
+            forSession["addressee"] = ["kind": "session", "session_id": "session_fixture"]
+            forSession["generation"] = generation + 2
+            row["checkpoints"] = [first, first, reissued, forSession]
+        }
         machines[studio.key]?.state = original
         let current = WorkTreeProjection(works: works, machines: machines)
         #expect(current.waiting.count == 3)
         #expect(Set(current.waiting.map(\.id)).count == 3)
         #expect(current.waiting.allSatisfy { $0.work == prior.work && $0.sentence == prior.sentence })
-        #expect(AttentionNotificationService.changes(from: previous, to: current, focused: nil).map(\.sentence)
-            == [prior.sentence, prior.sentence])
+        #expect(changes(previous, current).map(\.sentence) == [prior.sentence, prior.sentence])
         if let other = current.waiting.first(where: { $0.machine == studio.key }), case .stop(let stop) = other {
             #expect(current.answeringCheckpoint(for: prior.work, selected: stop.id)?.machine == studio.key)
         } else {
@@ -149,29 +129,38 @@ struct WorkAttentionTests {
             let address = WorkTreeProjection.SessionAddress(machine: studio, id: "session_work_fixture")
             let work = try #require(store.projection.work(for: address))
 
-            let reported = try #require(store.machines[studio]?.state)
-            var remote = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(reported)) as? [String: Any])
-            var executions = try #require(remote["works"] as? [[String: Any]])
-            let healthy = remote
-            var run = try #require(executions[0]["primary_run"] as? [String: Any])
-            run["state"] = "failed"
-            executions[0]["primary_run"] = run
-            executions[0].setExecutionStatus(.stopped, failed: true)
-            executions[0]["sentence"] = "Implement exited with status 1."
-            remote["works"] = executions
-            func state(_ body: [String: Any]) throws -> MachineState {
-                try JSONDecoder().decode(MachineState.self, from: JSONSerialization.data(withJSONObject: body))
-            }
-
-            await fixture.publishState(.live(value: try state(remote)), to: studio)
+            let healthy = try #require(store.machines[studio]?.state)
+            let failed = try healthy.stoppingRun(work, .failed, "Implement exited with status 1.")
+            await fixture.publishState(.live(value: failed), to: studio)
             defer { delivery.release() }
             try await awaitWorkChange { delivery.notice != nil }
             let notification = try #require(delivery.notice)
             #expect(notification.work == work)
             #expect(notification.sentence == "Implement exited with status 1.")
-            await fixture.publishState(.live(value: try state(healthy)), to: studio)
+            await fixture.publishState(.live(value: healthy), to: studio)
             try await awaitWorkChange { store.projection.status(for: work)?.failed == false }
         }
+    }
+}
+
+private extension MachineState {
+    func stoppingRun(_ work: WorkId, _ state: RunState, _ sentence: String) throws -> MachineState {
+        try editingExecution(work) { row in
+            var run = try #require(row["primary_run"] as? [String: Any])
+            run["state"] = state.rawValue
+            row["primary_run"] = run
+            row.setExecutionStatus(.stopped, failed: state == .failed)
+            row["sentence"] = sentence
+        }
+    }
+
+    func editingExecution(_ work: WorkId, _ edit: (inout [String: Any]) throws -> Void) throws -> MachineState {
+        let index = try #require(works.firstIndex { $0.workId == work })
+        var frame = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(self)) as? [String: Any])
+        var rows = try #require(frame["works"] as? [[String: Any]])
+        try edit(&rows[index])
+        frame["works"] = rows
+        return try JSONDecoder().decode(MachineState.self, from: JSONSerialization.data(withJSONObject: frame))
     }
 }
 

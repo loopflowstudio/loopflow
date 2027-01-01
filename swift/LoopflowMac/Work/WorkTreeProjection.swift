@@ -732,24 +732,22 @@ struct WorkTreeProjection: Sendable {
 
     private mutating func collectWaiting() {
         var seen: Set<WaitingItem.ID> = []
+        func append(_ item: WaitingItem) {
+            if seen.insert(item.id).inserted { waiting.append(item) }
+        }
         for agent in summary.agents(under: nil) where agent.value.status == .waiting {
             let id = agent.value.workId
-            let reports = states[id] ?? []
             let start = waiting.count
-            for report in reports where report.cachedAt == nil && report.value.status == .waiting {
+            for report in states[id] ?? [] where report.cachedAt == nil && report.value.status == .waiting {
                 for stop in report.value.waitingStops(on: report.machine) {
-                    let item = WaitingItem.stop(stop)
-                    if seen.insert(item.id).inserted { waiting.append(item) }
+                    append(.stop(stop))
                 }
                 for workspace in report.value.workspaces where workspace.endedAt == nil {
                     guard let landing = workspace.landing, landing.state == .blocked else { continue }
-                    let item = WaitingItem.landing(work: id, machine: report.machine, workspace: workspace.id,
-                                                  sentence: landing.sentence)
-                    if seen.insert(item.id).inserted { waiting.append(item) }
+                    append(.landing(work: id, machine: report.machine, workspace: workspace.id, sentence: landing.sentence))
                 }
                 if let completion = report.value.failedCompletion {
-                    let item = WaitingItem.completion(work: id, machine: report.machine, sentence: completion.sentence)
-                    if seen.insert(item.id).inserted { waiting.append(item) }
+                    append(.completion(work: id, machine: report.machine, sentence: completion.sentence))
                 }
             }
             if start < waiting.count { waitingRanges[id] = start..<waiting.count }

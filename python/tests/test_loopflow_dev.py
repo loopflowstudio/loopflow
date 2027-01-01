@@ -208,7 +208,7 @@ def test_catalog_builds_at_final_path(
     ) -> subprocess.CompletedProcess:
         assert cwd == tmp_path
         if command[1:3] == ["page", "build"]:
-            assert command == [str(lf), "page", "build", str(page)]
+            assert command == [str(lf), "page", "build", str(page), "--no-retain"]
             assert env is None  # Inherit Work context for the stamp.
             assert not index.exists()
             assert page.is_file()

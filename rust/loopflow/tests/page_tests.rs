@@ -342,6 +342,41 @@ fn page_build_escapes_the_heading_once_in_the_document_title() {
 }
 
 #[test]
+fn page_build_no_retain_keeps_the_catalog_live() {
+    let repo = TestRepo::new();
+    let home = tempfile::tempdir_in("/tmp").unwrap();
+    let _server = MachineServer::start(env!("CARGO_BIN_EXE_lf"), home.path());
+    let run = |args: &[&str]| {
+        let result = lf_cmd(repo.path(), home.path())
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        String::from_utf8(result.stdout).unwrap()
+    };
+    for (name, opt_out) in [("qa", false), ("screenshots/catalog/index", true)] {
+        let source = format!(".lf/scratch/{name}.page.html");
+        let page = format!(".lf/scratch/{name}.html");
+        repo.create_file(&source, "<h1>Review</h1>");
+        let mut args = vec!["page", "build", &source, "--base", "HEAD"];
+        if opt_out {
+            args.push("--no-retain");
+        }
+        run(&args);
+        let stamp = page_stamp(&fs::read_to_string(repo.path().join(&page)).unwrap());
+        assert_eq!(
+            stamp.get("retain"),
+            opt_out.then_some(&serde_json::Value::Bool(false))
+        );
+        assert!(run(&["page", "show", &page, "--print"]).starts_with("http://127.0.0.1:"));
+    }
+}
+
+#[test]
 fn page_build_pins_images_and_rejects_unservable_sources() {
     let repo = TestRepo::new();
     let home = tempfile::tempdir_in("/tmp").unwrap();

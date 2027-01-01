@@ -447,8 +447,8 @@ pruning removes the checkout.
 
 Retained copies of pages built with `lf page build` open read-only in
 Loopflow Desktop, Loopflow Mobile, and a browser. You can still switch panels,
-explore maps, follow hash links, and toggle diff notes. Reply tools and
-shortcuts disappear, and action buttons stay visible but disabled.
+explore maps, zoom images, follow hash links, and toggle diff notes. Reply
+tools and shortcuts disappear, and action buttons stay visible but disabled.
 
 The page shows each control’s latest answer from the browser dock, Desktop
 **Chat** or **Steer**, Mobile **Chat**, `lf steer`, or `lf run --reason`

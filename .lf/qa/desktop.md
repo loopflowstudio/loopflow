@@ -16,7 +16,7 @@ Use `--skip-build` to reuse the Swift test build. If the full capture exceeds th
 
 `screenshots --catalog` runs `lf page build --no-retain` on `index.page.html` to record each PNG’s path and SHA-256 hash. Set `LF_BIN` or put an `lf` that supports `--no-retain` on `PATH`. Keep catalog `--output` inside `.lf/scratch/`. To keep captures after landing, embed them in an authored page such as `.lf/scratch/qa.page.html`.
 
-Open the catalog in Desktop **Companion → Review**, Mobile **Review**, or a browser with `lf page show`. Click a capture to mark it, or open the PNG from Files at full size. Compare healthy Work windows with ones showing two Machines low on disk, at both sizes with the sidebar expanded and collapsed. The catalog captures Compact and Comfortable automatically and includes component specimens and a contact sheet of all bundled themes.
+Open the catalog in Desktop **Companion → Review**, Mobile **Review**, or a browser with `lf page show`. Click a capture to zoom it (use **1:1** for full pixels and `←`/`→` to step through the catalog), or press `M` to mark it. Compare healthy Work windows with ones showing two Machines low on disk, at both sizes with the sidebar expanded and collapsed. The catalog captures Compact and Comfortable automatically and includes component specimens and a contact sheet of all bundled themes.
 
 Set `LOOPFLOW_SNAPSHOT_DENSITY=comfortable` and choose a separate output directory to compare with the default Compact captures. The manifest records the density. The split TUI capture shows the focused and unfocused frames around empty terminal viewports. The native Ghostty checks exercise terminal content and input.
 

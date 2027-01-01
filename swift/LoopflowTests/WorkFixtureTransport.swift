@@ -13,6 +13,7 @@ actor WorkFixtureTransport: WorkTransport {
     private var workListFailure: String?
     private let workOrder: [WorkId]
     private var works: [WorkId: Work]
+    private var routes: [WorkId: String]
     private var workRevisions: Revisions
     private typealias WorkFeed = AsyncThrowingStream<Reading<WorkList>, any Error>
     private var workFeeds: [UUID: (includeEnded: Bool, stream: WorkFeed.Continuation)] = [:]
@@ -40,7 +41,7 @@ actor WorkFixtureTransport: WorkTransport {
     struct AttendWrite: Sendable {
         let work: WorkId
         let attended: Bool
-        let machine: String?
+        let machine: String
         let requestID: String
     }
     private(set) var attendWrites: [AttendWrite] = []
@@ -75,6 +76,7 @@ actor WorkFixtureTransport: WorkTransport {
         lowDisk: Bool = true,
         workListFailure: String? = nil,
         providerLimited: Bool = true,
+        secondLabel: String = "Studio Mac",
         workCount: Int = 250,
         nestedTail: Bool = false,
         branchSize: Int = 0,
@@ -88,6 +90,7 @@ actor WorkFixtureTransport: WorkTransport {
         let total = max(workCount, nodes.count + 1) // The second Machine runs the first sibling.
         for index in nodes.count..<total {
             var sibling = task
+            sibling["owner"] = NSNull()
             sibling["id"] = String(format: "00000000-0000-4000-8000-%012d", index + 1)
             sibling["short_name"] = "fixture-\(index)"
             sibling["title"] = "Fixture Work \(index)"
@@ -152,7 +155,6 @@ actor WorkFixtureTransport: WorkTransport {
         let laptopId = laptopReading.machine
 
         let secondId = "home_00000000000000000000000000000001"
-        let secondLabel = "Studio Mac"
         var second = overlay
         if !providerLimited { second["provider_limits"] = [] }
         if !lowDisk { second["disk"] = NSNull() }
@@ -239,6 +241,7 @@ actor WorkFixtureTransport: WorkTransport {
             secondId: ["session_work_fixture": try Self.decode(studioSession), companionId: try Self.decode(companion)],
         ]
         localMachineId = laptopId
+        routes = Dictionary(uniqueKeysWithValues: workOrder.map { ($0, laptopId) })
         readings = [
             laptopId: .init(name: laptopReading.label, state: laptop),
             secondId: .init(name: secondLabel, state: studio),
@@ -299,6 +302,7 @@ actor WorkFixtureTransport: WorkTransport {
         }
         let laptop = "home_00000000000000000000000000000002"
         localMachineId = laptop
+        routes = Dictionary(uniqueKeysWithValues: workOrder.map { ($0, laptop) })
         runs = [:]
         sessions = [:]
         if stage != .fresh {
@@ -331,8 +335,8 @@ actor WorkFixtureTransport: WorkTransport {
 
     private func workList(includeEnded: Bool) -> WorkList {
         let rows = workOrder.compactMap { works[$0] }.filter { includeEnded || $0.ended == nil }
-        let routes = Dictionary(uniqueKeysWithValues: rows.map { ($0.id, localMachineId) })
-        return WorkList(works: rows, routes: routes, revisions: workRevisions)
+        let listed = includeEnded ? routes : routes.filter { works[$0.key]?.ended == nil }
+        return WorkList(works: rows, routes: listed, revisions: workRevisions)
     }
 
     /// Bare fixtures for preparing a demo cache without first opening feeds.
@@ -449,6 +453,7 @@ actor WorkFixtureTransport: WorkTransport {
         var fields = try Self.fields(node)
         fields["parent_id"] = parent.rawValue
         works[work] = try Self.decode(fields) as Work
+        workRevisions.domains["planning", default: 0] += 1
         publishWorkList()
     }
 
@@ -458,12 +463,17 @@ actor WorkFixtureTransport: WorkTransport {
         var fields = try Self.fields(node)
         fields["ended"] = reason.map { ["at": 1_796_000_000, "reason": $0.rawValue] as [String: Any] } ?? NSNull()
         works[work] = try Self.decode(fields) as Work
+        workRevisions.domains["planning", default: 0] += 1
         publishWorkList()
         return workRevisions
     }
 
+    func publishRoute(_ machine: String?, for work: WorkId) {
+        routes[work] = machine
+        publishWorkList()
+    }
+
     private func publishWorkList() {
-        workRevisions.domains["planning", default: 0] += 1
         for feed in workFeeds.values {
             feed.stream.yield(.available(workList(includeEnded: feed.includeEnded)))
         }
@@ -474,20 +484,13 @@ actor WorkFixtureTransport: WorkTransport {
         triageWrites.append((action, work, children))
     }
 
-    func attendWork(_ work: WorkId, attended: Bool, on machine: String?, requestID: String) async throws -> AttendReceipt {
+    func attendWork(_ work: WorkId, attended: Bool, on machine: String, requestID: String) async throws -> AttendReceipt {
         callCount += 1
         let write = AttendWrite(work: work, attended: attended, machine: machine, requestID: requestID)
         attendWrites.append(write)
         if let attendWrite { return try await attendWrite(write) }
-        guard let node = works[work] else { throw FixtureError.missingWork }
-        let target: String
-        if let pinned = machine ?? node.owner?.machineId {
-            target = pinned
-        } else {
-            guard case .string(let route) = try setting("machine.tasks", in: work).value else { throw FixtureError.invalidFixture }
-            target = route
-        }
-        guard isAvailable(target), let state = readings[target]?.state else { throw FixtureError.offline }
+        guard works[work] != nil else { throw FixtureError.missingWork }
+        guard isAvailable(machine), let state = readings[machine]?.state else { throw FixtureError.offline }
         var body = try Self.fields(state)
         var rows: [[String: Any]] = try Self.cast(body["works"])
         let index = Self.executionIndex(for: work, in: &rows)
@@ -496,8 +499,8 @@ actor WorkFixtureTransport: WorkTransport {
         let revisions = Revisions(["planning": (state.readAt.domains["planning"] ?? 0) + 1])
         body["read_at"] = revisions.domains
         let updated: MachineState = try Self.decode(body)
-        publish(updated, on: target)
-        return try Self.receipt(updated.works[index], on: target, revisions: revisions)
+        publish(updated, on: machine)
+        return try Self.receipt(updated.works[index], on: machine, revisions: revisions)
     }
 
     static func receipt(_ execution: WorkExecution, on machine: String, revisions: Revisions) throws -> AttendReceipt {
@@ -884,7 +887,7 @@ extension WorkFixtureTransport {
             machine.stateReach = .live
             return machine
         }
-        let projection = WorkTreeProjection(works: workList(includeEnded: false).works,
+        let projection = WorkTreeProjection(list: workList(includeEnded: false),
             machines: reachable)
         let ids: [String]
         switch target {

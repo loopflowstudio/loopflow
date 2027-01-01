@@ -260,7 +260,7 @@ struct WorkPortfolioTests {
         let cache = DesktopSnapshotCache(directory: directory, snapshot: nil)
         try await cache.saveMachines(fixture.machines, setAside: .unknown(sentence: sentence))
         let restored = try #require(DesktopSnapshotCache.load(from: directory))
-        let tree = WorkTreeProjection(works: fixture.list.works, machines: restored.machines,
+        let tree = WorkTreeProjection(list: fixture.list, machines: restored.machines,
                                       setAside: restored.setAside)
         let checkout = try #require(tree.registrations[WorkId("repo_101")]?.first)
         #expect(tree.unreportedDetail == sentence)
@@ -444,7 +444,7 @@ struct WorkPortfolioTests {
     @Test func expansionSeedsOnlyOnceAfterTheFirstMachineReport() throws {
         let fixture = try PortfolioFixture(attended: true)
         var state = WorkWindowState()
-        state.seedExpansion(in: WorkTreeProjection(works: fixture.list.works, machines: [:]))
+        state.seedExpansion(in: WorkTreeProjection(list: fixture.list, machines: [:]))
         #expect(state.expandedWork == nil)
         state.seedExpansion(in: fixture.tree)
         #expect(state.expandedWork?.contains(WorkId("intermediate")) == true)
@@ -482,7 +482,7 @@ struct PortfolioFixture {
     let machines: [String: MachineReport]
     let setAside: SetAside
     var snapshot: DesktopSnapshotCache.Snapshot { .init(work: list, machines: machines, setAside: setAside) }
-    var tree: WorkTreeProjection { WorkTreeProjection(works: list.works, machines: machines, setAside: setAside) }
+    var tree: WorkTreeProjection { WorkTreeProjection(list: list, machines: machines, setAside: setAside) }
 
     init(attended: Bool = false, conductor: Bool = false, largeCatalog: Bool = true,
          deskId: String = "desk", stoppedRun: RunState? = nil, studioCheckout: Checkout = .unlisted,
@@ -561,6 +561,10 @@ struct PortfolioFixture {
         while largeCatalog && nodes.count < 3000 { add("plan\(nodes.count)", "Planned work", to: area) }
         try editWorks(&nodes)
         body["works"] = nodes
+        body["routes"] = Dictionary(uniqueKeysWithValues: try nodes.map { node in
+            let id = try #require(node["id"] as? String)
+            return (id, id == "stale" ? "away" : deskId)
+        })
         list = try JSONDecoder().decode(WorkList.self, from: JSONSerialization.data(withJSONObject: body))
 
         var waiting = try #require((state["works"] as? [Fields])?.first)

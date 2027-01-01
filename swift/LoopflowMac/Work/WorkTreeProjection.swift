@@ -425,7 +425,8 @@ struct WorkTreeProjection: Sendable {
     private let memo: OSAllocatedUnfairLock<Memo>
     let catalog: [Entry]
     private let scopes: WorkScopes
-    private let sourceWorks: [Work]
+    let list: WorkList?
+    private var sourceWorks: [Work] { list?.works ?? [] }
     let machines: [String: MachineReport]
     private var sessionIndex = SessionIndex()
     var retainedSessions: Set<SessionAddress> { Set(sessionIndex.byAddress.keys) }
@@ -447,11 +448,12 @@ struct WorkTreeProjection: Sendable {
     private(set) var unboundWorkspaces: [Report<Workspace>] = []
     private var workspaces: [ViewAddress.Place: Report<Workspace>] = [:]
 
-    /// Reuse the planning tree and search index across Machine frames.
-    init(works: [Work], machines: [String: MachineReport], setAside: SetAside? = nil,
+    /// Reuse the planning tree and search index across Machine and route changes.
+    init(list: WorkList?, machines: [String: MachineReport], setAside: SetAside? = nil,
          carrying previous: WorkTreeProjection? = nil) {
         self.machines = machines
-        self.sourceWorks = works
+        self.list = list
+        let works = list?.works ?? []
         if let previous, previous.sourceWorks == works {
             catalog = previous.catalog
             scopes = previous.scopes

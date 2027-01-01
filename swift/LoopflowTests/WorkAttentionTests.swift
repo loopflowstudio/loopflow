@@ -9,7 +9,6 @@ struct WorkAttentionTests {
     @Test func alertsFollowHumanBoundariesAndIgnoreBaselinesAndFocusedWork() async throws {
         let fixture = try WorkFixtureTransport()
         let snapshot = await fixture.snapshot()
-        let works = try #require(snapshot.work?.works)
         let laptop = try #require(snapshot.machines.first { $0.value.name == "Laptop" }?.key)
         let machines = snapshot.machines.mapValues { report in
             var live = report
@@ -17,8 +16,8 @@ struct WorkAttentionTests {
             return live
         }
         let work = try #require(machines[laptop]?.state?.works.first?.workId)
-        let cached = WorkTreeProjection(works: works, machines: snapshot.machines)
-        let ready = WorkTreeProjection(works: works, machines: machines)
+        let cached = WorkTreeProjection(list: snapshot.work, machines: snapshot.machines)
+        let ready = WorkTreeProjection(list: snapshot.work, machines: machines)
         func changes(_ previous: WorkTreeProjection, _ next: WorkTreeProjection, focused: WorkId? = nil) -> [AttentionNotification] {
             AttentionNotificationService.changes(from: previous, to: next, focused: focused)
         }
@@ -34,7 +33,7 @@ struct WorkAttentionTests {
         frame["works"] = executions
         state = try JSONDecoder().decode(MachineState.self, from: JSONSerialization.data(withJSONObject: frame))
         running[laptop]?.state = state
-        let idle = WorkTreeProjection(works: works, machines: running)
+        let idle = WorkTreeProjection(list: snapshot.work, machines: running)
         #expect(changes(idle, ready).filter { $0.work == work }.map(\.sentence) == ["Land the checked head?"])
         #expect(changes(idle, ready, focused: work).allSatisfy { $0.work != work })
 
@@ -45,7 +44,7 @@ struct WorkAttentionTests {
         executions[0]["sentence"] = "Implement exited with status 1."
         frame["works"] = executions
         running[laptop]?.state = try JSONDecoder().decode(MachineState.self, from: JSONSerialization.data(withJSONObject: frame))
-        let failed = WorkTreeProjection(works: works, machines: running)
+        let failed = WorkTreeProjection(list: snapshot.work, machines: running)
         #expect(changes(idle, failed).map(\.sentence) == ["Implement exited with status 1."])
 
         run["state"] = "interrupted"
@@ -54,13 +53,12 @@ struct WorkAttentionTests {
         executions[0]["sentence"] = "Held here."
         frame["works"] = executions
         running[laptop]?.state = try JSONDecoder().decode(MachineState.self, from: JSONSerialization.data(withJSONObject: frame))
-        let held = WorkTreeProjection(works: works, machines: running)
+        let held = WorkTreeProjection(list: snapshot.work, machines: running)
         #expect(changes(failed, held).isEmpty)
     }
 
     @Test func waitingUsesMachineStepAndGenerationEvenWhenQuestionsMatch() async throws {
         let snapshot = await (try WorkFixtureTransport()).snapshot()
-        let works = try #require(snapshot.work?.works)
         let laptop = try #require(snapshot.machines.first { $0.value.name == "Laptop" })
         let studio = try #require(snapshot.machines.first { $0.value.name == "Studio Mac" })
         let original = try #require(laptop.value.state)
@@ -69,7 +67,7 @@ struct WorkAttentionTests {
             live.stateReach = .live
             return live
         }
-        let previous = WorkTreeProjection(works: works, machines: machines)
+        let previous = WorkTreeProjection(list: snapshot.work, machines: machines)
         let prior = try #require(previous.waiting.first)
         var frame = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(original)) as? [String: Any])
         var executions = try #require(frame["works"] as? [[String: Any]])
@@ -85,7 +83,7 @@ struct WorkAttentionTests {
         frame["works"] = executions
         machines[laptop.key]?.state = try JSONDecoder().decode(MachineState.self, from: JSONSerialization.data(withJSONObject: frame))
         machines[studio.key]?.state = original
-        let current = WorkTreeProjection(works: works, machines: machines)
+        let current = WorkTreeProjection(list: snapshot.work, machines: machines)
         #expect(current.waiting.count == 3)
         #expect(Set(current.waiting.map(\.id)).count == 3)
         #expect(current.waiting.allSatisfy { $0.work == prior.work && $0.sentence == prior.sentence })

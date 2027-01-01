@@ -456,19 +456,21 @@ workflow alongside it.
   names the Machine when possible. Changing attendance keeps the current Work
   open. Closing the window leaves attendance unchanged.
 
-  - **Attend** sends checkpoints to you on the Work’s default Machine — the
-    Machine running your claim if you hold one, otherwise your `machine.tasks`
-    preference (global, repository, Wave, or Work setting), or this Mac when
-    none applies (including Work claimed by a teammate). That Machine must be
-    online, and clicking **Attend** pins it. For example, after
-    `lf config set machine.tasks mini`, the bell updates live on unowned Work
-    to read `Attend · Its checkpoints come to you on Mini. Its conversation can
-    answer for unattended Work beneath it.` If Mini is offline, the disabled
-    bell says `Attend · Mini is offline.` If this Mac cannot choose a route
-    (such as an invalid `machine.tasks` preference), the disabled bell says
+  - **Attend** sends checkpoints to you on the Machine shown in the tooltip.
+    For a Task, Desktop uses the Machine running your claim, then your
+    `machine.tasks` preference, then this Mac. A teammate’s claim leaves your
+    preference in effect. Repository roots and Work outside a repository stay
+    on this Mac. If the default changes while the menu is open, **Attend**
+    still uses the Machine the menu named.
+
+    Run `lf config set machine.tasks mini` in a repository and hover the bell
+    on an unowned Task there. The tooltip updates live to read
+    `Attend · Its checkpoints come to you on Mini. Its conversation can answer
+    for unattended Work beneath it.` If Mini is offline, the disabled bell
+    says `Attend · Mini is offline.` If this Mac cannot choose a route
+    (for example, because it can’t read the config file), the disabled bell says
     `Attend · This Mac can't choose a Machine for this Work.` Cached reports
-    from other Machines don’t block **Attend**. The Work’s primary conversation
-    can answer for unattended Work beneath it.
+    from other Machines don’t block **Attend**.
   - **Unattend** clears attendance on every Machine holding it. Only those
     Machines need to be online. If this Mac and Mini both hold attendance
     and Mini is offline, the disabled bell says `Unattend · Mini is offline.`
@@ -2213,8 +2215,8 @@ filters; see [Work](work.md#see-where-everything-stands)).
   `WorkList` (`{ "works": […], "routes": {…}, "revisions": {…} }`, matching
   server `work.ls`) and rejects search and inventory filters (`--named`,
   `--attended`, `--state`, `--project`, `--closed`, query). `routes` maps each
-  listed Work ID to this Machine’s default route Machine ID, omitting a Work
-  when this Machine cannot resolve a route.
+  Work ID to the Machine ID that would handle `lf attend`. Work with an
+  unresolved route stays in `works` without an entry in `routes`.
 
 **Session record shape** (`lf session ls --json`):
 

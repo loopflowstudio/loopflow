@@ -122,7 +122,8 @@ struct WorkSearchProjectionTests {
             makeWork(id: "ended_item", kind: .area, parent: "parent_id_only", shortName: "archived", title: "Archived Done Item", ended: true, rank: 7),
         ]
 
-        let projection = WorkTreeProjection(works: works, machines: [:])
+        let list = WorkList(works: works, routes: [:], revisions: Revisions([:]))
+        let projection = WorkTreeProjection(list: list, machines: [:])
 
         // Verify ancestorMatches split explicitly:
         // 1. Title/shortName match propagates to descendants.
@@ -165,7 +166,6 @@ struct WorkSearchProjectionTests {
         ]
         checkPortfolio(projection, queries: queries)
 
-        let list = WorkList(works: works, routes: [:], revisions: Revisions([:]))
         try await withPalette(.init(work: list)) { window, palette in
             palette.open(.search, in: window)
             for query in queries {
@@ -188,7 +188,7 @@ struct WorkSearchProjectionTests {
         let works = try #require(snapshot.work?.works)
         let studio = try #require(snapshot.machines.first { $0.value.name == "Studio Mac" })
 
-        let first = WorkTreeProjection(works: works, machines: snapshot.machines)
+        let first = WorkTreeProjection(list: snapshot.work, machines: snapshot.machines)
         #expect(!first.hasSearchIndex)
 
         let delivered = first.catalog(matching: "Delivery")
@@ -198,12 +198,13 @@ struct WorkSearchProjectionTests {
 
         var machines = snapshot.machines
         machines[studio.key]?.stateReach = .live
-        let carried = WorkTreeProjection(works: works, machines: machines, carrying: first)
+        let carried = WorkTreeProjection(list: snapshot.work, machines: machines, carrying: first)
         #expect(carried.hasSearchIndex)
         #expect(carried.catalog(matching: "Delivery").map(\.id) == delivered.map(\.id))
         #expect(carried.entryWalks == 0)
 
-        let trimmed = WorkTreeProjection(works: Array(works.dropLast()), machines: machines, carrying: carried)
+        let shorter = WorkList(works: Array(works.dropLast()), routes: [:], revisions: Revisions([:]))
+        let trimmed = WorkTreeProjection(list: shorter, machines: machines, carrying: carried)
         #expect(!trimmed.hasSearchIndex)
     }
 
@@ -216,7 +217,7 @@ struct WorkSearchProjectionTests {
             copy.stateReach = .live
             return copy
         }
-        let projection = WorkTreeProjection(works: works, machines: liveMachines)
+        let projection = WorkTreeProjection(list: snapshot.work, machines: liveMachines)
         let waitingWork = try #require(projection.waiting.first?.work.rawValue)
         let workingWork = try #require(works.first { projection.status(for: $0.id)?.status == .working })
         checkPortfolio(projection, queries: ["", "Delivery", "fixture", waitingWork, workingWork.id.rawValue, "no-such-work"])

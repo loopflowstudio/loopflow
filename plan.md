@@ -63,20 +63,8 @@ All pass: a tool in a poisoned daemon resolves to its own conversation's Session
 
 ## Passes
 
-### Pass 1: registry-first tool environment
-
-1. `rust/loopflow-execution/src/harness/antigravity/server.rs`: in `restore_tool_environment()`, delete the early return; after `antigravity_server_agent(&thread)` returns `Some(agent)`, `std::env::remove_var(AGENT_CALLER_ENV)` and then read/parse/apply the file as today. Update the doc comment to say the registry match decides.
-2. Tests:
-   - `antigravity::tests::server_hooks_and_tools_recover_only_the_live_launch`: replace the "nested wins" assertion with (a) daemon carries a foreign `LF_AGENT_CALLER` plus root ID -> caller, `LF_HELD_TERMINAL`, `LOOPFLOW_DIRECTIVE_FILE` are this launch's; (b) env file missing -> returns an error and `LF_AGENT_CALLER` is unset; (c) caller set with no root ID -> untouched; (d) root ID that matches no live `--server` launch (existing ended-launch case) with a caller set -> caller untouched.
-   - `rust/loopflow/tests/session_launch_contract.rs`: extend the `agy --server` tool case so a tool running `lf steer` with a foreign `LF_AGENT_CALLER` in the daemon env records `sender_session_id` as the live Session.
-
-### Pass 2: record failed server wakes
-
-1. `rust/loopflow/src/server/wake.rs`: in the `Reach::AntigravityServer` arm, on `Err(error)` where `!super::reader_floor_unmet(&error)`, call `store.record_wake_failure(adapter, &format!("{error:#}"))` (warn if that fails) and return the error. `antigravity::server::wake` is not changed.
-2. `docs/sessions.md`: updated in place (environment restoration overrides inherited daemon Session markers; unreachable-server wake failure receipt example and retry/recovery behavior).
-3. Tests (`rust/loopflow/src/server/wake.rs`):
-   - Extend `antigravity_server_wakes_a_yielded_turn_with_timers_and_releases_refused_input`: after an inactive-daemon wake, `start_failure` is `Some("Antigravity server unavailable")`, steers stay unread and unclaimed, `SteerDeliveryContext::Server(None)` reads `could not start for the steer (Antigravity server unavailable)`, and the next successful wake clears `start_failure`.
-   - Direct `agy --server` chat (`chat = true`) with the daemon inactive: receipt reads the failure instead of `is set to wake in its terminal`.
+- Pass 1 · `fca8f8e82f` · Live server conversations replace inherited callers. The launch recovery test and direct Work CLI fixture passed, including missing launch file and foreign sender coverage.
+- Pass 2 · `821b529a32` · Failed wakes keep steers queued and show the cause in held and Chat receipts. Both wake tests and the Chat CLI fixture passed. The first `lf steer` receipt can precede the asynchronous attempt, so check `lf session steers` after the attempt.
 
 ## Edited docs
 

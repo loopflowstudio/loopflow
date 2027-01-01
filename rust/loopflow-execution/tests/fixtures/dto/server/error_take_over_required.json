@@ -1,0 +1,14 @@
+{
+  "type": "error",
+  "id": "open-1",
+  "code": "conflict",
+  "sentence": "Session session_5e55105e000040008000000000000001 is running in another terminal. Run lf resume session_5e55105e000040008000000000000001 --take-over to stop it and continue here, or lf resume session_5e55105e000040008000000000000001 --fork to start a new Session.",
+  "machine": null,
+  "data": {
+    "reason": "take_over_required",
+    "session_id": "session_5e55105e000040008000000000000001",
+    "summary": "This Session is running in another terminal.",
+    "cost": "Taking over stops the client there. Unsent text there will be lost."
+  },
+  "revisions": null
+}

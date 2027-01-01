@@ -172,6 +172,8 @@ struct OffscreenSnapshotHarnessTests {
         case shellCloseFailure = "LoopflowMac.WorkShellDockView · Unconfirmed closure"
         case staleTUI = "LoopflowMac.WorkWindowView · Reconnecting Session"
         case disconnectedTUI = "LoopflowMac.WorkWindowView · Disconnected Session"
+        case takeOverTUI = "LoopflowMac.WorkWindowView · Session running in another terminal"
+        case takeOverSheet = "LoopflowMac.TakeOverConfirmationSheet"
         case disconnectedEndTUI = "LoopflowMac.WorkWindowView · Session terminal ended while disconnected"
         case staleShell = "LoopflowMac.WorkWindowView · Reconnecting Shell"
         case replacedTUI = "LoopflowMac.WorkWindowView · Replaced Session terminal"
@@ -213,7 +215,7 @@ struct OffscreenSnapshotHarnessTests {
                  .workNoticeAbandonRetained, .workNoticeRefusal, .workNoticeParentPr,
                  .themeBanner, .indexAll, .repoScope, .workScope, .nestedScope, .sidebarTriage, .collapsedScope, .workArea,
                  .live, .files, .palette, .paletteAbandon, .shell, .staleShell, .endedShell, .staleTUI, .disconnectedTUI,
-                 .disconnectedEndTUI, .replacedTUI, .endedTUI: .live
+                 .disconnectedEndTUI, .replacedTUI, .endedTUI, .takeOverTUI: .live
             case .kickoff, .clean, .workNoticeLeafWaiting: .kickoff
             case .changes, .workflow, .review, .reviewRevert, .staleChanges, .queuedCheckpointTUI: .review
             case .reviewEmpty, .queuedTUI: .live
@@ -312,6 +314,7 @@ struct OffscreenSnapshotHarnessTests {
             desktop(.queuedCheckpointTUI, "tui-queued-notes-checkpoint"),
             desktop(.staleTUI, "stale-tui"),
             desktop(.disconnectedTUI, "disconnected-tui"),
+            desktop(.takeOverTUI, "take-over-tui", .narrow),
             Surface(group: "desktop", name: "disconnected-end-tui", scene: .disconnectedEndTUI,
                     viewports: WorkWindowViewport.allCases.map(\.dimensions)),
             desktop(.replacedTUI, "replaced-tui"),
@@ -339,6 +342,7 @@ struct OffscreenSnapshotHarnessTests {
         ] + portfolio + repositories + refusals + cards + companion
         static let all = detailed + [
             workArea,
+            Surface(group: "desktop", name: "take-over-confirmation", scene: .takeOverSheet, viewports: [("sheet", 480, 160)]),
             Surface(group: "desktop", name: "end-work-complete", scene: .endWorkComplete, viewports: [("sheet", 480, 200)]),
             Surface(group: "desktop", name: "end-work-complete-finish", scene: .endWorkCompleteFinish, viewports: [("sheet", 480, 200)]),
             Surface(group: "desktop", name: "end-work-complete-batch", scene: .endWorkCompleteBatch, viewports: [("sheet", 480, 320)]),
@@ -650,6 +654,11 @@ struct OffscreenSnapshotHarnessTests {
                         bitmap = try await renderMounted(sheet, press: nil,
                             visible: childless ? "Abandon Work" : sheet.question.preview.moveTitle,
                             size: size, theme: theme, density: density, alsoVisible: childless ? "Cancel" : settle)
+                    } else if surface.scene == .takeOverSheet {
+                        let cost = try #require(try takeOverReading().takeOverCost)
+                        let sheet = TakeOverConfirmationSheet(cost: cost, confirm: {})
+                        bitmap = try await renderMounted(sheet, press: nil, visible: "Take over", size: size,
+                                                         theme: theme, density: density, alsoVisible: "Cancel")
                     } else if surface.scene == .sessionTerminalFailure {
                         let window = try #require(fixture.page)
                         let transport = try #require(window.store.transport as? WorkFixtureTransport)
@@ -789,7 +798,7 @@ struct OffscreenSnapshotHarnessTests {
                             press: reverting ? "Revert…" : nil, visible: visible, size: size, theme: theme,
                             density: density, alsoVisible: showsList ? "Landed" : nil,
                             capture: page ? capturePage : reverting ? captureRevert : nil)
-                    } else if [.queuedTUI, .queuedCheckpointTUI, .staleTUI, .disconnectedTUI,
+                    } else if [.queuedTUI, .queuedCheckpointTUI, .staleTUI, .disconnectedTUI, .takeOverTUI,
                                .disconnectedEndTUI, .replacedTUI, .endedTUI, .staleShell, .endedShell,
                                .staleChanges].contains(surface.scene) {
                         bitmap = try await connectionSnapshot(surface.scene, fixture: fixture, size: size, theme: theme, density: density)
@@ -1135,7 +1144,14 @@ struct OffscreenSnapshotHarnessTests {
             ✔ Failed writes keep the draft
             ✔ 2 tests passed
             """
-        let script = fixture.relayScript(output, exits: exit != nil)
+        let refusal = scene == .takeOverTUI ? try takeOverReading() : nil
+        let script: String
+        if let refusal {
+            let reading = try JSONEncoder().encode(refusal)
+            script = statusRelayScript("/bin/cat", reading: String(decoding: reading, as: UTF8.self))
+        } else {
+            script = fixture.relayScript(output, exits: exit != nil)
+        }
         let id: TerminalIdentity
         if isTUI {
             await transport.setSessionScript(script)
@@ -1155,6 +1171,17 @@ struct OffscreenSnapshotHarnessTests {
         let visible = queued ? line : (isTUI ? "TUI" : "Workspace shell")
         return try await renderMounted(window, press: nil, visible: visible,
                                        size: size, theme: theme, density: density, capture: { host in
+            if let refusal {
+                // The opener is still waiting, so there's no terminal output to composite.
+                try await waitForTerminal(view) {
+                    host.layoutSubtreeIfNeeded()
+                    return view.connectionLabel.stringValue == refusal.message
+                }
+                host.layoutSubtreeIfNeeded()
+                try #require(!view.connectionBar.isHidden && !view.retryConnection.isHidden)
+                try #require(view.retryConnection.title == "Take over…")
+                return try OffscreenSnapshot.bitmap(of: host)
+            }
             let lastLine = try #require(output.components(separatedBy: "\n").last)
             let relay = try await fixture.connectRelay(to: view, showing: lastLine, timeout: .seconds(5)) {
                 host.layoutSubtreeIfNeeded()

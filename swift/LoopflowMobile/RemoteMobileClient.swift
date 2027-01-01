@@ -205,13 +205,13 @@ public final class RemoteMobileClient: MobileWorkCreationClient {
     /// Start the terminal where the Work runs: continue a recorded conversation
     /// whose terminal stopped under a fresh request ID, or the
     /// phone's shell in the Work's Workspace (repeating its ID starts nothing).
-    func start(_ terminal: TerminalTarget, work: WorkId, size: TerminalGeometry,
+    func start(_ terminal: TerminalTarget, work: WorkId, size: TerminalGeometry, takeOver: Bool = false,
                progress: @escaping @Sendable (String) -> Void = { _ in }) async throws {
         let operation: ServerOperation
         switch terminal {
         case .session(let id):
             operation = .sessionOpen(session: id, request: UUID().uuidString.lowercased(),
-                                     rows: size.rows, cols: size.columns, task: work, machine: nil, takeOver: false)
+                                     rows: size.rows, cols: size.columns, task: work, machine: nil, takeOver: takeOver)
         case .shell:
             let shell = try await shell(work: work)
             operation = .workspaceShellStart(shell.workspace, machine: shell.machine, shellID: shell.shellID,

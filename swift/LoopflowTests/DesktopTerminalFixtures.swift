@@ -1,6 +1,7 @@
 #if os(macOS)
 import AppKit
 import Testing
+@testable import LoopflowMac
 
 @MainActor
 func preservePasteboard(_ pasteboard: NSPasteboard) -> () -> Void {
@@ -26,19 +27,25 @@ func terminalKeyEvent(_ text: String, _ code: UInt16, _ flags: NSEvent.ModifierF
         isARepeat: repeating, keyCode: code))
 }
 
+func takeOverReading() throws -> ServerConnectionReading {
+    try roundTrip(ServerConnectionReading.self, loadFixture("server_connection_reading_take_over.json"))
+}
+
 // Keep the status socket open for the lifetime of the fixture command.
-func connectedRelayScript(_ command: String) -> String {
+func statusRelayScript(
+    _ command: String,
+    reading: String = #"{"generation":1,"state":"connected","native_ready":true,"message":null,"close":null,"take_over_cost":null}"#
+) -> String {
     #"""
     exec 3>&1
-    { printf '%s\n' '{"generation":1,"state":"connected","native_ready":true,"message":null,"close":null}'; ( \#(command) ) >&3; } | /usr/bin/nc -U "$LF_SERVER_STATUS"
+    { printf '%s\n' \#(shellEscape(reading)); ( \#(command) ) >&3; } | /usr/bin/nc -U "$LF_SERVER_STATUS"
     """#
 }
-let echoingRelayScript = connectedRelayScript("/bin/cat")
+let echoingRelayScript = statusRelayScript("/bin/cat")
 
 #if canImport(GhosttyKit)
 import GhosttyKit
 import Loopflow
-@testable import LoopflowMac
 
 extension GhosttyMetalView {
     func press(_ text: String, _ code: UInt16, _ modifiers: NSEvent.ModifierFlags = []) throws {
@@ -90,7 +97,7 @@ let echoingRelay = buildGhosttyShellCommand(argv: echoingAttachment.argv, env: [
 
 @MainActor
 func connectedRelay(_ command: String) -> String? {
-    buildGhosttyShellCommand(argv: ["/bin/sh", "-c", connectedRelayScript(command)], env: [:])
+    buildGhosttyShellCommand(argv: ["/bin/sh", "-c", statusRelayScript(command)], env: [:])
 }
 
 @MainActor

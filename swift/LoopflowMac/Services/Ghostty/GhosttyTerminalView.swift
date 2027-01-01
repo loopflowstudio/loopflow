@@ -16,6 +16,7 @@ struct GhosttyTerminalView {
     struct Recovery {
         let reattach: () -> Void
         var newShell: (() -> Void)?
+        var takeOver: ((ServerConnection.TakeOver) -> Void)?
     }
 
     let attachment: WorkTerminalAttachment
@@ -558,8 +559,11 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
     }
 
     private var connectionAction: (title: String, perform: () -> Void)? {
-        switch connectionReading.state {
-        case .unavailable where serverConnection.canRetry: ("Retry connection", serverConnection.retry)
+        if case .takeOver(let offer) = serverConnection.action, let present = recovery?.takeOver {
+            return (TakeOverConfirmation.actionLabel, { present(offer) })
+        }
+        if case .retry = serverConnection.action { return ("Retry connection", serverConnection.retry) }
+        return switch connectionReading.state {
         case .ended where isShellPane: childExited ? recovery?.newShell.map { ("New shell", $0) } : nil
         case .ended where connectionReading.close == .finished: nil
         case .unavailable, .ended: recovery.map { ("Reattach", $0.reattach) }

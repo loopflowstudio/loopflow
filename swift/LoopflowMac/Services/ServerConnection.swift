@@ -13,10 +13,12 @@ struct ServerConnectionReading: Codable, Equatable {
     let nativeReady: Bool
     let message: String?
     let close: Close?
+    let takeOverCost: String?
 
     enum CodingKeys: String, CodingKey {
         case generation, state, message, close
         case nativeReady = "native_ready"
+        case takeOverCost = "take_over_cost"
     }
 
     var attachment: DesktopOpening.Status {
@@ -48,6 +50,7 @@ extension ServerConnectionReading {
         nativeReady = try values.decode(Bool.self, forKey: .nativeReady)
         message = try values.decode(String?.self, forKey: .message)
         close = try values.decode(Close?.self, forKey: .close)
+        takeOverCost = try values.decode(String?.self, forKey: .takeOverCost)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -57,6 +60,7 @@ extension ServerConnectionReading {
         try values.encode(nativeReady, forKey: .nativeReady)
         try values.encode(message, forKey: .message)
         try values.encode(close, forKey: .close)
+        try values.encode(takeOverCost, forKey: .takeOverCost)
     }
 }
 
@@ -78,13 +82,35 @@ final class ServerConnection {
         }
         return URL(fileURLWithPath: "/tmp").appendingPathComponent(relative)
     }
-    private(set) var reading = ServerConnectionReading(generation: 0, state: .connecting, nativeReady: false, message: nil, close: nil)
+    private(set) var reading = ServerConnectionReading(generation: 0, state: .connecting, nativeReady: false, message: nil, close: nil, takeOverCost: nil)
     private var changed: (@MainActor (ServerConnectionReading) -> Void)?
     private var received = Data()
     private var exited = false
-    // Only the current relay can offer Retry. A newly accepted socket has
-    // not yet reported whether it can handle that action.
-    private(set) var canRetry = false
+    private(set) var action: Action?
+
+    enum Action {
+        case retry
+        case takeOver(TakeOver)
+    }
+
+    /// Keep a sheet tied to one refusal, even if a different relay or
+    /// surface replaces the original while the sheet is open.
+    @MainActor
+    final class TakeOver: Identifiable {
+        let cost: String
+        private weak var connection: ServerConnection?
+
+        init(cost: String, connection: ServerConnection) {
+            self.cost = cost
+            self.connection = connection
+        }
+
+        func confirm() {
+            guard let connection, case .takeOver(let current) = connection.action, current === self else { return }
+            connection.action = nil
+            connection.send("take_over")
+        }
+    }
 
     func start(changed: @escaping @MainActor (ServerConnectionReading) -> Void) throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false,
@@ -160,7 +186,11 @@ final class ServerConnection {
                     statusUnavailable(); return
                 }
                 guard next.generation >= reading.generation, !exited || next.state == .ended else { continue }
-                canRetry = next.state == .unavailable
+                action = switch (next.state, next.takeOverCost) {
+                case (.unavailable, let cost?): .takeOver(TakeOver(cost: cost, connection: self))
+                case (.unavailable, nil): .retry
+                default: nil
+                }
                 reading = next
                 changed?(reading)
             }
@@ -171,35 +201,39 @@ final class ServerConnection {
     // ended reading may supersede the disconnect after the relay has left.
     func relayExited() {
         exited = true
-        canRetry = false
+        action = nil
         if reading.state != .ended {
             reading = ServerConnectionReading(generation: reading.generation, state: .unavailable,
-                                              nativeReady: false, message: "Terminal disconnected.", close: nil)
+                                              nativeReady: false, message: "Terminal disconnected.", close: nil, takeOverCost: nil)
         }
         changed?(reading)
     }
 
     private func statusUnavailable() {
         channel.disconnect()
-        canRetry = false
+        action = nil
         received.removeAll()
         guard !exited, reading.state != .ended else { return }
         // The launcher drops its startup socket when it becomes the viewer.
         if reading.state == .connecting, reading.message != nil { return }
         reading = ServerConnectionReading(generation: reading.generation, state: .unavailable, nativeReady: false,
-                                          message: "Connection status unavailable. Input paused.", close: nil)
+                                          message: "Connection status unavailable. Input paused.", close: nil, takeOverCost: nil)
         changed?(reading)
     }
 
     func retry() {
-        guard canRetry else { return }
-        let action = Data("{\"kind\":\"retry\"}\n".utf8)
+        guard case .retry = action else { return }
+        send("retry")
+    }
+
+    private func send(_ kind: String) {
+        let action = Data("{\"kind\":\"\(kind)\"}\n".utf8)
         let sent = action.withUnsafeBytes { Darwin.send(channel.fd, $0.baseAddress, $0.count, 0) }
         if sent != action.count { statusUnavailable() }
     }
 
     func stop() {
-        canRetry = false
+        action = nil
         channel.stop()
         received.removeAll()
         changed = nil

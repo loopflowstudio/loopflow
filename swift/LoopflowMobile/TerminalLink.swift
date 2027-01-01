@@ -32,7 +32,23 @@ public enum TerminalTarget: Hashable {
 public final class TerminalLink {
     public enum State: Equatable {
         case opening, live, elsewhere, ended, notRunning, notStarted
+        case takeOverRequired(TakeOver)
         case disconnected(FailureText), unavailable(String)
+    }
+
+    /// A dialog belongs to one refusal, even when the next attempt gets the same answer.
+    @Observable
+    public final class TakeOver: Equatable {
+        public let summary: String
+        public let cost: String
+        public var isConfirming = false
+
+        fileprivate init(summary: String, cost: String) {
+            self.summary = summary
+            self.cost = cost
+        }
+
+        public static func == (lhs: TakeOver, rhs: TakeOver) -> Bool { lhs === rhs }
     }
 
     public struct TimingObserver {
@@ -161,13 +177,18 @@ public final class TerminalLink {
         await begin()
     }
 
-    private func begin() async {
+    public func takeOver(_ offer: TakeOver) async {
+        guard state == .takeOverRequired(offer) else { return }
+        await begin(takeOver: true)
+    }
+
+    private func begin(takeOver: Bool = false) async {
         guard let size else { return }
         disconnect()
         state = .opening
         let opening = generation
         do {
-            try await client.start(target, work: work, size: size) { [weak self] step in
+            try await client.start(target, work: work, size: size, takeOver: takeOver) { [weak self] step in
                 Task { @MainActor [weak self] in
                     guard let self, self.generation == opening, self.state == .opening else { return }
                     self.startupStep = step
@@ -181,7 +202,11 @@ public final class TerminalLink {
             state = .notStarted
         } catch let refusal as ServerError where !refusal.mayHaveHappened {
             guard opening == generation else { return }
-            fail(FailureText(refusal))
+            if case .session(let session) = target, let offer = refusal.takeOverRefusal(for: session) {
+                state = .takeOverRequired(TakeOver(summary: offer.summary, cost: offer.cost))
+            } else {
+                fail(FailureText(refusal))
+            }
         } catch {
             guard opening == generation else { return }
             switch target {

@@ -3,5 +3,6 @@
   "state": "ended",
   "native_ready": true,
   "message": "Session terminal replaced; reattach by Session.",
-  "close": "replaced"
+  "close": "replaced",
+  "take_over_cost": null
 }

@@ -195,7 +195,7 @@ fn task(repo: &Path, command: &TaskCommand, io: &mut CommandIo<'_>, json: bool) 
             reason,
             force,
         } => {
-            let work = super::work::lookup(repo, issue)?
+            let work = super::work::lookup_for_edit(repo, issue)?
                 .with_context(|| format!("unknown Work {issue:?}"))?;
             anyhow::ensure!(
                 !work.is_repository(),
@@ -268,7 +268,7 @@ fn task(repo: &Path, command: &TaskCommand, io: &mut CommandIo<'_>, json: bool) 
             reason,
         } => {
             use loopflow_model::plan::PlanField;
-            let selected = super::work::lookup(repo, issue)?;
+            let selected = super::work::lookup_for_edit(repo, issue)?;
             let notes = if *edit {
                 Some(super::work::edited_description(
                     repo,

@@ -10,7 +10,6 @@ use super::{
     cmux, herdr, rex::Rex, OpenArgs, OpenHost, OpenReceipt, OpenReport, OpenStatus, Resolved,
 };
 use super::{ContextExplanation, ContextFact, Registered, Store};
-use loopflow_model::durable::RepositoryId;
 use loopflow_storage::sqlite::work_tree::{WorkListQuery, WorkRow};
 use loopflow_storage::sqlite::SqliteStore;
 
@@ -174,7 +173,17 @@ fn open_wave(store: &Store, path: &Path, name: &str) -> Result<WorkRow> {
     );
     store
         .sqlite
-        .work_at(&path.to_string_lossy(), name)?
+        .work_list(
+            &path.to_string_lossy(),
+            &WorkListQuery {
+                scope: Some(name),
+                depth: Some(0),
+                ..Default::default()
+            },
+        )?
+        .into_iter()
+        .next()
+        .map(|entry| entry.work)
         .filter(|row| row.short_name.is_some() && row.ended_at.is_none() && row.identifier == name)
         .with_context(|| format!("No open Wave named {name} in {}", path.display()))
 }
@@ -272,9 +281,9 @@ impl OpenScope {
         target.overview = false;
         let wave = target.wave.as_ref().map(|wave| wave.id.clone());
         let path = target.repository_path.clone();
-        let repository = target.repository_id.clone();
+        let registered_repo = target.repository_id.is_some();
         tabs.push(*target);
-        let (Some(store), Some(repository)) = (store, repository) else {
+        let (Some(store), true) = (store, registered_repo) else {
             return Ok(tabs);
         };
         let sqlite = &store.sqlite;
@@ -292,9 +301,7 @@ impl OpenScope {
         context.repository_path = ContextFact::bound(path.display(), "registry");
         let local = loopflow_execution::store::machines::local_machine(sqlite)?.id;
         context.machine = ContextFact::bound(&local, "local");
-        for task in sqlite
-            .open_workspace_tasks(&RepositoryId::parse(repository.as_str())?, wave.as_ref())?
-        {
+        for task in sqlite.open_workspace_tasks(&path.to_string_lossy(), wave.as_ref())? {
             let route = match loopflow_execution::store::ownership::task_execution_route(
                 sqlite, &task.id,
             ) {

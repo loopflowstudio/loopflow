@@ -1,0 +1,127 @@
+<h1>Ship review: Harden <code>agy --server</code> daemon env and inactive-daemon wake receipts</h1>
+
+<p>Two gaps from <code>d017de</code> (PR #2533) closed across five files (<code>docs/sessions.md</code>, two Rust modules, and unit + CLI contract tests) with zero schema, wire DTO, flag, or env var changes. PR <a href="https://github.com/loopflowstudio/loopflow/pull/2544">#2544</a> at <code>aa6e0ca98e</code>.</p>
+
+<section data-region="what-changes">
+  <h2>What changes for the person</h2>
+  <ul>
+    <li><strong>Poisoned <code>agy</code> daemon no longer hijacks <code>lf</code> tool calls.</strong> If someone runs <code>agy server start</code> from inside an <code>lf</code> Session, the shared daemon inherits that Session’s <code>LF_AGENT_CALLER</code> and other <code>LF_*</code> markers. Previously, <code>lf</code> commands invoked by tools in other <code>agy --server</code> Sessions bailed out of recovery and acted as the daemon starter’s Session. Now the live conversation’s registry row wins and replaces all inherited Session markers with that launch’s <code>agy-&lt;agent&gt;.env</code>.</li>
+    <li><strong>Inactive-daemon wake failures show on receipts.</strong> If <code>agy server</code> stops under an open TUI (held Work session or direct Chat), steers stay queued and the Machine server retries periodically; once a wake attempt fails, <code>lf session steers</code>, Desktop, Mobile, and later <code>lf steer</code> receipts report the cause instead of sitting silently at <code>is set to wake</code>. Recovery (a later wake or a manual turn) clears it.</li>
+  </ul>
+
+  <pre><code># With an open agy --server conversation and the daemon stopped (`agy server stop`):
+$ lf steer &lt;session&gt; "Queued while offline"
+# First receipt can return before the Machine watcher tries, so check:
+$ lf session steers &lt;session&gt;
+… 1 pending (could not start for the steer (Antigravity server unavailable))
+
+# After `agy server start`, the next retry or manual turn delivers queued steers
+# and clears the failure (pending: 0, waiting: null).</code></pre>
+
+  <p><strong>Server dependency &amp; runtime behavior:</strong> tool environment recovery runs in-process before CLI admission via a read-only SQLite lookup only when <code>ANTIGRAVITY_ROOT_CONVERSATION_ID</code> is set—it does not require <code>lf server</code> and adds zero work to non-Antigravity commands. Steer wakes and periodic retries (60s <code>UNSIGNALLED</code> watcher cadence or on store revision change) run inside <code>lf server</code> and never restart the open <code>agy --server</code> TUI or disturb unsent drafts.</p>
+</section>
+
+<section data-region="how-it-works">
+  <h2>How it works</h2>
+
+  <div class="lf-split">
+    <div class="lf-sticky">
+      <lf-map group="part">
+        <lf-node key="restore" title="Tool env restore" kicker="antigravity/server.rs" delta="replaced early return" diff="changed">Registry match unconditionally clears inherited launch markers and applies <code>agy-&lt;agent&gt;.env</code>.</lf-node>
+        <lf-node key="wake" title="Wake failure receipt" kicker="server/wake.rs" delta="records start_failure" diff="changed"><code>Reach::AntigravityServer</code> records non-floor errors on <code>agent_sessions.start_failure</code>.</lf-node>
+        <lf-node key="store" title="agent_sessions" kicker="loopflow-storage" delta="unchanged"><code>antigravity_server_agent</code>, <code>record_wake_failure</code>, <code>record_woken</code>, <code>record_native_turn</code>.</lf-node>
+        <lf-tier label="Paths">restore wake</lf-tier>
+        <lf-tier label="Shared state">store</lf-tier>
+        <lf-edge from="restore" to="store" />
+        <lf-edge from="wake" to="store" />
+      </lf-map>
+    </div>
+
+    <div>
+      <section data-panel="part:restore">
+        <h3>1. Registry-driven tool environment restore</h3>
+        <p><code>journal::with_process</code> calls <code>restore_tool_environment()</code> before CLI admission. A shared <code>launch_markers()</code> list is now the single source of truth for both writing <code>agy-&lt;agent&gt;.env</code> and clearing inherited markers before reading it.</p>
+        <lf-diff path="rust/loopflow-execution/src/harness/antigravity/server.rs" lines="87-113">
+          <lf-note line="90">Shared by <code>write_environment</code>, <code>restore_tool_environment</code>, and the unit test so the writer and failure-path cleanup cannot drift.</lf-note>
+        </lf-diff>
+        <lf-diff path="rust/loopflow-execution/src/harness/antigravity/server.rs" lines="131-155">
+          <lf-note old-line="134">Removed: nested <code>lf</code> launches already strip <code>ANTIGRAVITY_ROOT_CONVERSATION_ID</code> via <code>remove_caller_session_env</code>, so an inherited caller with the ID set came from a poisoned daemon.</lf-note>
+          <lf-note line="147">Clears <code>LF_AGENT_CALLER</code>, <code>LF_CALLER_SESSION</code>, <code>LF_HELD_TERMINAL</code>, <code>LF_USER_NAME</code>, and <code>LOOPFLOW_DIRECTIVE_FILE</code> before reading the file—covering the <code>settle_exit</code> race where the file is removed before exit is recorded. Keeps <code>LF_HOME</code>.</lf-note>
+        </lf-diff>
+        <table>
+          <thead><tr><th>Runtime state</th><th>Outcome</th></tr></thead>
+          <tbody>
+            <tr><td><code>ANTIGRAVITY_ROOT_CONVERSATION_ID</code> unset (other harnesses, nested <code>lf</code>, post-<code>hook.sh</code>)</td><td>Instant no-op, no SQLite open.</td></tr>
+            <tr><td>Unmatched, ended, or ambiguous (<code>count(*) != 1</code>) in <code>agent_sessions</code></td><td>Env untouched; standalone <code>agy</code> keeps its own caller.</td></tr>
+            <tr><td>Live <code>--server</code> match + readable <code>agy-&lt;agent&gt;.env</code></td><td>Launch markers cleared, then launch’s bindings applied.</td></tr>
+            <tr><td>Live match + missing/unreadable <code>.env</code> (exit race)</td><td>Launch markers stay cleared; <code>Err</code> logged by <code>with_process</code>; wrong Session never attributed.</td></tr>
+          </tbody>
+        </table>
+        <p>Verified end to end by exporting a foreign <code>LF_AGENT_CALLER</code> inside the daemon tool script:</p>
+        <lf-diff path="rust/loopflow/tests/session_launch_contract.rs" lines="1624-1645"></lf-diff>
+      </section>
+
+      <section data-panel="part:wake">
+        <h3>2. Recording failed <code>agy --server</code> wakes</h3>
+        <p>When <code>agy server status</code> fails or reports inactive (or the wake client fails before <code>record_woken</code>), <code>antigravity::server::wake</code> returns an error without claiming steers. The dispatcher arm now records that failure on <code>agent_sessions.start_failure</code> for both held Work sessions and direct Chats.</p>
+        <lf-diff path="rust/loopflow/src/server/wake.rs" lines="341-358">
+          <lf-note line="349">Reader-floor errors propagate unrecorded so a stale server never stamps a Session it cannot read.</lf-note>
+          <lf-note line="352"><code>record_wake_failure</code> is idempotent (<code>start_failure IS NOT ?3</code>), so periodic retries and post-<code>record_woken</code> <code>undo_wake</code> overlap write nothing redundant.</lf-note>
+        </lf-diff>
+        <p>End-to-end Chat fixture: stops the server, confirms <code>lf session steers</code> shows the failure, restores the server, and confirms both steers deliver and clear <code>start_failure</code>:</p>
+        <lf-diff path="rust/loopflow/tests/session_launch_contract.rs" lines="1836-1858"></lf-diff>
+      </section>
+
+      <section data-panel="part:store">
+        <h3>3. Existing storage &amp; receipt wiring (unchanged)</h3>
+        <p>No migrations, new columns, or wire DTO changes. Both halves reuse existing primitives in <code>loopflow-storage</code> and <code>loopflow-execution</code>:</p>
+        <lf-file path="rust/loopflow-storage/src/sqlite/steers.rs" lines="20-36"></lf-file>
+        <lf-file path="rust/loopflow-execution/src/engine/steer.rs" lines="252-265"></lf-file>
+      </section>
+    </div>
+  </div>
+</section>
+
+<section data-region="tradeoffs">
+  <h2>Trade-offs &amp; security</h2>
+  <ul>
+    <li><strong>No poisoned-daemon warning in <code>hook.sh</code> / <code>lf __context-block</code>.</strong> The Task brief offered warning <em>or</em> stripping/ignoring. Only <code>lf</code>-launched <code>--server</code> conversations run <code>hook.sh</code>—the exact conversations the override already fixes completely—and a model-facing warning advising <code>agy server stop</code> cannot be run outside the Session and would drop the shared daemon under every other open TUI. Reversible later without touching the override.</li>
+    <li><strong>No automatic daemon restart on wake.</strong> <code>docs/sessions.md</code> notes stopping the daemon does not opt out, and <code>attach()</code> runs <code>agy server start</code> on the next interactive launch, but nobody has observed whether an open <code>agy --server</code> TUI reattaches after a stop/start cycle. Restarting blindly during wake risks delivering steers to a conversation the open terminal no longer shows.</li>
+    <li><strong>First <code>lf steer</code> receipt can still say <code>is set to wake</code>.</strong> The receipt is rendered before the asynchronous Machine watcher attempts the wake. <code>docs/sessions.md</code> documents checking <code>lf session steers</code>, Desktop, Mobile, or a later receipt after the attempt.</li>
+    <li><strong>Security.</strong> <code>restore_tool_environment</code> parses mode-<code>0600</code> <code>agy-&lt;agent&gt;.env</code> files with <code>shlex</code> without invoking a shell, skips SQLite when <code>ANTIGRAVITY_ROOT_CONVERSATION_ID</code> is unset, and never logs env values. No auth, credential forwarding, telemetry, outbound data, or schema contracts changed—<code>lf security-review</code> and <code>lf tech-review</code> are not required.</li>
+  </ul>
+</section>
+
+<section data-region="fixed">
+  <h2>Fixed here</h2>
+  <ul>
+    <li>Corrected two inaccurate bullets in PR #2544’s description (nested <code>lf</code> launches still keep their own caller because <code>ANTIGRAVITY_ROOT_CONVERSATION_ID</code> is stripped, and inherited markers stay cleared during the missing-file exit race rather than after exit is recorded).</li>
+    <li><code>concept-review</code> finding <code>f5</code> (clear all <code>launch_markers()</code> on missing env file, not just <code>LF_AGENT_CALLER</code>) was already fixed in <code>aa6e0ca98e</code> during <code>compress</code>.</li>
+  </ul>
+</section>
+
+<section data-region="outside-findings">
+  <h2>Outside findings</h2>
+
+  <lf-component name="decision" id="f1" title="Restart a stopped agy daemon during wake?" recommendation="Drop">
+    <p>Needs one terminal observation first (see Question 1). If an open <code>agy --server</code> TUI reattaches cleanly after <code>agy server stop &amp;&amp; agy server start</code>, restarting during wake becomes a small follow-up; if it stays detached, restarting would hide delivered steers from the open terminal.</p>
+    <button data-lf='{"kind":"work.create","title":"Restart stopped agy daemon on wake if open TUI reattaches"}'>File Task</button>
+  </lf-component>
+
+  <lf-component name="decision" id="f2" title="Raw agy --server conversations in a poisoned daemon" recommendation="Drop">
+    <p>A conversation started via raw <code>agy --server</code> (not launched by <code>lf</code>) matches no live registry row, so its <code>lf</code> tool calls still inherit a poisoned daemon’s caller. Distinguishing it from a legitimate standalone <code>lf</code>-launched <code>agy</code> requires a second lookup (whether the caller’s agent owns this root conversation) plus handling <code>/new</code> and <code>/fork</code> timing (~half a day, unreported in practice).</p>
+    <button data-lf='{"kind":"work.create","title":"Guard raw agy --server conversations against poisoned daemon LF_AGENT_CALLER"}'>File Task</button>
+  </lf-component>
+
+  <lf-component name="decision" id="f3" title="Record wake failures uniformly across all harnesses" recommendation="Drop">
+    <p><code>wake_idle</code> logs every failed wake, while only held terminals and <code>agy --server</code> write <code>start_failure</code>. Moving failure recording up into <code>wake_idle</code> would give one rule across Claude, OpenCode, Pi, and Codex, but changes four harnesses’ receipts and requires auditing every clearing path. If filed, bundle <code>f4</code> (distinct <code>could not wake</code> wording and avoiding raw store error chains in receipts).</p>
+    <button data-lf='{"kind":"work.create","title":"Unify idle wake failure receipts and wording across harnesses"}'>File Task</button>
+  </lf-component>
+
+  <p><strong>Clear drop:</strong> <code>f4</code> (standalone receipt wording <code>could not start for the steer (…)</code> for an open conversation and verbatim <code>{error:#}</code> chain) — drop as its own Task; the message is unambiguous for <code>Antigravity server unavailable</code> and belongs with <code>f3</code> if wake receipts are revisited.</p>
+
+  <div data-question="q1" data-label="Open TUI behavior after daemon restart">
+    <p>1. With an <code>agy --server</code> terminal open, run <code>agy server stop</code>, then <code>agy server start</code>, then type a turn. Does the terminal reattach, show an error, or sit on a dead connection? (Decides <code>f1</code>; does not block shipping.)</p>
+    <textarea></textarea>
+  </div>
+</section>

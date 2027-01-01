@@ -3,178 +3,139 @@
 <p>
   Area: <code>lf sync [target] [--plan]</code> and the stack it records, for one developer with two open
   Task checkouts on one Machine, where the parent Task's branch may be unpushed, behind origin, or pushed
-  from another Machine. This is a plan review; no code exists on the branch yet.
+  from another Machine. This is a built review of the branch at <code data-no-check>7e1922bff</code>.
 </p>
 
 <section data-region="verdict">
   <h2>Verdict</h2>
   <p>
-    The plan's central idea holds: <code>--plan</code> should run the same Task lookup and parent validation
-    as the real sync and stop before any effect. One rule in it is wrong (which ref the preview merges),
-    and one rule is copied where it should be shared. Both are fixed in <code>.lf/scratch/plan.md</code>.
-    A third mismatch is real but is new behaviour, so it is recorded as a separate outcome.
+    The domain and the code agree. <code>lf sync &lt;Task ID&gt; --plan</code> now asks the same four
+    questions as <code>lf sync &lt;Task ID&gt;</code> through the same four functions, and stops before
+    any effect. Both fixes from the plan review are in the code. Nothing found here blocks the outcome;
+    three smaller items wait for <code>ship-review</code>.
   </p>
-  <p>The plan has no <code>## Review targets</code> section yet; none to mark.</p>
+  <p>The plan has no <code>## Review targets</code> section; none to mark.</p>
 </section>
 
 <section data-region="concepts">
   <h2>Domain vs code concepts</h2>
   <table>
     <thead>
-      <tr><th>Domain concept</th><th>Code today</th><th>Plan</th><th>Aligned?</th></tr>
+      <tr><th>Domain concept</th><th>Owner in code</th><th>Preview and sync share it?</th></tr>
     </thead>
     <tbody>
       <tr>
         <td>"Another open Task" as a sync target</td>
-        <td><code>open_task_named</code>, one rule for identifier or branch</td>
-        <td>Reused unchanged for <code>--plan</code></td>
-        <td>Yes</td>
+        <td><code>open_task_named</code></td>
+        <td>Yes. The <code>!plan_only</code> guard that skipped it is gone.</td>
       </tr>
       <tr>
         <td>A valid stack parent</td>
-        <td><code>select_stack_parent</code>, read-only, shared with <code>lf checkout --explain</code></td>
-        <td>Reused unchanged</td>
-        <td>Yes</td>
+        <td><code>select_stack_parent</code></td>
+        <td>Yes. Same refusals: self, merged, no placed branch.</td>
       </tr>
       <tr>
         <td>Where the parent's branch stands against origin</td>
-        <td><code>stack_parent_branch</code> → <code>StackParentBranch::{Current, Behind, LeftOut}</code>, shared by execution and the checkout explanation</td>
-        <td>Re-derived inline with two <code>ref_exists</code> checks</td>
-        <td><strong>No</strong> — finding 1</td>
+        <td><code>stack_parent_branch</code> → <code>StackParentBranch</code></td>
+        <td>Yes. <code>Behind</code> plans against the local tip the sync would push.</td>
       </tr>
       <tr>
         <td>The fork point a restack records</td>
-        <td>Chosen inline in <code>stack_existing_task</code>; recovered on read in <code>task_stack_for</code></td>
-        <td>Spelled out a third time in <code>preview_stack_sync</code></td>
-        <td><strong>No</strong> — finding 2</td>
+        <td><code>stacked_base_commit</code> (new)</td>
+        <td>Yes. One function, called by <code>stack_existing_task</code> and the preview.</td>
       </tr>
       <tr>
         <td>"What sync would do"</td>
         <td><code>SyncPlan</code>: the merge only</td>
-        <td>Unchanged; the restack's outside effects are not shown</td>
-        <td>No — finding 3, separate outcome</td>
+        <td>Partly. The restack's effects outside this Task are not shown. Deferred, separate outcome.</td>
       </tr>
     </tbody>
   </table>
 </section>
 
 <section data-region="biggest-mismatch">
-  <h2>Biggest mismatch: the preview would merge a different commit than the sync</h2>
+  <h2>Biggest mismatch, now closed: the Task lookup sat behind the mutation guard</h2>
   <p>
-    Real case: LOO-12 is open and unpublished, its branch was pushed once, and it has since gained local
-    commits. <code>lf sync LOO-12</code> from the child sees <code>Behind</code>, pushes LOO-12's branch, and
-    merges that tip. The plan's rule picks <code>origin/&lt;branch&gt;</code> whenever that ref exists, so
-    <code>lf sync LOO-12 --plan</code> would classify against the stale origin commit: it can print
-    <code>noop</code> where the sync merges, and undercount what arrives. The plan already handles the
-    sibling case (parent never pushed) by falling back to the local ref; this is the same situation one
-    push later.
+    One condition used to skip both the lookup and the write, so a Task ID reached Git as a revision.
+    The lookup now always runs and only the write is conditional.
   </p>
-
   <lf-component name="before-after">
     <div slot="before">
-      <h4>Plan as written (proposed, not code)</h4>
-      <pre><code>// preview_stack_sync, step 2
-if has_origin(worktree)? &amp;&amp; ref_exists(worktree, "refs/remotes/origin/{branch}")? {
-    "origin/{branch}"          // stale when the sync would push first
-} else if ref_exists(worktree, "refs/heads/{branch}")? {
-    "{branch}"
-} else {
-    Err("stack parent {}'s branch {branch} is neither local nor on origin")
-}</code></pre>
+      <h4>Before (main)</h4>
+      <lf-file path="rust/loopflow-execution/src/ops/sync_execution.rs" lines="73-86" rev="base"></lf-file>
     </div>
     <div slot="after">
-      <h4>Recommended (proposed, not code)</h4>
-      <pre><code>// preview_stack_sync, step 2
-match stack_parent_branch(&amp;main, &amp;parent)? {
-    // The sync pushes this branch first, so origin's tip becomes the local one.
-    StackParentBranch::Behind =&gt; branch.to_string(),
-    // Current or LeftOut: the sync merges origin's version as fetched.
-    _ =&gt; format!("origin/{branch}"),
-}</code></pre>
+      <h4>After (this branch)</h4>
+      <lf-file path="rust/loopflow-execution/src/ops/sync_execution.rs" lines="73-92" changes="inline"></lf-file>
     </div>
   </lf-component>
 
-  <p>
-    The classifier already exists, already returns the "neither local nor on origin" error, and is already
-    what <code>lf checkout --stack-on … --explain</code> reads:
-  </p>
-  <lf-file path="rust/loopflow-execution/src/ops/task.rs" lines="1555-1598">
-    <lf-note line="1572">Parent never pushed: the case the plan covers.</lf-note>
-    <lf-note line="1594">Origin behind an unpublished parent: the case the plan misses. Execution pushes here too.</lf-note>
-  </lf-file>
-  <lf-file path="rust/loopflow-execution/src/ops/task/checkout_explain.rs" lines="211-251"></lf-file>
+  <p>The read-only counterpart to <code>stack_task</code>, and the fork rule both paths call:</p>
+  <lf-diff path="rust/loopflow-execution/src/ops/task.rs" lines="1252-1300">
+    <lf-note line="1265">The classifier execution and <code>lf checkout --explain</code> already share. No second copy of the "neither local nor on origin" error.</lf-note>
+    <lf-note line="1267">Covers a never-pushed parent and an unpublished parent one commit ahead of origin. Both are tested.</lf-note>
+    <lf-note line="1275">The same recovery <code>task_stack_for</code> applies on read when the recorded fork is missing locally.</lf-note>
+    <lf-note line="1287">A closure because the sync's ref costs a fetch and must not resolve when the parent is unchanged: a settled parent's branch may be deleted.</lf-note>
+  </lf-diff>
+
+  <p>Walked end to end against the sync for each real case:</p>
+  <table>
+    <thead><tr><th>Case</th><th>Sync records and merges</th><th>Preview prints</th></tr></thead>
+    <tbody>
+      <tr><td>Unstacked Task onto a pushed parent</td><td>recorded fork (from main), <code>origin/parent</code></td><td>same</td></tr>
+      <tr><td>Already stacked, same parent</td><td>recorded fork kept</td><td>same, with the missing-commit recovery</td></tr>
+      <tr><td>Restack onto a different Task</td><td><code>merge-base HEAD origin/next</code> after pushing <code>next</code></td><td><code>merge-base HEAD next</code>: the tip that push would publish</td></tr>
+      <tr><td>Parent has no placed branch</td><td>refused</td><td>same sentence</td></tr>
+      <tr><td>Target is this Task, Done, Abandoned or merged</td><td>falls through to the ordinary target rules</td><td>same</td></tr>
+    </tbody>
+  </table>
 </section>
 
 <section data-region="findings">
   <h2>Findings</h2>
+  <p>None at the bar for another pass. All of these are recorded under <code>## Deferred findings</code>.</p>
 
-  <lf-component name="decision" id="f1" title="1. Pick the preview's merge ref from StackParentBranch" recommendation="Fix here">
+  <lf-component name="decision" id="f1" title="1. The preview omits what restacking changes outside this Task" recommendation="File Task">
     <p>
-      <em>This work.</em> Applied to <code>plan.md</code>: <code>Behind</code> → local branch, otherwise
-      <code>origin/&lt;branch&gt;</code>. The test gains a case where origin has the parent's branch one
-      commit behind an unpublished local tip and the preview must print <code>base: parent</code>.
-      Reversible.
+      <em>Separate outcome, about half a day.</em> Unchanged from the plan review.
+      <code>lf sync LOO-12 --plan</code> prints the same lines as <code>lf sync --plan</code> on a Task
+      already stacked there, so nothing says a PR will be retargeted, a parent branch pushed, or Auto
+      turned off on the parent's PR. It also hides one thing the sync checks and the preview cannot:
+      when the parent's PR is open but its origin branch is gone, the sync reads GitHub first and
+      refuses if the PR merged, while the preview plans against the local branch.
+      <code>push_stack_effects</code> already writes every one of these sentences. Showing them needs a
+      required field on <code>Sync::Planned</code> and a refreshed schema fixture. Additive.
     </p>
   </lf-component>
 
-  <lf-component name="decision" id="f2" title="2. One function decides the fork point a restack records" recommendation="Fix here">
+  <lf-component name="decision" id="f2" title="2. A settled recorded parent is not skipped in the preview" recommendation="Drop">
     <p>
-      <em>This work.</em> The rule "switching parents compares from shared history, otherwise keep the
-      recorded fork" lives inline in the write path. The plan restates it in the preview, where a later
-      edit to one will not reach the other and the preview will quietly stop predicting the sync.
-      Applied to <code>plan.md</code>: lift it into one private function both call. Cost: about ten lines
-      moved, no behaviour change on the write path.
-    </p>
-    <lf-file path="rust/loopflow-execution/src/ops/task.rs" lines="1272-1297">
-      <lf-note line="1282">This expression moves into the shared function.</lf-note>
-    </lf-file>
-  </lf-component>
-
-  <lf-component name="decision" id="f3" title="3. The preview says nothing about what restacking changes outside this Task" recommendation="File Task">
-    <p>
-      <em>Separate outcome.</em> <code>lf sync LOO-12</code> does two things: it restacks (records the
-      parent, may push LOO-12's branch, retargets this Task's open PR, and can turn off Auto on LOO-12's
-      PR), then merges. <code>SyncPlan</code> describes only the merge, so after this change
-      <code>lf sync LOO-12 --plan</code> prints the same seven lines as <code>lf sync --plan</code> on a
-      Task already stacked there. Someone reading it cannot tell a PR is about to be retargeted.
-      <code>push_stack_effects</code> already composes those sentences for the checkout explanation.
-    </p>
-    <p>
-      Showing them means a new required field on <code>Sync::Planned</code>, a refreshed
-      <code>server_schema.json</code> fixture, and one render change: roughly half a day. It is additive,
-      so waiting costs nothing but the omission. It stays out of this Task because the Task's outcome is
-      that the preview works at all, and the plan rules out wire changes.
+      <em>Note, speculative.</em> <code>record_stack_parent</code> and <code>push_stack_effects</code>
+      both return early when the parent's PR record is settled, before asking where its branch stands.
+      The preview asks anyway. Reaching that needs a Task whose recorded parent PR merged or closed
+      while the same parent Task stays open under a newer PR record. No such Task turned up, and
+      <code>open_task_named</code> already turns away the common merged parent. If it ever appears, the
+      fix is the same two-line guard, falling through to the ordinary plan.
     </p>
   </lf-component>
 
-  <h3>Notes (speculative, no action)</h3>
+  <lf-component name="decision" id="f3" title="3. stacked_base_commit takes a closure for its target" recommendation="Drop">
+    <p>
+      <em>Note.</em> The closure keeps the sync from fetching or resolving the parent's ref when the
+      parent is unchanged. <code>stack_existing_task</code> already ran <code>fetch_task_refs</code> just
+      above, so that second fetch is likely redundant; without it the function could take a plain
+      <code>&amp;str</code>. Changing fetch behaviour on the write path is outside this Task.
+    </p>
+  </lf-component>
+
+  <h3>Carried notes</h3>
   <ul>
-    <li>
-      The plan's origin-less branch (<code>has_origin</code> false → local ref) guards a setup no Task
-      stack reaches: a recorded stack always syncs <code>origin/&lt;parent&gt;</code>. Dropped from the
-      plan rather than kept as a precondition.
-    </li>
-    <li>
-      <code>preview_stack_sync</code> returns an unnamed <code>(String, String)</code>. With one caller in
-      the same module it does not earn a type; if finding 3 lands, that result becomes the natural home
-      for the effect lines too.
-    </li>
-    <li>
-      The preview reads refs as last fetched, like every other <code>--plan</code>. Plain
-      <code>lf sync --plan</code> on a stacked Task can still read GitHub through
-      <code>reconcile_task_pr</code>; the new path returns before that.
-    </li>
+    <li>Origin-less repositories: no Task stack reaches that setup, so no branch guards it.</li>
+    <li><code>preview_stack_sync</code> returns <code>(String, String)</code>; it earns a type only if finding 1 lands.</li>
   </ul>
-</section>
-
-<section data-region="guard">
-  <h2>Where the bug sits today</h2>
-  <lf-file path="rust/loopflow-execution/src/ops/sync_execution.rs" lines="73-86">
-    <lf-note line="76"><code>!plan_only</code> here skips the lookup as well as the mutation, so the raw identifier reaches <code>plan_sync</code> as a Git revision.</lf-note>
-  </lf-file>
 </section>
 
 <section data-region="open-questions">
   <h2>Open questions</h2>
-  <p>None that block. Nothing in this change is irreversible: no schema, wire shape, or config moves.</p>
+  <p>None. No schema, wire shape, or config moved, so nothing here is irreversible.</p>
 </section>

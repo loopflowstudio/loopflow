@@ -1222,218 +1222,232 @@ button.lf-mark-number {
 <p>
   Area: <code>lf sync [target] [--plan]</code> and the stack it records, for one developer with two open
   Task checkouts on one Machine, where the parent Task's branch may be unpushed, behind origin, or pushed
-  from another Machine. This is a plan review; no code exists on the branch yet.
+  from another Machine. This is a built review of the branch at <code data-no-check>7e1922bff</code>.
 </p>
 
 <section data-region="verdict">
   <h2>Verdict</h2>
   <p>
-    The plan's central idea holds: <code>--plan</code> should run the same Task lookup and parent validation
-    as the real sync and stop before any effect. One rule in it is wrong (which ref the preview merges),
-    and one rule is copied where it should be shared. Both are fixed in <code>.lf/scratch/plan.md</code>.
-    A third mismatch is real but is new behaviour, so it is recorded as a separate outcome.
+    The domain and the code agree. <code>lf sync &lt;Task ID&gt; --plan</code> now asks the same four
+    questions as <code>lf sync &lt;Task ID&gt;</code> through the same four functions, and stops before
+    any effect. Both fixes from the plan review are in the code. Nothing found here blocks the outcome;
+    three smaller items wait for <code>ship-review</code>.
   </p>
-  <p>The plan has no <code>## Review targets</code> section yet; none to mark.</p>
+  <p>The plan has no <code>## Review targets</code> section; none to mark.</p>
 </section>
 
 <section data-region="concepts">
   <h2>Domain vs code concepts</h2>
   <table>
     <thead>
-      <tr><th>Domain concept</th><th>Code today</th><th>Plan</th><th>Aligned?</th></tr>
+      <tr><th>Domain concept</th><th>Owner in code</th><th>Preview and sync share it?</th></tr>
     </thead>
     <tbody>
       <tr>
         <td>"Another open Task" as a sync target</td>
-        <td><code>open_task_named</code>, one rule for identifier or branch</td>
-        <td>Reused unchanged for <code>--plan</code></td>
-        <td>Yes</td>
+        <td><code>open_task_named</code></td>
+        <td>Yes. The <code>!plan_only</code> guard that skipped it is gone.</td>
       </tr>
       <tr>
         <td>A valid stack parent</td>
-        <td><code>select_stack_parent</code>, read-only, shared with <code>lf checkout --explain</code></td>
-        <td>Reused unchanged</td>
-        <td>Yes</td>
+        <td><code>select_stack_parent</code></td>
+        <td>Yes. Same refusals: self, merged, no placed branch.</td>
       </tr>
       <tr>
         <td>Where the parent's branch stands against origin</td>
-        <td><code>stack_parent_branch</code> → <code>StackParentBranch::{Current, Behind, LeftOut}</code>, shared by execution and the checkout explanation</td>
-        <td>Re-derived inline with two <code>ref_exists</code> checks</td>
-        <td><strong>No</strong> — finding 1</td>
+        <td><code>stack_parent_branch</code> → <code>StackParentBranch</code></td>
+        <td>Yes. <code>Behind</code> plans against the local tip the sync would push.</td>
       </tr>
       <tr>
         <td>The fork point a restack records</td>
-        <td>Chosen inline in <code>stack_existing_task</code>; recovered on read in <code>task_stack_for</code></td>
-        <td>Spelled out a third time in <code>preview_stack_sync</code></td>
-        <td><strong>No</strong> — finding 2</td>
+        <td><code>stacked_base_commit</code> (new)</td>
+        <td>Yes. One function, called by <code>stack_existing_task</code> and the preview.</td>
       </tr>
       <tr>
         <td>"What sync would do"</td>
         <td><code>SyncPlan</code>: the merge only</td>
-        <td>Unchanged; the restack's outside effects are not shown</td>
-        <td>No — finding 3, separate outcome</td>
+        <td>Partly. The restack's effects outside this Task are not shown. Deferred, separate outcome.</td>
       </tr>
     </tbody>
   </table>
 </section>
 
 <section data-region="biggest-mismatch">
-  <h2>Biggest mismatch: the preview would merge a different commit than the sync</h2>
+  <h2>Biggest mismatch, now closed: the Task lookup sat behind the mutation guard</h2>
   <p>
-    Real case: LOO-12 is open and unpublished, its branch was pushed once, and it has since gained local
-    commits. <code>lf sync LOO-12</code> from the child sees <code>Behind</code>, pushes LOO-12's branch, and
-    merges that tip. The plan's rule picks <code>origin/&lt;branch&gt;</code> whenever that ref exists, so
-    <code>lf sync LOO-12 --plan</code> would classify against the stale origin commit: it can print
-    <code>noop</code> where the sync merges, and undercount what arrives. The plan already handles the
-    sibling case (parent never pushed) by falling back to the local ref; this is the same situation one
-    push later.
+    One condition used to skip both the lookup and the write, so a Task ID reached Git as a revision.
+    The lookup now always runs and only the write is conditional.
   </p>
-
   <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-      <h4>Plan as written (proposed, not code)</h4>
-      <pre><code>// preview_stack_sync, step 2
-if has_origin(worktree)? &amp;&amp; ref_exists(worktree, "refs/remotes/origin/{branch}")? {
-    "origin/{branch}"          // stale when the sync would push first
-} else if ref_exists(worktree, "refs/heads/{branch}")? {
-    "{branch}"
-} else {
-    Err("stack parent {}'s branch {branch} is neither local nor on origin")
-}</code></pre>
+      <h4>Before (main)</h4>
+      <div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/sync_execution.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/sync_execution.rs</span><span class="lf-codeblock-range">:73-86 at base</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="73"><td class="lf-ln lf-ln-single">73</td><td>    // Another open Task as the target stacks this Task on it; the stacked sync</td></tr>
+<tr class="lf-code-row" data-old-line="74"><td class="lf-ln lf-ln-single">74</td><td>    // below then merges the parent the record now names.</td></tr>
+<tr class="lf-code-row" data-old-line="75"><td class="lf-ln lf-ln-single">75</td><td>    if let Some(target) =</td></tr>
+<tr class="lf-code-row" data-old-line="76"><td class="lf-ln lf-ln-single">76</td><td>        onto.filter(|target| !plan_only &amp;&amp; !on_main &amp;&amp; *target != default &amp;&amp; *target != upstream)</td></tr>
+<tr class="lf-code-row" data-old-line="77"><td class="lf-ln lf-ln-single">77</td><td>    {</td></tr>
+<tr class="lf-code-row" data-old-line="78"><td class="lf-ln lf-ln-single">78</td><td>        if let Some(parent) = crate::ops::task::open_task_named(repo_root, target)? {</td></tr>
+<tr class="lf-code-row" data-old-line="79"><td class="lf-ln lf-ln-single">79</td><td>            progress.status(&amp;crate::ops::task::stack_task(</td></tr>
+<tr class="lf-code-row" data-old-line="80"><td class="lf-ln lf-ln-single">80</td><td>                repo_root,</td></tr>
+<tr class="lf-code-row" data-old-line="81"><td class="lf-ln lf-ln-single">81</td><td>                &amp;parent,</td></tr>
+<tr class="lf-code-row" data-old-line="82"><td class="lf-ln lf-ln-single">82</td><td>                &amp;delivery.task,</td></tr>
+<tr class="lf-code-row" data-old-line="83"><td class="lf-ln lf-ln-single">83</td><td>            )?);</td></tr>
+<tr class="lf-code-row" data-old-line="84"><td class="lf-ln lf-ln-single">84</td><td>            onto = None;</td></tr>
+<tr class="lf-code-row" data-old-line="85"><td class="lf-ln lf-ln-single">85</td><td>        }</td></tr>
+<tr class="lf-code-row" data-old-line="86"><td class="lf-ln lf-ln-single">86</td><td>    }</td></tr>
+</tbody></table></div></div>
     
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-      <h4>Recommended (proposed, not code)</h4>
-      <pre><code>// preview_stack_sync, step 2
-match stack_parent_branch(&amp;main, &amp;parent)? {
-    // The sync pushes this branch first, so origin's tip becomes the local one.
-    StackParentBranch::Behind =&gt; branch.to_string(),
-    // Current or LeftOut: the sync merges origin's version as fetched.
-    _ =&gt; format!("origin/{branch}"),
-}</code></pre>
+      <h4>After (this branch)</h4>
+      <div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/sync_execution.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/sync_execution.rs</span><span class="lf-codeblock-range">:73-92</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="73"><td class="lf-ln lf-ln-single">73</td><td>    // Another open Task as the target stacks this Task on it; the stacked sync</td></tr>
+<tr class="lf-code-row" data-line="74"><td class="lf-ln lf-ln-single">74</td><td>    // below then merges the parent the record now names.</td></tr>
+<tr class="lf-code-row" data-line="75"><td class="lf-ln lf-ln-single">75</td><td>    if let Some(target) =</td></tr>
+<tr class="lf-del lf-code-row"><td class="lf-ln lf-ln-single"></td><td>        onto.filter(|target| !plan_only &amp;&amp; !on_main &amp;&amp; *target != default &amp;&amp; *target != upstream)</td></tr>
+<tr class="lf-add lf-code-row" data-line="76"><td class="lf-ln lf-ln-single">76</td><td>        onto.filter(|target| !on_main &amp;&amp; *target != default &amp;&amp; *target != upstream)</td></tr>
+<tr class="lf-code-row" data-line="77"><td class="lf-ln lf-ln-single">77</td><td>    {</td></tr>
+<tr class="lf-code-row" data-line="78"><td class="lf-ln lf-ln-single">78</td><td>        if let Some(parent) = crate::ops::task::open_task_named(repo_root, target)? {</td></tr>
+<tr class="lf-add lf-code-row" data-line="79"><td class="lf-ln lf-ln-single">79</td><td>            if plan_only {</td></tr>
+<tr class="lf-add lf-code-row" data-line="80"><td class="lf-ln lf-ln-single">80</td><td>                let (target, fork_base) =</td></tr>
+<tr class="lf-add lf-code-row" data-line="81"><td class="lf-ln lf-ln-single">81</td><td>                    crate::ops::task::preview_stack_sync(repo_root, &amp;parent, &amp;delivery.task)?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="82"><td class="lf-ln lf-ln-single">82</td><td>                let plan = plan_sync(repo_root, Some(&amp;target), Some(fork_base))?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="83"><td class="lf-ln lf-ln-single">83</td><td>                return Ok(Sync::Planned { plan });</td></tr>
+<tr class="lf-add lf-code-row" data-line="84"><td class="lf-ln lf-ln-single">84</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="85"><td class="lf-ln lf-ln-single">85</td><td>            progress.status(&amp;crate::ops::task::stack_task(</td></tr>
+<tr class="lf-code-row" data-line="86"><td class="lf-ln lf-ln-single">86</td><td>                repo_root,</td></tr>
+<tr class="lf-code-row" data-line="87"><td class="lf-ln lf-ln-single">87</td><td>                &amp;parent,</td></tr>
+<tr class="lf-code-row" data-line="88"><td class="lf-ln lf-ln-single">88</td><td>                &amp;delivery.task,</td></tr>
+<tr class="lf-code-row" data-line="89"><td class="lf-ln lf-ln-single">89</td><td>            )?);</td></tr>
+<tr class="lf-code-row" data-line="90"><td class="lf-ln lf-ln-single">90</td><td>            onto = None;</td></tr>
+<tr class="lf-code-row" data-line="91"><td class="lf-ln lf-ln-single">91</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="92"><td class="lf-ln lf-ln-single">92</td><td>    }</td></tr>
+</tbody></table></div></div>
     
   </div>
 </div>
 
 
-  <p>
-    The classifier already exists, already returns the "neither local nor on origin" error, and is already
-    what <code>lf checkout --stack-on … --explain</code> reads:
-  </p>
-  <div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/task.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/task.rs</span><span class="lf-codeblock-range">:1555-1598</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="1555"><td class="lf-ln lf-ln-single">1555</td><td>/// Errors when the branch is neither local nor on origin.</td></tr>
-<tr class="lf-code-row" data-line="1556"><td class="lf-ln lf-ln-single">1556</td><td>fn stack_parent_branch(main_repo: &amp;Path, parent: &amp;StackParent) -&gt; OpsResult&lt;StackParentBranch&gt; {</td></tr>
-<tr class="lf-code-row" data-line="1557"><td class="lf-ln lf-ln-single">1557</td><td>    if !crate::git::has_origin(main_repo)? {</td></tr>
-<tr class="lf-code-row" data-line="1558"><td class="lf-ln lf-ln-single">1558</td><td>        return Ok(StackParentBranch::Current);</td></tr>
-<tr class="lf-code-row" data-line="1559"><td class="lf-ln lf-ln-single">1559</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="1560"><td class="lf-ln lf-ln-single">1560</td><td>    let branch = parent.branch();</td></tr>
-<tr class="lf-code-row" data-line="1561"><td class="lf-ln lf-ln-single">1561</td><td>    let local = format!(&quot;refs/heads/{branch}&quot;);</td></tr>
-<tr class="lf-code-row" data-line="1562"><td class="lf-ln lf-ln-single">1562</td><td>    let remote = format!(&quot;refs/remotes/origin/{branch}&quot;);</td></tr>
-<tr class="lf-code-row" data-line="1563"><td class="lf-ln lf-ln-single">1563</td><td>    match (</td></tr>
-<tr class="lf-code-row" data-line="1564"><td class="lf-ln lf-ln-single">1564</td><td>        ref_exists(main_repo, &amp;local)?,</td></tr>
-<tr class="lf-code-row" data-line="1565"><td class="lf-ln lf-ln-single">1565</td><td>        ref_exists(main_repo, &amp;remote)?,</td></tr>
-<tr class="lf-code-row" data-line="1566"><td class="lf-ln lf-ln-single">1566</td><td>    ) {</td></tr>
-<tr class="lf-code-row" data-line="1567"><td class="lf-ln lf-ln-single">1567</td><td>        (false, false) =&gt; {</td></tr>
-<tr class="lf-code-row" data-line="1568"><td class="lf-ln lf-ln-single">1568</td><td>            return Err(task_error(format!(</td></tr>
-<tr class="lf-code-row" data-line="1569"><td class="lf-ln lf-ln-single">1569</td><td>                &quot;stack parent {}&#39;s branch {branch} is neither local nor on origin&quot;,</td></tr>
-<tr class="lf-code-row" data-line="1570"><td class="lf-ln lf-ln-single">1570</td><td>                parent.task.identifier</td></tr>
-<tr class="lf-code-row" data-line="1571"><td class="lf-ln lf-ln-single">1571</td><td>            )))</td></tr>
-<tr class="lf-code-row" data-line="1572"><td class="lf-ln lf-ln-single">1572</td><td>        }</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="2">Parent never pushed: the case the plan covers.</td></tr>
-<tr class="lf-code-row" data-line="1573"><td class="lf-ln lf-ln-single">1573</td><td>        (false, true) =&gt; return Ok(StackParentBranch::Current),</td></tr>
-<tr class="lf-code-row" data-line="1574"><td class="lf-ln lf-ln-single">1574</td><td>        (true, false) =&gt; return Ok(StackParentBranch::Behind),</td></tr>
-<tr class="lf-code-row" data-line="1575"><td class="lf-ln lf-ln-single">1575</td><td>        (true, true) =&gt; {}</td></tr>
-<tr class="lf-code-row" data-line="1576"><td class="lf-ln lf-ln-single">1576</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="1577"><td class="lf-ln lf-ln-single">1577</td><td>    // &quot;&lt;origin-only&gt; &lt;local-only&gt;&quot; commit counts.</td></tr>
-<tr class="lf-code-row" data-line="1578"><td class="lf-ln lf-ln-single">1578</td><td>    let counts = git_output(</td></tr>
-<tr class="lf-code-row" data-line="1579"><td class="lf-ln lf-ln-single">1579</td><td>        main_repo,</td></tr>
-<tr class="lf-code-row" data-line="1580"><td class="lf-ln lf-ln-single">1580</td><td>        &amp;[</td></tr>
-<tr class="lf-code-row" data-line="1581"><td class="lf-ln lf-ln-single">1581</td><td>            &quot;rev-list&quot;,</td></tr>
-<tr class="lf-code-row" data-line="1582"><td class="lf-ln lf-ln-single">1582</td><td>            &quot;--left-right&quot;,</td></tr>
-<tr class="lf-code-row" data-line="1583"><td class="lf-ln lf-ln-single">1583</td><td>            &quot;--count&quot;,</td></tr>
-<tr class="lf-code-row" data-line="1584"><td class="lf-ln lf-ln-single">1584</td><td>            &amp;format!(&quot;{remote}...{local}&quot;),</td></tr>
-<tr class="lf-code-row" data-line="1585"><td class="lf-ln lf-ln-single">1585</td><td>        ],</td></tr>
-<tr class="lf-code-row" data-line="1586"><td class="lf-ln lf-ln-single">1586</td><td>    )?;</td></tr>
-<tr class="lf-code-row" data-line="1587"><td class="lf-ln lf-ln-single">1587</td><td>    let counts: Vec&lt;usize&gt; = counts</td></tr>
-<tr class="lf-code-row" data-line="1588"><td class="lf-ln lf-ln-single">1588</td><td>        .split_whitespace()</td></tr>
-<tr class="lf-code-row" data-line="1589"><td class="lf-ln lf-ln-single">1589</td><td>        .map(str::parse)</td></tr>
-<tr class="lf-code-row" data-line="1590"><td class="lf-ln lf-ln-single">1590</td><td>        .collect::&lt;Result&lt;_, _&gt;&gt;()</td></tr>
-<tr class="lf-code-row" data-line="1591"><td class="lf-ln lf-ln-single">1591</td><td>        .map_err(task_error)?;</td></tr>
-<tr class="lf-code-row" data-line="1592"><td class="lf-ln lf-ln-single">1592</td><td>    Ok(match counts[..] {</td></tr>
-<tr class="lf-code-row" data-line="1593"><td class="lf-ln lf-ln-single">1593</td><td>        [_, 0] =&gt; StackParentBranch::Current,</td></tr>
-<tr class="lf-code-row" data-line="1594"><td class="lf-ln lf-ln-single">1594</td><td>        [0, _] if !parent.is_published() =&gt; StackParentBranch::Behind,</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="2">Origin behind an unpublished parent: the case the plan misses. Execution pushes here too.</td></tr>
-<tr class="lf-code-row" data-line="1595"><td class="lf-ln lf-ln-single">1595</td><td>        [_, left_out] =&gt; StackParentBranch::LeftOut { left_out },</td></tr>
-<tr class="lf-code-row" data-line="1596"><td class="lf-ln lf-ln-single">1596</td><td>        _ =&gt; return Err(task_error(format!(&quot;unexpected rev-list counts {counts:?}&quot;))),</td></tr>
-<tr class="lf-code-row" data-line="1597"><td class="lf-ln lf-ln-single">1597</td><td>    })</td></tr>
-<tr class="lf-code-row" data-line="1598"><td class="lf-ln lf-ln-single">1598</td><td>}</td></tr>
+  <p>The read-only counterpart to <code>stack_task</code>, and the fork rule both paths call:</p>
+  <div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/task.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/task.rs</span><span class="lf-codeblock-range">:1252-1300</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -1249,6 +1249,56 @@ fn validate_preparation_status(task: &amp;Task, status: WorkStatus) -&gt; OpsResult&lt;()&gt;</td></tr>
+<tr class="lf-add lf-code-row" data-line="1252"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1252</td><td class="lf-sign">+</td><td>pub(super) fn preview_stack_sync(</td></tr>
+<tr class="lf-add lf-code-row" data-line="1253"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1253</td><td class="lf-sign">+</td><td>    worktree: &amp;Path,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1254"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1254</td><td class="lf-sign">+</td><td>    requested: &amp;str,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1255"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1255</td><td class="lf-sign">+</td><td>    managed: &amp;ManagedTask,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1256"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1256</td><td class="lf-sign">+</td><td>) -&gt; OpsResult&lt;(String, String)&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1257"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1257</td><td class="lf-sign">+</td><td>    block_on_task(async move {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1258"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1258</td><td class="lf-sign">+</td><td>        let ManagedTask::Managed { store, task } = managed.reload().await? else {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1259"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1259</td><td class="lf-sign">+</td><td>            return Err(task_error(</td></tr>
+<tr class="lf-add lf-code-row" data-line="1260"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1260</td><td class="lf-sign">+</td><td>                &quot;only a Task&#39;s checkout can stack on another Task&quot;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1261"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1261</td><td class="lf-sign">+</td><td>            ));</td></tr>
+<tr class="lf-add lf-code-row" data-line="1262"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1262</td><td class="lf-sign">+</td><td>        };</td></tr>
+<tr class="lf-add lf-code-row" data-line="1263"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1263</td><td class="lf-sign">+</td><td>        let main = crate::git::worktrees::main_repo_root(worktree).map_err(task_error)?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="1264"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1264</td><td class="lf-sign">+</td><td>        let parent = select_stack_parent(&amp;store, &amp;task, requested).await?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="1265"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1265</td><td class="lf-sign">+</td><td>        let target = match stack_parent_branch(&amp;main, &amp;parent)? {</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">The classifier execution and <code>lf checkout --explain</code> already share. No second copy of the "neither local nor on origin" error.</td></tr>
+<tr class="lf-add lf-code-row" data-line="1266"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1266</td><td class="lf-sign">+</td><td>            // Stacking would push this tip before merging it.</td></tr>
+<tr class="lf-add lf-code-row" data-line="1267"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1267</td><td class="lf-sign">+</td><td>            StackParentBranch::Behind =&gt; parent.branch().to_owned(),</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">Covers a never-pushed parent and an unpublished parent one commit ahead of origin. Both are tested.</td></tr>
+<tr class="lf-add lf-code-row" data-line="1268"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1268</td><td class="lf-sign">+</td><td>            StackParentBranch::Current | StackParentBranch::LeftOut { .. } =&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1269"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1269</td><td class="lf-sign">+</td><td>                format!(&quot;origin/{}&quot;, parent.branch())</td></tr>
+<tr class="lf-add lf-code-row" data-line="1270"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1270</td><td class="lf-sign">+</td><td>            }</td></tr>
+<tr class="lf-add lf-code-row" data-line="1271"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1271</td><td class="lf-sign">+</td><td>        };</td></tr>
+<tr class="lf-add lf-code-row" data-line="1272"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1272</td><td class="lf-sign">+</td><td>        let fork = stacked_base_commit(&amp;task, parent.pr.as_ref().map(|pr| &amp;pr.id), || {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1273"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1273</td><td class="lf-sign">+</td><td>            Ok(target.clone())</td></tr>
+<tr class="lf-add lf-code-row" data-line="1274"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1274</td><td class="lf-sign">+</td><td>        })?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="1275"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1275</td><td class="lf-sign">+</td><td>        let fork = if crate::git::commit_exists(worktree, &amp;fork)? {</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">The same recovery <code>task_stack_for</code> applies on read when the recorded fork is missing locally.</td></tr>
+<tr class="lf-add lf-code-row" data-line="1276"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1276</td><td class="lf-sign">+</td><td>            fork</td></tr>
+<tr class="lf-add lf-code-row" data-line="1277"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1277</td><td class="lf-sign">+</td><td>        } else {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1278"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1278</td><td class="lf-sign">+</td><td>            merge_base(worktree, &quot;HEAD&quot;, &amp;target)?</td></tr>
+<tr class="lf-add lf-code-row" data-line="1279"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1279</td><td class="lf-sign">+</td><td>        };</td></tr>
+<tr class="lf-add lf-code-row" data-line="1280"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1280</td><td class="lf-sign">+</td><td>        Ok((target, fork))</td></tr>
+<tr class="lf-add lf-code-row" data-line="1281"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1281</td><td class="lf-sign">+</td><td>    })</td></tr>
+<tr class="lf-add lf-code-row" data-line="1282"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1282</td><td class="lf-sign">+</td><td>}</td></tr>
+<tr class="lf-add lf-code-row" data-line="1283"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1283</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="1284"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1284</td><td class="lf-sign">+</td><td>fn stacked_base_commit(</td></tr>
+<tr class="lf-add lf-code-row" data-line="1285"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1285</td><td class="lf-sign">+</td><td>    task: &amp;Task,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1286"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1286</td><td class="lf-sign">+</td><td>    parent: Option&lt;&amp;TaskPrId&gt;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1287"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1287</td><td class="lf-sign">+</td><td>    resolve_target: impl FnOnce() -&gt; OpsResult&lt;String&gt;,</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">A closure because the sync's ref costs a fetch and must not resolve when the parent is unchanged: a settled parent's branch may be deleted.</td></tr>
+<tr class="lf-add lf-code-row" data-line="1288"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1288</td><td class="lf-sign">+</td><td>) -&gt; OpsResult&lt;String&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1289"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1289</td><td class="lf-sign">+</td><td>    if task</td></tr>
+<tr class="lf-add lf-code-row" data-line="1290"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1290</td><td class="lf-sign">+</td><td>        .parent_pr_id</td></tr>
+<tr class="lf-add lf-code-row" data-line="1291"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1291</td><td class="lf-sign">+</td><td>        .as_ref()</td></tr>
+<tr class="lf-add lf-code-row" data-line="1292"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1292</td><td class="lf-sign">+</td><td>        .is_some_and(|id| Some(id) != parent)</td></tr>
+<tr class="lf-add lf-code-row" data-line="1293"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1293</td><td class="lf-sign">+</td><td>    {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1294"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1294</td><td class="lf-sign">+</td><td>        // The old parent&#39;s fork makes its inherited files look deleted on the</td></tr>
+<tr class="lf-add lf-code-row" data-line="1295"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1295</td><td class="lf-sign">+</td><td>        // new parent. Compare from shared history so those files stay child work.</td></tr>
+<tr class="lf-add lf-code-row" data-line="1296"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1296</td><td class="lf-sign">+</td><td>        merge_base(task.worktree()?, &quot;HEAD&quot;, &amp;resolve_target()?).map_err(task_error)</td></tr>
+<tr class="lf-add lf-code-row" data-line="1297"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1297</td><td class="lf-sign">+</td><td>    } else {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1298"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1298</td><td class="lf-sign">+</td><td>        Ok(task.base_commit.clone())</td></tr>
+<tr class="lf-add lf-code-row" data-line="1299"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1299</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="1300"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1300</td><td class="lf-sign">+</td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1252" data-line="1302"><td class="lf-ln lf-ln-old">1252</td><td class="lf-ln lf-ln-new">1302</td><td class="lf-sign"> </td><td>/// Stack the Task checked out at `worktree` on the open Task `parent`, moving</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1253" data-line="1303"><td class="lf-ln lf-ln-old">1253</td><td class="lf-ln lf-ln-new">1303</td><td class="lf-sign"> </td><td>/// its PR&#39;s base, and say so. Merging the parent is the caller&#39;s sync.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1254" data-line="1304"><td class="lf-ln lf-ln-old">1254</td><td class="lf-ln lf-ln-new">1304</td><td class="lf-sign"> </td><td>pub(super) fn stack_task(</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -1279,18 +1329,10 @@ async fn stack_existing_task(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1279" data-line="1329"><td class="lf-ln lf-ln-old">1279</td><td class="lf-ln lf-ln-new">1329</td><td class="lf-sign"> </td><td>    let (parent, parent_label, note) =</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1280" data-line="1330"><td class="lf-ln lf-ln-old">1280</td><td class="lf-ln lf-ln-new">1330</td><td class="lf-sign"> </td><td>        record_stack_parent(store, main_repo, task, requested).await?;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1281" data-line="1331"><td class="lf-ln lf-ln-old">1281</td><td class="lf-ln lf-ln-new">1331</td><td class="lf-sign"> </td><td>    let _mutation = lock_task_pr_mutation(task.worktree()?)?;</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1282"><td class="lf-ln lf-ln-old">1282</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    let base_commit = if task</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1283"><td class="lf-ln lf-ln-old">1283</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        .parent_pr_id</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1284"><td class="lf-ln lf-ln-old">1284</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        .as_ref()</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1285"><td class="lf-ln lf-ln-old">1285</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        .is_some_and(|id| id != &amp;parent.id)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1286"><td class="lf-ln lf-ln-old">1286</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1287"><td class="lf-ln lf-ln-old">1287</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        // The old parent&#39;s fork makes its inherited files look deleted on the</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1288"><td class="lf-ln lf-ln-old">1288</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        // new parent. Compare from shared history so those files stay child work.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1289" data-line="1333"><td class="lf-ln lf-ln-old">1289</td><td class="lf-ln lf-ln-new">1333</td><td class="lf-sign"> </td><td>        let (_, upstream) = resolve_upstream_base(main_repo, &amp;parent.branch)?;</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1290"><td class="lf-ln lf-ln-old">1290</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        merge_base(task.worktree()?, &quot;HEAD&quot;, &amp;upstream).map_err(task_error)?</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1291"><td class="lf-ln lf-ln-old">1291</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    } else {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1292"><td class="lf-ln lf-ln-old">1292</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        task.base_commit.clone()</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1293"><td class="lf-ln lf-ln-old">1293</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    };</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1294" data-line="1336"><td class="lf-ln lf-ln-old">1294</td><td class="lf-ln lf-ln-new">1336</td><td class="lf-sign"> </td><td>    store</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1295" data-line="1337"><td class="lf-ln lf-ln-old">1295</td><td class="lf-ln lf-ln-new">1337</td><td class="lf-sign"> </td><td>        .stack_task_placement(task, &amp;parent.id, &amp;base_commit)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1296" data-line="1338"><td class="lf-ln lf-ln-old">1296</td><td class="lf-ln lf-ln-new">1338</td><td class="lf-sign"> </td><td>        .await</td></tr>
 </tbody></table></div></div>
-  <div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/task/checkout_explain.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/task/checkout_explain.rs</span><span class="lf-codeblock-range">:211-251</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="211"><td class="lf-ln lf-ln-single">211</td><td>/// What stacking would change outside this Task, read from refs already fetched.</td></tr>
-<tr class="lf-code-row" data-line="212"><td class="lf-ln lf-ln-single">212</td><td>fn push_stack_effects(</td></tr>
-<tr class="lf-code-row" data-line="213"><td class="lf-ln lf-ln-single">213</td><td>    repo: &amp;Path,</td></tr>
-<tr class="lf-code-row" data-line="214"><td class="lf-ln lf-ln-single">214</td><td>    parent: &amp;super::StackParent,</td></tr>
-<tr class="lf-code-row" data-line="215"><td class="lf-ln lf-ln-single">215</td><td>    report: &amp;mut TaskCheckoutExplanation,</td></tr>
-<tr class="lf-code-row" data-line="216"><td class="lf-ln lf-ln-single">216</td><td>) {</td></tr>
-<tr class="lf-code-row" data-line="217"><td class="lf-ln lf-ln-single">217</td><td>    if parent.pr.as_ref().is_some_and(super::TaskPr::is_settled) {</td></tr>
-<tr class="lf-code-row" data-line="218"><td class="lf-ln lf-ln-single">218</td><td>        return;</td></tr>
-<tr class="lf-code-row" data-line="219"><td class="lf-ln lf-ln-single">219</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="220"><td class="lf-ln lf-ln-single">220</td><td>    match super::stack_parent_branch(repo, parent) {</td></tr>
-<tr class="lf-code-row" data-line="221"><td class="lf-ln lf-ln-single">221</td><td>        Ok(state) =&gt; {</td></tr>
-<tr class="lf-code-row" data-line="222"><td class="lf-ln lf-ln-single">222</td><td>            if state == super::StackParentBranch::Behind &amp;&amp; parent.has_open_pr() {</td></tr>
-<tr class="lf-code-row" data-line="223"><td class="lf-ln lf-ln-single">223</td><td>                report.unavailable.push(format!(</td></tr>
-<tr class="lf-code-row" data-line="224"><td class="lf-ln lf-ln-single">224</td><td>                    &quot;Not run: stacking reads {}&#39;s PR from GitHub before restoring its missing branch; a merged PR refuses, a closed PR uses a new unpublished record&quot;,</td></tr>
-<tr class="lf-code-row" data-line="225"><td class="lf-ln lf-ln-single">225</td><td>                    parent.task.identifier</td></tr>
-<tr class="lf-code-row" data-line="226"><td class="lf-ln lf-ln-single">226</td><td>                ));</td></tr>
-<tr class="lf-code-row" data-line="227"><td class="lf-ln lf-ln-single">227</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="228"><td class="lf-ln lf-ln-single">228</td><td>            let head = crate::git::rev_parse(repo, &amp;format!(&quot;refs/heads/{}&quot;, parent.branch()));</td></tr>
-<tr class="lf-code-row" data-line="229"><td class="lf-ln lf-ln-single">229</td><td>            if let (super::StackParentBranch::Behind, Ok(head)) = (&amp;state, head) {</td></tr>
-<tr class="lf-code-row" data-line="230"><td class="lf-ln lf-ln-single">230</td><td>                if let Some(request) = super::stale_merge_request(parent.pr.as_ref(), &amp;head) {</td></tr>
-<tr class="lf-code-row" data-line="231"><td class="lf-ln lf-ln-single">231</td><td>                    report.unavailable.push(format!(</td></tr>
-<tr class="lf-code-row" data-line="232"><td class="lf-ln lf-ln-single">232</td><td>                        &quot;Not run: stacking {} before pushing&quot;,</td></tr>
-<tr class="lf-code-row" data-line="233"><td class="lf-ln lf-ln-single">233</td><td>                        request.note(parent, &quot;turns off&quot;, &quot;withdraws&quot;)</td></tr>
-<tr class="lf-code-row" data-line="234"><td class="lf-ln lf-ln-single">234</td><td>                    ));</td></tr>
-<tr class="lf-code-row" data-line="235"><td class="lf-ln lf-ln-single">235</td><td>                }</td></tr>
-<tr class="lf-code-row" data-line="236"><td class="lf-ln lf-ln-single">236</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="237"><td class="lf-ln lf-ln-single">237</td><td>            report.unavailable.extend(</td></tr>
-<tr class="lf-code-row" data-line="238"><td class="lf-ln lf-ln-single">238</td><td>                state</td></tr>
-<tr class="lf-code-row" data-line="239"><td class="lf-ln lf-ln-single">239</td><td>                    .note(parent, &quot;stacking pushes&quot;)</td></tr>
-<tr class="lf-code-row" data-line="240"><td class="lf-ln lf-ln-single">240</td><td>                    .map(|note| format!(&quot;Not run (based on already-fetched refs): {note}&quot;)),</td></tr>
-<tr class="lf-code-row" data-line="241"><td class="lf-ln lf-ln-single">241</td><td>            );</td></tr>
-<tr class="lf-code-row" data-line="242"><td class="lf-ln lf-ln-single">242</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="243"><td class="lf-ln lf-ln-single">243</td><td>        Err(error) =&gt; report.impediments.push(error.to_string()),</td></tr>
-<tr class="lf-code-row" data-line="244"><td class="lf-ln lf-ln-single">244</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="245"><td class="lf-ln lf-ln-single">245</td><td>    if parent.pr.is_none() {</td></tr>
-<tr class="lf-code-row" data-line="246"><td class="lf-ln lf-ln-single">246</td><td>        report.unavailable.push(format!(</td></tr>
-<tr class="lf-code-row" data-line="247"><td class="lf-ln lf-ln-single">247</td><td>            &quot;Not run: stacking records an unpublished PR for {}&quot;,</td></tr>
-<tr class="lf-code-row" data-line="248"><td class="lf-ln lf-ln-single">248</td><td>            parent.task.identifier</td></tr>
-<tr class="lf-code-row" data-line="249"><td class="lf-ln lf-ln-single">249</td><td>        ));</td></tr>
-<tr class="lf-code-row" data-line="250"><td class="lf-ln lf-ln-single">250</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="251"><td class="lf-ln lf-ln-single">251</td><td>}</td></tr>
-</tbody></table></div></div>
+
+  <p>Walked end to end against the sync for each real case:</p>
+  <table>
+    <thead><tr><th>Case</th><th>Sync records and merges</th><th>Preview prints</th></tr></thead>
+    <tbody>
+      <tr><td>Unstacked Task onto a pushed parent</td><td>recorded fork (from main), <code>origin/parent</code></td><td>same</td></tr>
+      <tr><td>Already stacked, same parent</td><td>recorded fork kept</td><td>same, with the missing-commit recovery</td></tr>
+      <tr><td>Restack onto a different Task</td><td><code>merge-base HEAD origin/next</code> after pushing <code>next</code></td><td><code>merge-base HEAD next</code>: the tip that push would publish</td></tr>
+      <tr><td>Parent has no placed branch</td><td>refused</td><td>same sentence</td></tr>
+      <tr><td>Target is this Task, Done, Abandoned or merged</td><td>falls through to the ordinary target rules</td><td>same</td></tr>
+    </tbody>
+  </table>
 </section>
 
 <section data-region="findings">
   <h2>Findings</h2>
+  <p>None at the bar for another pass. All of these are recorded under <code>## Deferred findings</code>.</p>
 
   <div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">1. Pick the preview&#39;s merge ref from StackParentBranch</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">1. The preview omits what restacking changes outside this Task</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
     <p>
-      <em>This work.</em> Applied to <code>plan.md</code>: <code>Behind</code> → local branch, otherwise
-      <code>origin/&lt;branch&gt;</code>. The test gains a case where origin has the parent's branch one
-      commit behind an unpublished local tip and the preview must print <code>base: parent</code>.
-      Reversible.
+      <em>Separate outcome, about half a day.</em> Unchanged from the plan review.
+      <code>lf sync LOO-12 --plan</code> prints the same lines as <code>lf sync --plan</code> on a Task
+      already stacked there, so nothing says a PR will be retargeted, a parent branch pushed, or Auto
+      turned off on the parent's PR. It also hides one thing the sync checks and the preview cannot:
+      when the parent's PR is open but its origin branch is gone, the sync reads GitHub first and
+      refuses if the PR merged, while the preview plans against the local branch.
+      <code>push_stack_effects</code> already writes every one of these sentences. Showing them needs a
+      required field on <code>Sync::Planned</code> and a refreshed schema fixture. Additive.
     </p>
   </div>
-  <div data-choice="f1" data-label="1. Pick the preview&#39;s merge ref from StackParentBranch">
+  <div data-choice="f1" data-label="1. The preview omits what restacking changes outside this Task">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1443,48 +1457,20 @@ match stack_parent_branch(&amp;main, &amp;parent)? {
 
   <div class="lf-decision" data-decision-id="f2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">2. One function decides the fork point a restack records</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">2. A settled recorded parent is not skipped in the preview</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
     <p>
-      <em>This work.</em> The rule "switching parents compares from shared history, otherwise keep the
-      recorded fork" lives inline in the write path. The plan restates it in the preview, where a later
-      edit to one will not reach the other and the preview will quietly stop predicting the sync.
-      Applied to <code>plan.md</code>: lift it into one private function both call. Cost: about ten lines
-      moved, no behaviour change on the write path.
+      <em>Note, speculative.</em> <code>record_stack_parent</code> and <code>push_stack_effects</code>
+      both return early when the parent's PR record is settled, before asking where its branch stands.
+      The preview asks anyway. Reaching that needs a Task whose recorded parent PR merged or closed
+      while the same parent Task stays open under a newer PR record. No such Task turned up, and
+      <code>open_task_named</code> already turns away the common merged parent. If it ever appears, the
+      fix is the same two-line guard, falling through to the ordinary plan.
     </p>
-    <div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/task.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/task.rs</span><span class="lf-codeblock-range">:1272-1297</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="1272"><td class="lf-ln lf-ln-single">1272</td><td>async fn stack_existing_task(</td></tr>
-<tr class="lf-code-row" data-line="1273"><td class="lf-ln lf-ln-single">1273</td><td>    store: &amp;SharedStore,</td></tr>
-<tr class="lf-code-row" data-line="1274"><td class="lf-ln lf-ln-single">1274</td><td>    main_repo: &amp;Path,</td></tr>
-<tr class="lf-code-row" data-line="1275"><td class="lf-ln lf-ln-single">1275</td><td>    task: &amp;Task,</td></tr>
-<tr class="lf-code-row" data-line="1276"><td class="lf-ln lf-ln-single">1276</td><td>    requested: &amp;str,</td></tr>
-<tr class="lf-code-row" data-line="1277"><td class="lf-ln lf-ln-single">1277</td><td>) -&gt; OpsResult&lt;String&gt; {</td></tr>
-<tr class="lf-code-row" data-line="1278"><td class="lf-ln lf-ln-single">1278</td><td>    fetch_task_refs(main_repo)?;</td></tr>
-<tr class="lf-code-row" data-line="1279"><td class="lf-ln lf-ln-single">1279</td><td>    let (parent, parent_label, note) =</td></tr>
-<tr class="lf-code-row" data-line="1280"><td class="lf-ln lf-ln-single">1280</td><td>        record_stack_parent(store, main_repo, task, requested).await?;</td></tr>
-<tr class="lf-code-row" data-line="1281"><td class="lf-ln lf-ln-single">1281</td><td>    let _mutation = lock_task_pr_mutation(task.worktree()?)?;</td></tr>
-<tr class="lf-code-row" data-line="1282"><td class="lf-ln lf-ln-single">1282</td><td>    let base_commit = if task</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="2">This expression moves into the shared function.</td></tr>
-<tr class="lf-code-row" data-line="1283"><td class="lf-ln lf-ln-single">1283</td><td>        .parent_pr_id</td></tr>
-<tr class="lf-code-row" data-line="1284"><td class="lf-ln lf-ln-single">1284</td><td>        .as_ref()</td></tr>
-<tr class="lf-code-row" data-line="1285"><td class="lf-ln lf-ln-single">1285</td><td>        .is_some_and(|id| id != &amp;parent.id)</td></tr>
-<tr class="lf-code-row" data-line="1286"><td class="lf-ln lf-ln-single">1286</td><td>    {</td></tr>
-<tr class="lf-code-row" data-line="1287"><td class="lf-ln lf-ln-single">1287</td><td>        // The old parent&#39;s fork makes its inherited files look deleted on the</td></tr>
-<tr class="lf-code-row" data-line="1288"><td class="lf-ln lf-ln-single">1288</td><td>        // new parent. Compare from shared history so those files stay child work.</td></tr>
-<tr class="lf-code-row" data-line="1289"><td class="lf-ln lf-ln-single">1289</td><td>        let (_, upstream) = resolve_upstream_base(main_repo, &amp;parent.branch)?;</td></tr>
-<tr class="lf-code-row" data-line="1290"><td class="lf-ln lf-ln-single">1290</td><td>        merge_base(task.worktree()?, &quot;HEAD&quot;, &amp;upstream).map_err(task_error)?</td></tr>
-<tr class="lf-code-row" data-line="1291"><td class="lf-ln lf-ln-single">1291</td><td>    } else {</td></tr>
-<tr class="lf-code-row" data-line="1292"><td class="lf-ln lf-ln-single">1292</td><td>        task.base_commit.clone()</td></tr>
-<tr class="lf-code-row" data-line="1293"><td class="lf-ln lf-ln-single">1293</td><td>    };</td></tr>
-<tr class="lf-code-row" data-line="1294"><td class="lf-ln lf-ln-single">1294</td><td>    store</td></tr>
-<tr class="lf-code-row" data-line="1295"><td class="lf-ln lf-ln-single">1295</td><td>        .stack_task_placement(task, &amp;parent.id, &amp;base_commit)</td></tr>
-<tr class="lf-code-row" data-line="1296"><td class="lf-ln lf-ln-single">1296</td><td>        .await</td></tr>
-<tr class="lf-code-row" data-line="1297"><td class="lf-ln lf-ln-single">1297</td><td>        .map_err(|error| task_error(error.to_string()))?;</td></tr>
-</tbody></table></div></div>
   </div>
-  <div data-choice="f2" data-label="2. One function decides the fork point a restack records">
+  <div data-choice="f2" data-label="2. A settled recorded parent is not skipped in the preview">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1494,26 +1480,18 @@ match stack_parent_branch(&amp;main, &amp;parent)? {
 
   <div class="lf-decision" data-decision-id="f3">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">3. The preview says nothing about what restacking changes outside this Task</span>
-    <span class="lf-decision-rec">Recommended: File Task</span>
+    <span class="lf-decision-title">3. stacked_base_commit takes a closure for its target</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
     <p>
-      <em>Separate outcome.</em> <code>lf sync LOO-12</code> does two things: it restacks (records the
-      parent, may push LOO-12's branch, retargets this Task's open PR, and can turn off Auto on LOO-12's
-      PR), then merges. <code>SyncPlan</code> describes only the merge, so after this change
-      <code>lf sync LOO-12 --plan</code> prints the same seven lines as <code>lf sync --plan</code> on a
-      Task already stacked there. Someone reading it cannot tell a PR is about to be retargeted.
-      <code>push_stack_effects</code> already composes those sentences for the checkout explanation.
-    </p>
-    <p>
-      Showing them means a new required field on <code>Sync::Planned</code>, a refreshed
-      <code>server_schema.json</code> fixture, and one render change: roughly half a day. It is additive,
-      so waiting costs nothing but the omission. It stays out of this Task because the Task's outcome is
-      that the preview works at all, and the plan rules out wire changes.
+      <em>Note.</em> The closure keeps the sync from fetching or resolving the parent's ref when the
+      parent is unchanged. <code>stack_existing_task</code> already ran <code>fetch_task_refs</code> just
+      above, so that second fetch is likely redundant; without it the function could take a plain
+      <code>&amp;str</code>. Changing fetch behaviour on the write path is outside this Task.
     </p>
   </div>
-  <div data-choice="f3" data-label="3. The preview says nothing about what restacking changes outside this Task">
+  <div data-choice="f3" data-label="3. stacked_base_commit takes a closure for its target">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1521,53 +1499,19 @@ match stack_parent_branch(&amp;main, &amp;parent)? {
 </div>
 
 
-  <h3>Notes (speculative, no action)</h3>
+  <h3>Carried notes</h3>
   <ul>
-    <li>
-      The plan's origin-less branch (<code>has_origin</code> false → local ref) guards a setup no Task
-      stack reaches: a recorded stack always syncs <code>origin/&lt;parent&gt;</code>. Dropped from the
-      plan rather than kept as a precondition.
-    </li>
-    <li>
-      <code>preview_stack_sync</code> returns an unnamed <code>(String, String)</code>. With one caller in
-      the same module it does not earn a type; if finding 3 lands, that result becomes the natural home
-      for the effect lines too.
-    </li>
-    <li>
-      The preview reads refs as last fetched, like every other <code>--plan</code>. Plain
-      <code>lf sync --plan</code> on a stacked Task can still read GitHub through
-      <code>reconcile_task_pr</code>; the new path returns before that.
-    </li>
+    <li>Origin-less repositories: no Task stack reaches that setup, so no branch guards it.</li>
+    <li><code>preview_stack_sync</code> returns <code>(String, String)</code>; it earns a type only if finding 1 lands.</li>
   </ul>
-</section>
-
-<section data-region="guard">
-  <h2>Where the bug sits today</h2>
-  <div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/sync_execution.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/sync_execution.rs</span><span class="lf-codeblock-range">:73-86</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="73"><td class="lf-ln lf-ln-single">73</td><td>    // Another open Task as the target stacks this Task on it; the stacked sync</td></tr>
-<tr class="lf-code-row" data-line="74"><td class="lf-ln lf-ln-single">74</td><td>    // below then merges the parent the record now names.</td></tr>
-<tr class="lf-code-row" data-line="75"><td class="lf-ln lf-ln-single">75</td><td>    if let Some(target) =</td></tr>
-<tr class="lf-code-row" data-line="76"><td class="lf-ln lf-ln-single">76</td><td>        onto.filter(|target| !plan_only &amp;&amp; !on_main &amp;&amp; *target != default &amp;&amp; *target != upstream)</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="2"><code>!plan_only</code> here skips the lookup as well as the mutation, so the raw identifier reaches <code>plan_sync</code> as a Git revision.</td></tr>
-<tr class="lf-code-row" data-line="77"><td class="lf-ln lf-ln-single">77</td><td>    {</td></tr>
-<tr class="lf-code-row" data-line="78"><td class="lf-ln lf-ln-single">78</td><td>        if let Some(parent) = crate::ops::task::open_task_named(repo_root, target)? {</td></tr>
-<tr class="lf-code-row" data-line="79"><td class="lf-ln lf-ln-single">79</td><td>            progress.status(&amp;crate::ops::task::stack_task(</td></tr>
-<tr class="lf-code-row" data-line="80"><td class="lf-ln lf-ln-single">80</td><td>                repo_root,</td></tr>
-<tr class="lf-code-row" data-line="81"><td class="lf-ln lf-ln-single">81</td><td>                &amp;parent,</td></tr>
-<tr class="lf-code-row" data-line="82"><td class="lf-ln lf-ln-single">82</td><td>                &amp;delivery.task,</td></tr>
-<tr class="lf-code-row" data-line="83"><td class="lf-ln lf-ln-single">83</td><td>            )?);</td></tr>
-<tr class="lf-code-row" data-line="84"><td class="lf-ln lf-ln-single">84</td><td>            onto = None;</td></tr>
-<tr class="lf-code-row" data-line="85"><td class="lf-ln lf-ln-single">85</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="86"><td class="lf-ln lf-ln-single">86</td><td>    }</td></tr>
-</tbody></table></div></div>
 </section>
 
 <section data-region="open-questions">
   <h2>Open questions</h2>
-  <p>None that block. Nothing in this change is irreversible: no schema, wire shape, or config moves.</p>
+  <p>None. No schema, wire shape, or config moved, so nothing here is irreversible.</p>
 </section>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1244"},"steer":{"kind":"work","work_id":"task_27c2297ae02247fdb26302135a25f96d"},"operations":[],"images":[],"base":"e313f594e6df2d83309ec3a4e5a43a67a875739e","head":"e313f594e","path":".lf/scratch/concept-review.html","build_id":"b38910a51e2731be","controls":[{"kind":"choice","id":"f1","label":"1. Pick the preview's merge ref from StackParentBranch","reference":"`.lf/scratch/concept-review.html` § 1. Pick the preview's merge ref from StackParentBranch: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"2. One function decides the fork point a restack records","reference":"`.lf/scratch/concept-review.html` § 2. One function decides the fork point a restack records: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"3. The preview says nothing about what restacking changes outside this Task","reference":"`.lf/scratch/concept-review.html` § 3. The preview says nothing about what restacking changes outside this Task: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":80,"min_revision":80}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1244"},"steer":{"kind":"work","work_id":"task_27c2297ae02247fdb26302135a25f96d"},"operations":[],"images":[],"base":"e313f594e6df2d83309ec3a4e5a43a67a875739e","head":"7e1922bff","path":".lf/scratch/concept-review.html","build_id":"0e154119cfcb1b7b","controls":[{"kind":"choice","id":"f1","label":"1. The preview omits what restacking changes outside this Task","reference":"`.lf/scratch/concept-review.html` § 1. The preview omits what restacking changes outside this Task: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"2. A settled recorded parent is not skipped in the preview","reference":"`.lf/scratch/concept-review.html` § 2. A settled recorded parent is not skipped in the preview: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"3. stacked_base_commit takes a closure for its target","reference":"`.lf/scratch/concept-review.html` § 3. stacked_base_commit takes a closure for its target: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":80,"min_revision":80}}</script>
 <script>
 (function () {
   "use strict";

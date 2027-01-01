@@ -1,0 +1,7 @@
+<h1>QA: pinned work.attend to peer-held rows</h1>
+<h2>Walked</h2>
+<p>Two real servers over the peer transport (<code>step4_single_writer_e2e pinned_attend_reaches_peer_repository_rows</code>): attend and unattend a <code>repo_*</code> row, <code>personal_root</code>, and a peer-only Task on the named Machine; <code>machines.state</code> shows the change; a lost-reply retry after an edit keeps the newer value; unknown Work answers NotFound. Passed in 7s.</p>
+<h2>Not reached</h2>
+<p>A real revision-77 peer binary (simulated by the sender/repository check in unit tests), and Desktop UI (no Swift change beyond the revision constant).</p>
+<h2>Fixes</h2><p>None needed. Earlier transient "database is locked" did not recur.</p>
+<h2>Still broken</h2><p>Mobile unattend on a peer-held repo row still runs on the paired Mac (deferred, noted in plan).</p>

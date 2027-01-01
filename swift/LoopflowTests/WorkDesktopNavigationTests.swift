@@ -957,7 +957,7 @@ struct WorkDesktopNavigationTests {
             let works = try [4, 5, 6].map { index in
                 try #require(workWindow.store.projection.catalog.first { $0.work.shortName == "fixture-\(index)" }?.id)
             }
-            for work in works { try #require(await workWindow.store.setAttended(true, for: work, notices: workWindow.notices)?.value == true) }
+            for work in works { try #require(await workWindow.store.setAttended(true, for: work, notices: workWindow.notices)?.value.count == 1) }
             workWindow.setScope(workWindow.store.projection.scopeParent(of: works[0]))
             let ordered = workWindow.sidebarEntries.map(\.id)
             workWindow.selectSidebarWork(works[0], ordered: ordered, extending: false, toggling: false)
@@ -1122,7 +1122,7 @@ struct WorkDesktopNavigationTests {
             for place in places {
                 let menu = window.rowMenu(for: place)
                 if place == offline {
-                    #expect(menu.first?.first?.help == "Attend · Away is offline.")
+                    #expect(menu.first?.first?.help == "Attend · No live Machine reports this Work.")
                     let abandon = try #require(menu.last?.first)
                     #expect(abandon.title == "Abandon Work…" && !abandon.enabled)
                     #expect(abandon.help == "Away is offline.")
@@ -1147,9 +1147,9 @@ struct WorkDesktopNavigationTests {
         }
     }
 
-    @Test func attendAndAbandonExplainTheSameOfflineRoute() async throws {
+    @Test func offlineOwnerBlocksAttendAndAbandonButNotUnattendOnALiveHolder() async throws {
         let sample = try PortfolioFixture(conductor: true, largeCatalog: false) { records in
-            for (work, owner) in [("working", "away"), ("failed", "unknown")] {
+            for (work, owner) in [("working", "away"), ("failed", "unknown"), ("intermediate", "away")] {
                 let index = try #require(records.firstIndex { $0["id"] as? String == work })
                 records[index]["owner"] = ["person": "Maya", "machine_id": owner,
                                            "person_key": NSNull(), "person_id": NSNull()]
@@ -1158,14 +1158,16 @@ struct WorkDesktopNavigationTests {
         var snapshot = sample.snapshot
         snapshot.machines["second"] = snapshot.machines["away"]
         try await withPalette(snapshot) { window, _ in
-            for (work, verb, reason) in [
-                ("working", "Unattend", "Away is offline."),
-                ("failed", "Unattend", "The owning Machine is offline."),
-                ("stale", "Attend", "No live Machine reports this Work."),
-            ] {
+            for (work, reason) in [("working", "Away is offline."), ("failed", "The owning Machine is offline.")] {
+                let id = WorkId(work)
+                #expect(window.canChangeAttendance(id))
+                #expect(window.store.canApply(.unattend, to: id))
+                #expect(window.abandonAction(for: id)?.help == reason)
+            }
+            for (work, reason) in [("intermediate", "Away is offline."), ("stale", "No live Machine reports this Work.")] {
                 let id = WorkId(work)
                 #expect(!window.canChangeAttendance(id))
-                #expect(window.store.attendanceHelp(id) == "\(verb) · \(reason)")
+                #expect(window.store.attendanceHelp(id) == "Attend · \(reason)")
                 #expect(window.abandonAction(for: id)?.help == reason)
             }
         }

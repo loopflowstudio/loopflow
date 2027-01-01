@@ -47,8 +47,8 @@ actor LiveWorkTransport: WorkTransport {
         try await write(submission.write, requestID: submission.id).decode()
     }
 
-    func attendWork(_ work: WorkId, attended: Bool, requestID: String) async throws -> AttendReceipt {
-        let answer = try await answer(.workAttend(work: work, attended: attended, machine: nil), requestID: requestID)
+    func attendWork(_ work: WorkId, attended: Bool, on machine: String?, requestID: String) async throws -> AttendReceipt {
+        let answer = try await answer(.workAttend(work: work, attended: attended, machine: machine), requestID: requestID)
         guard let revisions = answer.revisions else {
             throw RegistryQueryError("work.attend answered without revisions")
         }

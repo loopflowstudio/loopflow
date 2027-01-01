@@ -29,11 +29,6 @@ struct RevisionFencedWrites<Key: Hashable, Value> {
         entries[key] = Entry(value: value, phase: .answered(revisions))
     }
 
-    mutating func answer(_ key: Key, requestID: String, _ value: Value, at revisions: Revisions?) {
-        guard entries[key]?.phase == .sending(requestID) else { return }
-        hold(key, value, at: revisions)
-    }
-
     mutating func markUnconfirmed(_ key: Key, requestID: String) {
         guard entries[key]?.phase == .sending(requestID) else { return }
         entries[key]?.phase = .unconfirmed
@@ -45,9 +40,9 @@ struct RevisionFencedWrites<Key: Hashable, Value> {
     }
 
     /// Return nil when nothing changed so WorkStore can skip notifying observers.
-    func releasing(where caughtUp: (Entry) -> Bool) -> Self? {
+    func releasing(where caughtUp: (Key, Entry) -> Bool) -> Self? {
         var remaining = self
-        for (key, entry) in entries where caughtUp(entry) {
+        for (key, entry) in entries where caughtUp(key, entry) {
             remaining.entries[key] = nil
         }
         return remaining.entries.count == entries.count ? nil : remaining

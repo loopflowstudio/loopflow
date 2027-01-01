@@ -929,7 +929,7 @@ struct WorkReviewTests {
             try await host.waitForAX("Open merged")
             try await host.waitForAX("Complete")
             let writes = await transport.triageWrites
-            #expect(writes.map(\.action) == ["complete", "reopen"])
+            #expect(writes.map(\.action) == [.complete, .reopen])
             #expect(writes.map(\.work) == [item.workId, item.workId])
             #expect(workWindow.restoringVisit.target == target)
             #expect(await transport.reviewReads.isEmpty)

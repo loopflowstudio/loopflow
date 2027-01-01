@@ -437,7 +437,7 @@ struct WorkPortfolioTests {
         let state = try #require(snapshot.machines["travel"]?.state)
         for name in ["Studio", nil] {
             snapshot.machines["studio"] = MachineReport(name: name, state: state)
-            try await withPalette(snapshot) { window, _ in
+            try await withPalette(snapshot, localMachineId: "desk") { window, _ in
                 #expect(!window.canChangeAttendance(work))
                 #expect(window.store.attendanceHelp(work) == "Unattend · \(name ?? "Another Machine") is offline.")
                 #expect(window.store.canApply(.abandon, to: work))

@@ -171,16 +171,18 @@ final class WorkWindow {
             // The open-only feed can drop the parent before the write returns.
             let work = store.projection.work(id)
             do {
-                guard store.canApply(action, to: id) else { throw Self.triageUnavailable }
                 switch action {
                 case .unattend:
-                    guard let confirmed = await store.setAttended(false, for: id, notices: notices)?.value,
-                          !confirmed.isEmpty else { continue }
+                    guard let write = store.setAttended(false, for: id, notices: notices) else { throw Self.triageUnavailable }
+                    let confirmed = await write.value
+                    guard !confirmed.isEmpty else { continue }
                     undoable.append(.attend(id, on: confirmed))
                     if store.isAttended(id) { continue }
                 case .pause:
-                    guard let run = store.currentRun(of: id) else { continue }
-                    try await store.transport.pauseWork(id, run: run)
+                    guard let target = store.pauseTarget(for: id) else { throw Self.triageUnavailable }
+                    try await store.transport.pauseWork(id, run: target.status.id, on: target.machine)
+                case .end(let ending) where store.endRoute(ending, for: id) != .live:
+                    throw Self.triageUnavailable
                 case .end(.abandon):
                     let (revisions, receipt) = try await store.transport.abandonWork(id, children: children)
                     if let sentence = receipt.retained { retained.append((id, sentence)) }

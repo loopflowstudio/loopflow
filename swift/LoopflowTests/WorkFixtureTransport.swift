@@ -46,9 +46,14 @@ actor WorkFixtureTransport: WorkTransport {
     }
     private(set) var attendWrites: [AttendWrite] = []
     private var attendWrite: (@Sendable (AttendWrite) async throws -> AttendReceipt)?
+
+    enum TriageAction: Equatable, Sendable {
+        case pause(run: RunId, on: String)
+        case complete, abandon, reopen
+    }
     private var retainedAbandons: Set<WorkId> = []
-    private var triageWrite: (@Sendable (String, WorkId) async throws -> Void)?
-    private(set) var triageWrites: [(action: String, work: WorkId, children: TaskChildChoice?)] = []
+    private var triageWrite: (@Sendable (TriageAction, WorkId) async throws -> Void)?
+    private(set) var triageWrites: [(action: TriageAction, work: WorkId, children: TaskChildChoice?)] = []
     private(set) var sessionFeedOpens: [WorkTreeProjection.SessionAddress: Int] = [:]
     private var sessionFeeds: [String: [String: [UUID: AsyncThrowingStream<Session, any Error>.Continuation]]] = [:]
     private(set) var closedShells: [String] = []
@@ -369,11 +374,13 @@ actor WorkFixtureTransport: WorkTransport {
         attendWrite = write
     }
 
-    func handleTriageWrites(_ write: @escaping @Sendable (String, WorkId) async throws -> Void) {
+    func handleTriageWrites(_ write: @escaping @Sendable (TriageAction, WorkId) async throws -> Void) {
         triageWrite = write
     }
 
-    func pauseWork(_ work: WorkId, run: RunId) async throws { try await recordTriage("pause", work) }
+    func pauseWork(_ work: WorkId, run: RunId, on machine: String) async throws {
+        try await recordTriage(.pause(run: run, on: machine), work)
+    }
 
     private var prPhases: [WorkId: PrPhase] = [:]
 
@@ -419,24 +426,24 @@ actor WorkFixtureTransport: WorkTransport {
     func completeWork(_ work: WorkId, children: TaskChildChoice?) async throws
         -> (revisions: Revisions?, receipt: TaskCompletionReceipt) {
         let open = works.values.filter { $0.parentId == work && $0.isOpen }
-        try await triageWrite?("complete", work)
+        try await triageWrite?(.complete, work)
         guard let node = works[work] else { throw FixtureError.missingWork }
         if hasUnmergedPR(work) {
             guard open.isEmpty, prPhases[work] != .abandoned else {
                 let sentence = "PR #1979 has not merged; merge it or abandon the Task"
                 throw ServerError(code: "conflict", failure: .sentence(sentence), data: .null)
             }
-            triageWrites.append(("complete", work, children))
+            triageWrites.append((.complete, work, children))
             let wait = prPhases[work] == .publishing ? "its pull request opens and merges" : "PR #1979 merges"
             return (workRevisions, TaskCompletionReceipt(pending: "\(node.displayName) will complete when \(wait)", children: []))
         }
-        triageWrites.append(("complete", work, children))
+        triageWrites.append((.complete, work, children))
         return (try setWorkEnded(work, reason: .completed), TaskCompletionReceipt(pending: nil, children: open.map { .string($0.id.rawValue) }))
     }
 
     func abandonWork(_ work: WorkId, children: TaskChildChoice?) async throws
         -> (revisions: Revisions?, receipt: AbandonOutcome) {
-        try await recordTriage("abandon", work, children: children)
+        try await recordTriage(.abandon, work, children: children)
         guard let node = works[work] else { throw FixtureError.missingWork }
         let retained = retainedAbandons.contains(work) ? "Server retained \(node.displayName)" : nil
         let receipt = AbandonOutcome(label: node.displayName, retained: retained)
@@ -444,7 +451,7 @@ actor WorkFixtureTransport: WorkTransport {
     }
 
     func reopenWork(_ work: WorkId) async throws -> Revisions? {
-        try await recordTriage("reopen", work)
+        try await recordTriage(.reopen, work)
         return try setWorkEnded(work, reason: nil)
     }
 
@@ -479,7 +486,7 @@ actor WorkFixtureTransport: WorkTransport {
         }
     }
 
-    private func recordTriage(_ action: String, _ work: WorkId, children: TaskChildChoice? = nil) async throws {
+    private func recordTriage(_ action: TriageAction, _ work: WorkId, children: TaskChildChoice? = nil) async throws {
         try await triageWrite?(action, work)
         triageWrites.append((action, work, children))
     }

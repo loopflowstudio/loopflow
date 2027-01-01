@@ -434,6 +434,38 @@ fn named_inventory_keeps_unnamed_and_ended_parent_context_in_text_only() {
 }
 
 #[test]
+fn failed_queued_completion_without_a_run_appears_in_ready_and_inventory() {
+    let tasks = TaskList::new();
+    tasks.insert("Publish notes", None);
+    let task = TaskList::id("Publish notes");
+    let request = tasks
+        .store
+        .request_task_completion(&task, None)
+        .unwrap()
+        .unwrap();
+    let ready = || isolated_read(tasks.repo.path(), tasks.home.path(), &["ready"], None);
+    let inventory = || tasks.read(&["work", "ls", "--json"]);
+    assert!(ready().contains("Nothing waits for you"));
+    assert_eq!(inventory()[0]["lifecycle"], "unstarted");
+
+    tasks
+        .store
+        .set_completion_error(&task, request, Some("tracker offline"))
+        .unwrap();
+    let fleet = tasks.read(&["ready", "--json"]);
+    let waiting = &fleet["machines"][0]["reading"]["value"]["works"][0];
+    assert_eq!(waiting["work_id"], task.as_str());
+    let sentence = waiting["sentence"].as_str().unwrap();
+    assert!(sentence.contains("could not complete: tracker offline"));
+    assert!(ready().lines().any(|line| line.trim() == sentence));
+    assert_eq!(inventory()[0]["lifecycle"], "waiting");
+
+    tasks.store.reopen_task(&task, None).unwrap();
+    assert!(ready().contains("Nothing waits for you"));
+    assert_eq!(inventory()[0]["lifecycle"], "unstarted");
+}
+
+#[test]
 fn inventory_filters_print_and_serialize_the_same_state() {
     let tasks = TaskList::new();
     tasks.seed_inventory();

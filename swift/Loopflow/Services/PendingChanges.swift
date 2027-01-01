@@ -2,6 +2,22 @@ import Foundation
 import Observation
 
 private extension ServedWrite {
+    /// Successful forwarded writes carry the executing Machine's revisions.
+    /// Work Move names a destination, not a routing pin.
+    func answerMachine(_ result: RawJSON) -> String? {
+        switch self {
+        case .workAttend(_, _, let machine):
+            (try? result.decode(WorkAttendance.self))?.machineId ?? machine
+        case .workAuto(_, _, _, let machine),
+             .runPause(_, _, _, let machine), .runContinue(_, _, _, _, let machine),
+             .runAnswer(_, _, let machine), .steerRetract(_, _, let machine),
+             .steerSend(_, _, _, _, let machine), .repositoriesSet(_, let machine),
+             .sessionRename(_, _, _, let machine), .sessionBind(_, _, _, _, let machine),
+             .sessionTurnFork(_, _, _, let machine): machine
+        default: nil
+        }
+    }
+
     var launchWork: WorkId? {
         switch self {
         case .runContinue(let work, _, _, _, _), .workAuto(let work, true, _, _): work
@@ -18,9 +34,8 @@ private extension ServedWrite {
     }
 }
 
-/// One Machine's changes shown before its answer, keyed by request ID, and the
-/// link to that Machine. Each reading shows a change until it covers the
-/// answer. Once every live reading covers it, the change is dropped.
+/// Changes sent through the paired Machine, keyed by request ID. Each reading
+/// previews a change until it covers the executing Machine's answer.
 @MainActor
 @Observable
 public final class PendingChanges {
@@ -32,6 +47,19 @@ public final class PendingChanges {
         public let write: ServedWrite
         /// The revision to wait for, absent until the Machine answers.
         public fileprivate(set) var answer: Revisions?
+        fileprivate var answerMachine: String?
+    }
+
+    private struct ReadingSnapshot {
+        let readAt: Revisions?
+        let machines: [String: Revisions]
+
+        func covers(_ change: Change) -> Bool {
+            guard let answer = change.answer else { return false }
+            // Revision counters are independent. An absent or cached peer must wait.
+            if let machine = change.answerMachine { return machines[machine]?.covers(answer) == true }
+            return readAt?.covers(answer) == true
+        }
     }
 
     /// The link to the Machine: a blip keeps outstanding changes in memory and
@@ -52,8 +80,7 @@ public final class PendingChanges {
     @ObservationIgnored private let send: Send
     @ObservationIgnored private let describe: (any Error) -> FailureText
     @ObservationIgnored private let transportReportsLink: Bool
-    /// Each live subscription's last `read_at`; nil when it had no store.
-    @ObservationIgnored private var readings: [String: Revisions?] = [:]
+    @ObservationIgnored private var readings: [String: ReadingSnapshot] = [:]
     @ObservationIgnored private var centers: [WeakNoticeCenter] = []
     @ObservationIgnored private var away: Task<Void, Never>?
     @ObservationIgnored private var recoveries: [@MainActor () -> Void] = []
@@ -77,6 +104,13 @@ public final class PendingChanges {
             case .runPause(work, _, _, _), .runContinue(work, _, _, _, _): true
             default: false
             }
+        }
+    }
+
+    public func hasPendingAttendance(for work: WorkId) -> Bool {
+        changes.contains { change in
+            if case .workAttend(work, _, _) = change.write { return true }
+            return false
         }
     }
 
@@ -124,6 +158,7 @@ public final class PendingChanges {
                 let notice = Notice.write(subject, verb, unconfirmed: unconfirmed,
                                           failure: cancelled ? nil : describe(error), key: requestID, action: show)
                 if !refused(error, notice), shownInline != true { notices.post(notice) }
+                // Refusals can only report progress on the paired Machine.
                 recordAnswer(server?.revisions, for: requestID)
                 if unconfirmed || server?.revisions != nil { await answered() }
                 return
@@ -139,7 +174,9 @@ public final class PendingChanges {
                let earlier = changes[..<index].lastIndex(where: { $0.write.completionWork == work && $0.answer == nil }) {
                 changes.remove(at: earlier)
             }
-            if let revisions { recordAnswer(revisions, for: requestID) }
+            if let revisions {
+                recordAnswer(revisions, for: requestID, on: write.answerMachine(answer.result))
+            }
             await answered()
             // A one-shot transport has no revisions. Keep the preview through its reread.
             if revisions == nil { recordAnswer(nil, for: requestID) }
@@ -185,12 +222,13 @@ public final class PendingChanges {
 
     /// The Machine answered: keep the change until a reading covers `revisions`.
     /// An answer without revisions needs no further reading.
-    private func recordAnswer(_ revisions: Revisions?, for requestID: String) {
+    private func recordAnswer(_ revisions: Revisions?, for requestID: String, on machine: String? = nil) {
         guard let index = changes.firstIndex(where: { $0.requestID == requestID }) else { return }
         guard let revisions, !revisions.domains.isEmpty else {
             changes.remove(at: index)
             return
         }
+        changes[index].answerMachine = machine.map { StructuredIdentity.prefixed($0, "home_") }
         changes[index].answer = revisions
         prune()
     }
@@ -246,8 +284,8 @@ public final class PendingChanges {
     // MARK: Readings
 
     /// `subscription` delivered `reading`.
-    public func read<Value>(_ subscription: String, _ reading: Reading<Value>) {
-        readings[subscription] = .some(reading.readAt)
+    public func read<Value>(_ subscription: String, _ reading: Reading<Value>, machines: [String: Revisions]) {
+        readings[subscription] = ReadingSnapshot(readAt: reading.readAt, machines: machines)
         prune()
     }
 
@@ -258,16 +296,14 @@ public final class PendingChanges {
     }
 
     /// The changes a reading at `readAt` does not show yet.
-    public func uncovered(at readAt: Revisions?) -> [Change] {
-        changes.filter { change in
-            guard let answer = change.answer, let readAt else { return true }
-            return !readAt.covers(answer)
-        }
+    public func uncovered(at readAt: Revisions?, machines: [String: Revisions]) -> [Change] {
+        let reading = ReadingSnapshot(readAt: readAt, machines: machines)
+        return changes.filter { !reading.covers($0) }
     }
 
     /// The entry's pending mutation and whether to hide it while retirement is confirmed.
     public func memoryChange(id: String, readAt: Revisions?) -> Bool? {
-        for change in uncovered(at: readAt).reversed() {
+        for change in uncovered(at: readAt, machines: [:]).reversed() {
             switch change.write {
             case .memoryRetire(_, id): return true
             case .memoryEdit(_, id, _), .memoryPromote(_, id, _): return false
@@ -280,8 +316,7 @@ public final class PendingChanges {
     private func prune() {
         guard !readings.isEmpty else { return }
         changes.removeAll { change in
-            guard let answer = change.answer else { return false }
-            return readings.values.allSatisfy { readAt in readAt?.covers(answer) ?? false }
+            readings.values.allSatisfy { $0.covers(change) }
         }
     }
 }

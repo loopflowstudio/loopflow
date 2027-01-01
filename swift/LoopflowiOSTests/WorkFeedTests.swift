@@ -28,7 +28,14 @@ actor HeldServer: ServerCarrier {
         case online([String: Any])
         case offline
     }
-    private var peer: Peer?
+    private var peer: Peer? {
+        didSet {
+            for (id, kind) in listReaders where kind == "machines.state" {
+                listReading(id, kind: kind, answers: nil)
+            }
+        }
+    }
+    private var peerPlanning = 4
     private var answered = false
     private(set) var checkpointWrites = 0
     private var listReaders: [String: String] = [:]
@@ -60,9 +67,22 @@ actor HeldServer: ServerCarrier {
         archiveSource = source
     }
 
-    func setPeerOnline(_ online: Bool) {
-        peer = online ? .online(executions[0]) : .offline
-        for (id, kind) in listReaders where kind == "machines.state" { listReading(id, kind: kind, answers: nil) }
+    func setPeerOnline(_ online: Bool, attended: Bool? = nil) {
+        var execution = executions[0]
+        if let attended { execution["attended"] = attended }
+        peer = online ? .online(execution) : .offline
+    }
+
+    func confirmPeerUnattend() throws {
+        let id = try XCTUnwrap(heldWrites.first)
+        heldWrites.removeFirst()
+        peerPlanning += 1
+        var execution = executions[0]
+        execution["attended"] = false
+        deliver(["type": "response", "id": id, "trace_id": "fixture",
+                 "result": ["machine_id": "mini", "execution": execution] as [String: Any],
+                 "revisions": ["planning": peerPlanning]])
+        peer = .online(execution)
     }
 
     private(set) var fileReads: [(path: String, maxBytes: Int?)] = []
@@ -221,6 +241,13 @@ actor HeldServer: ServerCarrier {
         else { publishWaiting() }
     }
 
+    func failCompletion(on number: Int, sentence: String) {
+        var row = Self.execution(number, status: "waiting", session: nil, workspace: nil, sentence: sentence)
+        row["completion"] = ["status": "failed", "word": "Completion failed", "sentence": sentence]
+        executions[number - 1] = row
+        publishWaiting()
+    }
+
     func showQuestion(on number: Int, generation: Int = 2, pagePath: String? = nil) {
         let index = number - 1
         var question = Self.checkpoint
@@ -309,6 +336,7 @@ actor HeldServer: ServerCarrier {
         var machines = [machine]
         if case .online(let peerExecution) = peer, kind == "machines.state" {
             var peer = state
+            peer["read_at"] = ["planning": peerPlanning]
             peer["works"] = [peerExecution]
             peer["repositories"] = []
             machines.append(["machine": "mini", "label": "Mini",

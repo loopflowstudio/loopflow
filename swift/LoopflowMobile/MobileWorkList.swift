@@ -67,7 +67,11 @@ public struct MobileWorkRow: Equatable, Identifiable, Sendable {
     public var ended: Bool
     public var owned: Bool
     public var auto: Bool
-    public var attended: Bool
+    /// Include cached holders so Unattend can retry them.
+    public fileprivate(set) var holders: [String]
+    public var attended: Bool { attending || !holders.isEmpty }
+    /// An unpinned Attend has no known holder yet.
+    fileprivate var attending = false
     private var pausing = false
 
     public init(id: WorkId, identifier: String? = nil, title: String, owner: String? = nil,
@@ -85,7 +89,7 @@ public struct MobileWorkRow: Equatable, Identifiable, Sendable {
         self.ended = ended
         self.owned = owned ?? (owner != nil)
         auto = placements.contains { $0.execution.auto }
-        attended = placements.contains { $0.execution.attended }
+        holders = self.placements.compactMap { $0.execution.attended ? $0.machine : nil }
         self.unread = cachedTime ?? unread
     }
 
@@ -116,7 +120,8 @@ public struct MobileWorkRow: Equatable, Identifiable, Sendable {
         placements = []
         unread = nil
         auto = false
-        attended = false
+        holders = []
+        attending = false
         pausing = false
     }
 
@@ -217,6 +222,7 @@ public struct MobileWorkTree: Equatable, Sendable {
     public private(set) var rows: [WorkId: MobileWorkRow]
     public let repositories: [WorkId]
     public private(set) var machines: [String: MachineReport]
+    public private(set) var machineRevisions: [String: Revisions] = [:]
     private var summary: WorkScopes.Summary<WorkExecution>
 
     init(works: [Work], fleet: FleetState) {
@@ -235,6 +241,9 @@ public struct MobileWorkTree: Equatable, Sendable {
         machines = MachineReport.merge(fleet.machines, holding: [:])
         for reading in fleet.machines {
             guard let report = machines[reading.machine], let state = report.state else { continue }
+            if report.stateReach.isLive {
+                machineRevisions[StructuredIdentity.prefixed(reading.machine, "home_")] = state.readAt
+            }
             let cachedAt = report.cachedAt
             for execution in state.works {
                 placements[execution.workId, default: []].append(.init(machine: reading.machine, execution: execution, cachedAt: cachedAt))
@@ -269,6 +278,7 @@ public struct MobileWorkTree: Equatable, Sendable {
         guard machines.values.contains(where: \.stateReach.isLive) else { return self }
         var tree = self
         tree.machines = machines.mapValues(\.cached)
+        tree.machineRevisions = [:]
         tree.rows = rows.mapValues { $0.cached(on: tree.machines) }
         tree.summary = scopes.summarize(under: repositories) { _ in nil }
         return tree
@@ -337,9 +347,9 @@ public struct MobileWorkTree: Equatable, Sendable {
 
 extension PendingChanges {
     /// `rows` with the changes the reading at `readAt` does not show yet.
-    public func apply(to rows: [MobileWorkRow], readAt: Revisions?) -> [MobileWorkRow] {
+    public func apply(to rows: [MobileWorkRow], readAt: Revisions?, machines: [String: Revisions]) -> [MobileWorkRow] {
         var rows = rows
-        for change in uncovered(at: readAt) {
+        for change in uncovered(at: readAt, machines: machines) {
             for index in rows.indices {
                 let work = rows[index].id
                 switch change.write {
@@ -348,7 +358,8 @@ extension PendingChanges {
                 case .workClaim(work): rows[index].owned = true
                 case .workUnassign(work): rows[index].unassign()
                 case .workAuto(work, let on, _, _): rows[index].auto = on
-                case .workAttend(work, let on, _): rows[index].attended = on
+                case .workAttend(work, true, _): rows[index].attending = true
+                case .workAttend(work, false, let machine?): rows[index].holders.removeAll { $0 == machine }
                 case .runPause(work, let run, false, let machine):
                     rows[index].markPausing(run: run, machine: machine)
                 default: break

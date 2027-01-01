@@ -985,6 +985,13 @@ fn a_view_continues_from_its_position_after_the_server_restarts() {
     );
     let left = view.position.expect("a held view is told its position");
 
+    let store = crate::journal::process_ledger().unwrap();
+    wait_until("a durable viewer observation", || {
+        matches!(
+            store.terminal_viewer_hold(&terminal).unwrap(),
+            Some(super::ViewerHold::Viewed(_))
+        )
+    });
     // The server goes; the agent keeps printing into the holder's ring.
     first.close();
     drop(view);
@@ -992,6 +999,18 @@ fn a_view_continues_from_its_position_after_the_server_restarts() {
     ring(&place, &terminal, left, left + 60);
 
     let second = Registry::open(BUILD, Default::default()).unwrap();
+    wait_until("the adopted screen to finish replay", || {
+        crate::transport::viewed(&terminal).is_ok()
+    });
+    assert!(crate::transport::viewed(&terminal).unwrap());
+    assert_eq!(
+        crate::transport::close_notice(
+            &terminal,
+            crate::transport::wire::CloseCause::TaskCompleted
+        )
+        .unwrap(),
+        crate::transport::CloseNoticeOutcome::Viewed
+    );
     let mut view = View::attach_from(&terminal, Some(left));
     view.wait_for(LIVE);
     assert!(

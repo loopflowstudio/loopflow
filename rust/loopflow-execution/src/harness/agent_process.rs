@@ -11,7 +11,7 @@ use crate::store::{StoreError, StoreResult};
 use anyhow::{anyhow, Result};
 
 use loopflow_model::id::{LfSessionId, WorkId};
-use loopflow_storage::process::AgentProcessState;
+use loopflow_storage::process::{AgentProcessState, SessionAttachment};
 use loopflow_storage::sqlite::{task_pause::StoppingSession, SqliteStore};
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
@@ -282,6 +282,39 @@ pub(crate) fn stop_native(
     .map_err(Into::into)
 }
 
+/// Settle a provably dead attachment. Return any client that still
+/// needs explicit permission to stop, including one of unknown liveness.
+pub(crate) fn unsettled_session_agent(
+    store: &SqliteStore,
+    session: &str,
+) -> Result<Option<(SessionAttachment, AgentProcessState)>> {
+    while let Some(attachment) = store.session_attachment(session)? {
+        let Some(agent) = store.agent_state(&attachment.agent_process_id)? else {
+            break;
+        };
+        if agent.ended_at.is_some() {
+            break;
+        }
+        if agent_evidence(store, &agent.id) != ProcessIdentityEvidence::Dead {
+            return Ok(Some((attachment, agent)));
+        }
+        // Preserve the unknown outcome. If its own exit won the race,
+        // recheck what the Session holds now.
+        let settled = attachment::settle_agent_process(store, &agent, || {
+            if agent_evidence(store, &agent.id) != ProcessIdentityEvidence::Dead {
+                return Err(StoreError::InvalidAuthority(
+                    "AgentProcess death changed".into(),
+                ));
+            }
+            Ok(())
+        })?;
+        if settled {
+            break;
+        }
+    }
+    Ok(None)
+}
+
 /// Moving a Session stops its provider under the takeover fence.
 /// A native provider shares the terminal's group, so signal only its exact PID.
 /// Headless providers retain the existing descendant/group stop policy.
@@ -291,32 +324,9 @@ pub(crate) fn stop_session_agent(
     session: &str,
     departure: crate::process::Departure,
 ) -> Result<()> {
-    let Some(attachment) = store.session_attachment(session)? else {
+    let Some((attachment, agent)) = unsettled_session_agent(store, session)? else {
         return Ok(());
     };
-    let Some(agent) = store
-        .agent_state(&attachment.agent_process_id)?
-        .filter(|agent| agent.ended_at.is_none())
-    else {
-        return Ok(());
-    };
-    // Already-dead providers have no observed interruption outcome. Preserve that
-    // uncertainty instead of attributing their death to this Move request.
-    // When its own exit settled it first, stop whatever the Session holds now.
-    if agent_evidence(store, &agent.id) == ProcessIdentityEvidence::Dead {
-        let settled = attachment::settle_agent_process(store, &agent, || {
-            if agent_evidence(store, &agent.id) != ProcessIdentityEvidence::Dead {
-                return Err(StoreError::InvalidAuthority(
-                    "AgentProcess death changed".into(),
-                ));
-            }
-            Ok(())
-        })?;
-        if !settled {
-            return stop_session_agent(store, session, departure);
-        }
-        return Ok(());
-    }
     attachment::finish_session_attachment(
         store,
         session,

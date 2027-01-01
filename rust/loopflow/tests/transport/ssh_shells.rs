@@ -510,28 +510,6 @@ fn ssh_prepared_viewer_reuses_held_terminal_without_an_extra_pty_and_releases_on
     // The checkout's conversation is the Task's: the destination's server
     // starts it in a holder's terminal.
     let _server = fixture.destination.machine_server();
-    let hold = |terminal: &str| -> Option<String> {
-        fixture
-            .destination
-            .sql()
-            .query_row(
-                "SELECT viewer_hold FROM held_terminals WHERE id=?1",
-                [terminal],
-                |r| r.get(0),
-            )
-            .unwrap()
-    };
-    let wait_hold = |terminal: &str, expected: &str| {
-        let deadline = Instant::now() + Duration::from_secs(30);
-        while hold(terminal).as_deref() != Some(expected) {
-            assert!(
-                Instant::now() < deadline,
-                "viewer hold stayed {:?}, expected {expected:?}",
-                hold(terminal)
-            );
-            std::thread::sleep(Duration::from_millis(50));
-        }
-    };
     script(&fixture.destination.home.path().join(".cargo/bin/claude"),
         "#!/bin/sh\nif [ \"$1\" = --version ]; then echo '2.1.302'; exit; fi\nprintf 'provider-ready\\n'\nexec /bin/bash --noprofile --norc -i < /dev/tty\n");
     let record: serde_json::Value = serde_json::from_str(&success(fixture.source_command(&[
@@ -611,7 +589,7 @@ fn ssh_prepared_viewer_reuses_held_terminal_without_an_extra_pty_and_releases_on
     assert!(terminals.is_empty(), "extra SSH PTY: {terminals:?}");
 
     // Here the hold reads viewed while the pane is open.
-    wait_hold(&terminal, "viewed");
+    fixture.destination.wait_recorded_hold(&terminal, "viewed");
     // Initial dimensions, then a real local resize, both traverse the same stream.
     pane.input("stty size\r");
     pane.until("24 80");
@@ -636,7 +614,7 @@ fn ssh_prepared_viewer_reuses_held_terminal_without_an_extra_pty_and_releases_on
     pane.input("\x1d");
     assert!(pane.exit().success());
     pane.assert_modes_restored();
-    wait_hold(&terminal, "absent");
+    fixture.destination.wait_recorded_hold(&terminal, "absent");
     fixture.destination.assert_held_hosted(&terminal);
 
     let mut returning = Pane::spawn(fixture.source_command(&[

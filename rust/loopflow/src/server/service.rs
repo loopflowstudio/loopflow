@@ -1354,6 +1354,7 @@ pub(super) async fn session<C: Carrier>(
                                 cols,
                                 settings,
                                 placement,
+                                take_over,
                                 ..
                             })) => {
                                 let start = super::session_runtime::Start {
@@ -1363,6 +1364,7 @@ pub(super) async fn session<C: Carrier>(
                                     cols,
                                     settings,
                                     placement: placement.filter(|_| local_placement),
+                                    take_over,
                                 };
                                 start_session(request_id, terminals, session_starts, start, report)
                                     .await

@@ -1,7 +1,7 @@
 //! Run a command on an added machine using credentials resident there.
 //! Login transfers are separate foreground commands; this script contains no secrets.
 
-use crate::lf::Cli;
+use crate::lf::{Cli, Commands, SessionCommand};
 use anyhow::anyhow;
 use clap::Parser;
 use loopflow_execution::durable::{TaskExecutionRoute, TaskExecutionSource};
@@ -84,7 +84,7 @@ pub(super) fn run_with_io(
     let preview = cli.explain
         || matches!(
             cli.command,
-            Some(crate::lf::Commands::Task {
+            Some(Commands::Task {
                 cmd: crate::lf::TaskCommand::Location { .. }
             })
         );
@@ -92,13 +92,13 @@ pub(super) fn run_with_io(
     // Inspection and file editing must never prepare or transfer a provider login.
     let resident_operation = matches!(
         &cli.command,
-        Some(crate::lf::Commands::Session {
-            cmd: crate::lf::SessionCommand::Show { .. }
-                | crate::lf::SessionCommand::List(_)
-                | crate::lf::SessionCommand::Resume { .. }
-                | crate::lf::SessionCommand::New { .. }
-                | crate::lf::SessionCommand::Bind { .. }
-        }) | Some(crate::lf::Commands::Task {
+        Some(Commands::Session {
+            cmd: SessionCommand::Show { .. }
+                | SessionCommand::List(_)
+                | SessionCommand::Resume { .. }
+                | SessionCommand::New { .. }
+                | SessionCommand::Bind { .. }
+        }) | Some(Commands::Task {
             cmd: crate::lf::TaskCommand::Location { .. }
                 | crate::lf::TaskCommand::Claim { .. }
                 | crate::lf::TaskCommand::Unassign { .. }
@@ -133,7 +133,7 @@ pub(super) fn run_with_io(
     if let (
         Some(forwarded),
         Some(route),
-        Some(crate::lf::Commands::Task {
+        Some(Commands::Task {
             cmd: crate::lf::TaskCommand::Run(_),
         }),
     ) = (&mut forwarded, &work_route, &cli.command)
@@ -237,7 +237,7 @@ pub(super) fn run_with_io(
     });
     if matches!(
         &cli.command,
-        Some(crate::lf::Commands::Task {
+        Some(Commands::Task {
             cmd: crate::lf::TaskCommand::Location { .. }
         })
     ) {
@@ -251,13 +251,19 @@ pub(super) fn run_with_io(
         output(&mut io, &String::from_utf8(bytes)?)?;
         return Ok(());
     }
-    let connection = match &cli.command {
-        Some(crate::lf::Commands::Session {
+    let (connection, take_over) = match &cli.command {
+        Some(Commands::Session {
             cmd:
-                crate::lf::SessionCommand::Resume { connection, .. }
-                | crate::lf::SessionCommand::New { connection, .. },
-        }) if !preview => Some(connection),
-        _ => None,
+                SessionCommand::Resume {
+                    connection,
+                    take_over,
+                    ..
+                },
+        }) if !preview => (Some(connection), *take_over),
+        Some(Commands::Session {
+            cmd: SessionCommand::New { connection, .. },
+        }) if !preview => (Some(connection), false),
+        _ => (None, false),
     };
     let unfocused = connection.is_some_and(|connection| connection.unfocused);
     if unfocused {
@@ -283,14 +289,30 @@ pub(super) fn run_with_io(
             &extra_env,
             forward_agent,
         ))?;
-        let record = serde_json::from_slice(&bytes)?;
+        let record: SessionRecord = serde_json::from_slice(&bytes)?;
+        anyhow::ensure!(
+            record
+                .workspace
+                .as_ref()
+                .is_some_and(|workspace| workspace.machine_id == target.id),
+            "Session reply does not belong to the addressed Machine"
+        );
         if !connection.prepare {
-            let record = viewed_remotely(record, &target, forward_agent)?;
-            anyhow::ensure!(
-                !record.open_argv.is_empty(),
-                "Session has no viewer launch command"
+            let mut viewer = record.open_argv;
+            anyhow::ensure!(!viewer.is_empty(), "Session has no viewer launch command");
+            // Consent belongs to this invocation, never to a saved viewer command.
+            if take_over {
+                viewer.push("--take-over".into());
+            }
+            let script = build_preamble(
+                &viewer,
+                &[
+                    (EXPECTED_MACHINE_ID_ENV, target.id.as_str()),
+                    (loopflow_execution::transport::STREAM_ENV, "1"),
+                ],
             );
-            loopflow_execution::transport::relay_over(&record.open_argv, unfocused)?;
+            let argv = ssh_argv(&target.route, forward_agent, &script)?;
+            loopflow_execution::transport::relay_over(&argv, unfocused)?;
             // Read the returned Session without repeating New/fork or starting
             // another provider. JSON belongs after the terminal has returned.
             let bytes = loopflow_execution::runtime::block_on(request(
@@ -307,7 +329,9 @@ pub(super) fn run_with_io(
             output(&mut io, &String::from_utf8(bytes)?)?;
             return Ok(());
         }
-        let record = prepared_remotely(record, &target)?;
+        let mut value = serde_json::to_value(record)?;
+        localize_remote_session(&mut value, &target, None)?;
+        let record: SessionRecord = serde_json::from_value(value)?;
         if cli.json {
             output(&mut io, &format!("{}\n", serde_json::to_string(&record)?))?;
         } else {
@@ -342,7 +366,7 @@ pub(super) fn run_with_io(
         Some(io) => {
             let reads_input = matches!(
                 &cli.command,
-                Some(crate::lf::Commands::Task {
+                Some(Commands::Task {
                     cmd: crate::lf::TaskCommand::Create(crate::lf::TaskCreateArgs {
                         request: None,
                         notes: None,
@@ -381,50 +405,6 @@ fn forwarded_source(
         Some(work) => source(&work),
         None => Ok(None),
     }
-}
-
-/// A Session `target` prepared, its viewer command reaching it over SSH.
-fn viewed_remotely(
-    mut record: SessionRecord,
-    target: &Machine,
-    forward_agent: bool,
-) -> anyhow::Result<SessionRecord> {
-    anyhow::ensure!(
-        record
-            .workspace
-            .as_ref()
-            .is_some_and(|workspace| workspace.machine_id == target.id),
-        "Session reply does not belong to the addressed Machine"
-    );
-    if !record.open_argv.is_empty() {
-        let script = build_preamble(
-            &record.open_argv,
-            &[
-                (EXPECTED_MACHINE_ID_ENV, target.id.as_str()),
-                (loopflow_execution::transport::STREAM_ENV, "1"),
-            ],
-        );
-        record.open_argv = ssh_argv(&target.route, forward_agent, &script)?;
-    }
-    Ok(record)
-}
-
-/// A Session `target` prepared, opened here by `lf open --here`, which this
-/// Machine's server attaches where it runs.
-pub(super) fn prepared_remotely(
-    record: SessionRecord,
-    target: &Machine,
-) -> anyhow::Result<SessionRecord> {
-    anyhow::ensure!(
-        record
-            .workspace
-            .as_ref()
-            .is_some_and(|workspace| workspace.machine_id == target.id),
-        "Session reply does not belong to the addressed Machine"
-    );
-    let mut value = serde_json::to_value(record)?;
-    localize_remote_session(&mut value, target, None)?;
-    Ok(serde_json::from_value(value)?)
 }
 
 /// A Session record `machine` sent, as this Machine opens it: every command it

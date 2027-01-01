@@ -1594,7 +1594,7 @@ pub enum SessionCommand {
     /// Get back to a conversation: this scope's, a Work's, or an exact one
     #[command(
         name = "resume",
-        after_help = "Opens the conversation in this terminal. With none for this scope, it starts one and says so. A conversation running in an lf terminal gains one more view here, and every view types. An ended or crashed one continues its provider thread from history. One running in a client lf can't share is taken over: that client ends, unsent text there is lost, and resume says so. If attachment fails, resume reports the failure, leaves that work intact and resends no input.\n\nOther harness:\n  lf resume -a codex                       continue on Codex, seeded with what the last thread knew\nMoves:\n  lf session restart --on claude -a codex     continue Claude Sessions on Codex\n  lf --machine <machine> session resume <session>  attach where this conversation lives\n  lf work move <work> --to <machine>  move Work with its Workflow and Session"
+        after_help = "Opens the conversation in this terminal. With none for this scope, it starts one and says so. A conversation running in an lf terminal gains one more view here, and every view types. An ended or crashed one continues its provider thread from history. If another terminal has an unshared client, use --take-over to stop it and continue here. Unsent text there will be lost. Use --fork to leave it running. If attachment fails, resume reports the failure, leaves that work intact and resends no input.\n\nOther harness:\n  lf resume -a codex                       continue on Codex, seeded with what the last thread knew\nMoves:\n  lf session restart --on claude -a codex     continue Claude Sessions on Codex\n  lf --machine <machine> session resume <session>  attach where this conversation lives\n  lf work move <work> --to <machine>  move Work with its Workflow and Session"
     )]
     Resume {
         /// Session ID, Work identifier, or provider conversation ID; beside
@@ -1606,6 +1606,9 @@ pub enum SessionCommand {
         /// Leave the other client running; continue in a new conversation forked from it
         #[arg(long)]
         fork: bool,
+        /// Stop the client in an unshared terminal and continue its Session here
+        #[arg(long, conflicts_with = "fork")]
+        take_over: bool,
         /// The request this start answers: a new Work's setup steps are timed
         /// under it, and the server's recovery pass names its own starts
         #[arg(long)]
@@ -4170,6 +4173,15 @@ mod tests {
             assert!(Cli::try_parse_from(args).is_err());
         }
 
+        assert!(Cli::try_parse_from([
+            "lf",
+            "session",
+            "resume",
+            "session_123",
+            "--fork",
+            "--take-over"
+        ])
+        .is_err());
         let open = Cli::try_parse_from(["lf", "session", "resume", "run_123", "--fork"])
             .expect("parse forked open");
         assert!(!open.json);

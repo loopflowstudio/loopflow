@@ -211,7 +211,7 @@ public final class RemoteMobileClient: MobileWorkCreationClient {
         switch terminal {
         case .session(let id):
             operation = .sessionOpen(session: id, request: UUID().uuidString.lowercased(),
-                                     rows: size.rows, cols: size.columns, task: work)
+                                     rows: size.rows, cols: size.columns, task: work, machine: nil, takeOver: false)
         case .shell:
             let shell = try await shell(work: work)
             operation = .workspaceShellStart(shell.workspace, machine: shell.machine, shellID: shell.shellID,

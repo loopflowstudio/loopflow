@@ -6,9 +6,10 @@ use std::path::Path;
 use super::{block_on_task, task_error, task_store};
 use crate::ops::{NullProgress, OpsResult};
 use crate::store::{
-    sqlite::{SqliteStore, TaskRetirement, ViewerHold},
+    sqlite::{SqliteStore, TaskRetirement, TerminalHold, ViewerHold},
     SharedStore,
 };
+use crate::transport::{self, wire::CloseCause, CloseNoticeOutcome};
 use loopflow_model::durable::WorkStatus;
 use loopflow_model::id::{TerminalId, WorkId};
 use loopflow_storage::lock_file;
@@ -34,18 +35,35 @@ pub(super) fn lock_path(name: &str) -> OpsResult<std::path::PathBuf> {
 
 /// The server refreshes live viewing evidence every ten seconds. A stopped
 /// server cannot keep a completed checkout forever with its last cached boolean.
-pub(crate) const VIEWER_OBSERVATION_GRACE: i64 = 30;
+const VIEWER_OBSERVATION_GRACE: i64 = 30;
+
+/// Sleep or a delayed recorder can age a live observation. Only a positive
+/// answer renews it. The host checks again when it handles the close itself.
+fn terminal_hold(
+    terminal: &TerminalHold,
+    now: i64,
+    viewed: impl FnOnce(&TerminalId) -> anyhow::Result<bool>,
+) -> ViewerHold {
+    let ViewerHold::Viewed(at) = terminal.hold else {
+        return terminal.hold;
+    };
+    let expiry = at + VIEWER_OBSERVATION_GRACE;
+    if terminal.ended {
+        ViewerHold::Absent(expiry)
+    } else if now < expiry {
+        terminal.hold
+    } else if matches!(viewed(&terminal.terminal), Ok(true)) {
+        ViewerHold::Viewed(now)
+    } else {
+        ViewerHold::Absent(expiry)
+    }
+}
 
 fn viewer_hold(store: &SqliteStore, task: &WorkId, now: i64) -> OpsResult<Option<ViewerHold>> {
     let mut absent_since = None;
     for terminal in store.task_viewer_holds(task).map_err(task_error)? {
-        let at = match terminal.hold {
-            ViewerHold::Viewed(at) => {
-                if !terminal.ended && now < at + VIEWER_OBSERVATION_GRACE {
-                    return Ok(Some(ViewerHold::Viewed(at)));
-                }
-                at + VIEWER_OBSERVATION_GRACE
-            }
+        let at = match terminal_hold(&terminal, now, transport::viewed) {
+            viewed @ ViewerHold::Viewed(_) => return Ok(Some(viewed)),
             ViewerHold::Absent(at) => at,
         };
         absent_since = Some(absent_since.map_or(at, |old: i64| old.max(at)));
@@ -76,20 +94,63 @@ pub(super) fn retire_missing_checkout(
 
 /// Task cleanup owns closure, including Tasks without a checkout and resumed
 /// conversations whose checkout was already retired.
-pub(crate) fn close_conversations(store: &SqliteStore, task: &WorkId) -> OpsResult<()> {
+pub(super) fn close_conversations(store: &SqliteStore, task: &WorkId) -> OpsResult<()> {
     for (terminal, abandoned) in conversation_closes(store, task)? {
-        let notice = if abandoned {
-            "Task abandoned"
+        let cause = if abandoned {
+            CloseCause::TaskAbandoned
         } else {
-            "Task completed"
+            CloseCause::TaskCompleted
         };
-        // A held terminal has no process to signal: the server ends it on its
-        // notice. One the server cannot reach is a candidate next pass.
-        if let Err(error) = crate::transport::close_notice(&terminal, notice) {
-            tracing::warn!(%terminal, %error, "held terminal close unavailable");
+        if viewer_refused_close(store, &terminal, cause)? && !abandoned {
+            break;
         }
     }
     Ok(())
+}
+
+/// A viewer can attach between reconciliation and the host receiving the notice.
+fn viewer_refused_close(
+    store: &SqliteStore,
+    terminal: &TerminalId,
+    cause: CloseCause,
+) -> OpsResult<bool> {
+    match transport::close_notice(terminal, cause) {
+        Ok(CloseNoticeOutcome::Viewed) => {
+            store
+                .record_viewer_hold(terminal, Some(ViewerHold::Viewed(now())))
+                .map_err(task_error)?;
+            Ok(true)
+        }
+        Ok(CloseNoticeOutcome::Accepted) => Ok(false),
+        Err(error) => {
+            tracing::warn!(%terminal, %error, "held terminal close unavailable");
+            Ok(false)
+        }
+    }
+}
+
+/// Return whether a viewer kept a shell open. An idle shell has no Session
+/// or job that would otherwise block checkout deletion.
+pub(super) fn close_shells(
+    store: &SqliteStore,
+    task: &WorkId,
+    cause: CloseCause,
+) -> OpsResult<bool> {
+    let mut retained = false;
+    for (terminal, _) in crate::desktop::shells::hosts(store, task).map_err(task_error)? {
+        if store.terminal_running(&terminal).map_err(task_error)?
+            && viewer_refused_close(store, &terminal, cause)?
+        {
+            retained = true;
+            if cause == CloseCause::TaskCompleted {
+                break;
+            }
+        }
+    }
+    store
+        .settle_unstarted_task_shells(task)
+        .map_err(task_error)?;
+    Ok(retained)
 }
 
 fn conversation_closes(store: &SqliteStore, task: &WorkId) -> OpsResult<Vec<(TerminalId, bool)>> {
@@ -101,8 +162,13 @@ fn conversation_closes(store: &SqliteStore, task: &WorkId) -> OpsResult<Vec<(Ter
     if *abandoned {
         let holds = store.task_viewer_holds(task).map_err(task_error)?;
         terminals.retain(|(terminal, _)| {
-            !holds.iter().any(|hold| &hold.terminal == terminal
-            && matches!(hold.hold, ViewerHold::Viewed(at) if now < at + VIEWER_OBSERVATION_GRACE))
+            !holds.iter().any(|hold| {
+                &hold.terminal == terminal
+                    && matches!(
+                        terminal_hold(hold, now, transport::viewed),
+                        ViewerHold::Viewed(_)
+                    )
+            })
         });
     } else {
         match viewer_hold(store, task, now)? {
@@ -192,6 +258,10 @@ async fn advance(store: &SharedStore, task: &Task) -> OpsResult<()> {
     // A path already gone needs no permission to delete, and there may be no
     // repo, branch or settled delivery left to consult.
     let released = retire_missing_checkout(&store.sqlite, &intent)?;
+    // Completion waits for all viewers. Abandonment still closes unviewed siblings.
+    if !intent.abandoned && intent.due_at.is_none() {
+        return Ok(());
+    }
     close_conversations(&store.sqlite, &task.id)?;
     if released {
         return Ok(());
@@ -222,24 +292,9 @@ async fn advance(store: &SharedStore, task: &Task) -> OpsResult<()> {
     {
         return Ok(());
     }
-    for (terminal, _) in
-        crate::desktop::shells::hosts(&store.sqlite, &task.id).map_err(task_error)?
-    {
-        // An ended shell has nothing to hear the notice.
-        if store
-            .sqlite
-            .terminal_running(&terminal)
-            .map_err(task_error)?
-        {
-            if let Err(error) = crate::transport::close_notice(&terminal, "Task completed") {
-                tracing::warn!(%terminal, %error, "held shell close unavailable");
-            }
-        }
+    if close_shells(&store.sqlite, &task.id, CloseCause::TaskCompleted)? {
+        return Ok(());
     }
-    store
-        .sqlite
-        .settle_unstarted_task_shells(&task.id)
-        .map_err(task_error)?;
     // A signal is not proof that all execution and shell jobs have settled.
     let blockers = crate::ops::task_execution::task_execution_blockers(&store.sqlite, &task.id)?;
     if !blockers.is_empty() {

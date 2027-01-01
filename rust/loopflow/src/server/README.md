@@ -34,7 +34,7 @@ nc -U ~/.lf/machine.sock
 ## Operation catalog & authority
 
 `catalog.rs` has one row per operation kind. `lf server describe --json`
-publishes revision 75 and each row's `x-effect`, `x-subscribable`, `x-callers`,
+publishes revision 76 and each row's `x-effect`, `x-subscribable`, `x-callers`,
 `x-audience`, `x-replay`, and `x-runs`. Schema tests check the routing fields
 against each wire type.
 
@@ -368,7 +368,9 @@ to the terminal. Preview text stays in memory.
 - `session.open` sends startup updates as `progress` frames with the
   request ID, followed by a terminal ID or typed error. Repeating the same
   launch request recovers its terminal ID. The optional `settings` YAML mapping
-  applies to the start this open causes. Every start uses the owning Machine
+  applies to the start this open causes. Only `take_over: true` permits
+  stopping an unshared client. Otherwise the server returns `conflict`
+  with `take_over_required`. Every start uses the owning Machine
   server's environment.
 - Never auto-retry `outcome_unknown` writes; distinguish `creation_id` receipts from envelope `idempotency_key` and frame `id`. The server rejects a non-null `idempotency_key` on every read and every `Replay::Body` / `Replay::Never` write.
 - Event sequence numbers are connection-local with no replay cursor: on a gap or reconnect, fetch a fresh baseline (`resume: null`).

@@ -144,6 +144,17 @@ pub(super) async fn cleanup_abandoned(
     intent: Option<&TaskRetirement>,
     force: bool,
 ) -> OpsResult<()> {
+    let retained = super::retirement::close_shells(
+        &store.sqlite,
+        &task.id,
+        crate::transport::wire::CloseCause::TaskAbandoned,
+    )?;
+    if retained || intent.is_some_and(|i| i.phase != "retired" && i.due_at.is_none()) {
+        return Err(task_error("Retained by an open Task terminal viewer"));
+    }
+    if !crate::desktop::shells::jobs_settled(&store.sqlite, &task.id).map_err(task_error)? {
+        return Err(task_error("Waiting for Workspace shell jobs to settle"));
+    }
     let cleanup = abandon_delivery(repo, store, task, intent, force).await;
     let Some(intent) = intent.filter(|intent| intent.phase != "retired") else {
         return cleanup;

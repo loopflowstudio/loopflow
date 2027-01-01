@@ -25,7 +25,7 @@
     "work_path": "product / LOO-291",
     "action": {
       "label": "Take over",
-      "help": "Continue here; the client that has it ends, unsent text there is lost"
+      "help": "Use --take-over with lf resume to stop the other client and continue here. Unsent text there will be lost."
     },
     "graph_membership": {
       "kind": "step",
@@ -155,7 +155,7 @@
     "work_path": "product / LOO-291",
     "action": {
       "label": "Take over",
-      "help": "Continue here; the client that has it ends, unsent text there is lost"
+      "help": "Use --take-over with lf resume to stop the other client and continue here. Unsent text there will be lost."
     },
     "graph_membership": {
       "kind": "independent"

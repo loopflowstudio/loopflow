@@ -19,9 +19,9 @@ pub use loopflow_storage::sqlite::Revisions;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// Revision 75 removes echoed request fields from session.turn_patch.
-pub const REVISION: u32 = 75;
-pub const MIN_REVISION: u32 = 75;
+/// Revision 76 requires explicit consent to take over an unshared Session.
+pub const REVISION: u32 = 76;
+pub const MIN_REVISION: u32 = 76;
 
 pub fn compatible_revision(revision: u32, min_revision: u32) -> Option<u32> {
     let selected = REVISION.min(revision);
@@ -305,6 +305,8 @@ pub enum ServerOperation {
         /// The local terminal's validated Desktop pane, when present.
         #[serde(deserialize_with = "Option::deserialize")]
         placement: Option<String>,
+        /// Allow stopping the client in an unshared terminal.
+        take_over: bool,
     },
     /// `lf session restart`: the Session continues on `agent`, or with
     /// `fresh_thread` on a new provider thread seeded with what the last knew.

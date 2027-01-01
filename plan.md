@@ -62,17 +62,7 @@ Migration-only pieces: none (no schema, wire DTO, or config changes).
 
 ## Passes
 
-### Pass 1: Read-only Task ID resolution in `lf sync --plan` and integration coverage
-
-1. **`rust/loopflow-execution/src/ops/task.rs`:** Add `pub(super) fn preview_stack_sync(worktree: &Path, parent: &str, managed: &ManagedTask) -> OpsResult<(String, String)>` right beside `stack_task`, reusing `select_stack_parent`, `stack_parent_branch`, and the new `stacked_base_commit` (lifted out of `stack_existing_task`, which calls it too) as specified above.
-2. **`rust/loopflow-execution/src/ops/sync_execution.rs`:** Remove `!plan_only` from the `open_task_named` filter in `run_sync_in`; when `plan_only` is true, call `preview_stack_sync`, run `plan_sync(repo_root, Some(&target_ref), Some(fork_base))`, and return `Ok(Sync::Planned { plan })`.
-3. **`rust/loopflow/tests/sync_tests.rs`:** Add `sync_plan_resolves_open_task_ids_without_mutating` covering:
-   - Unstacked Task running `lf sync INF-123 --plan` (and `--json`): succeeds, prints `base: origin/parent`, `fork_base`, and `strategy: merge_target`, leaves `HEAD`, working tree, `task_stack` (`None`), and `gh.log` untouched.
-   - Already-stacked Task running `lf sync INF-123 --plan` (same parent) and `lf sync INF-125 --plan` (different parent restack): succeeds with the right `base_ref` and `fork_base` (`merge_base` on restack) without mutating the recorded stack or PR base.
-   - Unpushed local parent Task running `lf sync INF-123 --plan`: resolves against local branch `parent` without pushing to `origin`.
-   - Unpublished parent Task whose branch is on `origin` one commit behind its local tip: `lf sync INF-123 --plan` prints `base: parent` (the tip the sync would push and merge), and `origin`'s ref does not move.
-   - Unplaced open Task running `lf sync <ID> --plan`: surfaces the same `"has no placed branch"` error as `lf sync <ID>`.
-4. **Verify:** Run focused integration tests (`sync_tests::sync_plan_resolves_open_task_ids_without_mutating`, `sync_tests::stacking_on_an_unpushed_parent_pushes_its_branch_and_sync_follows_it`, `sync_tests::stacking_on_a_different_parent_keeps_inherited_files_on_sync`) and `cargo fmt --check`. (Note from probe: `sync_tests::sync_onto_an_open_task_stacks_it_moves_its_pr_and_main_detaches_it` fails pre-existing on Apple Git 2.39.5 at line 2973 because `git merge-tree --merge-base` requires Git ≥ 2.40; Homebrew/CI Git supports it.)
+Pass 1 complete in 7e1922bff. Task previews resolve the parent and fork locally. Five focused integration tests and cargo fmt --check passed. Live restacks resolve the upstream lazily to preserve fetch behavior.
 
 ## Deferred findings
 

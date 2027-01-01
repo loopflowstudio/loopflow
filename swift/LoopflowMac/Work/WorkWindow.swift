@@ -183,7 +183,7 @@ final class WorkWindow {
                     try await store.transport.pauseWork(id, run: run)
                 case .end(.abandon):
                     let (revisions, receipt) = try await store.transport.abandonWork(id, children: children)
-                    if !receipt.cleaned { retained.append(work?.displayName ?? receipt.label) }
+                    if let sentence = receipt.retained { retained.append(sentence) }
                     store.confirm(id, ended: true, at: revisions)
                 case .end(.complete):
                     guard let work else { throw Self.triageUnavailable }
@@ -233,8 +233,11 @@ final class WorkWindow {
             }
         }
         // Failed rows stay selected. A canceled row can already be gone from the open list.
-        if !retained.isEmpty {
-            notices.post(Notice(WorkEnding.retained(retained), key: "abandon-retained"))
+        if let first = retained.first {
+            let sentence = retained.count == 1
+                ? first
+                : "Canceled, but cleanup didn’t finish for \(retained.count) Work. Checkouts, branches or PRs may remain."
+            notices.post(Notice(sentence, key: "abandon-retained"))
         }
     }
 

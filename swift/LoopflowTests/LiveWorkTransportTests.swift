@@ -83,7 +83,8 @@ struct LiveWorkTransportTests {
             #expect(window.asking == nil)
             if let file {
                 #expect(try Data(contentsOf: file) == Data("keep".utf8))
-                #expect(window.notices.event?.text == WorkEnding.retained(["Drop this approach"]))
+                let label = work.rawValue.replacingOccurrences(of: "task_", with: "").prefix(6)
+                #expect(window.notices.event?.text == "\(label) is canceled, but cleanup didn’t finish. Its checkout, branch or PR may remain.")
             } else {
                 #expect(window.notices.current == nil)
             }

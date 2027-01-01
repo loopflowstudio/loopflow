@@ -232,6 +232,81 @@ pub(crate) fn promote_task(
     }
 }
 
+/// Resolve the default route of every listed Work after releasing the SQL snapshot.
+/// A broken preference leaves the rows and unrelated routes available.
+pub fn work_routes(
+    home: &Path,
+    tree: &loopflow_storage::sqlite::work_detail::PlanningTree,
+) -> std::collections::BTreeMap<WorkId, MachineId> {
+    let inputs = &tree.route_inputs;
+    let local = &inputs.local_machine;
+    let mut routes = std::collections::BTreeMap::new();
+    for work in &tree.works {
+        if !inputs.placements.contains_key(&work.id) {
+            routes.insert(work.id.clone(), local.clone());
+        }
+    }
+    if inputs.placements.is_empty() {
+        return routes;
+    }
+    let settings = match crate::config::placement::global_settings_at(home) {
+        Ok(settings) => settings,
+        Err(error) => {
+            tracing::warn!(%error, "cannot resolve Work routes from Machine settings");
+            return routes;
+        }
+    };
+    let declared: HashSet<_> = settings
+        .machines
+        .values()
+        .map(|machine| &machine.id)
+        .collect();
+    let mut placements = super::placement::TaskPlacements::default();
+    let mut keys = HashMap::new();
+    let mut warned = HashSet::new();
+    for (id, saved) in &inputs.placements {
+        let result = saved
+            .as_ref()
+            .map_err(ToString::to_string)
+            .and_then(|scope| {
+                let fallback = placements
+                    .machine(home, scope)
+                    .map_err(|error| error.to_string())?;
+                let claim = inputs.readings.get(id).and_then(|reading| {
+                    reading.claimed_machine(
+                        settings.hub.as_ref(),
+                        |machine| machine == local || declared.contains(machine),
+                        scope.person_id.as_deref(),
+                        |key| {
+                            let repo = &scope
+                                .chain
+                                .last()
+                                .expect("Task scope includes its repository")
+                                .repo;
+                            keys.entry(repo)
+                                .or_insert_with(|| {
+                                    crate::config::participant_email(Path::new(repo))
+                                })
+                                .as_deref()
+                                == Some(key)
+                        },
+                    )
+                });
+                Ok(claim.cloned().unwrap_or(fallback))
+            });
+        match result {
+            Ok(machine) => {
+                routes.insert(id.clone(), machine);
+            }
+            Err(error) if warned.insert(error.clone()) => {
+                tracing::warn!(%id, %error, "cannot resolve Work route");
+            }
+            Err(_) => {}
+        }
+    }
+    routes
+}
+
 pub fn task_execution_route(store: &SqliteStore, task: &WorkId) -> StoreResult<TaskExecutionRoute> {
     let hub = crate::config::placement::global_settings_at(&store.home_dir()?)
         .map_err(invalid)?

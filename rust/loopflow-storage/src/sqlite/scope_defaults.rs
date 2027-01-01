@@ -4,6 +4,7 @@ use crate::{StoreError, StoreResult};
 use loopflow_model::durable::{DefaultScope, MachineId, ProjectId, RepositoryId};
 use loopflow_model::id::{WaveId, WorkId};
 use rusqlite::{Connection, OptionalExtension};
+use std::collections::HashMap;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ScopeAddress {
@@ -42,40 +43,72 @@ fn apply_machine_setting(
     Ok(())
 }
 
-fn work_machines_in(conn: &Connection, id: Option<&str>) -> StoreResult<Vec<WorkMachine>> {
-    let id = id.unwrap_or(WorkId::PERSONAL_ROOT_ID);
+struct MachineNode {
+    parent: Option<String>,
+    named_or_personal: bool,
+    declaration: WorkMachine,
+}
+
+/// The same settings feed a command's one lineage and a list's bounded subtree.
+fn machine_nodes_in(
+    conn: &Connection,
+    root: &str,
+    ids: &str,
+) -> StoreResult<HashMap<String, MachineNode>> {
     let mut query = conn.prepare_cached(&format!(
-        "{}, placements AS (
-            SELECT l.id, row_number() OVER (ORDER BY l.depth DESC) AS depth,
-                   t.short_name, l.repository
-            FROM lineage l CROSS JOIN tasks t ON t.id=l.id
+        "{}, nodes(id) AS (
+            SELECT id FROM lineage UNION ALL SELECT value FROM json_each(?2) WHERE value<>?1
          )
-         SELECT p.id,p.depth,s.key,s.value_json,CASE WHEN p.id=p.repository THEN p.repository END
-         FROM placements p
-         LEFT JOIN work_settings s ON s.work_id=p.id AND s.key>='machine' AND s.key<'machine/'
+         SELECT t.id,t.parent_task_id,CASE WHEN t.id=t.repository_id THEN t.repository_id END,
+                s.key,s.value_json,t.short_name IS NOT NULL OR t.repository_id IS NULL
+         FROM nodes n CROSS JOIN tasks t ON t.id=n.id
+         LEFT JOIN work_settings s ON s.work_id=t.id AND s.key>='machine' AND s.key<'machine/'
              AND (s.key='machine' OR s.key GLOB 'machine.*')
-         WHERE s.value_json IS NOT NULL OR p.short_name IS NOT NULL OR p.repository=p.id OR p.repository IS NULL
-         ORDER BY p.depth,s.key",
+         ORDER BY t.id,s.key",
         crate::work::ancestry::full_lineage("?1"),
     ))?;
-    let mut rows = query.query([id])?;
-    let mut machines: Vec<WorkMachine> = Vec::new();
+    let mut rows = query.query([root, ids])?;
+    let mut nodes = HashMap::new();
     while let Some(row) = rows.next()? {
         let id: WorkId = row.get(0)?;
-        if machines.last().is_none_or(|item| item.id != id) {
-            machines.push(WorkMachine {
+        let node = nodes.entry(id.to_string()).or_insert(MachineNode {
+            parent: row.get(1)?,
+            named_or_personal: row.get(5)?,
+            declaration: WorkMachine {
                 id,
-                depth: row.get::<_, u32>(1)? as usize,
+                repository_id: row.get(2)?,
+                depth: 0,
                 value: None,
-                repository_id: row.get(4)?,
-            });
-        }
-        if let Some(key) = row.get::<_, Option<String>>(2)? {
-            let work = machines.last_mut().expect("the declaration has an owner");
-            apply_machine_setting(&mut work.value, &key, &row.get::<_, String>(3)?)?;
+            },
+        });
+        if let Some(key) = row.get::<_, Option<String>>(3)? {
+            apply_machine_setting(&mut node.declaration.value, &key, &row.get::<_, String>(4)?)?;
         }
     }
-    Ok(machines)
+
+    Ok(nodes)
+}
+
+fn work_machines(nodes: &HashMap<String, MachineNode>, id: &str) -> Vec<WorkMachine> {
+    let ancestors: Vec<_> = std::iter::successors(nodes.get(id), |node| {
+        node.parent.as_ref().and_then(|parent| nodes.get(parent))
+    })
+    .take(65)
+    .collect();
+    ancestors
+        .into_iter()
+        .rev()
+        .enumerate()
+        .filter(|(_, node)| {
+            node.named_or_personal
+                || node.declaration.value.is_some()
+                || node.declaration.repository_id.is_some()
+        })
+        .map(|(index, node)| WorkMachine {
+            depth: index + 1,
+            ..node.declaration.clone()
+        })
+        .collect()
 }
 
 pub(crate) fn address_in(conn: &Connection, scope: &DefaultScope) -> StoreResult<ScopeAddress> {
@@ -98,6 +131,86 @@ pub(crate) fn address_in(conn: &Connection, scope: &DefaultScope) -> StoreResult
     })
 }
 
+fn wave_chain_in(conn: &Connection, id: &WaveId) -> StoreResult<Vec<ScopeAddress>> {
+    let waves = crate::work::ancestry::wave_lineage(conn, id)?;
+    if waves.is_empty() {
+        return Err(StoreError::NotFound);
+    }
+    Ok(waves
+        .into_iter()
+        .map(|wave| ScopeAddress {
+            scope: DefaultScope::Wave(wave.id),
+            name: wave.name,
+            repo: wave.repo,
+        })
+        .collect())
+}
+
+/// Read the bounded tree and the ancestors above its root once. Work settings
+/// use absolute depth even when the request starts in the middle of a repository.
+pub(super) fn tree_placements_in(
+    conn: &Connection,
+    works: &[loopflow_model::contract::Work],
+    local: &MachineId,
+) -> StoreResult<HashMap<WorkId, StoreResult<PlacementScope>>> {
+    let Some(root) = works.first() else {
+        return Ok(HashMap::new());
+    };
+    let ids = super::children::ids_json(works.iter().map(|work| work.id.as_str()));
+    let person_id = super::task_ownership::local_person_in(conn)?;
+    let nodes = machine_nodes_in(conn, root.id.as_str(), &ids)?;
+    // Match is_routable_task. A missing project or selected plan makes a
+    // routable Task unresolvable, just as in task_execution_route_prepared.
+    let mut query = conn.prepare_cached(
+        "SELECT t.id,t.repository_id,r.repo,p.wave_id,
+                (t.project_id IS NULL OR p.id IS NOT NULL) AND
+                EXISTS (SELECT 1 FROM repository_plans WHERE repo=r.repo AND selected=1)
+         FROM json_each(?1) w CROSS JOIN tasks t ON t.id=w.value
+         CROSS JOIN repository_plans r ON r.id=t.repository_id
+         LEFT JOIN projects p ON p.id=t.project_id
+         WHERE t.id<>t.repository_id",
+    )?;
+    let mut rows = query.query([ids])?;
+    let mut placements = HashMap::new();
+    let mut waves = HashMap::new();
+    while let Some(row) = rows.next()? {
+        let id: WorkId = row.get(0)?;
+        let mut chain = Vec::new();
+        if !row.get::<_, bool>(4)? {
+            placements.insert(id, Err(StoreError::NotFound));
+            continue;
+        }
+        if let Some(wave) = row.get::<_, Option<WaveId>>(3)? {
+            match waves
+                .entry(wave.clone())
+                .or_insert_with(|| wave_chain_in(conn, &wave))
+            {
+                Ok(scopes) => chain.extend_from_slice(scopes),
+                Err(error) => {
+                    placements.insert(id, Err(StoreError::InvalidData(error.to_string())));
+                    continue;
+                }
+            }
+        }
+        chain.push(ScopeAddress {
+            scope: DefaultScope::Repository(row.get(1)?),
+            name: String::new(),
+            repo: row.get(2)?,
+        });
+        let work_machines = work_machines(&nodes, id.as_str());
+        placements.insert(
+            id,
+            Ok(PlacementScope {
+                local_machine: local.clone(),
+                person_id: person_id.clone(),
+                chain,
+                work_machines,
+            }),
+        );
+    }
+    Ok(placements)
+}
+
 fn scope_in(
     conn: &Connection,
     wave: Option<WaveId>,
@@ -110,22 +223,13 @@ fn scope_in(
         |row| Ok((row.get(0)?, row.get(1)?)),
     )?;
     let mut chain = Vec::new();
-    let work_machines = work_machines_in(
-        conn,
-        settings_work
-            .or(wave.as_ref().map(WaveId::as_str))
-            .or(repository.as_ref().map(RepositoryId::as_str)),
-    )?;
+    let root = settings_work
+        .or(wave.as_ref().map(WaveId::as_str))
+        .or(repository.as_ref().map(RepositoryId::as_str))
+        .unwrap_or(WorkId::PERSONAL_ROOT_ID);
+    let work_machines = work_machines(&machine_nodes_in(conn, root, "[]")?, root);
     if let Some(id) = wave {
-        let waves = crate::work::ancestry::wave_lineage(conn, &id)?;
-        if waves.is_empty() {
-            return Err(StoreError::NotFound);
-        }
-        chain.extend(waves.into_iter().map(|wave| ScopeAddress {
-            scope: DefaultScope::Wave(wave.id),
-            name: wave.name,
-            repo: wave.repo,
-        }));
+        chain = wave_chain_in(conn, &id)?;
     }
     if let Some(repository) = repository {
         chain.push(address_in(conn, &DefaultScope::Repository(repository))?);

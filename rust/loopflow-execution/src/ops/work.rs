@@ -273,7 +273,13 @@ pub fn tree_in(
     include_ended: bool,
 ) -> anyhow::Result<WorkList> {
     match store {
-        Some(store) => Ok(store.planning_tree(root, depth, include_ended)?),
+        Some(store) => {
+            let tree = store.planning_tree(root, depth, include_ended)?;
+            Ok(WorkList {
+                works: tree.works,
+                revisions: tree.revisions,
+            })
+        }
         None => Ok(WorkList {
             works: Vec::new(),
             revisions: Default::default(),

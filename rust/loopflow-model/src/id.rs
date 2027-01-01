@@ -308,7 +308,7 @@ macro_rules! uuid_id {
         }
     };
     ($name:ident, [$($prefix:literal),*]) => {
-        #[derive(Debug, Clone, PartialEq, Eq, Hash, schemars::JsonSchema)]
+        #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, schemars::JsonSchema)]
         pub struct $name(String);
 
         impl $name {

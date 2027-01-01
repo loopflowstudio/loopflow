@@ -1,4 +1,5 @@
 //! Resolve personal placement from saved addresses after releasing SQL.
+use crate::config::ConfigDeclarations;
 use crate::durable::OwningMachineSource;
 use crate::store::{StoreError, StoreResult};
 use loopflow_model::durable::{
@@ -7,6 +8,8 @@ use loopflow_model::durable::{
 use loopflow_model::id::{WaveId, WorkId};
 use loopflow_storage::sqlite::scope_defaults::{PlacementScope, ScopeAddress};
 use loopflow_storage::sqlite::SqliteStore;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 
 fn field(setting: MachineSetting) -> &'static str {
     match setting {
@@ -49,10 +52,13 @@ fn scope_defaults(
     Ok(defaults)
 }
 
-fn resolved_placement(
-    home: &std::path::Path,
+type PlacementFiles = HashMap<Option<String>, Result<(PathBuf, serde_yaml_ng::Value), String>>;
+
+fn placement_layers(
+    home: &Path,
     saved: &PlacementScope,
-) -> StoreResult<crate::config::settings::ResolvedSettings> {
+    files: &mut PlacementFiles,
+) -> StoreResult<Vec<ConfigDeclarations>> {
     use crate::config::settings::{work_locator, SettingScope};
     use crate::config::{ConfigDeclarations, ConfigSource};
 
@@ -116,15 +122,29 @@ fn resolved_placement(
                     .map(|work| work.depth)
             })
             .unwrap_or(depth);
-        let (file, prefix) =
-            crate::config::placement::location_at(home, scope).map_err(preference_error)?;
-        let document = crate::config::placement::read_location(home, &file, &prefix)
-            .map_err(preference_error)?;
-        let path = file.path;
+        let (path, document) = files
+            .entry(scope.map(|scope| scope.repo.clone()))
+            .or_insert_with(|| {
+                let (file, _) = crate::config::placement::location_at(home, scope)
+                    .map_err(|error| error.to_string())?;
+                let value = crate::config::placement::read_location(home, &file, &[])
+                    .map_err(|error| error.to_string())?;
+                Ok((file.path, value))
+            })
+            .as_ref()
+            .map_err(|error| StoreError::InvalidData(error.clone()))?;
+        let prefix = scope
+            .map(|scope| crate::config::placement::prefix(&scope.scope))
+            .unwrap_or_default();
+        let Some(machine) = prefix
+            .iter()
+            .try_fold(document, |value, part| value.get(part.as_str()))
+            .and_then(|value| value.get("machine"))
+        else {
+            continue;
+        };
         let mut value = serde_yaml_ng::Value::Mapping(Default::default());
-        if let Some(machine) = document.get("machine") {
-            crate::config::settings::insert(&mut value, &["machine"], machine.clone());
-        }
+        crate::config::settings::insert(&mut value, &["machine"], machine.clone());
         layers.push(crate::config::ConfigDeclarations {
             skipped_tracker: false,
             source: ConfigSource::Personal,
@@ -139,15 +159,41 @@ fn resolved_placement(
                 None => SettingScope::Global,
             },
             path: if prefix.is_empty() {
-                path
+                path.clone()
             } else {
                 format!("{}#{}", path.display(), prefix.join(".")).into()
             },
             value,
         });
     }
-    crate::config::settings::resolve_layers(&layers, None)
-        .map_err(|error| StoreError::InvalidData(error.to_string()))
+    Ok(layers)
+}
+
+/// One list can span thousands of Tasks sharing the same few declarations.
+#[derive(Default)]
+pub(super) struct TaskPlacements {
+    files: PlacementFiles,
+    machines: HashMap<Vec<ConfigDeclarations>, Result<MachineId, String>>,
+}
+
+impl TaskPlacements {
+    pub(super) fn machine(
+        &mut self,
+        home: &Path,
+        scope: &PlacementScope,
+    ) -> StoreResult<MachineId> {
+        let layers = placement_layers(home, scope, &mut self.files)?;
+        if let Some(machine) = self.machines.get(&layers) {
+            return machine.clone().map_err(StoreError::InvalidData);
+        }
+        let machine = resolve_machine(home, &scope.local_machine, &layers, MachineSetting::Tasks)
+            .map(|(machine, _)| machine);
+        self.machines.insert(
+            layers,
+            machine.as_ref().cloned().map_err(ToString::to_string),
+        );
+        machine
+    }
 }
 
 /// Placement is resolved once; existing Task claims remain independent of preferences.
@@ -156,7 +202,18 @@ pub(crate) fn owning_machine(
     saved: &PlacementScope,
     setting: MachineSetting,
 ) -> StoreResult<(MachineId, OwningMachineSource)> {
-    let resolved = resolved_placement(home, saved)?;
+    let layers = placement_layers(home, saved, &mut PlacementFiles::new())?;
+    resolve_machine(home, &saved.local_machine, &layers, setting)
+}
+
+fn resolve_machine(
+    home: &Path,
+    local: &MachineId,
+    layers: &[ConfigDeclarations],
+    setting: MachineSetting,
+) -> StoreResult<(MachineId, OwningMachineSource)> {
+    let resolved = crate::config::settings::resolve_layers(layers, None)
+        .map_err(|error| StoreError::InvalidData(error.to_string()))?;
     let key = format!("machine.{}", field(setting));
     let Some(value) = resolved
         .settings
@@ -170,7 +227,7 @@ pub(crate) fn owning_machine(
             .and_then(|setting| setting.selected())
             .map(|selected| OwningMachineSource::Preference(Box::new(selected.clone())))
             .unwrap_or(OwningMachineSource::ThisMachine);
-        return Ok((saved.local_machine.clone(), source));
+        return Ok((local.clone(), source));
     };
     let source = OwningMachineSource::Preference(Box::new(
         value
@@ -259,7 +316,13 @@ pub fn set_tasks_capacity(
 /// when a nearer scope names a Machine or none names either.
 pub fn task_capacity(store: &SqliteStore, task: &WorkId) -> StoreResult<Option<String>> {
     let saved = store.task_scope(task)?;
-    Ok(resolved_placement(&store.home_dir()?, &saved.placement)?
+    let layers = placement_layers(
+        &store.home_dir()?,
+        &saved.placement,
+        &mut PlacementFiles::new(),
+    )?;
+    Ok(crate::config::settings::resolve_layers(&layers, None)
+        .map_err(|error| StoreError::InvalidData(error.to_string()))?
         .config
         .machine
         .capacity)

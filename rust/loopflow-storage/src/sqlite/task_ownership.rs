@@ -33,7 +33,10 @@ pub(super) fn log_in(conn: &Connection, task: &WorkId) -> StoreResult<Vec<TaskOw
 }
 
 /// Each Task's ownership log, in one statement.
-fn logs_in(conn: &Connection, ids: &str) -> StoreResult<HashMap<WorkId, Vec<TaskOwnershipEntry>>> {
+pub(super) fn logs_in(
+    conn: &Connection,
+    ids: &str,
+) -> StoreResult<HashMap<WorkId, Vec<TaskOwnershipEntry>>> {
     // Entries the tracker has not stamped yet share whole-second `at` values;
     // insertion order keeps a claim and the move after it in the order they happened.
     // Two Machines that gave their entries one order settle it by machine id.
@@ -71,19 +74,8 @@ fn logs_in(conn: &Connection, ids: &str) -> StoreResult<HashMap<WorkId, Vec<Task
 }
 
 /// The synchronized claim used by planning, independent of this Machine's local hold.
-pub(super) fn planning_owners(
-    conn: &Connection,
-    ids: &str,
-) -> StoreResult<HashMap<WorkId, TaskOwner>> {
-    Ok(logs_in(conn, ids)?
-        .into_iter()
-        .filter_map(|(id, log)| {
-            standing(&log)
-                .last()
-                .and_then(|entry| holder_after(entry))
-                .map(|owner| (id, owner))
-        })
-        .collect())
+pub(super) fn planning_owner(_: &WorkId, log: &[TaskOwnershipEntry]) -> Option<TaskOwner> {
+    standing(log).last().and_then(|entry| holder_after(entry))
 }
 
 /// Each listed Task's ownership as this Machine reads it, with Machine
@@ -110,9 +102,9 @@ fn holder_after(entry: &TaskOwnershipEntry) -> Option<TaskOwner> {
 
 /// This Machine's reading of the ordered log.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Reading {
+pub struct Reading {
     /// The shared holder can differ from an open local claim after takeover.
-    shared: Option<TaskOwner>,
+    pub(super) shared: Option<TaskOwner>,
     owner: Option<TaskOwner>,
     writer: Option<MachineId>,
     superseded_by: Option<TaskOwner>,
@@ -139,7 +131,7 @@ fn standing(rows: &[TaskOwnershipEntry]) -> Vec<&TaskOwnershipEntry> {
     standing
 }
 
-fn read_log(rows: &[TaskOwnershipEntry], local: &MachineId) -> Reading {
+pub(super) fn read_log(rows: &[TaskOwnershipEntry], local: &MachineId) -> Reading {
     let rows = standing(rows);
     let global = rows.last().and_then(|row| holder_after(row));
     let written_here = |row: &TaskOwnershipEntry| row.writer_machine_id.as_ref() == Some(local);
@@ -195,7 +187,7 @@ pub(super) fn local_machine_in(conn: &Connection) -> StoreResult<MachineId> {
 }
 
 /// The `people` id of the person this Machine belongs to, once known.
-fn local_person_in(conn: &Connection) -> StoreResult<Option<String>> {
+pub(super) fn local_person_in(conn: &Connection) -> StoreResult<Option<String>> {
     Ok(conn.query_row(
         "SELECT person_id FROM machines WHERE is_local=1",
         [],
@@ -294,24 +286,36 @@ fn claimed_here_in(conn: &Connection, task: &WorkId) -> StoreResult<bool> {
 }
 
 impl Reading {
+    /// Only execution routing accepts a destination delegated by the selected hub.
+    /// Ask for Git identity only if it can change the result.
+    pub fn claimed_machine(
+        &self,
+        hub: Option<&MachineId>,
+        knows: impl Fn(&MachineId) -> bool,
+        person_id: Option<&str>,
+        matches_key: impl FnOnce(&str) -> bool,
+    ) -> Option<&MachineId> {
+        let holder = self.owner.as_ref()?;
+        let machine = holder.machine.id.as_ref()?;
+        let delegated = hub.is_some() && self.writer.as_ref() == hub;
+        ((delegated || knows(machine)) && holds(person_id, matches_key, holder, knows))
+            .then_some(machine)
+    }
+
     fn route(
         &self,
         local: &MachineId,
         me: &OwnershipFacts,
         hub: Option<&MachineId>,
     ) -> (MachineId, bool) {
-        let fallback = (me.owning_machine.clone(), false);
-        let Some(holder) = &self.owner else {
-            return fallback;
-        };
-        let Some(machine) = &holder.machine.id else {
-            return fallback;
-        };
-        let delegated = hub.is_some() && self.writer.as_ref() == hub;
-        if me.holds(local, holder) && (delegated || me.knows_machine(local, machine)) {
-            (machine.clone(), true)
-        } else {
-            fallback
+        match self.claimed_machine(
+            hub,
+            |machine| me.knows_machine(local, machine),
+            me.person.id.as_deref(),
+            |key| me.person.key.as_deref() == Some(key),
+        ) {
+            Some(machine) => (machine.clone(), true),
+            None => (me.owning_machine.clone(), false),
         }
     }
 
@@ -372,12 +376,17 @@ fn require_mine_in(
 /// alone doesn't mean someone else: connecting Linear moves this Machine from
 /// `journal:<key>` to `linear:<viewer>`, and earlier claims keep the journal
 /// id. Names are display only.
-fn holds(person: &Person, holder: &TaskOwner, is_mine: impl Fn(&MachineId) -> bool) -> bool {
-    if holder.person_id.is_some() && holder.person_id == person.id {
+fn holds(
+    person_id: Option<&str>,
+    matches_key: impl FnOnce(&str) -> bool,
+    holder: &TaskOwner,
+    is_mine: impl Fn(&MachineId) -> bool,
+) -> bool {
+    if holder.person_id.is_some() && holder.person_id.as_deref() == person_id {
         return true;
     }
     if let Some(key) = &holder.person_key {
-        return person.key.as_ref() == Some(key);
+        return matches_key(key);
     }
     holder.machine.id.as_ref().is_some_and(is_mine)
 }
@@ -394,9 +403,12 @@ pub struct You {
 
 impl You {
     pub fn holds(&self, holder: &TaskOwner) -> bool {
-        holds(&self.person, holder, |machine| {
-            self.machines.contains(machine)
-        })
+        holds(
+            self.person.id.as_deref(),
+            |key| self.person.key.as_deref() == Some(key),
+            holder,
+            |machine| self.machines.contains(machine),
+        )
     }
 }
 
@@ -439,9 +451,12 @@ impl OwnershipFacts {
     }
 
     fn holds(&self, local: &MachineId, holder: &TaskOwner) -> bool {
-        holds(&self.person, holder, |machine| {
-            self.knows_machine(local, machine)
-        })
+        holds(
+            self.person.id.as_deref(),
+            |key| self.person.key.as_deref() == Some(key),
+            holder,
+            |machine| self.knows_machine(local, machine),
+        )
     }
 
     fn claimant(&self) -> StoreResult<&Person> {

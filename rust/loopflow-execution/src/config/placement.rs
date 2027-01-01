@@ -93,11 +93,15 @@ pub(crate) fn location_at(
     };
     Ok((
         super::files::private_file(Path::new(&scope.repo))?,
-        match &scope.scope {
-            DefaultScope::Repository(_) => vec![],
-            DefaultScope::Wave(id) => vec!["waves".into(), id.to_string()],
-        },
+        prefix(&scope.scope),
     ))
+}
+
+pub(crate) fn prefix(scope: &DefaultScope) -> Vec<String> {
+    match scope {
+        DefaultScope::Repository(_) => vec![],
+        DefaultScope::Wave(id) => vec!["waves".into(), id.to_string()],
+    }
 }
 
 pub fn read_at(

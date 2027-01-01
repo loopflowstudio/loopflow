@@ -1,9 +1,8 @@
 //! Task status and prompt context.
 
 use super::{
-    block_on_task, completion_pending_text, repository_for_task, resolve_task_agent,
-    task_configuration_refusal, task_error, task_event_process_refusal, task_store,
-    task_worktree_blocker, TaskSnapshot,
+    block_on_task, repository_for_task, resolve_task_agent, task_configuration_refusal, task_error,
+    task_event_process_refusal, task_store, task_worktree_blocker, TaskSnapshot,
 };
 use crate::ops::error::OpsResult;
 use crate::ops::task_actions::{
@@ -140,6 +139,10 @@ pub(super) async fn snapshot_here(
             }),
         None => None,
     };
+    let completion = store
+        .sqlite
+        .queued_completion(&task.id)
+        .map_err(task_error)?;
     let actions = if store.sqlite.task_deleted(&task).map_err(task_error)? {
         TaskActionModel {
             recommended: Some(crate::ops::task_actions::TaskAction::NoAction),
@@ -163,13 +166,19 @@ pub(super) async fn snapshot_here(
                 crate::task_graph::TaskGraphPosition::At { step } if step == crate::task_graph::END
             )
         });
-        let refusal = if at_end {
+        let refusal = if at_end && completion.is_none() {
             super::recorded_completion_refusal(store, pr.as_ref())?
         } else {
             None
         };
-        let hold_reason =
-            held.then(|| paused_task_reason(&task.identifier, at_end, refusal.as_deref()));
+        let hold_reason = held.then(|| {
+            paused_task_reason(
+                &task.identifier,
+                at_end,
+                refusal.as_deref(),
+                completion.as_ref(),
+            )
+        });
         let action_evidence = TaskActionEvidence {
             status,
             hold_reason: hold_reason.as_deref(),
@@ -181,6 +190,7 @@ pub(super) async fn snapshot_here(
                 .filter(|pr| pr.phase() == PrPhase::Open)
                 .map(|pr| pr.presentation().is_some()),
             at_end,
+            completion: completion.as_ref(),
             completion_refusal: refusal.as_deref(),
             breakpoint: breakpoint_evidence,
             open_children: store
@@ -207,13 +217,6 @@ pub(super) async fn snapshot_here(
             .and_then(|root| root.canonicalize().ok())
             .unwrap_or_else(|| path.clone())
     });
-    let completion_pending = store
-        .sqlite
-        .task_completion_pending(&task.id)
-        .map_err(task_error)?
-        .map(|(_, reason)| {
-            completion_pending_text(&task.identifier, pr.as_ref(), reason.as_deref())
-        });
     let starter = |session: Option<&loopflow_model::id::LfSessionId>| {
         super::auto::starter(&store.sqlite, &repo, session).map_err(task_error)
     };
@@ -233,7 +236,7 @@ pub(super) async fn snapshot_here(
         wave: wave.map(|area| area.identifier),
         repository_id: task.repository_id.to_string(),
         status,
-        completion_pending,
+        completion,
         execution,
         work: work_set,
         worktree: worktree.map(|path| path.display().to_string()),

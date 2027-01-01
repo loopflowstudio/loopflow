@@ -10,10 +10,10 @@ at handshake. No SQLite migration or manual cleanup is required.
   state (`waiting` or `failed`) without changing `status`, `failed`, or
   `status_word`. At Run end, `WorkExecution.sentence` reports
   `completion.sentence` instead of `Reached the end of <flow>.`.
-- `TaskSnapshot` (`lf task status --json`) and `TaskRuntimeSnapshot`
-  (`lf roadmap --json`) replace `completion_pending` (`string | null`) with
-  `completion` (`QueuedCompletion | null`), and queued completion sentences
-  for named Work use the Work’s path name rather than its tracker identifier.
+- `TaskSnapshot` and `TaskRuntimeSnapshot` replace `completion_pending`
+  (`string | null`) with `completion` (`QueuedCompletion | null`). Read
+  `runtime.completion` in `lf work status <ID> --json`. Queued completion
+  sentences for named Work use the Work’s path name.
 - Loopflow Desktop shows queued completion inline on sidebar rows, the
   **All Work** table **State** column, parent **Brief** children lists, and
   the **Brief** **Workflow** section after the six-second Notice expires.

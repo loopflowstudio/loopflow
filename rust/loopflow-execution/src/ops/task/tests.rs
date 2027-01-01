@@ -3155,7 +3155,7 @@ fn completion_settles_an_unpublished_request_and_keeps_local_work() {
 }
 
 #[test]
-fn completion_pending_follows_publication_without_a_retry() {
+fn queued_completion_follows_publication_without_a_retry() {
     let ledger = crate::journal::TestLedgerGuard::new();
     let runtime = tokio::runtime::Runtime::new().unwrap();
     let repo = loopflow_test_support::TestRepo::new();
@@ -3194,8 +3194,8 @@ fn completion_pending_follows_publication_without_a_retry() {
     });
     let snapshot = super::task_snapshot(&fx.task, |_| false).unwrap();
     assert_eq!(
-        snapshot.completion_pending.as_deref(),
-        Some("WORK-1 will complete when PR #1979 merges")
+        snapshot.completion.unwrap().sentence,
+        "WORK-1 will complete when PR #1979 merges"
     );
 }
 

@@ -971,10 +971,13 @@ error:
 strictly about Run, hold, checkpoint, and CI state. On `WorkExecution.sentence`,
 `completion.sentence` ranks below local holds, unanswered checkpoints or
 blocked landings, PR repair, and active (non-ended) Runs, and above ended Runs
-(`Reached the end of <flow>.`) and idle or checkout sentences. `TaskSnapshot`
-(`lf task status --json`) and `TaskRuntimeSnapshot` (`lf roadmap --json`) carry
-the same `completion: QueuedCompletion | null` field, and at Run end
-`paused_task_reason` / `Finished::reason` use `completion.sentence`.
+(`Reached the end of <flow>.`) and idle or checkout sentences.
+
+The same required nullable field appears at `execution.completion` in
+`lf work show <ID> --json` and `runtime.completion` in
+`lf work status <ID> --json` when those objects are present. At Run end a
+paused Task reports the queued sentence in place of a completion refusal.
+A finished Task uses it in place of the prompt to complete the Task.
 
 Send `work_id` with every `run.answer`, and set `machine` to the reporting
 Machine when pinning the reply to a specific owner (or `null` to follow `work_id`

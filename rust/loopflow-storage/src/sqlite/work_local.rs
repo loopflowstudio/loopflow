@@ -26,6 +26,13 @@ pub(super) fn work_wakes_itself_sql(work: &str) -> String {
 const RECEIPT_SECONDS: i64 = 7 * 24 * 60 * 60;
 
 impl SqliteStore {
+    pub fn queued_completion(&self, work: &WorkId) -> StoreResult<Option<QueuedCompletion>> {
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let snapshot = conn.savepoint()?;
+        let ids = super::children::ids_json([work.as_str()]);
+        Ok(queued_completions_in(&snapshot, &ids)?.remove(work))
+    }
+
     /// Set whether a person here attends `work`. Under a `key` already bound to
     /// this change nothing is written, so a late retry leaves a newer attend
     /// standing. `false` means the key names a different change.

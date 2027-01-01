@@ -1465,9 +1465,20 @@ fi
         Some(pending)
     );
     let completion = format!("  completion: {waiting}");
-    for command in ["show", "status"] {
+    for (command, field) in [("show", "execution"), ("status", "runtime")] {
+        let json = work(&[command, "INF-123", "--json"]);
+        let detail: serde_json::Value = serde_json::from_str(&json).unwrap();
+        assert_eq!(
+            detail[field]["completion"],
+            serde_json::json!({
+                "status": "waiting",
+                "word": "Completes on merge",
+                "sentence": waiting,
+            })
+        );
         let status = work(&[command, "INF-123"]);
         assert!(status.lines().any(|line| line == completion), "{status}");
+        assert_eq!(status.matches(waiting).count(), 1, "{status}");
         assert!(!status.contains("  error:"), "{status}");
     }
 

@@ -1,5 +1,6 @@
 //! The next recommended Task operation projected from Work, delivery, and controller evidence.
 
+use loopflow_model::delivery::QueuedCompletion;
 use serde::{Deserialize, Serialize};
 
 use crate::ops::task_execution::{TaskExecutionSnapshot, TaskExecutionState};
@@ -55,6 +56,7 @@ pub struct TaskActionEvidence<'a> {
     pub latest_pr_presentation_current: Option<bool>,
     /// The Task's Graph stands at `end`.
     pub at_end: bool,
+    pub completion: Option<&'a QueuedCompletion>,
     pub completion_refusal: Option<&'a str>,
     /// The Task's Graph is parked at a breakpoint.
     pub breakpoint: Option<BreakpointActionEvidence<'a>>,
@@ -77,14 +79,19 @@ impl<'a> TaskActionEvidence<'a> {
     }
 }
 
-pub fn paused_task_reason(identifier: &str, at_end: bool, refusal: Option<&str>) -> String {
-    if at_end {
-        match refusal {
-            Some(reason) => format!("Task is at the end. {reason}."),
-            None => format!("Task is at the end. `lf work complete {identifier}` finishes it."),
-        }
-    } else {
-        loopflow_storage::sqlite::task_pause::paused_sentence(identifier)
+pub fn paused_task_reason(
+    identifier: &str,
+    at_end: bool,
+    refusal: Option<&str>,
+    completion: Option<&QueuedCompletion>,
+) -> String {
+    if !at_end {
+        return loopflow_storage::sqlite::task_pause::paused_sentence(identifier);
+    }
+    match (completion, refusal) {
+        (Some(queued), _) => queued.sentence.clone(),
+        (None, Some(reason)) => format!("Task is at the end. {reason}."),
+        (None, None) => format!("Task is at the end. `lf work complete {identifier}` finishes it."),
     }
 }
 
@@ -118,7 +125,11 @@ pub fn derive_task_actions(evidence: &TaskActionEvidence) -> TaskActionModel {
     let model = match (finished, evidence.breakpoint) {
         (Some(finished), _) => action(
             TaskAction::NoAction,
-            finished.reason(evidence.open_children, evidence.completion_refusal),
+            finished.reason(
+                evidence.open_children,
+                evidence.completion_refusal,
+                evidence.completion,
+            ),
         ),
         (None, Some(breakpoint)) => action(
             if breakpoint.blocked {
@@ -211,7 +222,15 @@ impl Finished {
 
     /// With children open the Task stays open to conduct them; with none it
     /// waits only to be completed.
-    pub fn reason(self, open_children: u32, refusal: Option<&str>) -> String {
+    pub fn reason(
+        self,
+        open_children: u32,
+        refusal: Option<&str>,
+        completion: Option<&QueuedCompletion>,
+    ) -> String {
+        if let Some(queued) = completion {
+            return queued.sentence.clone();
+        }
         if let Some(reason) = refusal {
             return reason.to_owned();
         }
@@ -287,6 +306,7 @@ mod tests {
             latest_pr_merge_request: None,
             latest_pr_presentation_current: Some(true),
             at_end: false,
+            completion: None,
             completion_refusal: None,
             breakpoint: None,
             open_children: 0,
@@ -436,6 +456,41 @@ mod tests {
         evidence.completion_refusal = None;
 
         // At `end` with a PR still open, the PR is what is left.
+        evidence.latest_pr_phase = Some(PrPhase::Open);
+        assert!(derive_task_actions(&evidence).reason.contains("`lf land`"));
+    }
+
+    #[test]
+    fn queued_completion_replaces_a_paused_refusal_only_at_end() {
+        use loopflow_model::delivery::{CompletionHold, QueuedCompletion};
+
+        let hold = CompletionHold::Open(Some(42));
+        let queued = QueuedCompletion::of("platform/sync", Some(hold), None);
+        let refusal = hold.refusal();
+        let reason =
+            |end, completion| super::paused_task_reason("INF-123", end, Some(&refusal), completion);
+        assert_eq!(reason(true, Some(&queued)), queued.sentence);
+        assert_eq!(reason(false, Some(&queued)), reason(false, None));
+        assert_eq!(
+            reason(true, None),
+            format!("Task is at the end. {refusal}.")
+        );
+    }
+
+    #[test]
+    fn finished_work_reports_the_queued_request_but_an_open_pr_keeps_its_next_action() {
+        use loopflow_model::delivery::QueuedCompletion;
+
+        let mut evidence = evidence(PrPhase::Working, None);
+        evidence.at_end = true;
+        let failed = QueuedCompletion::of("sync", None, Some("blocked"));
+        evidence.completion = Some(&failed);
+        evidence.completion_refusal = Some("stacked");
+        assert_eq!(derive_task_actions(&evidence).reason, failed.sentence);
+        let ready = QueuedCompletion::of("sync", None, None);
+        evidence.latest_pr_phase = Some(PrPhase::Merged);
+        evidence.completion = Some(&ready);
+        assert_eq!(derive_task_actions(&evidence).reason, ready.sentence);
         evidence.latest_pr_phase = Some(PrPhase::Open);
         assert!(derive_task_actions(&evidence).reason.contains("`lf land`"));
     }

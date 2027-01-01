@@ -1694,10 +1694,11 @@ the next pass and opens the next PR linked to the same issue.
 [`lf work complete`](#finish) can queue completion for a leaf or ask how to
 handle open children. Its `--json` result always includes `pending` and `children`.
 While queued, `pending` holds the waiting sentence and `children` is empty.
-Once completed, `pending` is `null`. Standing queued completion state appears
-as `completion` (`{ status, word, sentence }` or `null`) in
-`lf work show --json`, `lf machine state --json`, `lf task status --json`, and
-`lf roadmap --json` (see [Work and agent fields](server.md#work-and-agent-fields)).
+Once completed, `pending` is `null`. To check a queued request later, read
+`execution.completion` in `lf work show <ID> --json` or `runtime.completion`
+in `lf work status <ID> --json` (also `lf task status`). Each Work execution
+in `lf machine state --json` carries the same [completion field](server.md#work-and-agent-fields)
+(`{ status, word, sentence }` or `null`).
 Each entry in `children` includes the
 child's row, its `outcome` (`done`, `abandoned`, or `rehomed`), and its own
 `children` (empty for rehomed children). `lf work abandon <WORK>` accepts the same

@@ -125,7 +125,7 @@
         "runtime": {
           "work_id": "task_00000000000040008000000000000010",
           "status": "moving",
-          "completion_pending": null,
+          "completion": null,
           "reason": "ready",
           "updated_at": "2026-07-14T23:44:00Z",
           "provider": "claude",
@@ -392,7 +392,7 @@
         "runtime": {
           "work_id": "task_00000000000040008000000000000011",
           "status": "unstarted",
-          "completion_pending": null,
+          "completion": null,
           "reason": "ready",
           "updated_at": "2026-07-14T22:00:00Z",
           "provider": "claude",
@@ -782,7 +782,7 @@
         "runtime": {
           "work_id": "task_00000000000040008000000000000013",
           "status": "done",
-          "completion_pending": null,
+          "completion": null,
           "reason": "done",
           "updated_at": "2026-07-14T21:00:00Z",
           "provider": "claude",

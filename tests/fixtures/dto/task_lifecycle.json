@@ -155,7 +155,7 @@
         "unavailable": "Task is complete"
       },
       "runtime": {
-        "completion_pending": null,
+        "completion": null,
         "owner": {
           "machine": {
             "id": "home_56b1a8e309681768d26f79bf86b9d93c",
@@ -324,7 +324,7 @@
         },
         "base_commit": "b61ecfe45224df107655f39cb4fb48646e97659a",
         "branch": "main",
-        "completion_pending": null,
+        "completion": null,
         "created_at": "2026-10-28T02:58:55Z",
         "execution": {
           "captured": null,
@@ -751,7 +751,7 @@
           "unavailable": "Task is complete"
         },
         "runtime": {
-          "completion_pending": null,
+          "completion": null,
           "owner": {
             "machine": {
               "id": "home_56b1a8e309681768d26f79bf86b9d93c",
@@ -1140,7 +1140,7 @@
         "unavailable": "Task is complete"
       },
       "runtime": {
-        "completion_pending": null,
+        "completion": null,
         "owner": {
           "machine": {
             "id": "home_56b1a8e309681768d26f79bf86b9d93c",
@@ -1309,7 +1309,7 @@
         },
         "base_commit": "b61ecfe45224df107655f39cb4fb48646e97659a",
         "branch": "main",
-        "completion_pending": null,
+        "completion": null,
         "created_at": "2026-10-28T02:58:55Z",
         "execution": {
           "captured": null,
@@ -1704,7 +1704,7 @@
           "unavailable": "Task is complete"
         },
         "runtime": {
-          "completion_pending": null,
+          "completion": null,
           "owner": {
             "machine": {
               "id": "home_56b1a8e309681768d26f79bf86b9d93c",
@@ -2093,7 +2093,7 @@
         "unavailable": null
       },
       "runtime": {
-        "completion_pending": null,
+        "completion": null,
         "owner": {
           "machine": {
             "id": "home_56b1a8e309681768d26f79bf86b9d93c",
@@ -2216,7 +2216,7 @@
         },
         "base_commit": "b61ecfe45224df107655f39cb4fb48646e97659a",
         "branch": "main",
-        "completion_pending": null,
+        "completion": null,
         "created_at": "2026-10-28T02:58:55Z",
         "execution": {
           "captured": null,
@@ -2665,7 +2665,7 @@
           "unavailable": null
         },
         "runtime": {
-          "completion_pending": null,
+          "completion": null,
           "owner": {
             "machine": {
               "id": "home_56b1a8e309681768d26f79bf86b9d93c",

@@ -58,7 +58,7 @@ use crate::ops::error::{OpsError, OpsResult};
 use crate::ops::task_actions::TaskActionModel;
 use crate::store::{open_existing_store, SharedStore, Store};
 use crate::work::wave::Wave;
-use loopflow_model::contract::{RunAdmitRequest, WorkEnding};
+use loopflow_model::contract::{QueuedCompletion, RunAdmitRequest, WorkEnding};
 use loopflow_model::durable::WorkStatus;
 use loopflow_model::id::WorkId;
 use loopflow_storage::child::ChildRef;
@@ -209,7 +209,8 @@ pub struct TaskSnapshot {
     /// Completion and abandonment are independent of the Task's Graph position.
     pub status: TaskState,
     /// A durable completion request awaiting settlement.
-    pub completion_pending: Option<String>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub completion: Option<QueuedCompletion>,
     pub execution: crate::ops::task_execution::TaskExecutionSnapshot,
     pub work: crate::task_work::TaskWork,
     pub worktree: Option<String>,
@@ -2794,16 +2795,6 @@ fn carrier_status(store: &Store, repo: &str) -> OpsResult<String> {
     } else {
         format!("hub, {count} unsent")
     })
-}
-
-/// A request can outlive publication. Describe the current PR while it blocks.
-pub fn completion_pending_text(label: &str, pr: Option<&TaskPr>, error: Option<&str>) -> String {
-    loopflow_model::delivery::QueuedCompletion::of(
-        label,
-        pr.and_then(TaskPr::completion_hold),
-        error,
-    )
-    .sentence
 }
 
 enum CompletionTrigger {

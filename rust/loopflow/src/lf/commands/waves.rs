@@ -18,6 +18,7 @@ use loopflow_execution::machine::ssh;
 use loopflow_execution::ops::task_execution::{TaskExecutionSnapshot, TaskExecutionState};
 use loopflow_execution::store::{open_existing_store, SharedStore};
 use loopflow_execution::work::wave::Wave;
+use loopflow_model::delivery::QueuedCompletion;
 use loopflow_model::durable::{Machine, TaskRunsOn, WorkRef, WorkStatus};
 use loopflow_model::id::WorkId;
 use loopflow_model::plan::PublishedPullRequest;
@@ -180,7 +181,8 @@ pub struct TaskRuntimeSnapshot {
     /// Completion and abandonment are independent of Graph position.
     pub status: TaskState,
     /// A durable completion request awaiting settlement.
-    pub completion_pending: Option<String>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub completion: Option<QueuedCompletion>,
     pub reason: String,
     pub updated_at: String,
     pub provider: Option<String>,
@@ -1615,7 +1617,7 @@ fn snapshot_task_runtime(
     execution: &loopflow_execution::ops::task_execution::TaskExecutionSnapshot,
     task: &Task,
     status: TaskState,
-    completion_pending: Option<String>,
+    completion: Option<&QueuedCompletion>,
     owner: Option<loopflow_model::durable::TaskOwner>,
     provider: Option<String>,
 ) -> TaskRuntimeSnapshot {
@@ -1627,7 +1629,7 @@ fn snapshot_task_runtime(
             execution.reason.clone()
         },
         status,
-        completion_pending,
+        completion: completion.cloned(),
         updated_at: format_time(task.updated_at).unwrap_or_default(),
         provider,
         owner,
@@ -1899,13 +1901,7 @@ async fn snapshot_task_detail(
         .work
         .get(work_id)
         .ok_or_else(|| anyhow!("Work {work_id} is unavailable"))?;
-    let pending = facts.completion_pending.get(&task.id).map(|reason| {
-        loopflow_execution::ops::task::completion_pending_text(
-            &work.identifier,
-            pr,
-            reason.as_deref(),
-        )
-    });
+    let completion = facts.completion.get(&task.id);
     let ownership = facts.ownership.get(&task.id);
     let owner = ownership.and_then(|ownership| ownership.owner.clone());
     let runs_on = ownership.and_then(|ownership| ownership.runs_on(&shared.local_machine));
@@ -1938,7 +1934,7 @@ async fn snapshot_task_detail(
         .as_ref()
         .ok()
         .map(|agent| agent.harness.as_str().to_owned());
-    let runtime = snapshot_task_runtime(&execution, task, status, pending, owner, provider);
+    let runtime = snapshot_task_runtime(&execution, task, status, completion, owner, provider);
     let reference = task_reference(
         facts
             .links
@@ -2016,7 +2012,7 @@ async fn snapshot_task_detail(
         }
         _ => None,
     };
-    let refusal = if at_end {
+    let refusal = if at_end && completion.is_none() {
         loopflow_execution::ops::task::recorded_completion_refusal(store, pr)?
     } else {
         None
@@ -2027,7 +2023,8 @@ async fn snapshot_task_detail(
         at_end,
         breakpoint.is_some(),
     );
-    let finished_reason = finished.map(|state| state.reason(open_children, refusal.as_deref()));
+    let finished_reason =
+        finished.map(|state| state.reason(open_children, refusal.as_deref(), completion));
     let conducting = finished_reason
         .as_ref()
         .filter(|_| {
@@ -2058,10 +2055,9 @@ async fn snapshot_task_detail(
         },
     );
     let hold_reason = held.then(|| {
-        run_control
-            .unavailable
-            .clone()
-            .unwrap_or_else(|| paused_task_reason(&task.identifier, at_end, refusal.as_deref()))
+        run_control.unavailable.clone().unwrap_or_else(|| {
+            paused_task_reason(&task.identifier, at_end, refusal.as_deref(), completion)
+        })
     });
     let next_move = if let Some(runs_on) = elsewhere {
         NextMove {
@@ -2116,6 +2112,7 @@ async fn snapshot_task_detail(
         latest_pr_merge_request: merge_request,
         latest_pr_presentation_current: presentation_current,
         at_end,
+        completion,
         completion_refusal: refusal.as_deref(),
         breakpoint: breakpoint.as_ref().map(|(_, review)| *review),
         open_children,
@@ -3339,7 +3336,7 @@ mod tests {
                 updated_at: "2026-07-21T00:00:00Z".to_string(),
                 provider: Some("codex".to_string()),
                 owner: Some(owned()),
-                completion_pending: None,
+                completion: None,
             };
             derive_task_condition(
                 Some(&runtime),
@@ -3424,7 +3421,7 @@ mod tests {
             updated_at: "2026-07-21T00:00:00Z".to_string(),
             provider: Some("codex".to_string()),
             owner: Some(owned()),
-            completion_pending: None,
+            completion: None,
         };
         let next_move = NextMove {
             owner: NextMoveOwner::Work,
@@ -3484,6 +3481,7 @@ mod tests {
             latest_pr_merge_request: None,
             latest_pr_presentation_current: None,
             at_end: false,
+            completion: None,
             completion_refusal: None,
             breakpoint: Some(
                 loopflow_execution::ops::task_actions::BreakpointActionEvidence {
@@ -3575,7 +3573,7 @@ mod tests {
                     updated_at: "2026-07-21T00:00:00Z".into(),
                     provider: None,
                     owner: Some(owned()),
-                    completion_pending: None,
+                    completion: None,
                 };
                 let next_move = NextMove {
                     owner: NextMoveOwner::User,
@@ -3605,6 +3603,7 @@ mod tests {
                         latest_pr_merge_request: None,
                         latest_pr_presentation_current: None,
                         at_end: false,
+                        completion: None,
                         completion_refusal: None,
                         breakpoint: None,
                         open_children: 0,
@@ -3646,6 +3645,7 @@ mod tests {
                 latest_pr_merge_request: None,
                 latest_pr_presentation_current: None,
                 at_end: false,
+                completion: None,
                 completion_refusal: None,
                 breakpoint: None,
                 open_children: 0,
@@ -3683,7 +3683,7 @@ mod tests {
                         updated_at: "2026-07-21T00:00:00Z".into(),
                         provider: Some("codex".into()),
                         owner: Some(owned()),
-                        completion_pending: None,
+                        completion: None,
                     };
                     let terminal = derive_task_condition(
                         Some(&runtime),
@@ -3750,7 +3750,7 @@ mod tests {
                 updated_at: "2026-07-21T00:00:00Z".into(),
                 provider: Some("codex".into()),
                 owner: Some(owned()),
-                completion_pending: None,
+                completion: None,
             };
             let condition = derive_task_condition(
                 Some(&runtime),
@@ -3774,6 +3774,7 @@ mod tests {
                     latest_pr_merge_request: None,
                     latest_pr_presentation_current: None,
                     at_end: false,
+                    completion: None,
                     completion_refusal: None,
                     breakpoint: None,
                     open_children: 0,
@@ -3808,6 +3809,7 @@ mod tests {
             latest_pr_merge_request: None,
             latest_pr_presentation_current: Some(true),
             at_end: false,
+            completion: None,
             completion_refusal: None,
             breakpoint: None,
             open_children: 0,

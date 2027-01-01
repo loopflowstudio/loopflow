@@ -13,6 +13,7 @@ use crate::execution::{TaskSection, TaskState, WorkingGroup};
 use crate::planning_sync::TrackerActions;
 use crate::work::task::{Task, TaskEvent, TaskPr, TaskPrId};
 use crate::{StoreError, StoreResult, TrackerState};
+use loopflow_model::delivery::QueuedCompletion;
 use loopflow_model::durable::{RepositoryId, TaskOwnership};
 use loopflow_model::id::WorkId;
 use loopflow_model::plan::PublishedPullRequest;
@@ -36,8 +37,7 @@ pub struct TaskDetailFacts {
     pub active_prs: HashMap<WorkId, TaskPr>,
     /// Predecessor PRs the Tasks are stacked on.
     pub parent_prs: HashMap<TaskPrId, TaskPr>,
-    /// Queued requests, with the last settlement error if any.
-    pub completion_pending: HashMap<WorkId, Option<String>>,
+    pub completion: HashMap<WorkId, QueuedCompletion>,
     pub links: HashMap<WorkId, TaskPlanLinks>,
     /// Each owned Task's ownership; unowned Tasks are absent.
     pub ownership: HashMap<WorkId, TaskOwnership>,
@@ -164,28 +164,29 @@ impl SqliteStore {
                     Ok((pr.id.clone(), pr))
                 },
             )?,
-            completion_pending: keyed(
-                &snapshot,
-                "SELECT work_id,completion_error FROM work_local
-                 WHERE completion_request IS NOT NULL AND work_id IN (SELECT value FROM json_each(?1))",
-                &json,
-                |row| Ok((row.get::<_, WorkId>(0)?, row.get::<_, Option<String>>(1)?)),
-            )?,
+            completion: super::work_local::queued_completions_in(&snapshot, &json)?,
             links: keyed(
                 &snapshot,
-                &format!("SELECT id,planning_url,{} FROM tasks w
-                 WHERE id IN (SELECT value FROM json_each(?1))", super::work_tree::PUBLICATION),
+                &format!(
+                    "SELECT id,planning_url,{} FROM tasks w
+                 WHERE id IN (SELECT value FROM json_each(?1))",
+                    super::work_tree::PUBLICATION
+                ),
                 &json,
                 |row| {
-                    let pull_request = row.get::<_, Option<String>>(2)?
+                    let pull_request = row
+                        .get::<_, Option<String>>(2)?
                         .as_deref()
                         .map(serde_json::from_str)
                         .transpose()
                         .map_err(|error| super::children::invalid_column(2, error))?;
-                    Ok((row.get::<_, WorkId>(0)?, TaskPlanLinks {
-                        issue_url: row.get(1)?,
-                        pull_request,
-                    }))
+                    Ok((
+                        row.get::<_, WorkId>(0)?,
+                        TaskPlanLinks {
+                            issue_url: row.get(1)?,
+                            pull_request,
+                        },
+                    ))
                 },
             )?,
             ownership,

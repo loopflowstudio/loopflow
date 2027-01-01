@@ -479,9 +479,10 @@ public struct CheckpointReplyRequest: Codable, Equatable, Sendable {
     public let runStepId: RunStepId
     public let generation: UInt64
     public let value: String
+    public let reason: String?
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
-        case generation, value
+        case generation, value, reason
         case runStepId = "run_step_id"
     }
 
@@ -490,6 +491,15 @@ public struct CheckpointReplyRequest: Codable, Equatable, Sendable {
         runStepId = try fields.decode(RunStepId.self, forKey: .runStepId)
         generation = try fields.decode(UInt64.self, forKey: .generation)
         value = try fields.decode(String.self, forKey: .value)
+        reason = try fields.decode(String?.self, forKey: .reason)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        try fields.encode(runStepId, forKey: .runStepId)
+        try fields.encode(generation, forKey: .generation)
+        try fields.encode(value, forKey: .value)
+        try fields.encode(reason, forKey: .reason)
     }
 }
 

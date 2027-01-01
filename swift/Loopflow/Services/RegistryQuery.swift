@@ -268,7 +268,7 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
             TaggedFields("work.attend", ["work_id": work, "attended": attended, "machine": machine])
         case .runAnswer(let work, let reply, let machine):
             TaggedFields("run.answer", ["work_id": work, "machine": machine, "run_step_id": reply.runStepId,
-                "generation": reply.generation, "value": reply.value, "session_id": String?.none])
+                "generation": reply.generation, "value": reply.value, "reason": reply.reason, "session_id": String?.none])
         case .steerSend(let target, let body, let delivery, let work, let machine):
             TaggedFields("steer.send", ["sender_session_id": String?.none,
                                         "target": target, "body": body, "delivery": delivery.rawValue,

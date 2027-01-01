@@ -74,10 +74,44 @@ fn work_replies_follow_ownership_and_keep_only_current_replies() {
     ] {
         save(task, source, "generated");
     }
+    let comment = |id: &str, body: &str, kind: &str, millis: u32| {
+        conn.execute(
+            "INSERT INTO task_comments(id,task_id,body,author,created_at)
+             VALUES(?1,?2,?3,json_object('kind',?4),?5)",
+            params![
+                id,
+                task_id,
+                body,
+                kind,
+                format!("2020-01-01T00:00:00.{millis}Z")
+            ],
+        )
+        .unwrap();
+    };
+    let before = "first\n<!-- loopflow-breakpoint:a -->";
+    let after = "last\n<!-- loopflow-breakpoint:b -->";
+    comment("b", after, "session", 300);
+    comment("a", before, "person", 100);
+    comment("middle", "middle", "person", 200);
+    save(task, "comment:middle", "middle");
+    comment("bot", after, "integration", 400);
+    comment(
+        "progress",
+        &format!("{after}\n<!-- loopflow-progress:x -->"),
+        "session",
+        500,
+    );
+    comment("quoted", before, "person", 600);
+    save(task, "comment:quoted", before);
+    conn.execute(
+        "UPDATE steers SET retracted_at=1 WHERE source='comment:quoted'",
+        [],
+    )
+    .unwrap();
     let db = home.path().join("store.db");
     assert_eq!(
         super::read_work_replies_at(&db, &task_id).unwrap(),
-        ["task chat", "after edit"]
+        [before, "middle", after, "task chat", "after edit"]
     );
     assert_eq!(
         super::read_work_replies_at(&db, &wave).unwrap(),

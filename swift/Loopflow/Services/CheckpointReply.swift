@@ -22,7 +22,7 @@ public struct WaitingStop: Identifiable, Codable, Sendable {
     }
 
     public func answerRequest(_ value: String) -> CheckpointReplyRequest {
-        CheckpointReplyRequest(runStepId: checkpoint.runStepId, generation: checkpoint.generation, value: value)
+        CheckpointReplyRequest(runStepId: checkpoint.runStepId, generation: checkpoint.generation, value: value, reason: nil)
     }
 }
 

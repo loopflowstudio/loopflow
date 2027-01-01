@@ -3659,28 +3659,6 @@ async fn breakpoint_loop_decisions_follow_graph_topology_and_scope_replies() {
         .unwrap_err()
         .to_string()
         .contains("this breakpoint has no loop decision"));
-
-    // 4. Breakpoint reply comment is stored once in task_comments without creating a duplicate steer.
-    super::append_breakpoint_reply_comment(
-        &fx.store,
-        &fx.task,
-        "1b — compact layout",
-        &explore_arrival,
-    )
-    .unwrap();
-    let comments = fx.store.task_comments(&fx.task.id).unwrap();
-    assert!(comments.comments.iter().any(|c| {
-        c.body.starts_with("1b — compact layout")
-            && c.body.contains("loopflow-breakpoint:")
-            && !c.body.contains("loopflow-steer:")
-    }));
-    let steers = fx.store.task_steers(&fx.task.id).await.unwrap();
-    assert!(
-        !steers
-            .iter()
-            .any(|steer| steer.text.contains("1b — compact layout")),
-        "breakpoint reply must not create a duplicate steer: {steers:?}"
-    );
 }
 
 #[tokio::test]

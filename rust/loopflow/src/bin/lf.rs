@@ -2325,14 +2325,13 @@ fn dispatch(cli: Cli, args: &[String]) -> anyhow::Result<()> {
                 ),
             })
     );
-    if matches!(
-        cli.command,
-        Some(Commands::Task {
-            cmd: TaskCommand::Run(_)
-        })
-    ) && loopflow_execution::transport::detach_current()?
+    if let Some(Commands::Task {
+        cmd: TaskCommand::Run(run),
+    }) = &cli.command
     {
-        return Ok(());
+        if loopflow_execution::transport::detach_current(run.reason.as_deref() == Some("-"))? {
+            return Ok(());
+        }
     }
     if execution {
         let kind = loopflow_execution::transport::LaunchInput {
@@ -2608,7 +2607,7 @@ fn dispatch_here(
             issue,
             loopflow_execution::ops::task::TaskProcessOptions {
                 wave: cli.wave.clone(),
-                reason: reason.clone(),
+                reason: loopflow::lf::commands::work::reason_or_stdin(reason.as_deref())?,
                 name: name.clone(),
                 graph: graph.clone(),
                 flow: None,

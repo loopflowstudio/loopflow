@@ -4,9 +4,9 @@ import Foundation
 /// and requests multiplexed by id. Mirrors `rust/loopflow-execution/src/machine/wire.rs`;
 /// carriers add no Work authority.
 public enum ServerProtocol {
-    /// Revision 76 requires explicit consent to take over an unshared Session.
-    public static let revision = 76
-    public static let minRevision = 76
+    /// Revision 77 adds required-nullable reason to run.answer.
+    public static let revision = 77
+    public static let minRevision = 77
     static func compatibleRevision(_ revision: Int, minimum: Int) throws -> Int {
         let selected = min(Self.revision, revision)
         guard selected >= minRevision, selected >= minimum else {

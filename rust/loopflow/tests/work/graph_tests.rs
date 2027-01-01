@@ -2656,7 +2656,7 @@ fn breakpoint_presents_finished_work() {
     );
     drop(server);
     let _server = start_server();
-    let reply = "1b — compare keyboard use";
+    let reply = "`.lf/scratch/review.html` § why: Compare keyboard use.";
     let iterated = run(&[
         "task",
         "run",
@@ -2678,7 +2678,7 @@ fn breakpoint_presents_finished_work() {
     let contexts = received_contexts(home.path());
     assert_eq!(contexts.len(), 2);
     assert!(
-        contexts[1].contains("Decision pass 2.") && contexts[1].contains(reply),
+        contexts[1].contains("Decision pass 2.") && contexts[1].matches(reply).count() == 1,
         "{}",
         contexts[1]
     );

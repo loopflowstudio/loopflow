@@ -392,7 +392,15 @@ pub fn admit_task_run(cli: &Cli, request: RunAdmitRequest, json: bool) -> Result
     })
 }
 
+pub(super) const ANSWERED_REASON_ENV: &str = "LF_ANSWERED_REASON";
 pub(super) const ANSWERED_FROM_ENV: &str = "LF_ANSWERED_FROM";
+
+// A literal "-" in a carried answer is text, and no child should inherit it.
+fn take_answered_reason() -> Option<String> {
+    let reason = std::env::var(ANSWERED_REASON_ENV).ok();
+    std::env::remove_var(ANSWERED_REASON_ENV);
+    reason.filter(|text| !text.is_empty())
+}
 
 /// Report a winning reply once this process has claimed the next step.
 pub fn reply_checkpoint(
@@ -411,19 +419,18 @@ pub fn reply_checkpoint(
         )
         .into());
     }
-    if args.reason.is_some() {
-        return Err(clap::Error::raw(
-            clap::error::ErrorKind::ArgumentConflict,
-            "a fenced reply takes no --reason; drop the generation, or use `lf steer <WORK>`\n",
-        )
-        .into());
-    }
+    let reason = if launch::expected() {
+        take_answered_reason()
+    } else {
+        super::work::reason_or_stdin(args.reason.as_deref())?
+    };
     let super::run_target::Resolved {
         step,
         generation,
         work: resolved_work,
     } = super::run_target::resolve(directory, &args.target, args.generation)?;
     let request = CheckpointReplyRequest {
+        reason,
         run_step_id: step,
         generation: Some(generation),
         value: args
@@ -1179,17 +1186,19 @@ impl RunningGraph<'_> {
                 |error| tracing::warn!(%work, %error, "could not locate breakpoint Review page"),
             )
             .ok()??;
-        super::work::review_controls(work, work.as_str(), self.cwd, &page)
+        super::work::review_controls(work, self.cwd, &page)
     }
 
     fn breakpoint_handoff(&self, step: &str, cursor: ExecutionCursor) -> Result<(String, String)> {
         let mut text = self.breakpoint_review(step, &cursor)?;
-        if let Some(lines) = self.breakpoint_controls(&cursor) {
-            text.push_str(&format!("\n{lines}\nSend decided control lines in the steer first. Put the choice that continues the Flow in --reason."));
-        }
         let (body, leaf) = cursor.current_body(self.steps);
         let arrival_id = &self.process;
-        text.push_str(&format!("\nPresent the result, links, proposed next action and questions in this conversation. Discuss questions here. When the person chooses, continue with `lf run --at-arrival {arrival_id} --reason <their-reply-and-selected-option>`."));
+        text.push_str("\nPresent the result, links, proposed next action and questions in this conversation. Discuss questions here.");
+        if let Some(lines) = self.breakpoint_controls(&cursor) {
+            text.push_str(&format!("\n    Open review controls\n      {lines}\nWhen the person chooses, send the chosen lines with `lf run --at-arrival {arrival_id} --reason - <<'EOF'`. Put rationale on a separate line and close with EOF on its own line."));
+        } else {
+            text.push_str(&format!(" When the person chooses, continue with `lf run --at-arrival {arrival_id} --reason <their-reply-and-selected-option>`."));
+        }
         if return_target(body, leaf.index).is_some() {
             text.push_str(
                 " To change the loop decision, include `--decision advance` or `--decision iterate`.",
@@ -1706,6 +1715,15 @@ mod tests {
     use loopflow_execution::graph::ConcreteStep;
     use std::fs;
     use tempfile::tempdir;
+
+    #[test]
+    fn checkpoint_reason_is_consumed_before_launching_steps() {
+        use super::{take_answered_reason, ANSWERED_REASON_ENV};
+        let _env = crate::test_ambient::EnvGuard::clear(&[ANSWERED_REASON_ENV]);
+        std::env::set_var(ANSWERED_REASON_ENV, "-");
+        assert_eq!(take_answered_reason().as_deref(), Some("-"));
+        assert!(std::env::var_os(ANSWERED_REASON_ENV).is_none());
+    }
 
     /// Record the Graph run `execute` writes before any step, which each
     /// step's row references.

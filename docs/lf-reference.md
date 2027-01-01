@@ -152,7 +152,8 @@ lf run ls --work EXP-12 --current                             # list Runs for EX
 lf run show RUN_ID                                            # inspect one Run, including checkpoint IDs, generations, and answers
 lf run show RUN_ID --json                                     # same Run and step fields as JSON
 lf run EXP-12 --generation 1                                  # continue only the checkpoint stop you reviewed
-lf run RUN_ID@1 --decision iterate                            # choose a loop's next move at that stop
+lf run EXP-12 --generation 1 --reason -                       # answer Review page controls from stdin and continue in one command
+lf run RUN_ID@1 --decision iterate --reason "Try B"           # choose a loop's next move at that stop with direction
 lf run STEP_ID --generation 1 [--work EXP-12]                 # answer one exact checkpoint step (`--work` routes to another Machine)
 lf run pause RUN_ID                                           # hold the Run and keep the conversation open
 lf run pause RUN_ID --stop                                    # stop the current Run so another can start
@@ -175,9 +176,9 @@ Read commands print concise plain text by default. Use `--json` for structured o
 - `lf work show <work>` includes active local execution (`execution`, including
   current `run_id`, Workspace, PR, and `session_id`) in both plain text and
   `--json`, and distinguishes remote-owned Work from unstarted local Work. For
-  waiting checkpoints, plain output adds the `lf run` command and any
-  [Review page replies](orchestration.md#answer-review-page-controls)
-  available to send with `lf steer <work> -`.
+  waiting checkpoints, plain output adds the `lf run` command and any open
+  [Review page controls](orchestration.md#answer-review-page-controls)
+  to pass with `--reason - <<'EOF'`.
 - `lf work review <work> [--limit N] [--after WORK_ID] [--json]` lists
   [review pages and landed work](work.md#review-pages-and-landed-work) across
   the subtree. The answering Machine (`--machine`) supplies live pages from
@@ -210,7 +211,10 @@ the error gives the [exact reply command](orchestration.md#where-a-person-takes-
 Inspect a stopped Run with `lf run show <run-id>`. Fix the cause, then use
 `lf run <run-id>` to [retry from the stopped step](orchestration.md#failure-and-retries).
 For a primary Run you can also use `lf run <work>` or jump with
-`lf run <work> --from <step>`. Use `--reason` to steer a retry.
+`lf run <work> --from <step>`. Pass `--reason <TEXT|->` to include reply text
+or Review page control lines when answering a checkpoint (including `@N`,
+`--generation`, and `--at-arrival`) or steering a retry; `--reason -` reads
+from stdin and rejects empty or whitespace-only input.
 `@N`, `--generation`, and `--decision` apply only to waiting checkpoints.
 
 To control automatic checkpoint continuation and merge, use

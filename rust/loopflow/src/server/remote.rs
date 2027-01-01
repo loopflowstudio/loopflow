@@ -1040,6 +1040,7 @@ mod tests {
                 reply: loopflow_model::contract::CheckpointReplyRequest {
                     run_step_id: loopflow_model::id::RunStepId::new(),
                     generation: Some(1),
+                    reason: None,
                     value: "continue".into(),
                 },
                 session_id: None,

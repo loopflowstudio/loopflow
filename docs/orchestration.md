@@ -60,6 +60,9 @@ appends after the parent's. Use `extends: lf:<name>` to inherit Loopflow's raw
 builtin directly and skip any repository overlay; using `extends: <name>` in a
 file of the same name also falls through to the builtin. A Skill without
 `extends:` replaces the builtin of the same name for everyone on your team.
+Direct builtin extensions also keep following upstream builtin updates during
+[in-flight Runs](#what-a-run-freezes), while your file's own frontmatter and
+addendum stay fixed from admission.
 
 ### Automatic commits per step
 
@@ -529,6 +532,36 @@ primary Run without moving its cursor. A standalone Run prints
 `lf run <run-id>@1` at its first checkpoint and `lf run <run-id>` on
 [failure or interruption](#failure-and-retries). To stop a live standalone
 attempt, use `lf run pause <run-id> --stop`. Plain `pause` requires a Work.
+
+### What a Run freezes
+
+Suppose `LOO-12` starts on `code`, pauses at a checkpoint, and then you upgrade
+`lf` and edit `.lf/skills/` before resuming:
+
+```bash
+lf run LOO-12 code              # captures Flow steps, bindings, and repo Skill text
+# ... pause at checkpoint, upgrade lf, add .lf/skills/implement.md, edit .lf/skills/qa.md ...
+lf run LOO-12                   # next steps run updated builtin wording, not the new checkout edits
+```
+
+At admission, a Run freezes its step graph (order, loops, checkpoints, `xor:`
+branches, commands, and step-level settings) and which definition each Skill
+step binds to. What stays fixed versus what follows the installed `lf` depends
+on how the Skill was defined at admission:
+
+| Skill at admission | Fixed at admission | Follows installed `lf` |
+|---|---|---|
+| Shipped builtin (such as `implement`) | Binding to the builtin and any step-level Flow settings | Builtin instructions and frontmatter |
+| File directly extending a builtin (`extends: lf:<name>`, `extends: builtin`, or `extends: <name>` resolving straight to a builtin) | Binding to that builtin plus the file's own frontmatter and addendum | The builtin base composed underneath the saved addendum |
+| Plain repository/personal Skill, file-to-file `extends:` chain, or native Claude/Codex Skill | Full Skill copy | Nothing |
+
+Adding `.lf/skills/implement.md` or editing `.lf/skills/qa.md` after admission
+does not rebind or rewrite an in-flight Run; start a new Run to pick up
+checkout edits. Upgrading `lf` updates builtin instructions and frontmatter
+for in-flight Runs — including the builtin base beneath a direct `extends:`
+addendum — without re-running completed steps. If a newer `lf` removes a
+builtin that an active Run references, that step fails with
+`skill not found: <name>` before launching an agent.
 
 ### Build and customize review pages
 

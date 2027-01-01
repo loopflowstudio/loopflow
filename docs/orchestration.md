@@ -60,9 +60,7 @@ appends after the parent's. Use `extends: lf:<name>` to inherit Loopflow's raw
 builtin directly and skip any repository overlay; using `extends: <name>` in a
 file of the same name also falls through to the builtin. A Skill without
 `extends:` replaces the builtin of the same name for everyone on your team.
-Direct builtin extensions also keep following upstream builtin updates during
-[in-flight Runs](#what-a-run-freezes), while your file's own frontmatter and
-addendum stay fixed from admission.
+See [what a Run freezes](#what-a-run-freezes) for how upgrades affect extended Skills.
 
 ### Automatic commits per step
 
@@ -535,37 +533,22 @@ attempt, use `lf run pause <run-id> --stop`. Plain `pause` requires a Work.
 
 ### What a Run freezes
 
-Suppose `LOO-12` starts on `code`, pauses at a checkpoint, and then you upgrade
-`lf` and edit `.lf/skills/` before resuming:
+When a Run starts, it fixes the step order, loops, checkpoints, XOR paths,
+commands, step settings, and which Skill each step uses. Later edits to
+`.lf/skills/` apply to new Runs.
 
-```bash
-lf run LOO-12 code              # captures Flow steps, bindings, and repo Skill text
-# ... pause at checkpoint, upgrade lf, add .lf/skills/implement.md, edit .lf/skills/qa.md ...
-lf run LOO-12                   # next steps run updated builtin wording, not the new checkout edits
-```
+| Skill when the Run starts | What runs after an `lf` upgrade |
+|---|---|
+| Builtin | The installed builtin’s instructions and frontmatter |
+| File that directly extends a builtin | The installed builtin with the file’s saved frontmatter and addendum |
+| Other file, including a file that extends another file | The full saved Skill |
 
-At admission, a Run freezes its step graph (order, loops, checkpoints, `xor:`
-branches, commands, and step-level settings) and which definition each Skill
-step binds to. What stays fixed versus what follows the installed `lf` depends
-on how the Skill was defined at admission:
+For example, adding `.lf/skills/implement.md` during a checkpoint leaves a
+builtin `implement` step bound to the builtin. If an upgrade removes that
+builtin, the step fails with `skill not found: implement` before an agent starts.
 
-| Skill at admission | Fixed at admission | Follows installed `lf` |
-|---|---|---|
-| Shipped builtin (such as `implement`) | Binding to the builtin and any step-level Flow settings | Builtin instructions and frontmatter |
-| File directly extending a builtin (`extends: lf:<name>`, `extends: builtin`, or `extends: <name>` resolving straight to a builtin) | Binding to that builtin plus the file's own frontmatter and addendum | The builtin base composed underneath the saved addendum |
-| Plain repository/personal Skill, file-to-file `extends:` chain, or native Claude/Codex Skill | Full Skill copy | Nothing |
-
-Adding `.lf/skills/implement.md` or editing `.lf/skills/qa.md` after admission
-does not rebind or rewrite an in-flight Run; start a new Run to pick up
-checkout edits. Upgrading `lf` updates builtin instructions and frontmatter
-for in-flight Runs — including the builtin base beneath a direct `extends:`
-addendum — without re-running completed steps. If a newer `lf` removes a
-builtin that an active Run references, that step fails with
-`skill not found: <name>` before launching an agent.
-
-On upgrade, existing primary Runs pick up current wording for shipped builtins.
-Older Runs saved extended Skills as a single merged prompt. Those steps keep
-the saved prompt because the original addendum can’t be separated reliably.
+Existing primary Runs pick up builtin updates on upgrade. Older Runs saved
+extended Skills as a single merged prompt and keep running that copy.
 
 ### Build and customize review pages
 

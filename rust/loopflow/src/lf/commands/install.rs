@@ -456,30 +456,6 @@ fn _read_executable_references(
     references
 }
 
-fn _validate_executable_skill(skill: &loopflow_execution::graph::Skill) -> Result<()> {
-    skill.resolved()?;
-    Ok(())
-}
-
-fn _validate_executable_steps(steps: &[loopflow_execution::graph::ConcreteStep]) -> Result<()> {
-    for step in steps {
-        match step {
-            loopflow_execution::graph::ConcreteStep::Skill(skill) => {
-                _validate_executable_skill(&skill.skill)?;
-            }
-            loopflow_execution::graph::ConcreteStep::Breakpoint(_)
-            | loopflow_execution::graph::ConcreteStep::Command(_) => {}
-            loopflow_execution::graph::ConcreteStep::Xor(branch) => {
-                _validate_executable_skill(&branch.router)?;
-                for path in branch.paths.values() {
-                    _validate_executable_steps(&path.steps)?;
-                }
-            }
-        }
-    }
-    Ok(())
-}
-
 /// Validate installed-state semantics against the schema this candidate will
 /// run on. A migration may repair a persisted graph name, so checking the
 /// pre-migration rows would reject the candidate the migration makes valid:
@@ -563,15 +539,11 @@ fn _executable_compatibility(connection: &rusqlite::Connection) -> ExecutableCom
             absent += 1;
             continue;
         }
+        // Compilation resolves every skill, including routers and unchosen paths.
         let result = loopflow_execution::graph::load_graph(graph, catalog_path)
-            .map_err(anyhow::Error::from)
-            .and_then(|loaded| {
-                loopflow_execution::graph::compile_graph(&loaded, catalog_path)
-                    .map_err(anyhow::Error::from)
-                    .and_then(|steps| _validate_executable_steps(&steps))
-            });
+            .and_then(|loaded| loopflow_execution::graph::compile_graph(&loaded, catalog_path));
         match result {
-            Ok(()) => validated += 1,
+            Ok(_) => validated += 1,
             Err(error) => failures.push(ExecutableFailure {
                 work_kind: work_kind.clone(),
                 work_id: work_id.clone(),
@@ -960,16 +932,6 @@ mod compatibility_tests {
     }
 
     #[test]
-    fn executable_skills_accept_builtin_references_and_retired_copies() {
-        use loopflow_execution::graph::Skill;
-        super::_validate_executable_skill(&Skill::named("implement")).unwrap();
-        let mut retired = Skill::named("retired-skill");
-        assert!(super::_validate_executable_skill(&retired).is_err());
-        retired.content = Some("Original".into());
-        super::_validate_executable_skill(&retired).unwrap();
-    }
-
-    #[test]
     fn executable_references_include_ready_unretired_waves() {
         let conn = rusqlite::Connection::open_in_memory().unwrap();
         conn.execute_batch(
@@ -987,6 +949,17 @@ mod compatibility_tests {
                 "/repo".into()
             )]
         );
+
+        let repo = tempfile::tempdir().unwrap();
+        conn.execute(
+            "UPDATE waves SET repo = ?1",
+            [repo.path().to_str().unwrap()],
+        )
+        .unwrap();
+        assert!(matches!(
+            super::_executable_compatibility(&conn),
+            ExecutableCompatibility::Compatible { references: 1 }
+        ));
     }
 
     #[test]

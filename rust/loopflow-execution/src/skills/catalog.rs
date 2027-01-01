@@ -93,21 +93,19 @@ impl Skill {
         skill.settings.extend(self.settings.clone());
         skill.agent = self.agent.clone().or(skill.agent);
         skill.docs = self.docs.clone().or(skill.docs);
-        if self.action_style.is_some() {
-            skill.action_style.clone_from(&self.action_style);
-        }
+        skill.action_style = self.action_style.clone().or(skill.action_style);
         Ok(skill)
     }
 }
 
 impl SkillSource {
-    fn origin(&self, frontmatter: Option<String>, body: Option<String>) -> Option<SkillOrigin> {
+    fn origin(&self, frontmatter: Option<String>) -> Option<SkillOrigin> {
         self.path.as_ref().map(|path| SkillOrigin {
             config_source: Some(crate::config::settings::definition_source(Some(path))),
             path: path.clone(),
             dialect: self.dialect,
             frontmatter,
-            body,
+            body: None,
         })
     }
 
@@ -158,7 +156,7 @@ impl SkillSource {
             });
         Ok(Skill {
             name: self.name.clone(),
-            source: self.origin(frontmatter.map(str::to_string), None),
+            source: self.origin(frontmatter.map(str::to_string)),
             // Claude's `agent: Explore` describes its subagent, not an lf harness.
             agent: loopflow.then(|| field("agent")).flatten(),
             occurrence: None,
@@ -329,10 +327,12 @@ impl SkillCatalog {
     }
 
     pub fn load_skill(&self, name: &str) -> Result<Skill, LoadError> {
-        let source = self
-            .resolve(name)?
-            .ok_or_else(|| LoadError::SkillNotFound(name.to_string()))?;
-        self.load_source(source)
+        self.load_source(self.require_source(name)?)
+    }
+
+    fn require_source(&self, name: &str) -> Result<&SkillSource, LoadError> {
+        self.resolve(name)?
+            .ok_or_else(|| LoadError::SkillNotFound(name.into()))
     }
 
     pub fn load_source(&self, source: &SkillSource) -> Result<Skill, LoadError> {
@@ -341,18 +341,16 @@ impl SkillCatalog {
     }
 
     pub(crate) fn capture_skill(&self, name: &str) -> Result<Skill, LoadError> {
-        let source = self
-            .resolve(name)?
-            .ok_or_else(|| LoadError::SkillNotFound(name.into()))?;
-        self.capture_source(source)
+        self.capture_source(self.require_source(name)?)
     }
 
     pub(crate) fn capture_source(&self, source: &SkillSource) -> Result<Skill, LoadError> {
-        let (text, extension) = self.read_source_with(source, &mut Vec::new())?;
+        let mut origin = source.origin(None);
+        let text = self.read_source_with(source, &mut Vec::new(), origin.as_mut())?;
         let skill = source.parse_skill(&text)?;
-        if extension.is_some() {
+        if let Some(extension) = origin.filter(|source| source.body.is_some()) {
             return Ok(Skill {
-                source: extension,
+                source: Some(extension),
                 ..Skill::named(&source.name)
             });
         }
@@ -368,36 +366,33 @@ impl SkillCatalog {
     /// - `extends: builtin` is a temporary compatibility alias for released lf
     ///   0.16.0 (LOO-1107 removes it).
     pub fn read_source(&self, source: &SkillSource) -> Result<String, LoadError> {
-        self.read_source_with(source, &mut Vec::new())
-            .map(|(text, _)| text)
+        self.read_source_with(source, &mut Vec::new(), None)
     }
 
     fn read_source_with<'a>(
         &'a self,
         source: &'a SkillSource,
         visiting: &mut Vec<&'a str>,
-    ) -> Result<(String, Option<SkillOrigin>), LoadError> {
+        capture: Option<&mut SkillOrigin>,
+    ) -> Result<String, LoadError> {
         let Some(path) = &source.path else {
-            return Ok((
-                builtins::get_builtin_skill(&source.name)
-                    .expect("embedded catalog entry names a builtin")
-                    .to_string(),
-                None,
-            ));
+            return Ok(builtins::get_builtin_skill(&source.name)
+                .expect("embedded catalog entry names a builtin")
+                .to_string());
         };
         let content = crate::observe::read_to_string(path)?;
         if source.dialect != SkillDialect::Loopflow {
-            return Ok((content, None));
+            return Ok(content);
         }
         let Some((frontmatter, addition)) = split_frontmatter(&content) else {
-            return Ok((content, None));
+            return Ok(content);
         };
         let Ok(mut child_meta) = serde_yaml_ng::from_str::<serde_yaml_ng::Mapping>(frontmatter)
         else {
-            return Ok((content, None));
+            return Ok(content);
         };
         let Some(extends) = child_meta.remove("extends") else {
-            return Ok((content, None));
+            return Ok(content);
         };
         let Some(target) = extends.as_str().map(str::trim).filter(|s| !s.is_empty()) else {
             return Err(LoadError::InvalidSkill(format!(
@@ -411,19 +406,17 @@ impl SkillCatalog {
             ExtendsTarget::Catalog(parent) if parent.path.is_none() => Some(parent.name.as_str()),
             _ => None,
         };
-        let extension = if let Some(name) = builtin.filter(|_| visiting.is_empty()) {
+        if let (Some(origin), Some(name)) = (capture, builtin) {
             child_meta.insert("extends".into(), format!("lf:{name}").into());
             let meta = serde_yaml_ng::to_string(&child_meta)
                 .map_err(|error| LoadError::InvalidSkill(error.to_string()))?;
             child_meta.remove("extends");
-            source.origin(Some(meta), Some(addition.to_string()))
-        } else {
-            None
-        };
+            origin.frontmatter = Some(meta);
+            origin.body = Some(addition.to_string());
+        }
         let (parent_content, parent_dialect) =
             self.resolve_parent(source, path, parent, visiting)?;
-        let text = merge_extension(&parent_content, parent_dialect, child_meta, addition)?;
-        Ok((text, extension))
+        merge_extension(&parent_content, parent_dialect, child_meta, addition)
     }
 
     fn resolve_extends_target(
@@ -494,7 +487,7 @@ impl SkillCatalog {
                         path.display()
                     )));
                 }
-                let (content, _) = self.read_source_with(parent, visiting)?;
+                let content = self.read_source_with(parent, visiting, None)?;
                 visiting.pop();
                 Ok((content, parent.dialect))
             }

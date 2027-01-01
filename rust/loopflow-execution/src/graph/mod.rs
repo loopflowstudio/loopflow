@@ -2315,21 +2315,17 @@ Design the feature.
         let steps = compile_graph(&graph, repo).unwrap();
         let steps: Vec<ConcreteStep> =
             serde_json::from_value(serde_json::to_value(steps).unwrap()).unwrap();
-        let expected = steps
+        let captured = steps
             .iter()
             .map(|step| {
                 let ConcreteStep::Skill(step) = step else {
                     panic!("expected skill")
                 };
-                load_skill(&step.skill.name, repo).unwrap()
+                (&step.skill, load_skill(&step.skill.name, repo).unwrap())
             })
             .collect::<Vec<_>>();
         fs::remove_dir_all(skills).unwrap();
-        for (step, mut expected) in steps.iter().zip(expected) {
-            let ConcreteStep::Skill(step) = step else {
-                panic!("expected skill")
-            };
-            let skill = &step.skill;
+        for (skill, mut expected) in captured {
             let source = skill.source.as_ref().unwrap();
             if skill.name == "chain" {
                 assert!(skill.content.is_some());

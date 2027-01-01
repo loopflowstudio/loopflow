@@ -527,10 +527,10 @@ public struct RegistryQuery: Sendable {
     }
 
     public func sessionTurnPatch(session: String, task: WorkId?, machine: String?,
-                                 before: String, after: String, path: String?) async throws -> WorkspaceDiffSnapshot {
+                                 before: String, after: String, path: String?) async throws -> SessionTurnPatch {
         try await serve(.sessionTurnPatch(session: session, task: task, machine: machine,
                                           before: before, after: after, path: path))
-            .decode(WorkspaceDiffSnapshot.self)
+            .decode(SessionTurnPatch.self)
     }
 
     public func sessionTurnFile(session: String, task: WorkId?, machine: String?, before: String, after: String,

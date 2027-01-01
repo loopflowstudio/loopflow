@@ -36,15 +36,23 @@ struct DiffPosition {
 }
 
 struct CompanionPatch: Sendable {
-    let snapshot: WorkspaceDiffSnapshot
+    let before: String
+    let afterRevision: String?
+    let path: String
+    let binary: Bool
+    let truncated: Bool
     let file: ReviewFile?
     let rows: [DiffSurface.Row]
     let hunks: [Int]
     let maximum: Int
 
-    init(_ snapshot: WorkspaceDiffSnapshot) {
-        self.snapshot = snapshot
-        let file = ReviewDiff.parse(snapshot.patch).files.first
+    init(patch: String, binary: Bool, truncated: Bool, before: String, afterRevision: String?, path: String) {
+        self.before = before
+        self.afterRevision = afterRevision
+        self.path = path
+        self.binary = binary
+        self.truncated = truncated
+        let file = ReviewDiff.parse(patch).files.first
         self.file = file
         let rows = file?.rows ?? []
         self.rows = rows
@@ -52,25 +60,24 @@ struct CompanionPatch: Sendable {
         maximum = rows.reduce(0) { max($0, $1.old ?? 0, $1.new ?? 0) }
     }
 
-    private var path: String { snapshot.path ?? file?.path ?? "" }
-    var after: String { snapshot.headCommit ?? "working tree" }
+    var after: String { afterRevision ?? "working tree" }
 
     func source(at index: Int?) -> (path: String, line: Int?, revision: String?, side: ReviewSelection.Side) {
         let row = index.flatMap { rows.indices.contains($0) ? rows[$0] : nil }
         let old = file?.status == .deleted || (row?.old != nil && row?.new == nil)
         let span = row.flatMap { $0.isHunk ? ReviewDiff.hunkSpan($0.text) : nil }
-        if old { return (file?.oldPath ?? path, row?.old ?? span?.old, snapshot.baseCommit, .old) }
-        return (path, row?.new ?? span?.new, snapshot.headCommit, .new)
+        if old { return (file?.oldPath ?? path, row?.old ?? span?.old, before, .old) }
+        return (path, row?.new ?? span?.new, afterRevision, .new)
     }
 
     func anchor(at index: Int) -> DiffLineAnchor? {
-        DiffLineAnchor(rows[index], path: path, oldPath: file?.oldPath, before: snapshot.baseCommit, after: after)
+        DiffLineAnchor(rows[index], path: path, oldPath: file?.oldPath, before: before, after: after)
     }
 
     func contains(_ range: ReviewSelection) -> Bool {
         switch range.side {
         case .new: range.path == path && range.revision == after
-        case .old: range.path == (file?.oldPath ?? path) && range.revision == snapshot.baseCommit
+        case .old: range.path == (file?.oldPath ?? path) && range.revision == before
         }
     }
 
@@ -114,7 +121,7 @@ struct WorkChangesView: View {
     @FocusState private var navigating: Bool
 
     private var selectedPatch: Reading<CompanionPatch> {
-        if let value = patch.value, value.snapshot.path != companion.diff.path { return .loading }
+        if let value = patch.value, value.path != companion.diff.path { return .loading }
         return patch
     }
 
@@ -221,10 +228,10 @@ struct WorkChangesView: View {
                     }
                 }
                 .id(file.path).id(file.revision)
-            } else if value.snapshot.binary || value.file?.status == .binary {
+            } else if value.binary || value.file?.status == .binary {
                 StateView("Binary file")
             } else {
-                if value.snapshot.truncated { InlineCallout.diffTruncation }
+                if value.truncated { InlineCallout.diffTruncation }
                 if value.rows.isEmpty {
                     StateView("No text changes")
                 } else {
@@ -258,21 +265,28 @@ struct WorkChangesView: View {
     }
 
     private func load(_ path: String) async {
-        if patch.value?.snapshot.path != path { patch = .loading }
+        if patch.value?.path != path { patch = .loading }
         do {
-            let snapshot: WorkspaceDiffSnapshot
+            let value: CompanionPatch
             switch source {
             case .workspace(let address):
-                snapshot = try await query.workspaceDiff(address, path: path)
+                let diff = try await query.workspaceDiff(address, path: path)
+                value = await Task.detached {
+                    CompanionPatch(patch: diff.patch, binary: diff.binary, truncated: diff.truncated,
+                                   before: diff.baseCommit, afterRevision: diff.headCommit, path: path)
+                }.value
             case .turn(let turn):
                 let key = window.deck.transcriptKey(for: turn.address, in: window.store.projection)
-                snapshot = try await query.sessionTurnPatch(session: key.sessionId, task: key.task, machine: key.machineId,
+                let diff = try await query.sessionTurnPatch(session: key.sessionId, task: key.task, machine: key.machineId,
                                                             before: turn.before, after: turn.after, path: path)
+                value = await Task.detached {
+                    CompanionPatch(patch: diff.patch, binary: diff.binary, truncated: diff.truncated,
+                                   before: turn.before, afterRevision: turn.after, path: path)
+                }.value
             }
-            let value = await Task.detached { CompanionPatch(snapshot) }.value
             guard !Task.isCancelled, companion.diff.path == path else { return }
             if let comments {
-                comments.reconcile(path: value.file?.oldPath ?? path, revision: snapshot.baseCommit, file: value.file)
+                comments.reconcile(path: value.file?.oldPath ?? path, revision: value.before, file: value.file)
                 comments.reconcile(path: path, revision: value.after, file: value.file)
             }
             patch = .available(value)

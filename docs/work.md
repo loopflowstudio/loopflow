@@ -438,8 +438,9 @@ one of these options and omit the list flags `--limit` and `--after`.
   `available` with `text`, `empty`, or `unavailable` with a `reason`.
 
 At merge, Loopflow copies review pages from bound checkouts into
-`$LF_HOME/review/<work_id>/`. It skips `.page.html` sources and refreshes the
-copies before retirement or pruning removes the checkout.
+`$LF_HOME/review/<work_id>/`. It skips `.page.html` sources and pages built
+with `lf page build --no-retain`, and refreshes the copies before retirement or
+pruning removes the checkout.
 
 Retained copies of pages built with `lf page build` open read-only in
 Loopflow Desktop, Loopflow Mobile, and a browser. You can still switch panels,
@@ -475,6 +476,20 @@ captures before base64 encoding). It skips pages whose HTML alone exceeds
 either limit. When space is tight, Loopflow reserves room for the read-only
 marker and capture skip reasons first, then answers, then captures. If the
 marker and skip reasons alone won’t fit, Loopflow keeps the original HTML.
+
+To keep a large regenerable page—such as a screenshot catalog—from consuming
+that budget, build it with `--no-retain`:
+
+```bash
+lf page build .lf/scratch/catalog/index.page.html --no-retain
+```
+
+The compiled page stamps `"retain": false` in `#lf-page`. It stays live in
+`lf work review`, **Companion → Review**, Mobile **Review**, and
+`lf page show` while the checkout exists, then is skipped at merge, retirement,
+and prune without counting against the Work’s 64 MiB limit or appearing in
+`landed[].pages`. Retention only copies or replaces pages and never deletes an
+earlier kept copy if a page is later rebuilt with `--no-retain`.
 
 [History retention](config.md#loopflow-history-retention) expires the page
 and its images together based on the page’s original modification time.

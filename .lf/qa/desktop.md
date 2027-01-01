@@ -14,7 +14,7 @@ The harness renders 2x AppKit PNGs at narrow and wide Mac sizes and a phone-size
 
 Use `--skip-build` to reuse the Swift test build. If the full capture exceeds the test time limit, run once per theme with `--themes "$theme" --output ".lf/scratch/screenshots/$theme"` for `Loopflow Dark`, `Loopflow Light` and `Terracotta`. Each directory has its own manifest.
 
-`screenshots --catalog` runs `lf page build` on `index.page.html` to stamp each PNG’s path and SHA-256 hash into `index.html`. Set `LF_BIN` or put `lf` on `PATH`. Keep catalog `--output` inside `.lf/scratch/`.
+`screenshots --catalog` runs `lf page build --no-retain` on `index.page.html` to stamp each PNG’s path and SHA-256 hash into `index.html` while opting the catalog out of merge retention. Set `LF_BIN` or put `lf` on `PATH` (using an `lf` build that supports `--no-retain`). Keep catalog `--output` inside `.lf/scratch/`. Because the catalog is skipped at merge, retirement, and prune, embed any captures that need to remain visible after landing in an authored page such as `.lf/scratch/qa.page.html`.
 
 Open the catalog in Desktop **Companion → Review**, Mobile **Review**, or a browser with `lf page show`. Click a capture to mark it, or open the PNG from Files at full size. Compare healthy Work windows with ones showing two Machines low on disk, at both sizes with the sidebar expanded and collapsed. The catalog captures Compact and Comfortable automatically and includes component specimens and a contact sheet of all bundled themes.
 

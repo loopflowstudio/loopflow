@@ -2677,7 +2677,7 @@ mod tests {
             crate::config::environment::EnvVarGuard::set("LF_HOME", home.path().to_str().unwrap());
         let repo = loopflow_test_support::TestRepo::new();
         repo.create_file(".lf/config.yaml", "agent: codex\n");
-        repo.create_file(".lf/graphs/probe.yaml", "- kickoff\n- step: kickoff\n");
+        repo.create_file(".lf/graphs/probe.yaml", "- ci-fix\n- step: ci-fix\n");
         let config = crate::config::load_config(Some(repo.path()))
             .unwrap()
             .unwrap();
@@ -2688,6 +2688,16 @@ mod tests {
             };
             let resolved = super::resolve(&config, Some(&step.skill)).unwrap();
             assert_eq!(resolved.config.agent().unwrap(), "codex");
+            assert_eq!(
+                resolved.settings["context.diff_files"]
+                    .candidates
+                    .last()
+                    .unwrap()
+                    .target,
+                super::SettingTarget::Skill {
+                    name: "ci-fix".into()
+                }
+            );
             assert_eq!(
                 resolved.settings["agent"].candidates.last().unwrap().source,
                 ConfigSource::Repository

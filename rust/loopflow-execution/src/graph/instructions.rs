@@ -33,7 +33,12 @@ fn is_builtin_decision(skill: &Skill, name: &str) -> bool {
     let source = loopflow_definitions::builtins::get_builtin_skill(name)
         .expect("known builtin decision skill");
     let body = split_frontmatter(source).map_or(source, |(_, body)| body);
-    skill.name == name && skill.source.is_none() && skill.content.as_deref() == Some(body)
+    skill.name == name
+        && skill.source.is_none()
+        && skill
+            .content
+            .as_deref()
+            .is_none_or(|content| content == body)
 }
 
 fn headless_command(skill: &Skill, input: &std::path::Path) -> Result<String, LoadError> {

@@ -457,9 +457,7 @@ fn _read_executable_references(
 }
 
 fn _validate_executable_skill(skill: &loopflow_execution::graph::Skill) -> Result<()> {
-    if skill.content.is_none() {
-        return Err(anyhow!("skill not found: {}", skill.name));
-    }
+    skill.resolved()?;
     Ok(())
 }
 
@@ -959,6 +957,16 @@ mod compatibility_tests {
             read_store_evidence(&store),
             Compatibility::Incompatible { .. } | Compatibility::Unreadable { .. }
         ));
+    }
+
+    #[test]
+    fn executable_skills_accept_builtin_references_and_retired_copies() {
+        use loopflow_execution::graph::Skill;
+        super::_validate_executable_skill(&Skill::named("implement")).unwrap();
+        let mut retired = Skill::named("retired-skill");
+        assert!(super::_validate_executable_skill(&retired).is_err());
+        retired.content = Some("Original".into());
+        super::_validate_executable_skill(&retired).unwrap();
     }
 
     #[test]

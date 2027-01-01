@@ -22,6 +22,16 @@ pub struct DefinitionPreferences {
 /// Select the personal profile before ranking; captured instructions retain their
 /// source while host-local preferences come from the executor's definitions.
 pub fn candidates(skill: &crate::graph::Skill) -> Result<Vec<SettingCandidate>> {
+    // Settings queries also accept arbitrary names without a definition.
+    let resolved = match skill.content {
+        Some(_) => None,
+        None => match skill.resolved() {
+            Ok(value) => Some(value),
+            Err(crate::error::LoadError::SkillNotFound(_)) => None,
+            Err(error) => return Err(error.into()),
+        },
+    };
+    let skill = resolved.as_ref().unwrap_or(skill);
     let profile = super::remote::incoming()?;
     let mut candidates = Vec::new();
     let mut add = |source, target: SettingTarget, mut locator: String, mut value: Value| {

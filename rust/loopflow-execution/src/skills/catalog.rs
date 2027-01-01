@@ -42,6 +42,31 @@ pub struct SkillSource {
     pub dialect: SkillDialect,
 }
 
+impl Skill {
+    /// Resolve a captured binding without consulting the launch checkout.
+    pub fn resolved(&self) -> Result<Self, LoadError> {
+        if self.content.is_some() {
+            return Ok(self.clone());
+        }
+        let text = builtins::get_builtin_skill(&self.name)
+            .ok_or_else(|| LoadError::SkillNotFound(self.name.clone()))?;
+        let mut skill = SkillSource {
+            name: self.name.clone(),
+            path: None,
+            dialect: SkillDialect::Loopflow,
+        }
+        .parse_skill(text)?;
+        skill.occurrence.clone_from(&self.occurrence);
+        skill.settings.extend(self.settings.clone());
+        skill.agent = self.agent.clone().or(skill.agent);
+        skill.docs = self.docs.clone().or(skill.docs);
+        if self.action_style.is_some() {
+            skill.action_style.clone_from(&self.action_style);
+        }
+        Ok(skill)
+    }
+}
+
 impl SkillSource {
     fn parse_skill(&self, content: &str) -> Result<Skill, LoadError> {
         let (frontmatter, body) = match split_frontmatter(content) {

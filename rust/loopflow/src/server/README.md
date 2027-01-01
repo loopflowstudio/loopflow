@@ -34,7 +34,7 @@ nc -U ~/.lf/machine.sock
 ## Operation catalog & authority
 
 `catalog.rs` has one row per operation kind. `lf server describe --json`
-publishes revision 77 and each row's `x-effect`, `x-subscribable`, `x-callers`,
+publishes revision 78 (minimum 77) and each row's `x-effect`, `x-subscribable`, `x-callers`,
 `x-audience`, `x-replay`, and `x-runs`. Schema tests check the routing fields
 against each wire type.
 
@@ -143,13 +143,20 @@ Machines (with a Unix timestamp in `synced_at`). If local history is unreadable,
 its last rollup is used when available. `cost_usd` is `null` when no turn
 reported it, and `completeness: "partial"` when only some did.
 
-`work.attend` (`{ work_id, attended: bool, machine }`) updates `attended` on the
-owning Machine atomically with its `idempotency_key` receipt in
-`work_attend_receipts` and returns `WorkAttendance { machine_id, execution }`.
-`work.auto` (`{ work_id, auto: bool, reason, machine }`) toggles Auto on the
-owning Machine. Turning it on admits a Run. An unreachable owner returns
-`unavailable`. [Write answers](../../../../docs/server.md#client-envelope-idempotency-and-replay)
-use only the owner's `planning` revision, the domain shared by
+`work.attend` (`{ work_id, attended: bool, machine }`, `on_machine_or_work`,
+`PeerContext::Resident`) updates `attended` on the named `machine`, else the
+Machine that runs the Work, else here, atomically with its `idempotency_key`
+receipt in `work_attend_receipts`, and returns `WorkAttendance { machine_id,
+execution }`. An unknown `work_id` on the target Machine returns `not_found`
+without writing a receipt. While `MIN_REVISION` stays at 77, a pinned peer
+forward sends `PeerScope::Sender` (`Selection::origin_only()`, empty `Secrets`)
+whenever a `RepositoryId` is available (`repo_*` or local `tasks.repository_id`)
+so revision 77 peers accept repository rows and locally known repository Work,
+and sends plain `PeerScope::Resident` otherwise (`personal_root`, Org Areas, or
+gateway-unknown Work). `work.auto` (`{ work_id, auto: bool, reason, machine }`)
+toggles Auto on the owning Machine. Turning it on admits a Run. An unreachable
+owner returns `unavailable`. [Write answers](../../../../docs/server.md#client-envelope-idempotency-and-replay)
+use only the target Machine's `planning` revision, the domain shared by
 `MachineState.read_at` and `WorkList.revisions`.
 
 ```json

@@ -16,8 +16,13 @@ running build (`executable_sha256`) and [Work readiness](#server-readiness-and-s
 Older servers that answer only the legacy probe report `unknown`.
 
 Update Loopflow Desktop, Loopflow Mobile, the CLI, and all connected Machine
-servers together. Protocol revision 77 requires an exact match
-(`x-revision: 77`, `x-min-revision: 77`). Older clients receive `incompatible`.
+servers together. Protocol revision 78 accepts revision 77 and 78 clients
+(`x-revision: 78`, `x-min-revision: 77`). Older clients receive `incompatible`.
+Revision 78 routes pinned `work.attend` directly to the named Machine for any
+Work row, including repository rows (`repo_*`), `personal_root`, Org Areas, and
+peer-only Work. Against a revision 77 peer, pinned `work.attend` reaches
+repository rows and repository Work known locally, and returns `invalid` for
+`personal_root`, Org Areas, or Work absent from the gateway's store.
 
 Run `lf server describe --json` to see the request and response schemas.
 Each operation lists its permitted callers (`x-callers`), visibility
@@ -282,7 +287,7 @@ before touching storage:
 |---|---|
 | `work.ls` | Subscribable planning tree (`{ root, depth, include_ended }`) returning `WorkList`. Starts at `My Work` when `root` is null. Depth counts levels below the root and is capped at 64. The root stays visible when ended subtrees are pruned (`include_ended: false`). Each `Work` carries a required `kind` (`personal_root`, `repository`, `area`, or `task`), optional typed modalities (`repository`, `tracker`, `doc`, `chat`), and `ended`, `rank`, and `owner`. |
 | `work.show` | Subscribable detail for one `work_id` returning `WorkDetail` (`work`, `lineage`, `brief`, `memory`, `settings`, `comments`, `spend`, `execution`). `execution` is nullable and carries what the answering Machine observes locally (Workspaces, primary Run, Sessions, checkpoints) for locally owned or unowned repository Work, never a peer reading. |
-| `work.attend` | Sets `attended` (`true` or `false`) on the owning Machine for `{ work_id, attended, machine }` and returns `WorkAttendance` (`{ machine_id, execution }`). Records the envelope `idempotency_key` atomically with the attendance write so crash recovery or a late retry cannot undo a newer toggle. Clients fence optimistic state on `(machine_id, Response.revisions)` until that owner's live `MachineState.read_at` reaches that `planning` revision. |
+| `work.attend` | Sets `attended` (`true` or `false`) on the named `machine`, else the Machine that runs the Work, else here (`on_machine_or_work`) for `{ work_id, attended, machine }`, and returns `WorkAttendance` (`{ machine_id, execution }`). Pinning `machine` reaches repository rows (`repo_*`), `personal_root`, Org Areas, and peer-only Work; an unknown `work_id` on the target Machine returns `not_found` without recording a receipt. Records the envelope `idempotency_key` atomically with the attendance write so crash recovery or a late retry cannot undo a newer toggle. Clients fence optimistic state on `(machine_id, Response.revisions)` until that Machine's live `MachineState.read_at` reaches that `planning` revision. |
 | `work.auto` | Sets Auto (`true` or `false`) on the owning Machine for `{ work_id, auto, reason, machine }`. Turning Auto on checks [ownership](#task-held-by-a-teammate) and the [checkout](#missing-or-removed-checkout) before writing `auto` or admitting a Run; turning it off needs no checkout and returns `unavailable` on an unreachable owner rather than no-oping locally. Auto (run through checkpoints and merge without waiting) is distinct from Attend (route checkpoints to you). |
 | `work.review` | Takes `{ work_id, landed_limit, landed_after, machine }` and returns [Review pages and landed work](work.md#review-pages-and-landed-work). Use `null` for the default limit, first page and local Machine. The selected Machine returns live pages from bound Workspaces and unbound Workspaces hosting Sessions listed in the subtree, alongside synced landings and follow-ups. It includes retained pages from `<lf_home>/review/<work_id>/` once the last bound Workspace closes. Each row in `pages[]` and `landed[].pages[]` carries a required-nullable `title` read from the page’s `<title>` tag (`null` when absent, empty, or equal to the file stem). Each `landed[]` row carries `open` (`true` while the Work is still open) and `landed_at` (using the synced merge time when known). Each published PR in `follow_ups[].pull_request` includes `merged_at` (Unix seconds or `null`). Never calls GitHub. |
 | `work.review.page` | Takes `{ work_id, path, machine }` and returns `RetainedReviewPage` (`{ work_id, path, html, modified_at }`) from `<lf_home>/review/<work_id>/<path>` (up to 8 MiB including embedded captures). Returns `not_found` when missing or expired. |
@@ -386,7 +391,7 @@ envelope `idempotency_key` and are not safe to retry automatically.
 A successful write returns `revisions: { "planning": N }` with the owning
 Machine's revision after the write, even if the counter stayed put. Forwarded
 writes carry the owner's revision too. Desktop keeps the Attend preview until
-the owner's live `MachineState.read_at` reaches `N`. Mobile joins the paired
+that Machine's live `MachineState.read_at` reaches `N`. Mobile joins the paired
 Machine's live state with `WorkList.revisions` and uses the lower revision.
 Changes to `sessions`, `history`, or other domains never delay release.
 
@@ -527,6 +532,57 @@ restarted. For example, saving a sent draft returns the following conflict.
   "revisions": { "planning": 13 }
 }
 ```
+
+Pin `machine` to attend or unattend a repository row (`repo_*`),
+`personal_root`, Org Area, or peer-only Work on that Machine—even when the
+gateway has not registered that repository:
+
+```json
+{
+  "type": "request",
+  "id": "wa-2",
+  "idempotency_key": "019a0000-0000-7000-8000-000000000003",
+  "operation": {
+    "kind": "work.attend",
+    "work_id": "repo_30115cfb3a8ecb51494082029703a1fa",
+    "attended": false,
+    "machine": "home_00000000000000000000000000000002"
+  }
+}
+```
+
+```json
+{
+  "type": "response",
+  "id": "wa-2",
+  "trace_id": "7c2f3a1b-8d4e-4f5a-9b6c-1d2e3f4a5b6c",
+  "result": {
+    "machine_id": "home_00000000000000000000000000000002",
+    "execution": {
+      "work_id": "repo_30115cfb3a8ecb51494082029703a1fa",
+      "attended": false,
+      "auto": false,
+      "status": "idle",
+      "failed": false,
+      "status_word": null,
+      "primary_run": null,
+      "agent": null,
+      "checkpoints": [],
+      "workspaces": [],
+      "sessions": [],
+      "primary_session_id": null,
+      "sentence": "Idle here."
+    }
+  },
+  "revisions": { "planning": 14 }
+}
+```
+
+An unknown or offline `machine` returns `unavailable`. An unknown `work_id` on
+the target Machine returns `not_found` without recording a receipt. Reusing an
+`idempotency_key` for a different `(work_id, attended)` returns `invalid`;
+replaying the same key after a lost reply preserves any newer attendance change
+on that Machine.
 
 ### Error frames
 
@@ -769,7 +825,8 @@ Machine does not need a local checkout of the repository to forward pathless
 Work-routed reads or writes (such as `work.show`, `work.attend`, `run.admit`,
 `run.answer`, `steer.send`, transcripts, files, or steer previews): it routes
 from its planning store while the owning Machine resolves checkouts and verifies
-repository membership.
+repository membership. A pinned `work.attend` does not require a local planning
+row or repository registration on the gateway.
 
 Every SSH peer connection verifies the peer's saved `MachineId` at the
 connection handshake before forwarding any read, write, Run admission, or

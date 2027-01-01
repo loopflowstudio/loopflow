@@ -1396,7 +1396,7 @@ After the six-second Notice expires, the sidebar row, the **State** column in
 the completion label.
 
 - **Completes on merge** while the PR is open or being published.
-- **Ready to complete** when no PR blocks the request and no error is recorded.
+- **Completion queued** when no PR blocks the request and no error is recorded.
 - **Completion failed** in warning ink when the PR closes without merging
   or settlement records an error.
 

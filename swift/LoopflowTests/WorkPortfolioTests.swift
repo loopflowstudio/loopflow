@@ -366,6 +366,21 @@ struct WorkPortfolioTests {
         #expect(store.attendanceHelp(WorkId("failed")) == store.attendanceHelp(area))
     }
 
+    @Test func unattendNeedsEveryAttendingMachineOnline() async throws {
+        var snapshot = try PortfolioFixture(conductor: true, largeCatalog: false).snapshot
+        let work = WorkId("failed")
+        // Travel attends live. Studio holds a cached copy of the same attendance.
+        let state = try #require(snapshot.machines["travel"]?.state)
+        for name in ["Studio", nil] {
+            snapshot.machines["studio"] = MachineReport(name: name, state: state)
+            try await withPalette(snapshot) { window, _ in
+                #expect(!window.canChangeAttendance(work))
+                #expect(window.store.attendanceHelp(work) == "Unattend · \(name ?? "Another Machine") is offline.")
+                #expect(window.store.canApply(.abandon, to: work))
+            }
+        }
+    }
+
     @Test func expansionSeedsOnlyOnceAfterTheFirstMachineReport() throws {
         let fixture = try PortfolioFixture(attended: true)
         var state = WorkWindowState()

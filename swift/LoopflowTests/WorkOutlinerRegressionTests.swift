@@ -234,15 +234,26 @@ struct WorkOutlinerRegressionTests {
             try await awaitWorkChange { source.store.isAttended(row.id) && source.store.canSetAttended(row.id) }
             let unattend = try #require(source.rowMenu(for: .work(row.id)).first?.first)
             try #require(unattend.title == "Unattend" && unattend.enabled)
-            await fixture.disconnect(fixture.localMachine())
+            let local = await fixture.localMachine()
+            let snapshot = await fixture.snapshot()
+            let state = try #require(snapshot.machines[local]?.state)
+            await fixture.disconnect(local)
             try await awaitWorkChange { !source.store.canSetAttended(row.id) }
             unattend.perform(source)
             #expect(source.store.isAttended(row.id))
             let offline = try matchingMenu()
             #expect(offline.items.first?.title == "Unattend")
             #expect(offline.items.first?.isEnabled == false)
+            #expect(offline.items.first?.toolTip == "Unattend · This Mac is offline.")
             let abandon = try #require(offline.item(withTitle: "Abandon Work…"))
             #expect(!abandon.isEnabled && abandon.toolTip == "This Mac is offline.")
+
+            await fixture.publishState(.live(value: state), to: local)
+            try await awaitWorkChange { source.store.canSetAttended(row.id) }
+            let restored = try matchingMenu()
+            #expect(restored.items.first?.isEnabled == true)
+            #expect(restored.items.first?.toolTip == unattend.help)
+            #expect(restored.item(withTitle: "Abandon Work…")?.isEnabled == true)
         }
     }
 

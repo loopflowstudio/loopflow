@@ -1,111 +1,79 @@
 <h1>Concept review: waking interactive Antigravity through <code>agy --server</code></h1>
 
-<p>Area: how the Machine server reaches an idle interactive conversation, for one person on one Mac with an open <code>agy</code> TUI and <code>lf server</code> running. This is a plan review. No code exists on the branch yet, so the excerpts below are the code the plan will change, and the fixes are already written into <code>.lf/scratch/plan.md</code>.</p>
+<p>Area: how the Machine server reaches an idle interactive conversation, for one person on one Mac with an open <code>agy</code> TUI, <code>lf server</code> running, and a second terminal sending <code>lf steer</code>. This is a built review of the branch at <code>20bf04b938</code>, five passes in. Decision: <strong>advance</strong>. No finding blocks the outcome or contradicts recorded direction. Live verification against <code>agy 1.6.7</code> is still owed by QA; nothing here ran the real binary.</p>
 
-<p>The plan has no <code>## Review targets</code> section, so there were none to mark.</p>
+<p><code>.lf/scratch/plan.md</code> had no <code>## Review targets</code>, so there were none to mark, and this pass adds none.</p>
 
-<h2>Where the plan matches the domain</h2>
+<h2>Where code and domain agree</h2>
 
 <ul>
-  <li><strong>Reach.</strong> One enum already says how the server delivers a turn to each harness. A new variant for the shared server is the right home, and it sits beside Codex's, which is the same idea: a server that takes a turn while the TUI stays open.</li>
-  <li><strong>No schema.</strong> Whether a launch is server-attached is read from the recorded <code>agent_command</code>. Nothing is stored twice.</li>
-  <li><strong>The restart guards stay with the restart.</strong> <code>open_tools=0</code> and <code>CycleReadiness::Draft</code> exist because a restart kills timers and drafts. The plan keeps them only on the path that restarts.</li>
-  <li><strong>Delivery evidence.</strong> The wake claims, waits for the turn to be admitted, and only then stamps delivered. A failed start releases the claim.</li>
+  <li><strong>Reach.</strong> "How the server delivers a turn" is one enum and Antigravity picks from it in one place: shared server, then held terminal, then the chat parent's socket.
+    <lf-file path="rust/loopflow-execution/src/harness/antigravity.rs" lines="393-400"></lf-file>
+  </li>
+  <li><strong>Server-attached is one fact with one definition.</strong> No schema. The recorded launch argv says it, the idle rule and the candidate query both read the same constant, and the candidate carries the argv only when it holds.
+    <lf-file path="rust/loopflow-storage/src/sqlite/steers.rs" lines="19-20"></lf-file>
+    <lf-file path="rust/loopflow-storage/src/sqlite/steers.rs" lines="862-865"></lf-file>
+  </li>
+  <li><strong>The wake is the launch, replayed.</strong> No struct of parsed flags. A flag the launch gains later follows without a parser change.
+    <lf-file path="rust/loopflow-execution/src/harness/antigravity/server.rs" lines="220-242"></lf-file>
+  </li>
+  <li><strong>A Session still owns its shells' identity.</strong> The shared daemon runs hooks and tools in its own environment, so the launch env lives in one <code>0600</code> file per AgentProcess with two readers: <code>hook.sh</code>, and any <code>lf</code> that starts with only Antigravity's root conversation ID. A nested launch that already has a caller wins; two live launches on one conversation resolve to nobody rather than a guess.
+    <lf-file path="rust/loopflow-execution/src/harness/antigravity/server.rs" lines="120-134"></lf-file>
+  </li>
+  <li><strong>The restart guards stayed with the restart.</strong> <code>open_tools=0</code> and <code>CycleReadiness::Draft</code> still gate <code>Reach::Terminal</code> only. <code>session_runtime::wake</code> cycles a server-attached held terminal only for a cold rollover with no draft.</li>
+  <li><strong>Work direction wakes its live primary on every harness.</strong> The test walks Session, Task, Wave, Repository and child-notice input across <code>HarnessKind::ALL</code>, not an Antigravity-only case.</li>
 </ul>
 
-<h2>Biggest mismatch: a Session owns its shells' environment, and the shared server does not know that</h2>
+<h2>Biggest mismatch: "the prompt holds a draft" used to follow from a turn boundary, and a shared conversation breaks that</h2>
 
-<p>Loopflow's rule, written in the code, is that a conversation sets its own environment and never borrows another's:</p>
-
-<lf-file path="rust/loopflow-execution/src/agent/mod.rs" lines="118-130"></lf-file>
-
-<p>Each interactive launch puts its identity into that environment. Tool shells inherit it, which is how an <code>lf</code> command the agent runs knows which Session called it, which terminal holds the checkout, and where its capture goes:</p>
-
-<lf-file path="rust/loopflow-execution/src/harness/native_session.rs" lines="278-290"></lf-file>
-
-<p>The kickoff probe found that <em>hooks</em> run in the shared server's environment, and the plan answered with a private env file that <code>hook.sh</code> sources. I ran the same probe for <em>tool commands</em> on <code>agy 1.6.7</code>. Server started with one marker variable, client attached with another plus <code>LF_CALLER_SESSION</code>, agent asked to list the variable names its command saw:</p>
-
-<pre>server env:  PROBE_SERVER_ONLY
-client env:  PROBE_CLIENT_ONLY, LF_CALLER_SESSION
-
-tool command saw:  PROBE_SERVER_ONLY
-                   ANTIGRAVITY_CONVERSATION_ID, ANTIGRAVITY_ROOT_CONVERSATION_ID, …
-tool command did not see:  PROBE_CLIENT_ONLY, LF_CALLER_SESSION
-cwd:  the client's directory</pre>
-
-<p>So the plan as written would have shipped a server-attached Session whose agent runs <code>lf</code> as nobody: no caller Session on a steer it sends or a Task it creates, no holder terminal, no capture key. It would also inherit whatever the shell that first started the daemon happened to carry.</p>
+<p>Before this branch a held terminal's draft was one timestamp. Any turn boundary cleared it, because the only way a turn could start was the person pressing Enter in that terminal. Under <code>--server</code> a turn can start three ways: the person submits, a timer fires, or lf's disposable client submits. Only the first empties the editor. The hook does not say which one it was.</p>
 
 <lf-component name="before-after">
   <div slot="before">
-    <h4>Plan before this review</h4>
-    <ul>
-      <li>Env file holds eight hook variables.</li>
-      <li>One reader: <code>hook.sh</code>.</li>
-      <li>Tool shells: not considered. Agent-run <code>lf</code> loses <code>LF_AGENT_CALLER</code>, the holder terminal, the capture key.</li>
-    </ul>
+    <h4>Base: one timestamp, cleared by any boundary</h4>
+    <lf-file path="rust/loopflow-execution/src/transport/hosted.rs" lines="261-263" rev="base"></lf-file>
   </div>
   <div slot="after">
-    <h4>Plan now</h4>
-    <ul>
-      <li>Env file holds everything lf sets on the launch. It is the Session's launch env for whatever the shared server runs on its behalf.</li>
-      <li>Two readers: <code>hook.sh</code>, and any <code>lf</code> process that starts with <code>ANTIGRAVITY_ROOT_CONVERSATION_ID</code> and no <code>LF_AGENT_CALLER</code>. That process finds the live <code>agy</code> Session whose <code>provider_thread</code> is the conversation and loads its file before reading its identity.</li>
-      <li>An inherited <code>LF_AGENT_CALLER</code> still wins, so a conversation an <code>agy</code> agent starts through <code>lf</code> keeps its own identity.</li>
-    </ul>
+    <h4>HEAD: the last edit remembers whether it was Enter</h4>
+    <lf-file path="rust/loopflow-execution/src/transport/hosted.rs" lines="261-266"></lf-file>
   </div>
 </lf-component>
 
-<p>The read site that gains the fallback:</p>
+<p>The boundary handler now has to decide which kind of turn it is looking at. lf's own wake is recognised because <code>record_woken</code> marked the conversation active before the client started. Anything else clears the draft only when the viewer's last editing key was Enter:</p>
 
-<lf-file path="rust/loopflow-execution/src/journal/mod.rs" lines="815-825"></lf-file>
+<lf-diff path="rust/loopflow/src/server/boundary.rs" lines="154-172"></lf-diff>
 
-<p>The conversation ID is an exact recorded key, not a guess from the working directory or the process tree. The root ID is used so a subagent's commands resolve to the conversation the person is in.</p>
+<p>This is inference, and it is the part of the model that strains: three new nouns (<code>PromptEdit</code>, <code>DraftBoundary</code>, <code>NativeTurn</code>) exist to reconstruct one fact the provider knows and does not report. It is acceptable here for two reasons. The draft fact now gates only one thing on a server-attached Session, the cold-thread rollover, since the in-place wake never touches the editor. And every wrong guess falls the same way: the draft is kept, the rollover waits for the next recognised submit, and the steer still arrives in place. Nothing is discarded on a bad read.</p>
 
-<p>What this cannot restore is the launching terminal's own environment. That is question 1 below.</p>
-
-<p>A second probe settled a worry about the fallback: with a shared server running, plain <code>agy -i …</code> still gave its tool the client's environment. Standalone stays standalone on 1.6.7 without <code>--no-server</code>.</p>
+<p><strong>Recommendation:</strong> ship as built. If <code>agy</code> ever reports who submitted a prompt (the transcript already tags <code>SYSTEM_SDK</code> rows, which <code>admitted()</code> reads), replace the Enter heuristic with that and delete <code>PromptEdit</code>.</p>
 
 <h2>Findings</h2>
 
-<lf-component name="decision" id="f1" title="Tool shells lose the Session's environment under --server" recommendation="Fix here">
-  <p><em>This work.</em> Described above. Applied to the plan: outcome sentence, probe findings 4 and 5, the env file row in the noun inventory, a new item in Pass 1 with three tests, and a step in the live check where the agent runs <code>lf session steers --json</code> with no argument and gets its own Session.</p>
+<lf-component name="decision" id="f1" title="NativeTurn puts a harness name in a shared storage type" recommendation="Drop">
+  <p><em>Note for ship-review, not this pass.</em> <code>record_native_turn</code> returns <code>NativeTurn { agy_server, was_active }</code> to a boundary handler that serves five harnesses. The domain word is "this conversation has other clients that can start turns". A rename to that is a few lines and no behaviour change.</p>
+  <lf-file path="rust/loopflow-storage/src/steer.rs" lines="32-37"></lf-file>
 </lf-component>
 
-<lf-component name="decision" id="f2" title="Pass 3 changes what wakes an idle chat in every harness, under an Antigravity heading" recommendation="Fix here">
-  <p><em>This work, reframed.</em> The brief says non-holder <code>agy</code> sessions "only claim session-named steers (ignoring Work steers and Task notices)". The claim they use is the one every chat uses, and it already names a Task primary's Task steers and a conductor's notices:</p>
-  <lf-file path="rust/loopflow-storage/src/sqlite/steers.rs" lines="707-714"></lf-file>
-  <p>The Antigravity gap is only that the wake listener is not created for a WorkSession or a launch with opening steers:</p>
-  <lf-file path="rust/loopflow-execution/src/harness/native_session.rs" lines="689-693"></lf-file>
-  <p>The other two changes in Pass 3 are shared rules. Writing task updates for chats in <code>wake()</code> means an idle Claude or Codex chat that conducts children starts waking on their notices, which is what #2155 said should happen and today does not for a live idle chat:</p>
-  <lf-file path="rust/loopflow/src/server/wake.rs" lines="317-323"></lf-file>
-  <p>Widening <code>TASK_CONVERSATION</code> is a new rule: a steer to a Wave or Repository names that Work's primary conversation, in every harness. Both are reasonable and the outcome asks for them. The plan now says so, and puts their tests in <code>every_harness_wakes_its_idle_chat_on_named_steers</code> across <code>HarnessKind::ALL</code> instead of Antigravity-only tests.</p>
+<lf-component name="decision" id="f2" title="The argv is re-tested in Rust once, at launch" recommendation="Drop">
+  <p><em>Note.</em> The plan said Rust never re-tests <code>argv[1]</code>. <code>configure_context</code> does, to decide whether to write the env file, and removes the flag if the write fails. It reads the launch it is about to start, not a stored record, so there is still one owner of the stored fact. The deferred item about moving this branch behind a <code>Launcher</code> method covers it.</p>
+  <lf-file path="rust/loopflow-execution/src/harness/native_session.rs" lines="62-73"></lf-file>
 </lf-component>
 
-<lf-component name="decision" id="f3" title="AntigravityServerWake parses four flags back out of argv" recommendation="Fix here">
-  <p><em>This work.</em> The struct carried <code>program</code>, <code>model</code>, <code>add_dirs</code> and <code>skips_permissions</code> so the transient client could be rebuilt. The recorded argv already is that launch. The transient client now replays it without its <code>-i</code>, <code>--conversation</code> and <code>--settings</code> pairs and appends its own three. A flag the launch gains later follows without a parser change. The struct is deleted in the noun inventory; <code>Reach::AntigravityServer</code> carries the argv.</p>
+<lf-component name="decision" id="f3" title="A dead daemon leaves the receipt saying 'is set to wake'" recommendation="Drop">
+  <p><em>Note, speculative.</em> When <code>agy server status</code> is not <code>running</code>, the wake returns before claiming and logs a warning. That is right for the steer, which stays unread. It records no wake failure, so <code>lf steer</code> keeps printing "is set to wake in its terminal" for a Session that cannot be reached until its next turn. Whether an attached TUI even survives its daemon was not probed; if it exits, the Session ends and the receipt corrects itself. One line of QA: stop the daemon under an open TUI and read the receipt.</p>
 </lf-component>
 
-<lf-component name="decision" id="f4" title="The server-attached test would live in SQL and again in Rust" recommendation="Fix here">
-  <p><em>This work.</em> The idle predicate is the one place that must know, because it decides whether timers block a wake:</p>
-  <lf-file path="rust/loopflow-storage/src/sqlite/steers.rs" lines="784-786"></lf-file>
-  <p>The plan now defines <code>AGY_SERVER_ATTACHED</code> once in SQL. <code>IDLE_ACTIVITY</code> uses it, and the candidate query returns the argv only when it holds, so Rust never re-tests. <code>agy</code> has no title args, so <code>--server</code> at <code>argv[1]</code> is stable; a launch test pins it.</p>
+<lf-component name="decision" id="f4" title="The plan's TASK_CONVERSATION row describes a change that landed elsewhere" recommendation="Fix here">
+  <p><em>This work, plan only. Applied.</em> Wave and Repository direction reach their live primary through <code>ADDRESSES_SESSION</code>, so the receipt prints the Session title without the "Task conversation" label. <code>TASK_CONVERSATION</code> is unchanged. Each steer has one owner column, so <code>p.repo=me.repo</code> matches repository steers only, not every Task steer in the repository.</p>
+  <lf-file path="rust/loopflow-storage/src/sqlite/steers.rs" lines="773-780"></lf-file>
+  <p>The noun inventory and the source-of-truth section now say this, and gain rows for the draft nouns above.</p>
 </lf-component>
 
-<h2>Notes, recorded under Deferred findings in the plan</h2>
+<h2>Still open from the plan review</h2>
 
 <ul>
-  <li><em>Separate outcome if it bites.</em> A daemon someone started from inside an lf Session carries that Session's <code>LF_AGENT_CALLER</code> into every conversation's tool shells. lf strips its own <code>agy server start</code> but cannot vouch for a daemon it found running.</li>
-  <li><em>Separate outcome, small.</em> A Wave or Repository steer wakes a live idle primary chat but does not start a stopped one, while a Task steer does both. Left that way so a broadcast does not start agents nobody opened.</li>
-  <li><em>QA check.</em> Resume one conversation that began before this change and confirm its old per-launch hook folder stays quiet.</li>
-  <li><em>Note.</em> Turn admission reads the transcript file; the hook's own boundary is the evidence lf records for every other turn. Two sources for one fact.</li>
-  <li><em>Note.</em> A private server per Session, the shape Codex has, would need no env file. <code>agy server run</code> takes no flags, and relocating it also relocates sign-in. Not probed.</li>
+  <li><em>Committed, reversible.</em> Interactive <code>agy</code> attaches to the shared server by default. Tool commands lose the launching shell's own environment (Doppler, venv, direnv). <code>docs/sessions.md</code>, <code>docs/config.md</code> and <code>release/unreleased/antigravity-server-wake.md</code> say so. The mode is one launch argument.</li>
+  <li><em>QA.</em> The live demo in the plan: open TUI with a draft or a timer, <code>lf steer</code> from another terminal, same PID, same draft, turn rendered. Also one resume of a conversation that predates the per-Session hook folder.</li>
+  <li><em>Separate outcome if it bites.</em> A daemon started from inside an lf Session carries that Session's caller into every conversation's tool shells.</li>
+  <li><em>Separate outcome, small.</em> A Wave or Repository steer wakes a live primary but does not start a stopped one; a Task steer does both.</li>
 </ul>
-
-<h2>Open question</h2>
-
-<div data-choice="q1" data-label="1. agy shared server by default">
-  <p>1. Under <code>--server</code>, commands the agent runs do not see the environment of the terminal that launched the Session: secrets from <code>doppler run</code>, an activated venv, direnv. The plan restores only what lf itself sets. Should interactive <code>agy</code> attach to the shared server by default?</p>
-  <button data-value="a">a. Default on. Steers land at once; a command that needs a shell variable fails as if unset. Assumed.</button>
-  <button data-value="b">b. Opt in through harness config. Nothing changes until asked; steers keep waiting behind drafts and timers.</button>
-</div>
-
-<p>Reversible either way: the mode is one launch argument. The plan proceeds on (a), as the brief asks, and states the loss in <code>release/unreleased/</code> and <code>docs/sessions.md</code>.</p>

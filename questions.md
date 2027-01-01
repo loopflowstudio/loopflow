@@ -34,3 +34,7 @@ The proposed caller demo used `lf session steers --json` with no ID. Clap requir
 ## 6. Pass 5 choices
 
 The hook does not name the client that submitted a prompt. Treat a shared turn that was already active at hook receipt as reserved. For any other shared prompt, clear the draft only if the viewer's last editing key was Enter, outside a bracketed paste. This covers an unreserved timer turn without keeping draft text. Unknown keyboard encodings may conservatively delay rollover until the next recognized submit. Standalone keeps its existing turn and Stop resets.
+
+## Compress
+
+Use the existing AgentProcess command for replay only when a wake is pending. The process_agent_from_session_update trigger mirrors the launch argv for that exact AgentProcess. Keep the idle scan and receipt checks on the Session row. Let the watcher discover child notices once before signaling the standalone parent, which still checks authority and claims the current input. Keep the early Stop fallback and transcript matching because the two can arrive in either order.

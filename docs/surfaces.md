@@ -62,6 +62,7 @@ lf page show .lf/scratch/ship-review.html --host browser   # force the browser
 | Browser beside Rex or any terminal | `lf page show` opens and prints `http://127.0.0.1:<port>/<token>/f/<path>` | `⌘↩` uploads marked screenshots and calls `steer.send` through `lf server`. The dock shows the delivery result. |
 | Loopflow Desktop or Mobile | Open a card in **Chat** or a full page in **Companion → Review** | Send answers and notes with your next **Chat** message or Desktop **Steer**. In Desktop **TUI**, click **Insert** to paste them into the prompt. |
 | Headless Graph step (`lf -b` / auto) | Prints the local URL and exits without popping a browser window | Open the URL or file when ready |
+| Terminal or stand-in Session (headless) | `lf ready` prints `page: <path>`; `lf work show <ID>` lists open controls as copyable reply lines | Pipe chosen reply lines into `lf steer <ID> - <<'EOF'`, then continue with `lf run` |
 | Offline (`file://` or stopped server) | Double-click the file | `⌘↩` copies the text reply and reports any omitted images |
 
 A checkpoint links to the last compiled page in the Run’s Workspace that
@@ -196,10 +197,11 @@ compiled pages open read-only. You can still explore panels and maps, follow
 hash links, and toggle diff notes. A short explanation replaces each skipped
 capture.
 
-Only answers sent from page controls through the browser dock, **Chat**, or
-**Steer** appear on the retained page. For example, **File Task** stays
-highlighted and disabled after you select it and send your reply. A prose
-comment or a reply pasted into **TUI** with **Insert** leaves the card
+Answers sent from page controls through the browser dock, **Chat**, **Steer**,
+or canonical reply lines piped to `lf steer <ID> -` appear on the retained
+page. For example, **File Task** stays highlighted and disabled after you
+select it or send its reply line via `lf steer`. Plain prose comments, replies
+pasted into **TUI** with **Insert**, and `lf run --reason` leave the card
 unanswered.
 
 To author or customize review pages and components, see

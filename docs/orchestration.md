@@ -359,6 +359,55 @@ a `Checkpoint` carries `run_id`, `work_id`, a nullable `answer`, and `page_path`
 The path is relative to the Run’s checkout, or `null` if the preceding step
 showed no [review page](surfaces.md#review-pages).
 
+**Answering Review page controls from the CLI.** When a checkpoint is backed by
+a compiled Review page, `lf ready` prints `page: <path>` under
+`inspect: lf work show <ID>`. Run `lf work show <ID>` (or
+`lf --machine <machine> work show <ID>` for Work on another Machine) to see the
+waiting checkpoint, its `lf run` answer command, and every still-open page
+control formatted as a canonical reply line. Controls that already have a
+recorded answer are omitted.
+
+```console
+$ lf work show API-12
+API-12 · Retry budget
+Waiting at ship-review · auto: off
+  Run run_8f2a
+  Workspace api-12 · /Users/you/.lf/workspaces/repo/api-12
+  Waiting checkpoint · ship-review
+    page: .lf/scratch/ship-review.html
+    Open review controls — send chosen lines with: lf steer API-12 - <<'EOF'
+      `.lf/scratch/ship-review.html` § f1: Fix here
+      `.lf/scratch/ship-review.html` § f1: File Task
+      `.lf/scratch/ship-review.html` § areas: UI, Store, CLI
+      `.lf/scratch/ship-review.html` § why: <answer on this line>
+    lf run API-12 --generation 1
+```
+
+Each single-select `choice` prints one copyable line per option, a `multiselect`
+prints its options joined with `, ` to trim to your picks, and a `question`
+prints `<answer on this line>` to replace on that line. Pipe the chosen reply
+lines (plus any prose rationale on its own line) into `lf steer <ID> - <<'EOF'`
+so backticks and quotes pass verbatim, then continue the checkpoint:
+
+```bash
+lf steer API-12 - <<'EOF'
+`.lf/scratch/ship-review.html` § f1: File Task
+`.lf/scratch/ship-review.html` § areas: UI, Store
+`.lf/scratch/ship-review.html` § why: Keep retained answers complete.
+EOF
+lf run API-12 --generation 1
+```
+
+Once `lf steer` records those lines, `lf work show API-12` omits the answered
+controls. When the Task merges, the
+[retained Review page](work.md#review-pages-and-landed-work) preserves them
+alongside direct browser, Desktop, and Mobile clicks. `lf work show` prints
+waiting checkpoints for both person-addressed and Session-addressed stops, so
+stand-in Sessions follow the same two commands. A Task conversation’s breakpoint
+handoff embeds the same open controls: send control reply lines via
+`lf steer <ID> -`, and pass the continuing choice in `lf run --at-arrival ... --reason`
+(`--reason` writes a breakpoint handoff comment rather than a steer).
+
 Older stores keep existing step IDs, generations, and receipts. If a generation
 matches multiple checkpoints in the named Run or Work, `lf run` stops and
 prints an inspection command. If one match still waits, it also prints

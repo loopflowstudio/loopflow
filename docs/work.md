@@ -71,6 +71,9 @@ context without changing its Run position or completion state.
 
 ```bash
 lf steer LOO-12 "keep the retry budget at 3"   # delivered at the next step or turn
+lf steer LOO-12 - <<'EOF'                      # read multi-line direction or page reply lines from stdin
+`.lf/scratch/ship-review.html` § f1: File Task
+EOF
 lf work show LOO-12 --json                     # saved brief, active run_id, and comments
 lf run pause <RUN_ID> --stop                   # stop its running Flow; stay in Working
 lf run pause <RUN_ID>                          # pause the Run and keep the conversation open
@@ -320,7 +323,10 @@ and local active `execution` (`null` when unstarted here, personal, or owned by
 another Machine).
 
 Plain `lf work show` puts the running step's agent before the auto setting,
-as in `Running implement on code. · Codex · gpt-6.2-sol · auto: on`. It
+as in `Running implement on code. · Codex · gpt-6.2-sol · auto: on`. When a
+checkpoint waits (addressed to you or to a Session), it also prints the `lf run`
+answer command and, when backed by a compiled Review page, `page: <path>` plus
+any still-open controls as copyable `lf steer <ID> - <<'EOF'` reply lines. It
 distinguishes remote-owned Work (`Runs on <machine> (execution unobserved here;
 run lf --machine <machine> work show <ID>)`) from unstarted local Work. For live
 execution across all registered Machines, use `lf machine state --json`. Use
@@ -440,13 +446,14 @@ explore maps, follow hash links, and toggle diff notes. Reply tools and
 shortcuts disappear, and action buttons stay visible but disabled.
 
 The page shows the latest answer sent from each control through the browser
-dock, Desktop **Chat** or **Steer**, or Mobile **Chat**. Selected buttons stay
-highlighted and disabled. Questions show answers as plain text under the label.
+dock, Desktop **Chat** or **Steer**, Mobile **Chat**, or canonical reply lines
+sent with `lf steer <ID> -`. Selected buttons stay highlighted and disabled.
+Questions show answers as plain text under the label.
 
-A prose comment or a reply pasted into a terminal with **Insert** leaves the
-card unanswered. Loopflow ignores retracted replies and skips controls that
-share a label on the same page. Older pages keep their original scripts and
-may omit answers or still offer to reply or rebuild.
+A prose comment, `lf run --reason`, or a reply pasted into a terminal with
+**Insert** leaves the card unanswered. Loopflow ignores retracted replies and
+skips controls that share a label on the same page. Older pages keep their
+original scripts and may omit answers or still offer to reply or rebuild.
 
 Loopflow embeds PNG and JPEG captures as `data:` URIs. Each must be a regular
 file under `.lf/scratch/` whose format, dimensions, and SHA-256 match the

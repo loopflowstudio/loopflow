@@ -41,24 +41,19 @@ support (`desktop`, `rex`, `cmux`, `herdr`, `tmux`, `terminal`).
 `lf open`, Desktop, and Mobile also leave unshared clients running by default,
 even after you bind the chat to a Task.
 
-In a terminal (including external terminals opened with **Open in…**), choose
-whether to stop the other client or fork:
+In a terminal, including one opened with **Open in…**, choose either command.
 
 ```bash
 lf resume <session> --take-over    # stop the other client and continue here, losing unsent text
 lf resume <session> --fork         # leave it running and start a new Session from its log
 ```
 
-In Loopflow Desktop, switch to **TUI** on the local or remote Machine. In
-Loopflow Mobile, choose **Use terminal here**, then **Start it**. For an
-unshared `lf -i` Session, both apps show `This Session is running in another
-terminal.` with **Take over…**. Choose **Take over…** to
-review the confirmation (`Take over this Session?` / `Taking over stops the
-client there. Unsent text there will be lost.`) and confirm **Take over** to
-stop the other client and attach in a held terminal. Dismiss the confirmation
-to leave it running. After a take-over, later opens from Desktop, Mobile, or
-the CLI attach as shared views. To branch off while leaving the other client
-running, use `lf resume <session> --fork` in a terminal.
+In Loopflow Desktop, switch to **TUI** on the local or remote Machine.
+In Loopflow Mobile, choose **Use terminal here**, then **Start it**.
+If the Session is running in another terminal, choose **Take over…** to
+review the warning. Confirming **Take over** stops the other client, discards
+its unsent text and opens a shared terminal here. Dismiss the confirmation
+to leave the other client running.
 
 For a fresh provider thread seeded with what the last one knew, run
 `lf restart` (`lf session restart`).

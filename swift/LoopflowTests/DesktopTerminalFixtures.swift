@@ -27,6 +27,10 @@ func terminalKeyEvent(_ text: String, _ code: UInt16, _ flags: NSEvent.ModifierF
         isARepeat: repeating, keyCode: code))
 }
 
+func takeOverReading() throws -> ServerConnectionReading {
+    try roundTrip(ServerConnectionReading.self, loadFixture("server_connection_reading_take_over.json"))
+}
+
 // Keep the status socket open for the lifetime of the fixture command.
 func statusRelayScript(
     _ command: String,

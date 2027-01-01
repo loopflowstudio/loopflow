@@ -47,7 +47,6 @@ pub struct Status {
     reading: Reading,
     stream: Option<UnixStream>,
     received: Vec<u8>,
-    action: Option<Action>,
     gap: crate::store::RecordingGap,
 }
 
@@ -74,7 +73,7 @@ struct Reading {
     take_over_cost: Option<String>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, PartialEq)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 enum Action {
     Retry,
@@ -101,7 +100,6 @@ impl Status {
             },
             stream: None,
             received: Vec::new(),
-            action: None,
             gap: crate::store::RecordingGap::default(),
         }
     }
@@ -131,7 +129,6 @@ impl Status {
         // Closing also makes Desktop pause input until the next reading.
         self.stream = None;
         self.received.clear();
-        self.action = None;
         if !self.closed() {
             self.gap.note("publish terminal connection status", error);
         }
@@ -220,19 +217,22 @@ impl Status {
                 return;
             }
         }
+        // Even a partial action must belong to the current prompt.
+        if self.reading.state != State::Unavailable {
+            self.received.clear();
+        }
+    }
+
+    fn take_action(&mut self, expected: Action) -> bool {
         while let Some(end) = self.received.iter().position(|byte| *byte == b'\n') {
-            let line: Vec<_> = self.received.drain(..=end).collect();
-            if self.reading.state == State::Unavailable {
-                match (
-                    serde_json::from_slice::<Action>(&line),
-                    &self.reading.take_over_cost,
-                ) {
-                    (Ok(Action::Retry), None) => self.action = Some(Action::Retry),
-                    (Ok(Action::TakeOver), Some(_)) => self.action = Some(Action::TakeOver),
-                    _ => {}
-                }
+            let action = serde_json::from_slice::<Action>(&self.received[..end]);
+            self.received.drain(..=end);
+            if action.is_ok_and(|action| action == expected) {
+                self.received.clear();
+                return true;
             }
         }
+        false
     }
 
     /// Only the pane that received the refusal may confirm it, once.
@@ -242,9 +242,8 @@ impl Status {
         self.publish(State::Unavailable, None, Some(summary));
         while !self.closed() {
             self.refresh();
-            if let Some(Action::TakeOver) = self.action.take() {
+            if self.take_action(Action::TakeOver) {
                 self.reading.take_over_cost = None;
-                self.preparing("Preparing conversation");
                 return true;
             }
             std::thread::sleep(Duration::from_millis(100));
@@ -380,7 +379,7 @@ impl Status {
                 if !self.wait(input, Duration::from_millis(100))? {
                     return Ok(None);
                 }
-                if let Some(Action::Retry) = self.action.take() {
+                if self.take_action(Action::Retry) {
                     self.attempts = 0;
                     break;
                 }
@@ -477,18 +476,20 @@ mod tests {
         let (stream, mut pane) = UnixStream::pair().unwrap();
         stream.set_nonblocking(true).unwrap();
         status.stream = Some(stream);
+        pane.write_all(br#"{"kind":"take_"#).unwrap();
+        status.refresh();
         status.reading = serde_json::from_value(fixture.clone()).unwrap();
         assert_eq!(serde_json::to_value(&status.reading).unwrap(), fixture);
-        pane.write_all(b"{\"kind\":\"retry\"}\n").unwrap();
+        pane.write_all(b"over\"}\n{\"kind\":\"retry\"}\n").unwrap();
         status.refresh();
-        assert!(status.action.is_none());
+        assert!(!status.take_action(Action::TakeOver));
         status.reading.take_over_cost = None;
         pane.write_all(b"{\"kind\":\"take_over\"}\n").unwrap();
         status.refresh();
-        assert!(status.action.is_none());
+        assert!(!status.take_action(Action::Retry));
         pane.write_all(b"{\"kind\":\"retry\"}\n").unwrap();
         status.refresh();
-        assert!(matches!(status.action.take(), Some(Action::Retry)));
+        assert!(status.take_action(Action::Retry));
     }
 
     #[test]

@@ -86,8 +86,12 @@ final class ServerConnection {
     private var changed: (@MainActor (ServerConnectionReading) -> Void)?
     private var received = Data()
     private var exited = false
-    private(set) var canRetry = false
-    private(set) var takeOver: TakeOver?
+    private(set) var action: Action?
+
+    enum Action {
+        case retry
+        case takeOver(TakeOver)
+    }
 
     /// Keep a sheet tied to one refusal, even if a different relay or
     /// surface replaces the original while the sheet is open.
@@ -102,8 +106,8 @@ final class ServerConnection {
         }
 
         func confirm() {
-            guard let connection, connection.takeOver === self else { return }
-            connection.takeOver = nil
+            guard let connection, case .takeOver(let current) = connection.action, current === self else { return }
+            connection.action = nil
             connection.send("take_over")
         }
     }
@@ -182,9 +186,11 @@ final class ServerConnection {
                     statusUnavailable(); return
                 }
                 guard next.generation >= reading.generation, !exited || next.state == .ended else { continue }
-                canRetry = next.state == .unavailable && next.takeOverCost == nil
-                takeOver = next.state == .unavailable
-                    ? next.takeOverCost.map { TakeOver(cost: $0, connection: self) } : nil
+                action = switch (next.state, next.takeOverCost) {
+                case (.unavailable, let cost?): .takeOver(TakeOver(cost: cost, connection: self))
+                case (.unavailable, nil): .retry
+                default: nil
+                }
                 reading = next
                 changed?(reading)
             }
@@ -195,8 +201,7 @@ final class ServerConnection {
     // ended reading may supersede the disconnect after the relay has left.
     func relayExited() {
         exited = true
-        canRetry = false
-        takeOver = nil
+        action = nil
         if reading.state != .ended {
             reading = ServerConnectionReading(generation: reading.generation, state: .unavailable,
                                               nativeReady: false, message: "Terminal disconnected.", close: nil, takeOverCost: nil)
@@ -206,8 +211,7 @@ final class ServerConnection {
 
     private func statusUnavailable() {
         channel.disconnect()
-        canRetry = false
-        takeOver = nil
+        action = nil
         received.removeAll()
         guard !exited, reading.state != .ended else { return }
         // The launcher drops its startup socket when it becomes the viewer.
@@ -218,7 +222,7 @@ final class ServerConnection {
     }
 
     func retry() {
-        guard canRetry else { return }
+        guard case .retry = action else { return }
         send("retry")
     }
 
@@ -229,8 +233,7 @@ final class ServerConnection {
     }
 
     func stop() {
-        canRetry = false
-        takeOver = nil
+        action = nil
         channel.stop()
         received.removeAll()
         changed = nil

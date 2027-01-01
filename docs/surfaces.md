@@ -791,14 +791,10 @@ viewers. Returning to a repository Work in **TUI** mode reattaches automatically
 Chat can still read the saved transcript after the provider goes idle.
 [Idle shutdown and resident cap](sessions.md#idle-shutdown-and-resident-cap).
 
-If you start `lf -i` in a terminal, select that Session in Desktop, and switch
-to **TUI** (on this Mac or a remote Machine), Desktop leaves the other terminal
-running. The connection bar reads `This Session is running in another
-terminal.` with **Take over…**. Click **Take over…** to open the confirmation
-sheet (`Take over this Session?` / `Taking over stops the client there. Unsent
-text there will be lost.`). Click **Take over** to stop the other client and
-attach the held terminal in place, or **Cancel** to leave it running. After a
-take-over, later opens from Desktop, Mobile, or the CLI join as shared views.
+For a Session running in an unshared terminal such as `lf -i`, **TUI** offers
+[**Take over…**](sessions.md#resume-or-open-another-view) on both local and
+remote Machines. Confirming stops the other client and loses its unsent
+text. Choose **Cancel** to leave it running.
 
 In repository windows, the strip shows the Work title and the Chat/TUI switch. Hover to reveal
 **Zoom**, **Close**, and **Hide**. Click the title to switch Sessions,
@@ -1309,10 +1305,6 @@ Work, Session, **Chat** or **TUI** mode, and keyboard focus.
   can keep reading and copying. When the same terminal reconnects, buffered
   output arrives without moving your place in scrollback or clearing your
   selection.
-- **This Session is running in another terminal.** means an unshared client
-  (such as `lf -i`) holds the Session on this Mac or a remote Machine. Click
-  **Take over…** and confirm **Take over** to stop that client and attach in
-  place, or **Cancel** to leave it running.
 - **Terminal unavailable** means the Session **TUI** could not attach or
   start. Copy the error or click **Reattach** to open a fresh viewer. If
   that fails, the new error replaces the old one. **Chat** and **Open in…**
@@ -1971,16 +1963,15 @@ steering and switching Work preserve the terminal grid on your Machine.
   **Retry**.
 - **Use the raw terminal.** For an interactive prompt or provider picker,
   choose **Use terminal here** in the Chat `···` menu and confirm the grid
-  takeover. If the Session is running in an unshared terminal such as `lf -i`,
-  tapping **Start it** leaves that terminal running and shows `This Session is
-  running in another terminal.` with **Take over…**. Tap **Take over…** to open
-  the confirmation dialog (`Take over this Session?` / `Taking over stops the
-  client there. Unsent text there will be lost.`), then tap **Take over** to
-  stop the other client and attach. To leave it running, tap **Cancel** or
-  tap outside the popover. If the connection drops while taking over, tap
-  **Reconnect** to check for a held terminal. If none is available, tap
-  **Start it** again. Mobile asks for fresh confirmation if the other client
-  is still running.
+  takeover. If **Start it** reports that the Session is running in another
+  terminal, choose **Take over…** to review the warning. Confirm to stop the
+  other client and discard its unsent text. To leave it running, tap
+  **Cancel** or tap outside the popover.
+
+  If the connection drops during take-over, tap **Reconnect** to check for a
+  held terminal. If none is available, tap **Start it** again. Mobile asks for
+  fresh confirmation if the other client is still running.
+
   For the Workspace shell, choose **Companion → Shell**. If a forwarded attach ticket expires in
   flight, the phone fetches a fresh ticket and retries attach once without
   starting the Session or replaying input. Drag down to dismiss the keyboard.

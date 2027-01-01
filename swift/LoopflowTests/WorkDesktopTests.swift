@@ -1011,7 +1011,7 @@ struct WorkDesktopTests {
                 #expect(terminalViewport(view).contains("retained"))
                 await transport.publishState(.live(value: state), to: address.machine)
             case .takeOver:
-                let refusal = try roundTrip(ServerConnectionReading.self, loadFixture("server_connection_reading_take_over.json"))
+                let refusal = try takeOverReading()
                 try relay.publish(generation: 2, state: .unavailable, nativeReady: false,
                                   message: refusal.message, takeOverCost: refusal.takeOverCost)
                 try await waitForTerminal(view) { view.connectionReading.state == .unavailable }

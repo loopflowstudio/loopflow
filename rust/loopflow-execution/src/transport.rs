@@ -319,14 +319,17 @@ pub fn open_with_confirmation<T>(
     let Some(mut desktop) = connection::Status::from_env() else {
         return open(take_over, &mut |_| {});
     };
-    desktop.preparing("Preparing conversation");
-    let mut result = open(take_over, &mut |step| desktop.preparing(&step));
-    if let (false, Some(session), Err(error)) = (take_over, session, &result) {
-        if let Some((summary, cost)) = crate::ops::session::take_over_refusal(error, session) {
+    let mut attempt = |desktop: &mut connection::Status, confirmed| {
+        desktop.preparing("Preparing conversation");
+        open(confirmed, &mut |step| desktop.preparing(&step))
+    };
+    let mut result = attempt(&mut desktop, take_over);
+    if let (false, Some(id), Err(error)) = (take_over, session, &result) {
+        if let Some((summary, cost)) = crate::ops::session::take_over_refusal(error, id) {
             if !desktop.await_take_over(summary, cost) {
                 return result;
             }
-            result = open(true, &mut |step| desktop.preparing(&step));
+            result = attempt(&mut desktop, true);
         }
     }
     if let Err(error) = &result {

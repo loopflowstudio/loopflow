@@ -692,39 +692,19 @@ leaves its `creation_id` available for reuse. Replaying a completed
 [`session.open`](../rust/loopflow-execution/tests/fixtures/dto/server/session_open.json)
 requires a `take_over` boolean. Opening a shared terminal adds a viewer.
 For an unshared client that is running or whose status is unknown,
-`take_over: false` leaves the client alone and returns `conflict` with
-`data.reason = "take_over_required"`, `data.session_id`, `data.summary`, and
-`data.cost`:
+`take_over: false` leaves the client running and returns a
+[`conflict`](../rust/loopflow-execution/tests/fixtures/dto/server/error_take_over_required.json).
+Offer **Take over…** only when `data.reason` is `take_over_required` and
+`data.session_id` matches the requested Session. Show `data.summary` in the
+terminal and `data.cost` in the confirmation.
 
-```json
-{
-  "type": "error",
-  "id": "so-1",
-  "code": "conflict",
-  "sentence": "Session session_21fe0000000000000000000000000001 is running in another terminal. Run lf resume session_21fe0000000000000000000000000001 --take-over to stop it and continue here, or lf resume session_21fe0000000000000000000000000001 --fork to start a new Session.",
-  "machine": null,
-  "data": {
-    "reason": "take_over_required",
-    "session_id": "session_21fe0000000000000000000000000001",
-    "summary": "This Session is running in another terminal.",
-    "cost": "Taking over stops the client there. Unsent text there will be lost."
-  },
-  "revisions": null
-}
-```
+Send `take_over: true` once per explicit confirmation. Desktop sends a
+`take_over` action over `LF_SERVER_STATUS` so the waiting pane can repeat
+`session.open`. Mobile repeats the request directly. The CLI requires
+`lf resume <session> --take-over`. Recovery and wake always use `false`.
 
-Send `take_over: true` only after explicit confirmation:
-`lf resume <session> --take-over` on the CLI, or confirming **Take over** in
-Loopflow Desktop or Loopflow Mobile after receiving `take_over_required`.
-Initial opens from Desktop, Mobile, and `lf open`, as well as recovery and
-wake, always use `false`.
-
-Consent is single-shot and never persisted: Desktop's pane process waits on
-its local status socket (`LF_SERVER_STATUS`) for one confirmed `take_over`
-action before repeating `session.open` with `take_over: true`, and Mobile sends
-one `session.open` request with `take_over: true` from the confirmation dialog.
-If the link drops mid-request (`outcome_unknown`), reattaching or reconnecting
-checks for a held terminal. The next `session.open` uses `take_over: false`.
+After `outcome_unknown`, check for a held terminal before trying again.
+The next `session.open` starts with `take_over: false`.
 
 ### Previewing and settling open children
 

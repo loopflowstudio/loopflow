@@ -655,7 +655,7 @@ struct OffscreenSnapshotHarnessTests {
                             visible: childless ? "Abandon Work" : sheet.question.preview.moveTitle,
                             size: size, theme: theme, density: density, alsoVisible: childless ? "Cancel" : settle)
                     } else if surface.scene == .takeOverSheet {
-                        let cost = try #require(try Fixtures.takeOver().takeOverCost)
+                        let cost = try #require(try takeOverReading().takeOverCost)
                         let sheet = TakeOverConfirmationSheet(cost: cost, confirm: {})
                         bitmap = try await renderMounted(sheet, press: nil, visible: "Take over", size: size,
                                                          theme: theme, density: density, alsoVisible: "Cancel")
@@ -1144,7 +1144,7 @@ struct OffscreenSnapshotHarnessTests {
             ✔ Failed writes keep the draft
             ✔ 2 tests passed
             """
-        let refusal = scene == .takeOverTUI ? try Fixtures.takeOver() : nil
+        let refusal = scene == .takeOverTUI ? try takeOverReading() : nil
         let script: String
         if let refusal {
             let reading = try JSONEncoder().encode(refusal)
@@ -1333,10 +1333,6 @@ struct OffscreenSnapshotHarnessTests {
 
     @MainActor
     fileprivate struct Fixtures {
-        static func takeOver() throws -> ServerConnectionReading {
-            try JSONDecoder().decode(ServerConnectionReading.self, from: loadFixtureData("server_connection_reading_take_over.json"))
-        }
-
         private static let liveTail = [
             "Test Case 'WorkListRowStatusTests.testWaiting' started.",
             "Checking the waiting reason on the Task row…",

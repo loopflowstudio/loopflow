@@ -19,7 +19,7 @@ use super::held::Source;
 use super::input::{self, PendingInput};
 use super::live_tail::{ScreenObserver, ScreenSender};
 use super::registry::{CycleReadiness, ProviderReceipt, StoreWork};
-use super::wire::{CloseReason, Event, Incoming, Reply, Request, Tag};
+use super::wire::{CloseCause, CloseReason, Event, Incoming, Reply, Request, Tag};
 use super::{
     close_viewers, dimensions, end_viewers, lifetime, native, output, place_events,
     provider_exit_code, publish_reports, snapshot, viewer_hold, Settling, Sizing, Span, Viewer,
@@ -27,6 +27,7 @@ use super::{
 };
 use loopflow_storage::sqlite::ViewerHold;
 
+const VIEWER_RECONNECT_GRACE: Duration = Duration::from_secs(10);
 const NUDGE: Duration = Duration::from_millis(400);
 
 /// PTY output read from the holder, with the line discipline it was written under.
@@ -81,8 +82,9 @@ pub(super) struct Hosted {
     announced: bool,
     attached: bool,
     viewing: lifetime::Viewing,
-    /// Task cleanup's notice: the viewer that asked, its request and the text.
-    close_notice: Option<(String, u64, String)>,
+    /// The connection that asked, its request and why the terminal should end.
+    close_notice: Option<(String, u64, CloseCause)>,
+    reconnect_until: Option<Instant>,
     close_reason: CloseReason,
     /// Wakes the host's descriptor wait from another thread.
     waker: UnixStream,
@@ -158,6 +160,7 @@ impl Hosted {
             attached: false,
             viewing,
             close_notice: None,
+            reconnect_until: None,
             close_reason: CloseReason::Finished,
             waker,
             settling: None,
@@ -181,7 +184,18 @@ impl Hosted {
     /// Take up a terminal already running at `rows` by `cols` whose output
     /// through PTY position `through` is replayed from its ring: the screen is
     /// built at the size its program last drew for.
-    pub fn take_up(&mut self, rows: u16, cols: u16, start: u64, through: u64) {
+    pub fn take_up(
+        &mut self,
+        rows: u16,
+        cols: u16,
+        start: u64,
+        through: u64,
+        previous: Option<ViewerHold>,
+    ) {
+        self.observed_hold = previous;
+        if matches!(previous, Some(ViewerHold::Viewed(_))) {
+            self.reconnect_until = Some(Instant::now() + VIEWER_RECONNECT_GRACE);
+        }
         self.size = dimensions(rows, cols);
         self.output.terminal.resize(self.size.0);
         if start != 0 {
@@ -286,11 +300,15 @@ impl Hosted {
         }
     }
 
+    fn viewed(&self) -> bool {
+        self.reconnect_until.is_some() || self.viewers.iter().any(Viewer::live)
+    }
+
     pub(super) fn ready_to_park(&self, idle_before: Option<i64>) -> bool {
         !self.replaying()
+            && !self.viewed()
             && !self.viewers.iter().any(|viewer| {
-                viewer.live()
-                    || (!viewer.attached && viewer.heartbeat_at.elapsed() < super::registry::ARRIVAL)
+                !viewer.attached && viewer.heartbeat_at.elapsed() < super::registry::ARRIVAL
             })
             && self.cycle_readiness() == CycleReadiness::Ready
             && !self.program_status().records.iter().any(|record| {
@@ -312,18 +330,11 @@ impl Hosted {
         let previous_owner = self.sizing.id().map(str::to_owned);
         let mut theme_change = false;
         let mut attaching = Vec::new();
-        // Observe every connection before reading its requests.
-        self.viewers.retain_mut(|viewer| {
-            !viewer.heartbeat_expired(Instant::now()) && viewer.read().is_ok()
-        });
+        let mut controlled = Vec::new();
+        // A late pass may already have a heartbeat waiting on the socket.
+        self.viewers.retain_mut(|viewer| viewer.read().is_ok());
         self.sizing.settle(&self.viewers);
         self.finish_departed_paste();
-        let viewed = self.viewers.iter().any(Viewer::live);
-        let native_ready = self.client.is_some()
-            && self
-                .viewers
-                .iter()
-                .any(|viewer| viewer.live() && viewer.ready);
         {
             let Self {
                 viewers,
@@ -386,8 +397,8 @@ impl Hosted {
                             request,
                         } = request;
                         match request {
-                            Request::CloseNotice { text } => {
-                                *close_notice = Some((viewer.id.clone(), answers, text));
+                            Request::CloseNotice { cause } => {
+                                *close_notice = Some((viewer.id.clone(), answers, cause));
                             }
                             Request::Focus { focused } if viewer.attached => {
                                 if focused {
@@ -421,16 +432,7 @@ impl Hosted {
                                 if ready.is_some() {
                                     viewer.ready = viewer.attached && client.is_some();
                                 }
-                                if viewer.attached {
-                                    viewer.heartbeat_at = Instant::now();
-                                }
-                                viewer.reply(
-                                    answers,
-                                    Reply::Controlled {
-                                        viewed,
-                                        ready: Some(native_ready),
-                                    },
-                                );
+                                controlled.push((index, answers));
                             }
                             Request::Attach {
                                 rows,
@@ -471,10 +473,32 @@ impl Hosted {
                     viewer.flush()?;
                     Ok(())
                 })();
-                viewer.leaving |= result.is_err();
+                viewer.leaving |= result.is_err() || viewer.heartbeat_expired(Instant::now());
                 if viewer.leaving && sizing.held_by(viewer) {
                     sizing.settle(viewers);
                 }
+            }
+        }
+        // Finish the reconnect window on first attachment or expiry. A pass
+        // records absence before the registry can consider parking the child.
+        if self.attached
+            || self
+                .reconnect_until
+                .is_some_and(|until| Instant::now() >= until)
+        {
+            self.reconnect_until = None;
+        }
+        if !controlled.is_empty() {
+            let viewed = self.viewed();
+            let ready = self.client.is_some() && self.viewers.iter().any(|v| v.live() && v.ready);
+            for (index, answers) in controlled {
+                self.viewers[index].reply(
+                    answers,
+                    Reply::Controlled {
+                        viewed,
+                        ready: Some(ready),
+                    },
+                );
             }
         }
         self.viewers.retain(|viewer| !viewer.leaving);
@@ -753,8 +777,9 @@ impl Hosted {
                 return Ok(Pass::Ended(code, self.settling.take()));
             }
         }
+        let viewed = self.viewed();
         let hold = viewer_hold(
-            &self.viewers,
+            viewed,
             self.observed_hold,
             time::OffsetDateTime::now_utc().unix_timestamp(),
         );
@@ -763,24 +788,28 @@ impl Hosted {
             self.observed_hold = hold;
             self.viewing.send(hold);
         }
-        if let Some((requester, answers, text)) = self.close_notice.take() {
-            self.close_reason = CloseReason::Retired;
-            self.deliver(
-                format!("\r\n{text}\r\n").as_bytes(),
-                answering,
-                Span::Aside { through: None },
-            );
+        if let Some((requester, answers, cause)) = self.close_notice.take() {
+            let busy = cause.yields_to_viewers() && viewed;
+            if !busy {
+                self.close_reason = CloseReason::Retired;
+                self.deliver(
+                    format!("\r\n{}\r\n", cause.sentence()).as_bytes(),
+                    answering,
+                    Span::Aside { through: None },
+                );
+            }
             if let Some(viewer) = self
                 .viewers
                 .iter_mut()
                 .find(|viewer| viewer.id == requester)
             {
-                viewer.reply(answers, Reply::Accepted);
+                viewer.reply(answers, if busy { Reply::Busy } else { Reply::Accepted });
                 let _ = viewer.flush();
             }
-            // A held terminal has no process to signal: the notice ends it.
-            self.leave_on_worker(worker);
-            child.retire();
+            if !busy {
+                self.leave_on_worker(worker);
+                child.retire();
+            }
         }
         self.publish_screen(child);
         Ok(Pass::Continue)
@@ -971,6 +1000,7 @@ impl Hosted {
             .map(|viewer| viewer.heartbeat_at + HEARTBEAT_TIMEOUT)
             .chain(deadline)
             .chain(self.nudge_restore_at)
+            .chain(self.reconnect_until)
             .chain(Some(Instant::now() + Duration::from_secs(10)))
             .chain(child.retry_at())
             .chain(self.settling.as_ref().and_then(Settling::deadline))
@@ -1060,7 +1090,7 @@ fn a_view_sizing_the_terminal_during_the_repaint_nudge_keeps_its_size() {
     let watchers = Watchers::spawn();
     let mut hosted =
         Hosted::new(TerminalId::new(), directory.path().into(), waker, &watchers).unwrap();
-    hosted.take_up(24, 80, 1, 1);
+    hosted.take_up(24, 80, 1, 1, None);
     let now = Instant::now();
     assert_eq!(hosted.repaint_width(false, false, now), None);
     assert_eq!(hosted.repaint_width(false, true, now), Some(79));
@@ -1076,4 +1106,68 @@ fn a_view_sizing_the_terminal_during_the_repaint_nudge_keeps_its_size() {
     assert_eq!(hosted.repaint_width(false, true, later), Some(119));
     assert_eq!(hosted.repaint_width(false, false, later + NUDGE), Some(120));
     assert_eq!(hosted.repaint_width(false, false, later + NUDGE), None);
+}
+
+#[test]
+fn reconnect_and_queued_heartbeat_protect_against_both_idle_checks() {
+    let _ledger = crate::journal::TestLedgerGuard::new();
+    let directory = tempfile::tempdir().unwrap();
+    let (waker, _reader) = UnixStream::pair().unwrap();
+    let watchers = Watchers::spawn();
+    let terminal = TerminalId::new();
+    let mut hosted =
+        Hosted::new(terminal.clone(), directory.path().into(), waker, &watchers).unwrap();
+    // A claimed holder without output keeps the child live between passes.
+    let place = crate::terminal_holder::Place::of("aaaaaaaaaaaa").unwrap();
+    let lock = std::fs::File::create(&place.lock).unwrap();
+    fs2::FileExt::try_lock_exclusive(&lock).unwrap();
+    let mut child = Source::new(
+        place,
+        terminal,
+        1,
+        0,
+        crate::terminal_holder::wire::REVISION,
+    );
+    let (worker, _work) = mpsc::channel();
+    hosted.take_up(24, 80, 0, 0, Some(ViewerHold::Viewed(1)));
+    hosted.pass(&mut child, &worker).unwrap();
+    assert!(!hosted.ready_to_park(None));
+    assert!(!hosted.ready_to_park(Some(2)));
+
+    hosted.reconnect_until = Some(Instant::now());
+    hosted.pass(&mut child, &worker).unwrap();
+    assert!(matches!(hosted.observed_hold, Some(ViewerHold::Absent(_))));
+    assert!(hosted.ready_to_park(None));
+    assert!(!hosted.ready_to_park(Some(2)));
+
+    let (socket, mut peer) = UnixStream::pair().unwrap();
+    socket.set_nonblocking(true).unwrap();
+    hosted.admit(socket);
+    super::send(
+        &mut peer,
+        Request::Attach {
+            rows: 24,
+            cols: 80,
+            focused: None,
+            name: None,
+            from: None,
+        },
+    )
+    .unwrap();
+    hosted.pass(&mut child, &worker).unwrap();
+    hosted.viewers[0].heartbeat_at -= HEARTBEAT_TIMEOUT;
+    super::send(&mut peer, Request::Controlled { ready: None }).unwrap();
+    hosted.pass(&mut child, &worker).unwrap();
+    assert_eq!(hosted.viewers().viewer_count, 1);
+    assert!(!hosted.ready_to_park(None));
+    assert!(!hosted.ready_to_park(Some(i64::MAX)));
+
+    hosted.viewers[0].heartbeat_at -= HEARTBEAT_TIMEOUT;
+    super::send(&mut peer, Request::Resize { rows: 25, cols: 80 }).unwrap();
+    hosted.pass(&mut child, &worker).unwrap();
+    assert_eq!(hosted.viewers().viewer_count, 1);
+
+    hosted.viewers[0].heartbeat_at -= HEARTBEAT_TIMEOUT;
+    hosted.pass(&mut child, &worker).unwrap();
+    assert!(hosted.ready_to_park(None));
 }

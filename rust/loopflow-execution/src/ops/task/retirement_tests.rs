@@ -91,7 +91,7 @@ fn retirement_open_viewers_hold_completed_checkout_and_an_ordinary_shell_does_no
         let intent = fixture.intent();
         assert_eq!(
             (intent.due_at, fixture.diagnostics().0.as_deref()),
-            (None, Some("Retained by an open Task Session viewer"))
+            (None, Some("Retained by an open Task terminal viewer"))
         );
         // A passive or hidden viewer is still an attached viewer: its exit alone releases.
         fixture
@@ -142,6 +142,37 @@ fn retirement_open_viewers_hold_completed_checkout_and_an_ordinary_shell_does_no
             .unwrap()
             .is_some());
     });
+}
+
+#[test]
+fn stale_viewing_after_sleep_asks_the_host_only_for_a_running_terminal() {
+    use super::{terminal_hold, TerminalHold};
+    let mut terminal = TerminalHold {
+        terminal: TerminalId::new(),
+        hold: ViewerHold::Viewed(100),
+        ended: false,
+    };
+    assert_eq!(
+        terminal_hold(&terminal, 129, |_| panic!("fresh")),
+        terminal.hold
+    );
+    assert_eq!(
+        terminal_hold(&terminal, 130, |_| Ok(true)),
+        ViewerHold::Viewed(130)
+    );
+    assert_eq!(
+        terminal_hold(&terminal, 1200, |_| Ok(false)),
+        ViewerHold::Absent(130)
+    );
+    assert_eq!(
+        terminal_hold(&terminal, 1200, |_| anyhow::bail!("offline")),
+        ViewerHold::Absent(130)
+    );
+    terminal.ended = true;
+    assert_eq!(
+        terminal_hold(&terminal, 1200, |_| panic!("ended")),
+        ViewerHold::Absent(130)
+    );
 }
 
 #[test]

@@ -20,8 +20,8 @@ After literal initial argv finishes, the script sees `LF_SHELL_RESOURCES`,
 `SHELL` and terminal identity.
 
 Close and Task retirement end the held terminal and its remaining jobs before
-recording `jobs_settled`. Shell viewers add no checkout hold. A returning
-Session viewer resets the cleanup timer. Rex manages its own shells.
+recording `jobs_settled`. A returning shell or Session viewer resets the
+checkout cleanup timer. Explicit Close still ends a viewed shell. Rex manages its own shells.
 
 `transport_tests::desktop_shell_` exercises the RPCs, including retries,
 reattachment and job settlement. `transport_tests::ssh_shells::` covers

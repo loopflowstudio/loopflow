@@ -120,8 +120,8 @@ pub struct Start {
 
 /// The revision of the viewer protocol following the answer. The first exchange stays fixed,
 /// so either side of an install reads the other's revision.
-// Revision 5 adds server titles and local viewer placement reports.
-pub const REVISION: u32 = 5;
+// Revision 6 replaces free-text close notices with causes the host enforces.
+pub const REVISION: u32 = 6;
 
 /// Where connections to held terminals enter the server.
 pub fn entrance() -> Result<PathBuf> {
@@ -1172,9 +1172,19 @@ impl Registry {
             held.ring_start,
             revision,
         )?;
-        entry
-            .hosted
-            .take_up(held.rows, held.cols, held.ring_start, held.written);
+        let previous = crate::journal::process_ledger()
+            .and_then(|store| store.terminal_viewer_hold(terminal))
+            .unwrap_or_else(|error| {
+                tracing::warn!(%terminal, %error, "cannot recover prior viewer hold");
+                None
+            });
+        entry.hosted.take_up(
+            held.rows,
+            held.cols,
+            held.ring_start,
+            held.written,
+            previous,
+        );
         Ok(entry)
     }
 }

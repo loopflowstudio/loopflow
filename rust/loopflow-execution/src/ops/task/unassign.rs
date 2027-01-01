@@ -154,7 +154,11 @@ async fn stop(store: &SharedStore, task: &Task, work: Vec<OpenWork>) -> OpsResul
     }
     for terminal in terminals {
         if db.terminal_running(&terminal).map_err(task_error)? {
-            crate::transport::close_notice(&terminal, "Task unassigned").map_err(task_error)?;
+            crate::transport::close_notice(
+                &terminal,
+                crate::transport::wire::CloseCause::TaskUnassigned,
+            )
+            .map_err(task_error)?;
         }
     }
     db.settle_unstarted_task_shells(id).map_err(task_error)?;

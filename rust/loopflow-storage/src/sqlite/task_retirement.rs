@@ -1,4 +1,4 @@
-//! Session-viewer holds and one checkout cleanup intent pinned to Task closure.
+//! Terminal viewer holds and one checkout cleanup intent pinned to Task closure.
 use rusqlite::{params, Connection, OptionalExtension};
 
 use super::SqliteStore;
@@ -7,7 +7,7 @@ use crate::{StoreError, StoreResult};
 use loopflow_model::id::{TerminalId, WorkId};
 
 pub const WORKSPACE_GRACE: i64 = 15 * 60;
-const VIEWED: &str = "Retained by an open Task Session viewer";
+const VIEWED: &str = "Retained by an open Task terminal viewer";
 
 /// What a held terminal's host knows about its viewers, recorded on the terminal.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -19,6 +19,16 @@ pub enum ViewerHold {
 }
 
 impl ViewerHold {
+    fn parse(hold: &str, at: i64) -> StoreResult<Self> {
+        match hold {
+            "viewed" => Ok(Self::Viewed(at)),
+            "absent" => Ok(Self::Absent(at)),
+            other => Err(StoreError::InvalidData(format!(
+                "Unknown viewer hold {other}"
+            ))),
+        }
+    }
+
     fn at(self) -> i64 {
         match self {
             Self::Viewed(at) | Self::Absent(at) => at,
@@ -89,6 +99,19 @@ impl SqliteStore {
         Ok(terminals)
     }
 
+    /// Last observation before a server takes up a running terminal.
+    pub fn terminal_viewer_hold(&self, terminal: &TerminalId) -> StoreResult<Option<ViewerHold>> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        conn.query_row(
+            "SELECT viewer_hold,viewer_hold_at FROM held_terminals WHERE id=?1 AND viewer_hold IS NOT NULL",
+            [terminal],
+            |r| Ok((r.get::<_, String>(0)?, r.get(1)?)),
+        )
+        .optional()?
+        .map(|(hold, at)| ViewerHold::parse(&hold, at))
+        .transpose()
+    }
+
     /// Record one observation for both Session activity and checkout retention.
     /// Renewed viewing resets checkout cleanup in this same transaction.
     pub fn record_viewer_hold(
@@ -124,13 +147,15 @@ impl SqliteStore {
         Ok(())
     }
 
-    /// Only Session viewers retain a checkout. Shell receipts own cleanup, not retention.
+    /// Both Task Sessions and Workspace shells can hold the checkout.
     pub fn task_viewer_holds(&self, task: &WorkId) -> StoreResult<Vec<TerminalHold>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         let mut query = conn.prepare(&format!(
             "SELECT t.id,t.viewer_hold,t.ended_at IS NOT NULL,t.viewer_hold_at FROM held_terminals t
              WHERE t.viewer_hold IS NOT NULL
-               AND t.id IN (SELECT s.held_terminal_id FROM agent_sessions s WHERE {sessions})
+               AND t.id IN (SELECT s.held_terminal_id FROM agent_sessions s WHERE {sessions}
+                            UNION ALL SELECT terminal_id FROM desktop_shells
+                            WHERE task_id=?1 AND terminal_id IS NOT NULL)
              ORDER BY 1",
             sessions = super::task_work::session_in_task("s", "?1")
         ))?;
@@ -144,15 +169,7 @@ impl SqliteStore {
         })?;
         rows.map(|row| {
             let (terminal, hold, ended, at) = row?;
-            let hold = match hold.as_str() {
-                "viewed" => ViewerHold::Viewed(at),
-                "absent" => ViewerHold::Absent(at),
-                other => {
-                    return Err(StoreError::InvalidData(format!(
-                        "Unknown viewer hold {other}"
-                    )))
-                }
-            };
+            let hold = ViewerHold::parse(&hold, at)?;
             Ok(TerminalHold {
                 terminal,
                 hold,
@@ -319,8 +336,7 @@ fn viewer_hold_changes(
     )?)
 }
 
-/// The retirements this hold resets and does not already show reset. Uses
-/// current Session membership, never shell receipts or input ownership.
+/// The retirements this terminal holds that still need their deadlines reset.
 fn viewer_retirements(
     conn: &Connection,
     terminal: &TerminalId,
@@ -333,14 +349,15 @@ fn viewer_retirements(
         None => return Ok(Vec::new()),
     };
     let mut query = conn.prepare(&format!(
-        // CROSS JOIN starts from the held terminal's own Sessions.
-        "SELECT DISTINCT h.task_id FROM agent_sessions s CROSS JOIN task_retirements h
-         ON {} AND h.phase!='retired'
-         WHERE s.held_terminal_id=?1 AND (?2 IS NULL OR h.due_at < ?2+?3)
+        "SELECT h.task_id FROM task_retirements h
+         WHERE h.task_id IN (
+             SELECT s.task_id FROM agent_sessions s WHERE s.held_terminal_id=?1 AND {}
+             UNION ALL SELECT task_id FROM desktop_shells WHERE terminal_id=?1)
+         AND h.phase!='retired' AND (?2 IS NULL OR h.due_at < ?2+?3)
          AND (h.due_at IS NOT NULL OR h.phase!='waiting' OR h.reason IS NOT ?4
               OR h.retry_at IS NOT NULL OR h.failures!=0)
          ORDER BY h.task_id",
-        super::task_work::session_in_task("s", "h.task_id")
+        super::task_work::counts_for_task("s")
     ))?;
     let tasks = query
         .query_map(
@@ -455,60 +472,65 @@ mod tests {
 
     #[test]
     fn returning_viewers_reset_retirement_and_retry_without_a_sweep() {
-        for hold in [ViewerHold::Viewed(1200), ViewerHold::Absent(1201)] {
-            let (_home, store, task) = fixture();
-            let viewer = session_terminal(&store, &task, "passive");
-            let shell = loopflow_model::id::TerminalId::new();
-            store.create_terminal(&shell, "build").unwrap();
-            store
-                .create_desktop_shell("explicit", Some(&task), "/repo.task", None)
-                .unwrap();
-            store.bind_desktop_shell("explicit", &shell).unwrap();
-            let intent = store
-                .reconcile_task_retirement(&task, 100, None)
-                .unwrap()
-                .unwrap();
-            store.retirement_progress(&intent, "closing", None).unwrap();
-            store.close_desktop_shell("explicit").unwrap();
-            store
-                .fail_retirement(&task, 1100, "owner not settled")
-                .unwrap();
-            // The recorder may see only the departure after a brief return.
-            store.record_viewer_hold(&viewer, Some(hold)).unwrap();
-            let viewed: bool = store
-                .conn
-                .lock()
-                .unwrap()
-                .query_row(
-                    "SELECT viewed FROM held_terminals WHERE id=?1",
-                    [&viewer],
-                    |r| r.get(0),
-                )
-                .unwrap();
-            assert_eq!(viewed, matches!(hold, ViewerHold::Viewed(_)));
-            let returned = store.task_retirement(&task).unwrap().unwrap();
-            assert_eq!(returned.phase, "waiting");
-            assert_eq!(
-                (
-                    returned.due_at,
-                    returned.retry_at,
-                    diagnostics(&store, &task).1
-                ),
-                (None, None, 0)
-            );
-            store
-                .record_viewer_hold(&viewer, Some(ViewerHold::Absent(1201)))
-                .unwrap();
-            assert_eq!(
-                store.task_retirement(&task).unwrap().unwrap().phase,
-                "waiting"
-            );
-            // Only now does a later pass date the new deadline from departure.
-            let next = store
-                .reconcile_task_retirement(&task, 1500, Some(ViewerHold::Absent(1201)))
-                .unwrap()
-                .unwrap();
-            assert_eq!(next.due_at, Some(1201 + WORKSPACE_GRACE));
+        for shell in [false, true] {
+            for hold in [ViewerHold::Viewed(1200), ViewerHold::Absent(1201)] {
+                let (_home, store, task) = fixture();
+                let viewer = if shell {
+                    let shell = terminal(&store);
+                    store
+                        .create_desktop_shell("shell", Some(&task), "/repo.task", None)
+                        .unwrap();
+                    store.bind_desktop_shell("shell", &shell).unwrap();
+                    shell
+                } else {
+                    session_terminal(&store, &task, "passive")
+                };
+                let intent = store
+                    .reconcile_task_retirement(&task, 100, None)
+                    .unwrap()
+                    .unwrap();
+                store.retirement_progress(&intent, "closing", None).unwrap();
+                store
+                    .fail_retirement(&task, 1100, "owner not settled")
+                    .unwrap();
+                // The recorder may see only the departure after a brief return.
+                store.record_viewer_hold(&viewer, Some(hold)).unwrap();
+                assert_eq!(held(&store, &task), vec![(hold, false)]);
+                let viewed: bool = store
+                    .conn
+                    .lock()
+                    .unwrap()
+                    .query_row(
+                        "SELECT viewed FROM held_terminals WHERE id=?1",
+                        [&viewer],
+                        |r| r.get(0),
+                    )
+                    .unwrap();
+                assert_eq!(viewed, matches!(hold, ViewerHold::Viewed(_)));
+                let returned = store.task_retirement(&task).unwrap().unwrap();
+                assert_eq!(returned.phase, "waiting");
+                assert_eq!(
+                    (
+                        returned.due_at,
+                        returned.retry_at,
+                        diagnostics(&store, &task).1
+                    ),
+                    (None, None, 0)
+                );
+                store
+                    .record_viewer_hold(&viewer, Some(ViewerHold::Absent(1201)))
+                    .unwrap();
+                assert_eq!(
+                    store.task_retirement(&task).unwrap().unwrap().phase,
+                    "waiting"
+                );
+                // Only now does a later pass date the new deadline from departure.
+                let next = store
+                    .reconcile_task_retirement(&task, 1500, Some(ViewerHold::Absent(1201)))
+                    .unwrap()
+                    .unwrap();
+                assert_eq!(next.due_at, Some(1201 + WORKSPACE_GRACE));
+            }
         }
     }
 
@@ -754,7 +776,7 @@ mod tests {
         assert!(diagnostics(&store, &task)
             .0
             .unwrap()
-            .contains("open Task Session viewer"));
+            .contains("open Task terminal viewer"));
         assert_eq!(
             store
                 .reconcile_task_retirement(&task, 920, None)

@@ -78,7 +78,7 @@ mod task_details;
 mod task_retirement;
 mod transport;
 pub mod work_moves;
-pub use task_retirement::{TaskRetirement, ViewerHold, WORKSPACE_GRACE};
+pub use task_retirement::{TaskRetirement, TerminalHold, ViewerHold, WORKSPACE_GRACE};
 pub mod task_pause;
 mod task_state;
 pub mod task_summaries;

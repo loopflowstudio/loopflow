@@ -739,7 +739,13 @@ impl Viewer {
         let mut bytes = [0; 8192];
         match self.socket.read(&mut bytes) {
             Ok(0) => return Err(io::ErrorKind::UnexpectedEof.into()),
-            Ok(n) => self.decoder.extend(&bytes[..n]),
+            Ok(n) => {
+                // A large input frame can span several reads.
+                if self.attached {
+                    self.heartbeat_at = Instant::now();
+                }
+                self.decoder.extend(&bytes[..n]);
+            }
             Err(e) if e.kind() == io::ErrorKind::WouldBlock => {}
             Err(e) => return Err(e),
         }
@@ -826,10 +832,8 @@ fn wait_for_activity(fds: &mut [libc::pollfd], timeout: Option<Duration>) {
     }
 }
 
-/// Only connected viewers count. A lost stream enters the ordinary absence
-/// window immediately.
-fn viewer_hold(viewers: &[Viewer], previous: Option<ViewerHold>, now: i64) -> Option<ViewerHold> {
-    if viewers.iter().any(Viewer::live) {
+fn viewer_hold(viewed: bool, previous: Option<ViewerHold>, now: i64) -> Option<ViewerHold> {
+    if viewed {
         match previous {
             Some(ViewerHold::Viewed(at)) if now < at + 10 => previous,
             _ => Some(ViewerHold::Viewed(now)),
@@ -846,7 +850,7 @@ fn viewer_hold(viewers: &[Viewer], previous: Option<ViewerHold>, now: i64) -> Op
 /// absence clock that already ran while requested work finished.
 fn release_viewer_hold(terminal: &TerminalId, previous: Option<ViewerHold>) {
     let hold = viewer_hold(
-        &[],
+        false,
         previous,
         time::OffsetDateTime::now_utc().unix_timestamp(),
     );
@@ -1375,20 +1379,25 @@ pub fn end_open<T>(result: &Result<T>) {
     }
 }
 
-/// Whether a view of this execution is attached. A closed terminal leaves its
-/// execution running with none, ready for the next view.
+/// Whether a viewer holds this execution, including restart reconnect grace.
 pub fn viewed(id: &TerminalId) -> Result<bool> {
     attachment(id).map(|(viewed, _)| viewed)
 }
 
-/// End a held terminal with `text` for its viewers. No decision is stored.
-pub(crate) fn close_notice(id: &TerminalId, text: &str) -> Result<()> {
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum CloseNoticeOutcome {
+    Accepted,
+    Viewed,
+}
+
+pub(crate) fn close_notice(id: &TerminalId, cause: wire::CloseCause) -> Result<CloseNoticeOutcome> {
     let mut socket = registry::connect(id)?;
     socket.set_read_timeout(Some(Duration::from_secs(1)))?;
     socket.set_write_timeout(Some(Duration::from_secs(1)))?;
-    send(&mut socket, Request::CloseNotice { text: text.into() })?;
+    send(&mut socket, Request::CloseNotice { cause })?;
     match receive_reply(&mut socket)? {
-        Reply::Accepted => Ok(()),
+        Reply::Accepted => Ok(CloseNoticeOutcome::Accepted),
+        Reply::Busy => Ok(CloseNoticeOutcome::Viewed),
         other => bail!("unexpected close notice reply {other:?}"),
     }
 }

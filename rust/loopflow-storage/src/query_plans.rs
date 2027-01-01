@@ -496,6 +496,8 @@ mod tests {
         let traced = assert_no_empty_writes(&store, || {
             statements(&store, || {
                 assert!(store.pending_retirements().unwrap().contains(&task));
+                store.task_viewer_holds(&task).unwrap();
+                store.terminal_viewer_hold(&viewer).unwrap();
                 store
                     .record_viewer_hold(&viewer, Some(ViewerHold::Viewed(200)))
                     .unwrap();

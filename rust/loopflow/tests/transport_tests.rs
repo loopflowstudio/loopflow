@@ -328,6 +328,25 @@ read -r answer < /dev/tty
             )
             .unwrap()
     }
+    fn wait_recorded_hold(&self, terminal: &str, hold: &str) {
+        let sql = self.sql();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !sql
+            .query_row(
+                "SELECT viewer_hold IS ?2 FROM held_terminals WHERE id=?1",
+                [terminal, hold],
+                |r| r.get::<_, bool>(0),
+            )
+            .unwrap()
+        {
+            assert!(
+                Instant::now() < deadline,
+                "{terminal} never recorded {hold}"
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
     /// Wait until some view is attached to a held terminal.
     fn wait_held_viewed(&self, terminal: &str) {
         let deadline = Instant::now() + Duration::from_secs(30);
@@ -1967,8 +1986,16 @@ fn server_status_close_reason_for_retired_session() {
     let session = session_of(&fixture.sql(), &fixture.launches(1)[0]);
     let held = fixture.terminal_of(&session);
     let (mut relay, status) = fixture.desktop_session("resume", &held, &session, &path);
-    let mut cleanup = fixture.held_viewer(&held);
-    cleanup.request(json!({"kind":"close_notice", "text":"Task completed"}));
+    let (socket, answer) = fixture.held_entrance(&held);
+    assert_eq!(answer, "hosted");
+    let mut cleanup = Viewer::new(socket);
+    for cause in ["task_completed", "task_abandoned"] {
+        cleanup.request(json!({"kind":"close_notice", "cause":cause}));
+        assert_eq!(cleanup.until_reply()["kind"], "busy");
+        fixture.assert_held_hosted(&held);
+    }
+    cleanup.request(json!({"kind":"close_notice", "cause":"task_unassigned"}));
+    assert_eq!(cleanup.until_reply()["kind"], "accepted");
     relay.wait_exit();
     let ended = status.wait_for("ended", 1);
     assert_eq!(ended["close"], "retired");
@@ -2446,18 +2473,72 @@ fn completed_task_cleanup_ends_its_held_shell_and_settles_jobs() {
             [task],
         )
         .unwrap();
-    // The shell's own viewer holds neither its Task nor ordinary shell jobs.
-    let cleanup = fixture
-        .command(&["machine", "cleanup", task])
-        .output()
-        .unwrap();
+    fixture.wait_recorded_hold(&owner, "viewed");
+    // Sleep aged the recorded heartbeat past both grace periods.
+    let sql = fixture.sql();
+    sql.execute(
+        "UPDATE held_terminals SET viewer_hold_at=1 WHERE id=?1",
+        [&owner],
+    )
+    .unwrap();
+    let sweep = || {
+        fixture
+            .command(&["machine", "cleanup", task])
+            .output()
+            .unwrap()
+    };
+    let check_retained = || {
+        let held = sweep();
+        assert!(held.status.success(), "{held:?}");
+        fixture.assert_held_hosted(&owner);
+        let retained: bool = sql
+            .query_row(
+                "SELECT due_at IS NULL FROM task_retirements WHERE task_id=?1",
+                [task],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert!(retained);
+    };
+    check_retained();
+
+    // A lagging recorder can still show absence when the close reaches the host.
+    sql.execute(
+        "UPDATE held_terminals SET viewer_hold='absent',viewed=0,viewer_hold_at=1 WHERE id=?1",
+        [&owner],
+    )
+    .unwrap();
+    sql.execute(
+        "UPDATE task_retirements SET due_at=1 WHERE task_id=?1",
+        [task],
+    )
+    .unwrap();
+    check_retained();
+    fixture.wait_recorded_hold(&owner, "viewed");
+    viewer.input("printf still-here > \"$HOME/after-cleanup\"\r");
+    assert_eq!(fixture.wait_file("after-cleanup"), "still-here");
+
+    drop(viewer);
+    fixture.wait_recorded_hold(&owner, "absent");
+    let waiting = sweep();
+    assert!(waiting.status.success(), "{waiting:?}");
+    fixture.assert_held_hosted(&owner);
+    sql.execute(
+        "UPDATE held_terminals SET viewer_hold_at=1 WHERE id=?1",
+        [&owner],
+    )
+    .unwrap();
+    sql.execute(
+        "UPDATE task_retirements SET due_at=1 WHERE task_id=?1",
+        [task],
+    )
+    .unwrap();
+    let cleanup = sweep();
     assert!(!cleanup.status.success(), "a PR-less checkout must remain");
     assert!(
         String::from_utf8_lossy(&cleanup.stderr).contains("Retained PR-less checkout"),
         "{cleanup:?}"
     );
-    until_out(&mut viewer, "Task completed");
-    assert_eq!(viewer.until_close(), json!({"reason":"retired"}));
     fixture.held_ends(&owner);
     fixture.shell_settles(&owner);
     let settled: bool = fixture
@@ -2849,6 +2930,7 @@ fn shell_reconnects_and_settles(integrated: bool) {
     until_out(&mut returning, "value:still-here");
     assert_eq!(fixture.wait_file("launches").lines().count(), 1);
     shell.close();
+    until_out(&mut returning, "Shell closed");
     assert_eq!(returning.until_close(), json!({"reason":"retired"}));
     fixture.held_ends(&owner);
     fixture.shell_settles(&owner);
@@ -6297,10 +6379,27 @@ fn task_cleanup_ends_an_abandoned_tasks_held_terminal() {
         .output()
         .unwrap();
     fixture.assert_held_hosted(&terminal);
+    let viewer = fixture.held_viewer(&terminal);
+    fixture.wait_recorded_hold(&terminal, "viewed");
+    fixture
+        .sql()
+        .execute(
+            "UPDATE held_terminals SET viewer_hold_at=1 WHERE id=?1",
+            [&terminal],
+        )
+        .unwrap();
     fixture
         .sql()
         .execute("UPDATE tasks SET abandoned_at=1 WHERE id=?1", [task])
         .unwrap();
+    let held = fixture
+        .command(&["machine", "cleanup", task])
+        .output()
+        .unwrap();
+    assert!(held.status.success(), "{held:?}");
+    fixture.assert_held_hosted(&terminal);
+    drop(viewer);
+    fixture.wait_recorded_hold(&terminal, "absent");
     let _ = fixture
         .command(&["machine", "cleanup", task])
         .output()

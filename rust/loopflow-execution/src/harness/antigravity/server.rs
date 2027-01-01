@@ -128,12 +128,9 @@ fn valid_name(name: &str) -> bool {
         && name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')
 }
 
-/// Before CLI admission, a tool in the daemon has only Antigravity's root
-/// conversation ID. A nested launch already carrying its own caller wins.
+/// A live server launch owns its conversation's tools, even when the daemon
+/// inherited a caller from the Session that started it.
 pub(crate) fn restore_tool_environment() -> Result<()> {
-    if std::env::var_os(crate::process::AGENT_CALLER_ENV).is_some() {
-        return Ok(());
-    }
     let Ok(thread) = std::env::var("ANTIGRAVITY_ROOT_CONVERSATION_ID") else {
         return Ok(());
     };
@@ -143,6 +140,8 @@ pub(crate) fn restore_tool_environment() -> Result<()> {
     let Some(agent) = store.sqlite.antigravity_server_agent(&thread)? else {
         return Ok(());
     };
+    // Never attribute the command to the daemon's caller if recovery fails.
+    std::env::remove_var(crate::process::AGENT_CALLER_ENV);
     // Parse the same declarations as hook.sh without running a shell.
     let source = fs::read_to_string(environment_path(&crate::store::lf_home_dir(), &agent))?;
     let words = shlex::split(&source).context("invalid Antigravity environment")?;

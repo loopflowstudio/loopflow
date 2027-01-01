@@ -1622,12 +1622,20 @@ fn antigravity_server_wakes_a_direct_work_session_after_opening_steers() {
     fs::write(home.join("agy-check-wake"), "").unwrap();
     run(&["work", "attend", work]);
 
-    // The daemon's tool has only the conversation ID and the custom Machine
-    // home. The agent's own Task direction must exclude this Session.
+    // The daemon was started inside another Session. Its tool must still
+    // exclude the live conversation from its own Task direction.
     std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_lf"), home.join("bin/lf")).unwrap();
+    let foreign = serde_json::json!({
+        "session_id": "daemon-starter",
+        "agent_process_id": loopflow_model::id::AgentProcessId::new(),
+        "origin_exec_id": loopflow_model::id::LfProcessId::new(),
+    });
     fs::write(
         home.join("tool.sh"),
-        format!(r#"LF_HOME="$HOME/machine" lf steer {work} FROM_TOOL --json > "$HOME/tool-receipt.json""#),
+        format!(
+            r#"export LF_AGENT_CALLER='{foreign}'
+LF_HOME="$HOME/machine" lf steer {work} FROM_TOOL --json > "$HOME/tool-receipt.json""#
+        ),
     )
     .unwrap();
     run(&["steer", &session, "PELICAN"]);

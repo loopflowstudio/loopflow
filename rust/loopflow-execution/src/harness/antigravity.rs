@@ -1193,29 +1193,37 @@ printf '{"restored":true}'
             "UPDATE agent_sessions SET provider='agy',provider_thread='root' WHERE id=?1",
             [&session.id],
         )?;
-        std::env::set_var("ANTIGRAVITY_ROOT_CONVERSATION_ID", "root");
         std::env::set_var(AGENT_CALLER_ENV, "nested");
         super::server::restore_tool_environment()?;
         assert_eq!(std::env::var(AGENT_CALLER_ENV)?, "nested");
-        std::env::remove_var(AGENT_CALLER_ENV);
+
+        std::env::set_var("ANTIGRAVITY_ROOT_CONVERSATION_ID", "root");
+        std::env::set_var(AGENT_CALLER_ENV, "daemon");
+        std::env::set_var("LF_HELD_TERMINAL", "foreign");
+        std::env::set_var("LOOPFLOW_DIRECTIVE_FILE", "foreign");
         super::server::restore_tool_environment()?;
         assert_eq!(
             crate::journal::agent_caller(),
             Some(held.exit.attachment.caller(session.id.clone(), None))
         );
         assert_eq!(crate::transport::held_in(), Some(terminal));
+        assert!(std::env::var_os("LOOPFLOW_DIRECTIVE_FILE").is_none());
         assert_eq!(std::env::var("LF_FIXTURE_QUOTE")?, "a'b\n$HOME");
         assert_eq!(
             std::env::var(crate::session_record::CAPTURE_KEY_ENV)?,
             session.input_key()?.as_str()
         );
-        store.record_agent_process_exit(&held.exit.session, &held.exit.attachment, true)?;
-        std::env::remove_var(AGENT_CALLER_ENV);
-        std::env::set_var("ANTIGRAVITY_ROOT_CONVERSATION_ID", "root");
-        super::server::restore_tool_environment()?;
-        assert!(crate::journal::agent_caller().is_none());
         held.exit.remove_launch_environment();
         assert!(!env.exists());
+        std::env::set_var("ANTIGRAVITY_ROOT_CONVERSATION_ID", "root");
+        std::env::set_var(AGENT_CALLER_ENV, "daemon");
+        assert!(super::server::restore_tool_environment().is_err());
+        assert!(std::env::var_os(AGENT_CALLER_ENV).is_none());
+
+        store.record_agent_process_exit(&held.exit.session, &held.exit.attachment, true)?;
+        std::env::set_var(AGENT_CALLER_ENV, "standalone");
+        super::server::restore_tool_environment()?;
+        assert_eq!(std::env::var(AGENT_CALLER_ENV)?, "standalone");
         Ok(())
     }
 

@@ -17,8 +17,8 @@ No automatic Task retirement, idle cleanup, server restart, or implicit resume c
 
 ```bash
 env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow-storage --lib sqlite::task_retirement:: < /dev/null && \
-env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow-execution --lib ops::task::retirement:: ops::session:: transport:: < /dev/null && \
-env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow --test transport_tests server_status_close_reason_for_retired_session completed_task_cleanup_ends_its_held_shell_and_settles_jobs idle_shutdown_stops_both_codex_processes_only_after_the_viewer_leaves < /dev/null
+env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow-execution --lib -- ops::task::retirement:: ops::session:: transport:: < /dev/null && \
+env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow --test transport_tests -- server_status_close_reason_for_retired_session completed_task_cleanup_ends_its_held_shell_and_settles_jobs idle_shutdown_stops_both_codex_processes_only_after_the_viewer_leaves < /dev/null
 ```
 
 Plus new focused Rust tests proving:
@@ -44,7 +44,7 @@ Plus new focused Rust tests proving:
 | `Hosted.close_notice: Option<…>` | **survives** (unchanged) | One pending notice. A `Vec` queue was rejected as speculative: a second notice in the same pass loses only its reply, the requester times out in 1s and cleanup retries next pass. |
 | `task_viewer_holds` / `viewer_retirements` | **survives** (expanded) | Single SQLite source for Task terminal viewer holds across both `agent_sessions` and `desktop_shells`. |
 | `SessionResumeIntent::TakeOver` | **survives** | Still names the state in `lf session ls` / `--explain` (`"Take over"`), now gated behind explicit `take_over: bool` before any `stop_session_agent` or `replace_thread`. |
-| `SessionOpen.take_over: bool` & CLI `--take-over` | **survives** | Explicit opt-in on `lf resume` / `lf session resume` and `ServerOperation::SessionOpen` (mirrors `SessionRestart.confirm_restart: bool`). Server protocol advances `73 → 74`. |
+| `SessionOpen.take_over: bool` & CLI `--take-over` | **survives** | Explicit opt-in on `lf resume` / `lf session resume` and `ServerOperation::SessionOpen` (mirrors `SessionRestart.confirm_restart: bool`). Server protocol advances `74 → 75`. |
 | `VIEWER_OBSERVATION_GRACE` blind expiration / silent `TakeOver` | **deleted** | Replaced by live-host probe on stale `Viewed`, in-memory live-viewer refusal in `Hosted`, and explicit `take_over` gate. |
 | SQLite migrations | **none** | Zero table or column changes; `held_terminals.viewer_hold`, `viewer_hold_at`, and `desktop_shells.terminal_id` (indexed by `desktop_shells_task` and `desktop_shells_terminal`) already exist. |
 
@@ -77,8 +77,8 @@ Plus new focused Rust tests proving:
   - **Mobile**: `RemoteMobileClient.start` sends `ServerOperation.sessionOpen(..., takeOver: false)`. `ServerError(code: .conflict)` has `mayHaveHappened == false`, so `TerminalLink.begin()` displays the refusal sentence directly without changing any iOS view code.
   - **Wire & protocol mirrors**:
     - Held-terminal entrance `registry::REVISION`: `5 → 6` (`rust/loopflow-execution/src/transport/registry.rs`, `rust/loopflow-execution/src/transport/README.md`, `scripts/benchmarks/server_idle.py`). Mobile never speaks the `held.sock` entrance revision directly (the local server bridges it).
-    - Server protocol `REVISION`/`MIN_REVISION`: `73 → 74` (`rust/loopflow-execution/src/machine/wire.rs`, `swift/Loopflow/Services/ServerProtocol.swift`, `swift/LoopflowMobile/RemoteMobileClient.swift`, `swift/LoopflowTests/ServerProtocolTests.swift`, and fixtures `tests/fixtures/dto/server/{hello,welcome,status,readiness,session_open}.json`).
-    - Upgrade note: `release/unreleased/protocol-74-session-open-take-over.md`.
+    - Server protocol `REVISION`/`MIN_REVISION`: `74 → 75` (`rust/loopflow-execution/src/machine/wire.rs`, `swift/Loopflow/Services/ServerProtocol.swift`, `swift/LoopflowMobile/RemoteMobileClient.swift`, `swift/LoopflowTests/ServerProtocolTests.swift`, and fixtures `tests/fixtures/dto/server/{hello,welcome,status,readiness,session_open}.json`).
+    - Upgrade note: `release/unreleased/protocol-75-session-open-take-over.md`.
 
 ---
 
@@ -109,29 +109,7 @@ Plus new focused Rust tests proving:
 
 ## Passes
 
-### Pass 1: Held-terminal live-viewer guard, heartbeat order, and adoption reconnect grace
-- `rust/loopflow-execution/src/transport/wire.rs`: add `CloseCause` with `sentence()` and `yields_to_viewers()`; `Request::CloseNotice { cause: CloseCause }` replaces `{ text }`.
-- `rust/loopflow-execution/src/transport/registry.rs`: bump `REVISION` `5 → 6`; in `readopt`, read `held_terminals`'s prior `ViewerHold` and pass it into `Hosted::take_up`, which seeds `observed_hold`.
-- `rust/loopflow-storage/src/sqlite/transport.rs`: add `terminal_viewer_hold(&self, terminal: &TerminalId) -> StoreResult<Option<ViewerHold>>`.
-- `rust/loopflow-execution/src/transport/hosted.rs`:
-  - Read and decode viewer frames (refreshing `heartbeat_at` on any attached frame) *before* expiring silent viewers; answer queued `Controlled` queries after expiration/leave settle.
-  - Track `reconnect_grace_until: Option<Instant>` (`VIEWER_RECONNECT_GRACE = 10s`) on adopted previously-viewed terminals. One private `viewed()` (any live viewer, or inside the window) feeds `ready_to_park`, the close decision, and the `viewer_hold` transition; include the window's end in `deadline()`.
-  - At the existing `close_notice.take()` site, after viewers have settled for the pass: if `cause.yields_to_viewers() && self.viewed()`, reply `Reply::Busy` and change nothing; otherwise end the terminal as today with `cause.sentence()`.
-- `rust/loopflow-execution/src/transport.rs`: `close_notice(id, cause) -> Result<CloseNoticeOutcome>`.
-- Callers name their cause: `desktop/shells.rs` (`ShellClosed`), `ops/task/unassign.rs` (`TaskUnassigned`), `ops/task/retirement.rs` (`TaskCompleted` / `TaskAbandoned`). Update `transport/README.md`, `scripts/benchmarks/server_idle.py` (`HELD_REVISION = 6`, `cause`), and the raw `close_notice` request in `transport_tests.rs`.
-- **Tests**: unit/integration tests in `transport/registry_tests.rs`, `transport/hosted.rs`, and `transport_tests.rs` covering cleanup-cause refusal vs person-cause acceptance, queued-heartbeat survival, and post-restart reconnect grace against `idle_shutdown` and `retire_idle`.
-
-### Pass 2: Task retirement sleep-stale probe and viewed Workspace shell retention
-- `rust/loopflow-storage/src/sqlite/task_retirement.rs`:
-  - Include `desktop_shells` (`WHERE task_id=?1 AND terminal_id IS NOT NULL`) in `task_viewer_holds` and `viewer_retirements` (indexed via `desktop_shells_task` and `desktop_shells_terminal`).
-  - Generalize `VIEWED` reason string and update outdated shell-retention comments in `task_retirement.rs` and `desktop/shells.rs`.
-- `rust/loopflow-execution/src/ops/task/retirement.rs`:
-  - One per-terminal hold function, taking the live-view question as a closure (`transport::viewed` in production), replaces both the Task-wide `viewer_hold` fold's freshness test and the inline copy in `conversation_closes`' abandoned branch.
-  - `close_conversations` and `advance` (shells) send `TaskCompleted` / `TaskAbandoned`; on `CloseNoticeOutcome::Viewed`, record `ViewerHold::Viewed(now)` for that terminal with `record_viewer_hold` (it resets the retirement in the same write) and, in `advance`, return `Ok(())` without deleting the checkout.
-- **Tests**:
-  - `task_retirement.rs`: viewed shell holds Task retirement, resets due deadline/retry on reattach, and stays query-plan bounded.
-  - `retirement_tests.rs`: sleep-stale `viewer_hold_at` retained when the host answers viewed, expired when it answers unviewed or cannot be reached; viewed shell holds checkout.
-  - `transport_tests.rs`: update `completed_task_cleanup_ends_its_held_shell_and_settles_jobs` to prove viewed shell is retained while viewer is attached and closes/settles jobs after viewer detaches and grace elapses.
+- Passes 1–2 built together in `10d30143c3` with 18 focused tests passing, including indexed SQL, restart, stale heartbeat, real shell job settlement, and idle shutdown. Registration had been clearing viewer evidence before adoption, and direct abandonment bypassed shell settlement. Both paths now preserve the checkout for viewers. `f93e2ebdce` aligns the upgrade note with revision 75.
 
 ### Pass 3: Refuse implicit `TakeOver` of live non-holder interactive PTYs across CLI, server, and wire mirrors
 - `rust/loopflow-execution/src/ops/session.rs` & `resume_explanation.rs`:
@@ -141,7 +119,7 @@ Plus new focused Rust tests proving:
   - In `open_waiting_locked`, never signal a live agent when `!take_over` (only settle already-dead attachments).
   - Update `opening()` help copy and `resume_explanation.rs::render()` to mention `--take-over` (keeping label `"Take over"`).
 - `rust/loopflow-execution/src/machine/wire.rs` & `rust/loopflow-execution/src/transport.rs`:
-  - Bump `REVISION = 74`, `MIN_REVISION = 74`.
+  - Bump `REVISION = 75`, `MIN_REVISION = 75`.
   - Add `take_over: bool` to `ServerOperation::SessionOpen`; plumb through `transport::open_held_session` and `transport::open_session`.
 - `rust/loopflow/src/server/session_runtime.rs` & `rust/loopflow/src/server/service.rs`:
   - Add `pub take_over: bool` to `Start` (defaulting `false` in `Start::new` for `recovery` and `wake`), pass through `SessionOpen` handler and `prepare_held_input`.
@@ -150,12 +128,12 @@ Plus new focused Rust tests proving:
   - Forward `--take-over` through `commands/session.rs` and `commands/ssh.rs` (including the `--prepare` + `relay_over` path); pass `take_over: false` in `open/conversation.rs::routed_terminal`.
 - Wire fixtures, Swift protocol mirror (non-UI), and release note:
   - Update `tests/fixtures/dto/server/{hello,welcome,status,readiness,session_open}.json`.
-  - Update `swift/Loopflow/Services/ServerProtocol.swift` (`revision = 74`, `minRevision = 74`, `.sessionOpen(..., takeOver: Bool)`), `swift/LoopflowMobile/RemoteMobileClient.swift`, and `swift/LoopflowTests/ServerProtocolTests.swift`.
-  - Add `release/unreleased/protocol-74-session-open-take-over.md`.
+  - Update `swift/Loopflow/Services/ServerProtocol.swift` (`revision = 75`, `minRevision = 75`, `.sessionOpen(..., takeOver: Bool)`), `swift/LoopflowMobile/RemoteMobileClient.swift`, and `swift/LoopflowTests/ServerProtocolTests.swift`.
+  - Keep `release/unreleased/protocol-75-session-open-take-over.md` (f93e2ebdce) aligned with exact-match server revision 75.
 - **Tests**:
   - `ops/session/tests.rs`: live non-holder PTY (and unknown-liveness admitted holder, and rollover/handoff on live non-holder PTY) refuses with `Conflict` (`take_over_required`) when `take_over == false` and leaves PID/attachment untouched; succeeds with `take_over == true`; `--fork` and `--prepare` still work without `--take-over`.
   - `transport_tests.rs` / `machine_commands.rs`: `ServerOperation::SessionOpen { take_over: false }` returns `conflict` (`take_over_required`) and leaves live non-holder PID alive; `take_over: true` stops it and opens a held terminal.
-  - `schema.rs` and Swift `ServerProtocolTests` round-trip validation for revision 74.
+  - `schema.rs` and Swift `ServerProtocolTests` round-trip validation for revision 75.
 - **Check before building Pass 3**: follow one real case through `server/wake.rs` and `server/recovery.rs` — a Session running in a person's own terminal, bound to a Task, when a steer arrives. If either can reach the refusal, it must not call `record_start_failure`: a Session someone is typing in has not failed to start. If neither selects a Session with a live client, say so in a test and leave them alone.
 
 ---
@@ -168,18 +146,18 @@ Updated in place for the settled behavior:
 - `docs/surfaces.md` — Workspace Shell viewer holding Task completion/abandonment cleanup.
 - `docs/work.md` — viewed Task conversations and Workspace shells keeping terminals and checkouts alive during `lf abandon` cleanup.
 - `docs/troubleshooting.md` — viewed Task conversations and Workspace shells holding completed-Task and abandonment retirement across sleep/wake.
-- `docs/server.md` — protocol revision 74, `session.open` `take_over` field, and `Unshared live Session` (`take_over_required`) wire refusal example.
+- `docs/server.md` — protocol revision 75, `session.open` `take_over` field, and `Unshared live Session` (`take_over_required`) wire refusal example.
 - `docs/dev/reference.md` — Desktop shell row updated to reflect viewer holds on Task retirement and checkout deletion.
 - `rust/loopflow-execution/src/transport/README.md` — `CloseNotice` / `CloseCause`, heartbeat ordering, 10 s reconnect grace, and `registry::REVISION` 6.
-- `release/unreleased/protocol-74-session-open-take-over.md` — upgrade note for protocol revision 74 and held-terminal revision 6.
+- `release/unreleased/protocol-75-session-open-take-over.md` — upgrade note for protocol revision 75 and held-terminal revision 6.
 
 ## Review targets
 
-None yet: no code exists. The first built review checks the Headless acceptance list above.
+Check the Headless acceptance list above. Verify that Task abandonment runs the same shell protection as completion, including when the recorder lags. Check the refusal path for direct Chat, bound Chat, and recovery before any signal or recorded start failure.
 
 ## Deferred findings
 
 - **Desktop and Mobile cannot confirm a take-over.** Recorded direction asks for "an explicit confirmation / `--take-over` flag". The CLI gets the flag; in Desktop and Mobile a person who opens a Session running in another terminal reads a sentence naming a CLI command and has no control to act on it. Separate outcome on the `desktop`/`mobile` flow (one confirm control per app plus `takeOver: true` on the existing operation). Until it lands this is a step back for opening such a Session from the apps.
-- **`MIN_REVISION = 74`** makes every older Desktop, Mobile and CLI refuse this server until upgraded. Required because `take_over` has no default; irreversible once released, and called out in the release note.
+- **`MIN_REVISION = 75`** makes every older Desktop, Mobile and CLI refuse this server until upgraded. Required because `take_over` has no default; irreversible once released, and called out in the release note.
 - **Challenge, not adopted:** drop the stale-`Viewed` question to the host entirely and let `Busy` be the only live read. Rejected because a completed Task with one watched and one unwatched terminal would lose the unwatched one after a sleep, and the retirement row would read "closing" instead of "Retained by an open Task terminal viewer".
 - **Note:** two close notices landing in one host pass leave the first requester without a reply (1s timeout, retried next cleanup pass). Unchanged by this work.

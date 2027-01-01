@@ -1,0 +1,30 @@
+warning: ignoring `registry.global-min-publish-age` without `-Zmin-publish-age`
+   Compiling loopflow-storage v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/ae6928-never-close-held/rust/loopflow-storage)
+   Compiling loopflow-model v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/ae6928-never-close-held/rust/loopflow-model)
+   Compiling loopflow-definitions v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/ae6928-never-close-held/rust/loopflow-definitions)
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/ae6928-never-close-held/rust/loopflow-execution)
+   Compiling loopflow-harness v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/ae6928-never-close-held/rust/loopflow-harness)
+   Compiling loopflow-terminal v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/ae6928-never-close-held/rust/loopflow-terminal)
+   Compiling loopflow-test-support v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/ae6928-never-close-held/rust/loopflow-test-support)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3m 07s
+     Running unittests src/lib.rs (target/debug/deps/loopflow_execution-a875ce42a99a1668)
+
+running 2 tests
+test transport::registry::tests::a_view_continues_from_its_position_after_the_server_restarts ... ok
+test transport::hosted::reconnect_and_queued_heartbeat_protect_against_both_idle_checks ... FAILED
+
+failures:
+
+---- transport::hosted::reconnect_and_queued_heartbeat_protect_against_both_idle_checks stdout ----
+
+thread 'transport::hosted::reconnect_and_queued_heartbeat_protect_against_both_idle_checks' (56453232) panicked at rust/loopflow-execution/src/transport/hosted.rs:1114:5:
+assertion failed: hosted.ready_to_park(None)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    transport::hosted::reconnect_and_queued_heartbeat_protect_against_both_idle_checks
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 2106 filtered out; finished in 5.04s
+
+error: test failed, to rerun pass `-p loopflow-execution --lib`

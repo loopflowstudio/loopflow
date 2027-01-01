@@ -1,0 +1,18 @@
+warning: ignoring `registry.global-min-publish-age` without `-Zmin-publish-age`
+   Compiling loopflow-storage v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/ae6928-never-close-held/rust/loopflow-storage)
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/ae6928-never-close-held/rust/loopflow-execution)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 31s
+     Running unittests src/lib.rs (target/debug/deps/loopflow_execution-a875ce42a99a1668)
+
+running 8 tests
+test ops::task::retirement::tests::stale_viewing_after_sleep_asks_the_host_only_for_a_running_terminal ... ok
+test transport::lifetime::tests::viewer_state_retries_after_a_store_failure_without_another_viewer_change ... ok
+test ops::task::retirement::tests::retirement_waits_for_final_work_and_shell_job_settlement ... ok
+test ops::task::retirement::tests::retirement_lost_viewers_and_ended_terminals_expire_without_reopening ... ok
+test ops::task::retirement::tests::retirement_open_viewers_hold_completed_checkout_and_an_ordinary_shell_does_not ... ok
+test ops::task::retirement::tests::abandoned_checkout_retries_after_live_work_exits_and_keeps_dirty_files ... ok
+test ops::task::retirement::tests::conversation_cleanup_owns_grace_membership_and_work ... ok
+test transport::hosted::reconnect_and_queued_heartbeat_protect_against_both_idle_checks ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 2101 filtered out; finished in 16.91s
+

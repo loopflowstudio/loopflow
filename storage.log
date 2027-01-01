@@ -1,0 +1,15 @@
+warning: ignoring `registry.global-min-publish-age` without `-Zmin-publish-age`
+   Compiling loopflow-storage v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/ae6928-never-close-held/rust/loopflow-storage)
+   Compiling loopflow-model v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/ae6928-never-close-held/rust/loopflow-model)
+   Compiling loopflow-test-support v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/ae6928-never-close-held/rust/loopflow-test-support)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 51.94s
+     Running unittests src/lib.rs (target/debug/deps/loopflow_storage-29e4129a48474d1b)
+
+running 4 tests
+test sqlite::task_retirement::tests::workspace_retirement_holds_cancel_deadlines_and_work_does_not_restart_them ... ok
+test query_plans::tests::retirement_sweeps_and_viewer_polls_plan_by_index ... ok
+test sqlite::task_retirement::tests::returning_viewers_reset_retirement_and_retry_without_a_sweep ... ok
+test sqlite::task_retirement::tests::viewer_holds_do_not_scan_session_history_for_every_retirement ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 656 filtered out; finished in 1.10s
+

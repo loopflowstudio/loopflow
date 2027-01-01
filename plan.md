@@ -9,7 +9,7 @@ Run the `dirty_unarmed_task_pr` integration suite in `rust/loopflow/tests/sync_t
 
 ```bash
 env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') \
-  cargo test -p loopflow --test sync_tests dirty_unarmed_task_pr < /dev/null
+  cargo test -p loopflow --test integration sync_tests::dirty_unarmed_task_pr < /dev/null
 ```
 
 The new test queues `lf work complete` on an idle unarmed Task with an open PR, flips the mocked `LoopflowPrMerge` response to `MERGED`, runs `lf machine resync <task-id> --json`, and proves:
@@ -74,28 +74,7 @@ No storage tables, columns, or SQLite migrations are added or changed.
 
 ## Passes
 
-### Pass 1 (whole change): Factor shared observation application in `delivery.rs`, wire `pr_resync.rs`, update tests and docs
-
-1. **`rust/loopflow-execution/src/ops/task/delivery.rs`**
-   - Extract `apply_task_pr_observation` (lines 1090–1267 of `observe_task_pr`, plus the `Fresh` stamp from the `PrObservation::Fresh` arm so both transports stamp identically) and `settle_merged_task_pr` (from `reconcile_task_pr_observation`).
-   - Add `pub(in crate::ops) async fn reconcile_task_pr_from(store: &SharedStore, task: &mut Task, github_pr: crate::ops::pr::PrInfo, mutation: TaskPrMutationGuard) -> OpsResult<Option<TaskPr>>` that validates `active_task_pr` matches `github_pr.number` under `mutation`, calls `apply_task_pr_observation` unless already `PrPhase::Merged`, drops `mutation`, and runs `settle_merged_task_pr`.
-2. **`rust/loopflow-execution/src/ops/pr_resync.rs`**
-   - Pass `&SharedStore` into `attempt`.
-   - Replace `observe` with `open_unarmed_merge_state` and update `require_unarmed` to call `observe_pr_merge` + `open_unarmed_merge_state`.
-   - In `attempt`, acquire `lock_task_pr_mutation(repo)?`, call `observe_pr_merge(repo, number.into())?`, and when `observation.pr.number == u64::from(number) && matches!(observation.pr.state.as_str(), "merged" | "closed")`, load the Task and call `reconcile_task_pr_from`, returning `skip("merged")` / `skip("closed")` (or `skip("not_actionable")` if the active PR changed). Otherwise drop `mutation` and evaluate `open_unarmed_merge_state`.
-3. **Tests (`rust/loopflow/tests/sync_tests.rs`)**
-   - Adjust `skips_armed_unknown_closed_and_local_work` to keep open/draft/armed/unknown/dirty/local-commit skip cases on the open fixture.
-   - Add focused tests in `dirty_unarmed_task_pr`:
-     - Hand-merged PR with queued completion settles to `Done`, clears pending completion, schedules retirement, emits `PrMerged` + `Completed`, stamps `github_observation` `Fresh`, returns `skipped`/`merged` with 1 `gh` call, and next resync returns `skipped`/`ineligible` with 0 `gh` calls.
-     - Hand-merged PR without queued completion records `PrPhase::Merged` and leaves Task open (`Idle`/`Ready`).
-     - Hand-merged PR whose GitHub `head_sha` differs from local `HEAD` still reconciles and settles queued completion.
-     - Closed PR reconciles to `PrPhase::Abandoned`, returns `skipped`/`closed`, leaves Task open, and next resync returns `skipped`/`ineligible` with 0 `gh` calls.
-     - Contended `lf-pr-mutation.lock` returns `failed` with 0 `gh` calls.
-4. **Docs (`docs/work.md`, `docs/ops.md`)** — updated before implementation:
-   - `docs/work.md` (`## File follow-ups from a Task`, `## Finish`)
-   - `docs/ops.md` (`### Keep open PRs mergeable`)
-5. **Verification**
-   - Run `dirty_unarmed_task_pr` in `sync_tests`, `server::pr_resync` unit tests, and `work` `pr_tests::` with `LF_*` unset and `< /dev/null`.
+Pass 1 completed in 203770ead with docs in 876ab30e3. Cargo rejected the standalone sync_tests target, so the same demo ran under integration (13 passed).
 
 ## Deferred findings
 

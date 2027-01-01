@@ -14,3 +14,5 @@
 4. **(concept-review) Contended `lf-pr-mutation.lock` reports `failed`, not `skipped`/`busy`.**
    - Passed over: a new `try_lock_task_pr_mutation` returning `Option`. The existing lock error already names the cause and both outcomes retry next tick.
    - Reversible: add the non-blocking variant if the server warn line proves noisy.
+
+5. Load the current Task inside reconcile_task_pr_from and compare its worktree to the locked checkout. If the Task moved, skip the stale observation. The mutation lock only covers its own checkout.

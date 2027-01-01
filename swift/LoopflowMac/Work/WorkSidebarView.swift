@@ -341,15 +341,19 @@ private struct WorkSidebarRow: View {
         return window.store.machineName(machine)
     }
 
+    private var rowFacts: [MetaLine.Fact] {
+        [entry.ownExecution?.value.completion?.fact, remote.map { .init($0) }].compactMap { $0 }
+    }
+
     private var summaryFacts: [MetaLine.Fact] {
         let activity = entry.activity
         var facts = activity.statusFacts
         if activity.open > 0 { facts.append(.init("\(activity.open) open")) }
-        if let remote { facts.append(.init(remote)) }
-        return facts
+        return facts + rowFacts
     }
 
     @ViewBuilder private var row: some View {
+        let titleHelp = entry.ownExecution?.completionHelp ?? entry.work.displayHelp
         if atRoot {
             RowChrome(raised: entry.work.isRepository, selected: selected || marked,
                       highlighted: dropTargeted || containsSelection, keyboardCursor: keyboardCursor, select: select) {
@@ -360,22 +364,18 @@ private struct WorkSidebarRow: View {
                         .help(entry.title)
                 } else {
                     WorkSummaryRow(entry.title, facts: summaryFacts) { sidebarStatus(entry.execution) }
-                        .help(entry.work.displayHelp)
+                        .help(titleHelp)
                 }
             } actions: { actions($0) }
         } else {
-            WorkRow(entry.title, titleHelp: entry.work.displayHelp, depth: entry.depth,
+            WorkRow(entry.title, titleHelp: titleHelp, depth: entry.depth,
                     parent: window.store.projection.hasOpenChildren(entry.id), expanded: entry.expanded,
                     selected: selected || marked, emphasized: dropTargeted, containsSelection: containsSelection,
                     keyboardCursor: keyboardCursor, select: select, disclose: { window.toggleBranch(entry.id) }) {
                 sidebarStatus(entry.execution)
             } facts: {
-                if let remote {
-                    ViewThatFits(in: .horizontal) {
-                        Text(remote).metadataStyle(palette).lineLimit(1).fixedSize()
-                        Color.clear.frame(width: 0, height: 0)
-                    }
-                }
+                let facts = rowFacts
+                if !facts.isEmpty { MetaLine(facts, truncatesLastFact: false) }
             } actions: { actions($0) }
         }
     }

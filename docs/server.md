@@ -15,9 +15,9 @@ running build (`executable_sha256`) and [Work readiness](#server-readiness-and-s
 `ready` requires a compatible protocol and a `work.state` of `ready` or `unknown`.
 Older servers that answer only the legacy probe report `unknown`.
 
-Protocol revision 79 requires an exact match (`x-revision: 79`,
-`x-min-revision: 79`). Older clients and servers receive `incompatible` at
-handshake.
+Update Loopflow Desktop, Loopflow Mobile, the CLI, and all connected Machine
+servers together. Protocol revision 79 requires an exact match
+(`x-revision: 79`, `x-min-revision: 79`). Older clients receive `incompatible`.
 
 Run `lf server describe --json` to see the request and response schemas.
 Each operation lists its permitted callers (`x-callers`), visibility
@@ -184,7 +184,10 @@ $ lf ready --json
               "auto": false,
               "status": "waiting",
               "failed": false,
+              "status_word": "Waiting",
+              "completion": null,
               "primary_run": { "...": "..." },
+              "agent": null,
               "checkpoints": [ { "run_step_id": "step_00000000000000000000000000000001", "generation": 2, "...": "..." } ],
               "workspaces": [],
               "sessions": [],
@@ -489,8 +492,8 @@ restarted. For example, saving a sent draft returns the following conflict.
 #### Attend example
 
 This request clears attendance on a peer even if the gateway has no local
-record of the repository. Peers accept `personal_root`, Org Areas, repository
-rows, and Tasks known only to that peer.
+record of the repository. The peer also accepts `personal_root`,
+Org Areas, and Tasks known only to that peer.
 
 ```json
 {
@@ -520,6 +523,7 @@ rows, and Tasks known only to that peer.
       "status": "idle",
       "failed": false,
       "status_word": null,
+      "completion": null,
       "primary_run": null,
       "agent": null,
       "checkpoints": [],
@@ -760,7 +764,9 @@ A leaf ignores the child choice. If its PR is open or publishing, the Machine
 queues completion and leaves the leaf open. The
 [`TaskCompleted` result](../tests/fixtures/dto/work_completed.json) includes
 the Task fields, `children`, and `pending`. While queued, `children` is empty
-and `pending` holds the waiting sentence. Once completed, `pending` is `null`.
+and `pending` holds the waiting sentence for the one-shot receipt and Notice.
+Once completed, `pending` is `null`. The standing queued state on live reads
+lives on [`WorkExecution.completion`](#work-and-agent-fields).
 
 `work.abandon` returns an [`AbandonOutcome`](../tests/fixtures/dto/abandon_outcome.json)
 after cancellation, for example:
@@ -958,8 +964,31 @@ status. The key is required even when `null`, which suppresses the Run label.
 Both `Stopped` and `Failed` match the `stopped` filter.
 
 ```bash
-lf machine state --json | jq '.machines[].reading.value.works[]? | {work_id, status, failed, status_word}'
+lf machine state --json | jq '.machines[].reading.value.works[]? | {work_id, status, failed, status_word, completion}'
 ```
+
+Every `WorkExecution` requires a `completion` key. It holds the Machine’s
+`QueuedCompletion` for open Work, or `null` when no request is pending.
+Rust uses the Work’s path name, tracker identifier, or shortest unique local
+ID as `<label>`, in that order. A blocking PR takes precedence over an
+earlier settlement error.
+
+| Recorded state | `status` | `word` | `sentence` |
+|---|---|---|---|
+| PR publishing or open | `waiting` | `"Completes on merge"` | `<label> will complete when PR #<n> merges` (or `when its pull request opens and merges`) |
+| PR closed without merging | `failed` | `"Completion failed"` | `PR #<n> was closed without merging; publish again or abandon the Task` |
+| No blocking PR, recorded error | `failed` | `"Completion failed"` | `<label> could not complete: <error>. Retry: lf work complete <label>` |
+| No blocking PR, no error | `waiting` | `"Ready to complete"` | `<label> is ready to complete; run lf work complete <label>` |
+
+Queued completion leaves `status`, `failed`, and `status_word` unchanged.
+`WorkExecution.sentence` uses the queued sentence in place of an ended Run,
+checkout, or idle message. Holds, checkpoints, blocked landings, PR repair,
+and non-ended Runs take precedence.
+
+The same field appears in `lf work show <ID> --json` at `execution.completion`
+and `lf work status <ID> --json` at `runtime.completion` when those objects
+are present. At Run end the queued sentence replaces a paused Task’s
+completion refusal or a finished Task’s prompt to complete.
 
 #### Answering a checkpoint
 

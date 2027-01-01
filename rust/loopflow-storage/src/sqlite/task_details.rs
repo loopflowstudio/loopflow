@@ -13,6 +13,7 @@ use crate::execution::{TaskSection, TaskState, WorkingGroup};
 use crate::planning_sync::TrackerActions;
 use crate::work::task::{Task, TaskEvent, TaskPr, TaskPrId};
 use crate::{StoreError, StoreResult, TrackerState};
+use loopflow_model::delivery::QueuedCompletion;
 use loopflow_model::durable::{RepositoryId, TaskOwnership};
 use loopflow_model::id::WorkId;
 use loopflow_model::plan::PublishedPullRequest;
@@ -21,6 +22,13 @@ use loopflow_model::plan::PublishedPullRequest;
 pub struct TaskPlanLinks {
     pub issue_url: Option<String>,
     pub pull_request: Option<PublishedPullRequest>,
+}
+
+/// The queued sentence and the PR it describes must come from the same snapshot.
+#[derive(Debug, Default)]
+pub struct TaskDelivery {
+    pub pr: Option<TaskPr>,
+    pub completion: Option<QueuedCompletion>,
 }
 
 /// Durable facts about a set of Tasks, read in one snapshot.
@@ -33,11 +41,9 @@ pub struct TaskDetailFacts {
     /// The hold and any cleanup still in progress, keyed by Task.
     pub holds: HashMap<WorkId, Option<PauseCleanup>>,
     pub open_children: HashMap<WorkId, u32>,
-    pub active_prs: HashMap<WorkId, TaskPr>,
+    pub delivery: HashMap<WorkId, TaskDelivery>,
     /// Predecessor PRs the Tasks are stacked on.
     pub parent_prs: HashMap<TaskPrId, TaskPr>,
-    /// Queued requests, with the last settlement error if any.
-    pub completion_pending: HashMap<WorkId, Option<String>>,
     pub links: HashMap<WorkId, TaskPlanLinks>,
     /// Each owned Task's ownership; unowned Tasks are absent.
     pub ownership: HashMap<WorkId, TaskOwnership>,
@@ -54,6 +60,15 @@ pub struct TaskDetailFacts {
 }
 
 impl SqliteStore {
+    pub fn task_delivery(&self, work: &WorkId) -> StoreResult<TaskDelivery> {
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let snapshot = conn.savepoint()?;
+        let ids = ids_json([work.as_str()]);
+        Ok(task_deliveries_in(&snapshot, &ids)?
+            .remove(work)
+            .unwrap_or_default())
+    }
+
     pub fn saved_task_detail_facts(
         &self,
         tasks: &[&Task],
@@ -151,17 +166,7 @@ impl SqliteStore {
                 &json,
                 |row| Ok((row.get::<_, WorkId>(0)?, row.get::<_, u32>(1)?)),
             )?,
-            active_prs: keyed(
-                &snapshot,
-                &format!(
-                    "{TASK_PR_COLUMNS} WHERE historical=0 AND task_id IN (SELECT value FROM json_each(?1)) ORDER BY task_id, sequence"
-                ),
-                &json,
-                |row| {
-                    let pr: TaskPr = map_task_pr_row(row)?;
-                    Ok((pr.task_id.clone(), pr))
-                },
-            )?,
+            delivery: task_deliveries_in(&snapshot, &json)?,
             parent_prs: keyed(
                 &snapshot,
                 &format!(
@@ -174,28 +179,28 @@ impl SqliteStore {
                     Ok((pr.id.clone(), pr))
                 },
             )?,
-            completion_pending: keyed(
-                &snapshot,
-                "SELECT work_id,completion_error FROM work_local
-                 WHERE completion_request IS NOT NULL AND work_id IN (SELECT value FROM json_each(?1))",
-                &json,
-                |row| Ok((row.get::<_, WorkId>(0)?, row.get::<_, Option<String>>(1)?)),
-            )?,
             links: keyed(
                 &snapshot,
-                &format!("SELECT id,planning_url,{} FROM tasks w
-                 WHERE id IN (SELECT value FROM json_each(?1))", super::work_tree::PUBLICATION),
+                &format!(
+                    "SELECT id,planning_url,{} FROM tasks w
+                 WHERE id IN (SELECT value FROM json_each(?1))",
+                    super::work_tree::PUBLICATION
+                ),
                 &json,
                 |row| {
-                    let pull_request = row.get::<_, Option<String>>(2)?
+                    let pull_request = row
+                        .get::<_, Option<String>>(2)?
                         .as_deref()
                         .map(serde_json::from_str)
                         .transpose()
                         .map_err(|error| super::children::invalid_column(2, error))?;
-                    Ok((row.get::<_, WorkId>(0)?, TaskPlanLinks {
-                        issue_url: row.get(1)?,
-                        pull_request,
-                    }))
+                    Ok((
+                        row.get::<_, WorkId>(0)?,
+                        TaskPlanLinks {
+                            issue_url: row.get(1)?,
+                            pull_request,
+                        },
+                    ))
                 },
             )?,
             ownership,
@@ -245,6 +250,65 @@ fn auto_marks_in(conn: &Connection, ids: &str) -> StoreResult<HashMap<WorkId, Au
         marks.insert(row.get::<_, WorkId>(0)?, Auto::read(row)?);
     }
     Ok(marks)
+}
+
+pub(super) fn task_deliveries_in(
+    conn: &Connection,
+    ids: &str,
+) -> StoreResult<HashMap<WorkId, TaskDelivery>> {
+    let mut deliveries = keyed(
+        conn,
+        &format!(
+            "{TASK_PR_COLUMNS} WHERE rowid IN (
+                 SELECT (SELECT rowid FROM pull_requests WHERE task_id=value AND historical=0
+                         ORDER BY sequence DESC LIMIT 1) FROM json_each(?1)
+             )"
+        ),
+        ids,
+        |row| {
+            let pr: TaskPr = map_task_pr_row(row)?;
+            Ok((
+                pr.task_id.clone(),
+                TaskDelivery {
+                    pr: Some(pr),
+                    completion: None,
+                },
+            ))
+        },
+    )?;
+    let mut query = conn.prepare_cached(&format!(
+        "SELECT w.id,{},local.completion_error FROM work_local local
+         CROSS JOIN tasks w ON w.id=local.work_id
+         WHERE local.work_id IN (SELECT value FROM json_each(?1))
+           AND local.completion_request IS NOT NULL AND {} AND w.planning_deleted_at IS NULL",
+        super::work_tree::label_sql(),
+        super::durable::task_open_sql("w"),
+    ))?;
+    let queued = query
+        .query_map([ids], |row| {
+            Ok((
+                row.get::<_, WorkId>(0)?,
+                row.get::<_, Option<String>>(1)?,
+                row.get::<_, Option<String>>(2)?,
+            ))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut prefixes = super::children::short_task_prefixes(
+        conn,
+        queued
+            .iter()
+            .filter(|(_, label, _)| label.is_none())
+            .map(|(id, ..)| id),
+    )?;
+    for (id, label, error) in queued {
+        let label = label
+            .or_else(|| prefixes.remove(&id))
+            .unwrap_or_else(|| id.to_string());
+        let delivery = deliveries.entry(id).or_default();
+        let hold = delivery.pr.as_ref().and_then(TaskPr::completion_hold);
+        delivery.completion = Some(QueuedCompletion::of(&label, hold, error.as_deref()));
+    }
+    Ok(deliveries)
 }
 
 fn keyed<K: std::hash::Hash + Eq, V>(

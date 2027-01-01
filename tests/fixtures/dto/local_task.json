@@ -60,7 +60,7 @@
       "unavailable": null
     },
     "runtime": {
-      "completion_pending": null,
+      "completion": null,
       "provider": "codex",
       "reason": "No Work Graph has run. Independent Sessions may still be active.",
       "owner": null,

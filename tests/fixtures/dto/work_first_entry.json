@@ -212,7 +212,7 @@
             "unavailable": "Agent execution unavailable: agent \"opencode:opencode/test-model\" uses harness \"opencode\", which does not support a managed execution boundary; select codex or claude"
           },
           "runtime": {
-            "completion_pending": null,
+            "completion": null,
             "provider": "opencode",
             "reason": "No Work Graph has run. Independent Sessions may still be active.",
             "owner": {

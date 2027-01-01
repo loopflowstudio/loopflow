@@ -338,6 +338,12 @@ elif os.path.basename(sys.argv[0]) == 'codex':
         self.received()
     }
 
+    fn stdout(&self, args: &[&str]) -> String {
+        let output = self.command().args(args).output().unwrap();
+        success(&output);
+        String::from_utf8(output.stdout).unwrap()
+    }
+
     fn received(&self) -> Value {
         let mut received: Value =
             serde_json::from_slice(&fs::read(self.home.path().join("received.json")).unwrap())
@@ -1574,11 +1580,6 @@ fn antigravity_server_wakes_a_direct_work_session_after_opening_steers() {
     );
     let store = &task.store.sqlite;
     let work = task.task.id.as_str();
-    let run = |args: &[&str]| {
-        let output = fixture.command().args(args).output().unwrap();
-        success(&output);
-        String::from_utf8(output.stdout).unwrap()
-    };
     fs::write(home.join("agy-server-mode"), "").unwrap();
     let resume = ["resume", "--task", work];
     fixture.run(&resume);
@@ -1588,8 +1589,8 @@ fn antigravity_server_wakes_a_direct_work_session_after_opening_steers() {
     let thread = old[0]["conversation"].as_str().unwrap();
     fs::remove_file(home.join("tui-heard.json")).unwrap();
     // Repository direction waits while this Task conversation is closed.
-    let repo = run(&["repo"]);
-    run(&["--work", repo.trim(), "steer", "OPENING_DIRECTION"]);
+    let repo = fixture.stdout(&["repo"]);
+    fixture.stdout(&["--work", repo.trim(), "steer", "OPENING_DIRECTION"]);
     fs::write(home.join("tui-hold"), "").unwrap();
     fs::write(home.join("agy-timer"), "").unwrap();
 
@@ -1620,17 +1621,25 @@ fn antigravity_server_wakes_a_direct_work_session_after_opening_steers() {
     };
     let pid = live_pid();
     fs::write(home.join("agy-check-wake"), "").unwrap();
-    run(&["work", "attend", work]);
+    fixture.stdout(&["work", "attend", work]);
 
-    // The daemon's tool has only the conversation ID and the custom Machine
-    // home. The agent's own Task direction must exclude this Session.
+    // The daemon was started inside another Session. Its tool must still
+    // exclude the live conversation from its own Task direction.
     std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_lf"), home.join("bin/lf")).unwrap();
+    let foreign = serde_json::json!({
+        "session_id": "daemon-starter",
+        "agent_process_id": loopflow_model::id::AgentProcessId::new(),
+        "origin_exec_id": loopflow_model::id::LfProcessId::new(),
+    });
     fs::write(
         home.join("tool.sh"),
-        format!(r#"LF_HOME="$HOME/machine" lf steer {work} FROM_TOOL --json > "$HOME/tool-receipt.json""#),
+        format!(
+            r#"export LF_AGENT_CALLER='{foreign}'
+LF_HOME="$HOME/machine" lf steer {work} FROM_TOOL --json > "$HOME/tool-receipt.json""#
+        ),
     )
     .unwrap();
-    run(&["steer", &session, "PELICAN"]);
+    fixture.stdout(&["steer", &session, "PELICAN"]);
     let check = |count, expected| {
         let turn = wait_for_agy_turn(home, count, expected);
         assert_eq!(turn["conversation"], thread);
@@ -1649,7 +1658,7 @@ fn antigravity_server_wakes_a_direct_work_session_after_opening_steers() {
         )
         .unwrap_or_else(|error| panic!("{error}: {receipt}"));
     assert_eq!(sender, session);
-    run(&["steer", work, "TASK_DIRECTION"]);
+    fixture.stdout(&["steer", work, "TASK_DIRECTION"]);
     check(3, "TASK_DIRECTION");
 
     let child = store
@@ -1828,6 +1837,22 @@ fn antigravity_chat_wake(exit: ChatWakeExit) {
     if exit == ChatWakeExit::Server {
         assert_eq!(args(&fixture.received())[0], "--server");
         fs::write(home.join("agy-check-wake"), "").unwrap();
+        fs::remove_file(home.join("agy-server-mode")).unwrap();
+        fixture.stdout(&["steer", &session, "Queued while offline"]);
+        // The Machine watcher can attempt the wake after lf steer returns.
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            let text = fixture.stdout(&["session", "steers", &session]);
+            if text.contains(
+                "1 pending (could not start for the steer (Antigravity server unavailable))",
+            ) {
+                break;
+            }
+            assert!(Instant::now() < deadline, "{text}");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        // The next steer prompts an immediate retry of both messages.
+        fs::write(home.join("agy-server-mode"), "").unwrap();
     }
     if exit == ChatWakeExit::Wedged {
         assert!(OsProcess::group(pid).unwrap().iter().any(|p| p.ppid == pid));
@@ -1902,6 +1927,9 @@ fn antigravity_chat_wake(exit: ChatWakeExit) {
     let receipt = fixture.received();
     let opening = receipt["input"].as_str().unwrap();
     assert!(opening.contains("Wake with PELICAN"), "{opening}");
+    if exit == ChatWakeExit::Server {
+        assert!(opening.contains("Queued while offline"), "{opening}");
+    }
     assert!(!opening.contains("Read the waiting steers"));
     let log = loopflow_harness::transcript::antigravity::file(
         &home.join(".gemini/antigravity-cli"),
@@ -1915,13 +1943,8 @@ fn antigravity_chat_wake(exit: ChatWakeExit) {
             .count(),
         1
     );
-    let page = fixture
-        .command()
-        .args(["session", "steers", &session, "--json"])
-        .output()
-        .unwrap();
-    success(&page);
-    let page: Value = serde_json::from_slice(&page.stdout).unwrap();
+    let page = fixture.stdout(&["session", "steers", &session, "--json"]);
+    let page: Value = serde_json::from_str(&page).unwrap();
     assert_eq!(page["pending"], 0);
     assert!(page["waiting"].is_null());
     assert!(page["items"].as_array().unwrap().iter().any(|item| {

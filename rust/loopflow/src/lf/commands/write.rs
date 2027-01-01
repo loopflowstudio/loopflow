@@ -1842,7 +1842,7 @@ mod tests {
     use super::Write;
 
     #[test]
-    fn pinned_attend_forwards_as_resident() {
+    fn pinned_attend_runs_on_the_named_machine_without_a_sender() {
         use super::{RepositoryId, SteerDeliveryContext, WorkId, WriteContext};
         use loopflow_execution::store::machines;
         use loopflow_model::{durable::MachineId, plan::PlanField};
@@ -1854,37 +1854,7 @@ mod tests {
         let here = machines::local_machine(&store).unwrap().id;
         let peer = MachineId::new();
         machines::add_machine(&store, &peer, "mini", "mini").unwrap();
-        let forward = |work: &WorkId| {
-            let change = Write::WorkAttend {
-                work_id: work.clone(),
-                attended: true,
-                machine: Some(peer.clone()),
-            };
-            let error = change
-                .run_with(
-                    SteerDeliveryContext::Offline,
-                    &mut WriteContext::default(),
-                    |destination, sender, forwarded| {
-                        assert_eq!(destination.id, peer);
-                        let Write::WorkAttend { machine, .. } = forwarded else {
-                            panic!()
-                        };
-                        assert!(machine.is_none());
-                        assert!(sender.is_none());
-                        anyhow::bail!("captured forward")
-                    },
-                )
-                .unwrap_err();
-            assert_eq!(error.to_string(), "captured forward");
-        };
-
-        let unregistered = RepositoryId::new();
-        forward(&WorkId::from(&unregistered));
-        let repository = store.task(&task).unwrap().unwrap().repository_id;
-        let root = WorkId::from(&repository);
-        forward(&root);
-        forward(&task);
-        forward(&WorkId::new());
+        let root = WorkId::from(store.task(&task).unwrap().unwrap().repository_id);
         let personal = WorkId::personal_root();
         let area = WorkId::new();
         store
@@ -1898,8 +1868,43 @@ mod tests {
                 None,
             )
             .unwrap();
-        forward(&area);
-        forward(&personal);
+        for work in [
+            WorkId::from(RepositoryId::new()),
+            root.clone(),
+            task,
+            WorkId::new(),
+            area,
+            personal.clone(),
+        ] {
+            let change = Write::WorkAttend {
+                work_id: work.clone(),
+                attended: true,
+                machine: Some(peer.clone()),
+            };
+            let error = change
+                .run_with(
+                    SteerDeliveryContext::Offline,
+                    &mut WriteContext::default(),
+                    |destination, sender, forwarded| {
+                        assert_eq!(destination.id, peer);
+                        assert!(sender.is_none());
+                        let Write::WorkAttend {
+                            work_id,
+                            machine,
+                            attended,
+                        } = forwarded
+                        else {
+                            panic!()
+                        };
+                        assert_eq!(work_id, &work);
+                        assert!(machine.is_none());
+                        assert!(*attended);
+                        anyhow::bail!("captured forward")
+                    },
+                )
+                .unwrap_err();
+            assert_eq!(error.to_string(), "captured forward");
+        }
 
         for work_id in [root, personal] {
             for machine in [None, Some(here.clone())] {

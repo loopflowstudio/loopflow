@@ -201,6 +201,65 @@ mod tests {
     use crate::test_fixture::store_with_task;
 
     #[test]
+    fn queued_completion_uses_the_work_path_and_newest_current_pr_while_open() {
+        let (_home, store, task) = crate::test_fixture::unowned_task();
+        let workspace = loopflow_model::id::WorkspaceId::new();
+        store.conn.lock().unwrap().execute_batch(&format!(
+            "UPDATE tasks SET short_name='sync',issue_identifier='LOO-12' WHERE id='{task}';
+             INSERT INTO workspaces(id,work_id,repo_id,path,branch,base_commit)
+             SELECT '{workspace}',id,repository_id,'/work','topic','abc' FROM tasks WHERE id='{task}';
+             INSERT INTO pull_requests(id,task_id,workspace_id,sequence,slug,branch,base_commit,
+                 github_number,github_url,publication_requested_at,created_at,updated_at)
+             VALUES ('pr_00000000000000000000000000000001','{task}',NULL,1,'old','old','abc',1,'https://example.com/pull/1',1,1,1),
+                    ('pr_00000000000000000000000000000002','{task}','{workspace}',2,'topic','topic','abc',2,'https://example.com/pull/2',1,1,1);"
+        )).unwrap();
+        let read = || store.work_execution_facts(task.clone()).unwrap().completion;
+        assert_eq!(read(), None);
+        store.request_task_completion(&task, None).unwrap().unwrap();
+        assert_eq!(store.work_label(&task).unwrap(), "sync");
+        assert_eq!(
+            read().unwrap().sentence,
+            "sync will complete when PR #2 merges"
+        );
+        store.abandon_task_now(&task, "superseded", None).unwrap();
+        assert_eq!(read(), None);
+    }
+
+    #[test]
+    fn queued_completion_changes_advance_planning() {
+        let (_home, store, task) = crate::test_fixture::unowned_task();
+        let planning = || store.revision_map().unwrap().0["planning"];
+        let before = planning();
+        let request = store.request_task_completion(&task, None).unwrap().unwrap();
+        let queued = planning();
+        assert!(queued > before);
+        store
+            .set_completion_error(&task, request, Some("blocked"))
+            .unwrap();
+        let failed = planning();
+        assert!(failed > queued);
+        store.reopen_task(&task, None).unwrap();
+        assert!(planning() > failed);
+        assert!(store
+            .work_execution_facts(task.clone())
+            .unwrap()
+            .completion
+            .is_none());
+
+        let request = store.request_task_completion(&task, None).unwrap().unwrap();
+        let queued = planning();
+        store
+            .complete_task(&store.task(&task).unwrap().unwrap(), request)
+            .unwrap();
+        assert!(planning() > queued);
+        assert!(store
+            .work_execution_facts(task)
+            .unwrap()
+            .completion
+            .is_none());
+    }
+
+    #[test]
     fn requeueing_clears_only_the_current_error_and_keeps_the_request() {
         let (_home, store, task) = store_with_task();
         let queue = || store.request_task_completion(&task, None).unwrap().unwrap();

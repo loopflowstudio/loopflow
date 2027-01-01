@@ -7,6 +7,7 @@ struct OutlinerTablePalette {
     private let text: NSColor
     private let textSecondary: NSColor
     private let textTertiary: NSColor
+    private let warning: NSColor
     let selectionFill: NSColor
     let source: LoopflowPalette
     private let textFont: NSFont
@@ -33,6 +34,7 @@ struct OutlinerTablePalette {
         text = NSColor(palette.text)
         textSecondary = NSColor(palette.textSecondary)
         textTertiary = NSColor(palette.textTertiary)
+        warning = NSColor(palette.warning)
         source = palette
         selectionFill = NSColor(palette.selectionFill)
         let textFont = (Typography.textCTFont as NSFont?) ?? .systemFont(ofSize: Typography.textSize)
@@ -67,9 +69,17 @@ struct OutlinerTablePalette {
         field.attributedStringValue = label
     }
 
-    func applyDetail(to field: NSTextField) {
-        field.font = metaFont
-        field.textColor = textSecondary
+    func applyDetail(_ detail: String, completion: QueuedCompletion?, to field: NSTextField) {
+        guard let completion, completion.tone == .warning,
+              let suffix = detail.range(of: completion.word, options: [.anchored, .backwards]) else {
+            field.stringValue = detail
+            field.font = metaFont
+            field.textColor = textSecondary
+            return
+        }
+        let label = NSMutableAttributedString(string: detail, attributes: [.font: metaFont, .foregroundColor: textSecondary])
+        label.addAttribute(.foregroundColor, value: warning, range: NSRange(suffix, in: detail))
+        field.attributedStringValue = label
     }
 
     func applyDisclosure(to button: NSButton, isExpanded: Bool) {

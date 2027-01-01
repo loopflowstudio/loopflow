@@ -284,7 +284,7 @@ fn next_command(id: &str, task: &RoadmapTask) -> Option<String> {
     match task.lifecycle {
         TaskState::Done | TaskState::Abandoned | TaskState::Moving => None,
         _ if task.run_control.held || task.runs_on.is_some() => None,
-        _ if task.finished.is_some() => task
+        _ if task.finished => task
             .conducting
             .is_none()
             .then(|| format!("lf work complete {id}")),

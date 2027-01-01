@@ -6112,102 +6112,145 @@ fn sigterm_drains_personal_plan_apply_without_accepting_another() {
     assert_eq!(seq, 1);
 }
 
-/// A view whose server turns out to be another build becomes the installed
-/// lf as a fresh view of the same terminal: it repaints from the server's
-/// screen and reads live output, and the agent ticks on across the switch.
-#[test]
-fn a_held_view_meeting_another_build_reopens_as_the_installed_lf() {
-    let fixture = Fixture::new();
-    let mut service = ServerProof::start(&fixture, false);
+fn start_ticking_agent(fixture: &Fixture) -> (String, KillOnDrop) {
     let home = fixture.home.path();
     let script = format!(
         "echo $$ > {home}/agent.pid; i=0; while :; do i=$((i+1)); printf 'tick:%d\\n' $i; sleep 0.1; done",
         home = home.display()
     );
     let terminal = fixture.start_held(&["/bin/sh", "-c", &script]);
-    let mut view =
-        Terminal::spawn(service.command(&["session", "resume", "--terminal", &terminal]));
-    view.wait_text("tick:3");
-    let agent: libc::pid_t = std::fs::read_to_string(home.join("agent.pid"))
-        .unwrap()
-        .trim()
-        .parse()
-        .unwrap();
-    let _agent = KillOnDrop(agent);
-    let relay = view.child.id();
+    let pid = fixture.wait_file("agent.pid").trim().parse().unwrap();
+    (terminal, KillOnDrop(pid))
+}
 
-    // While no server runs, a server of another build takes the entrance.
+fn ticks(screen: &[u8]) -> Vec<u32> {
+    String::from_utf8_lossy(screen)
+        .split("tick:")
+        .skip(1)
+        .filter_map(|tick| {
+            tick.split(|c: char| !c.is_ascii_digit())
+                .next()?
+                .parse()
+                .ok()
+        })
+        .collect()
+}
+
+fn last_tick_and_clear(view: &Terminal) -> u32 {
+    let mut screen = view.screen.lock().unwrap();
+    let last = *ticks(&screen).last().unwrap();
+    screen.clear();
+    last
+}
+
+fn wait_for_live_ticks(view: &mut Terminal, before: u32) -> Vec<u32> {
+    // Let the view catch up, then wait for output beyond the buffered ticks.
+    view.wait_text(&format!("tick:{}", before + 1));
+    let replayed = *ticks(&view.screen.lock().unwrap()).last().unwrap();
+    view.wait_text(&format!("tick:{}", replayed + 5));
+    let after = ticks(&view.screen.lock().unwrap());
+    assert!(
+        after.len() >= 2 && after.windows(2).all(|pair| pair[1] == pair[0] + 1),
+        "live output skipped or repeated: {after:?}"
+    );
+    after
+}
+
+// Stand in for a server of another build while the real server is down.
+fn take_held_entrance(service: &mut ServerProof<'_>) -> UnixListener {
     service.stop();
-    let entrance = fixture.endpoint("held");
+    let entrance = service.fixture.endpoint("held");
     let _ = std::fs::remove_file(&entrance);
-    let other = UnixListener::bind(&entrance).unwrap();
-    other.set_nonblocking(true).unwrap();
+    let listener = UnixListener::bind(entrance).unwrap();
+    listener.set_nonblocking(true).unwrap();
+    listener
+}
+
+fn accept_held_view(listener: &UnixListener, terminal: &str) -> UnixStream {
     let deadline = Instant::now() + Duration::from_secs(20);
-    let mut reconnect = loop {
-        match other.accept() {
+    let socket = loop {
+        match listener.accept() {
             Ok((socket, _)) => break socket,
-            Err(_) => {
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
                 assert!(Instant::now() < deadline, "the view never reconnected");
                 std::thread::sleep(Duration::from_millis(20));
             }
+            Err(error) => panic!("accept held view: {error}"),
         }
     };
-    reconnect.set_nonblocking(false).unwrap();
-    let mut named = Vec::new();
-    let mut byte = [0];
-    while reconnect.read(&mut byte).unwrap() == 1 && byte[0] != b'\n' {
-        named.push(byte[0]);
-    }
-    let named: Value = serde_json::from_slice(&named).unwrap();
+    socket.set_nonblocking(false).unwrap();
+    socket
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    let mut named = String::new();
+    BufReader::new(&socket).read_line(&mut named).unwrap();
     assert_eq!(
-        named,
+        serde_json::from_str::<Value>(&named).unwrap(),
         json!({ "terminal": terminal, "revision": HELD_REVISION })
     );
-    drop(other);
+    socket
+}
 
-    // This build's server is up by the time the other build answers.
-    service.child = Some(service.launch());
-    service.ready();
-    let switched = view.screen.lock().unwrap().len();
-    reconnect
-        .write_all(
-            format!(
-                "{}\n",
-                json!({ "answer": "hosted", "revision": HELD_REVISION + 1 })
-            )
-            .as_bytes(),
-        )
-        .unwrap();
-    drop(reconnect);
-    let ticks = |screen: &[u8]| -> Vec<u32> {
-        String::from_utf8_lossy(screen)
-            .split("tick:")
-            .skip(1)
-            .filter_map(|tick| {
-                tick.split(|c: char| !c.is_ascii_digit())
-                    .next()?
-                    .parse()
-                    .ok()
-            })
-            .collect()
-    };
-    let last = *ticks(&view.screen.lock().unwrap()).iter().max().unwrap();
-    view.wait_text(&format!("tick:{}", last + 10));
-    view.assert_viewing("the replaced view");
-    assert_eq!(view.child.id(), relay, "the view became a new process");
-    assert!(alive(agent), "the agent ended across the switch");
-    let screen = view.screen.lock().unwrap().clone();
-    let text = String::from_utf8_lossy(&screen[switched..]).into_owned();
-    assert!(
-        text.contains("\x1b[?1047l\x1b[?47l"),
-        "the replacement did not repaint: {text:?}"
+fn answer_other_revision(mut socket: UnixStream, revision: u32) {
+    writeln!(
+        socket,
+        "{}",
+        json!({ "answer": "hosted", "revision": revision })
+    )
+    .unwrap();
+}
+
+#[test]
+fn a_held_view_survives_consecutive_revision_bumps() {
+    let fixture = Fixture::new();
+    let mut service = ServerProof::start(&fixture, false);
+    let (terminal, agent) = start_ticking_agent(&fixture);
+    let mut command = service.command(&["session", "resume", "--terminal", &terminal]);
+    // An older viewer already replaced itself with this build.
+    command.env("LF_VIEW_REPLACED", "1");
+    let mut view = Terminal::spawn(command);
+    view.wait_text("tick:3");
+    let relay = view.child.id();
+
+    for revision in [HELD_REVISION + 1, HELD_REVISION + 2] {
+        let other = take_held_entrance(&mut service);
+        let reconnect = accept_held_view(&other, &terminal);
+        drop(other);
+
+        // The installed build's server is up by the time the other build answers.
+        service.restart();
+        service.ready();
+        let before = last_tick_and_clear(&view);
+        answer_other_revision(reconnect, revision);
+
+        view.wait_text("\x1b[?1047l\x1b[?47l");
+        wait_for_live_ticks(&mut view, before);
+        view.assert_viewing("the replaced view");
+        assert_eq!(view.child.id(), relay, "the view became a new process");
+        assert!(alive(agent.0), "the agent ended across the switch");
+    }
+}
+
+#[test]
+fn a_held_view_refuses_an_exec_loop_when_the_installed_lf_is_this_build() {
+    let fixture = Fixture::new();
+    let mut service = ServerProof::start(&fixture, false);
+    let (terminal, agent) = start_ticking_agent(&fixture);
+    let mut view =
+        Terminal::spawn(service.command(&["session", "resume", "--terminal", &terminal]));
+    view.wait_text("tick:3");
+
+    let other = take_held_entrance(&mut service);
+    for _ in 0..2 {
+        answer_other_revision(accept_held_view(&other, &terminal), HELD_REVISION + 1);
+    }
+    assert!(!view.wait_exit().success());
+    view.wait_text("the installed lf is this build");
+    assert_eq!(
+        other.accept().unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
     );
-    let after: Vec<u32> = ticks(text.as_bytes());
-    assert!(
-        after.windows(2).all(|pair| pair[1] == pair[0] + 1),
-        "live output skipped or repeated: {after:?}"
-    );
-    view.stop();
+    assert!(alive(agent.0), "the mismatch ended the agent");
 }
 
 /// A holder that does not answer while a server starts keeps its terminals:
@@ -6217,25 +6260,8 @@ fn a_held_view_meeting_another_build_reopens_as_the_installed_lf() {
 fn a_held_view_waits_for_a_holder_stopped_at_server_startup() {
     let fixture = Fixture::new();
     let mut service = ServerProof::start(&fixture, false);
-    let home = fixture.home.path();
-    let script = format!(
-        "echo $$ > {home}/agent.pid; i=0; while :; do i=$((i+1)); printf 'tick:%d\\n' $i; sleep 0.1; done",
-        home = home.display()
-    );
-    let terminal = fixture.start_held(&["/bin/sh", "-c", &script]);
-    let deadline = Instant::now() + Duration::from_secs(20);
-    let agent: libc::pid_t = loop {
-        if let Some(pid) = std::fs::read_to_string(home.join("agent.pid"))
-            .ok()
-            .and_then(|pid| pid.trim().parse().ok())
-        {
-            break pid;
-        }
-        assert!(Instant::now() < deadline, "the agent never started");
-        std::thread::sleep(Duration::from_millis(20));
-    };
-    let _agent = KillOnDrop(agent);
-    let holder = command_line(agent).0;
+    let (terminal, agent) = start_ticking_agent(&fixture);
+    let holder = command_line(agent.0).0;
     let signal = |signal| {
         // SAFETY: the holder this fixture's server started.
         assert_eq!(unsafe { libc::kill(holder, signal) }, 0);
@@ -6243,28 +6269,12 @@ fn a_held_view_waits_for_a_holder_stopped_at_server_startup() {
     let mut view =
         Terminal::spawn(service.command(&["session", "resume", "--terminal", &terminal]));
     view.wait_text("tick:3");
-    let ticks = |screen: &[u8]| -> Vec<u32> {
-        String::from_utf8_lossy(screen)
-            .split("tick:")
-            .skip(1)
-            .filter_map(|tick| {
-                tick.split(|c: char| !c.is_ascii_digit())
-                    .next()?
-                    .parse()
-                    .ok()
-            })
-            .collect()
-    };
 
     // The holder is stopped while a new server starts.
     service.stop();
     signal(libc::SIGSTOP);
-    let stopped = view.screen.lock().unwrap().len();
-    let before = ticks(&view.screen.lock().unwrap())
-        .into_iter()
-        .max()
-        .unwrap();
-    service.child = Some(service.launch());
+    let before = last_tick_and_clear(&view);
+    service.restart();
     service.ready();
     assert_eq!(fixture.held_entrance(&terminal).1, "waiting");
     std::thread::sleep(Duration::from_millis(800));
@@ -6272,18 +6282,13 @@ fn a_held_view_waits_for_a_holder_stopped_at_server_startup() {
 
     // It answers: the view continues from its position.
     signal(libc::SIGCONT);
-    view.wait_text(&format!("tick:{}", before + 5));
-    let after = ticks(&view.screen.lock().unwrap()[stopped..]);
+    let after = wait_for_live_ticks(&mut view, before);
     assert_eq!(after.first(), Some(&(before + 1)), "{after:?}");
-    assert!(
-        after.windows(2).all(|pair| pair[1] == pair[0] + 1),
-        "the stream skipped or repeated output: {after:?}"
-    );
 
     // Stopped again at the next server's startup, then killed: gone.
     service.stop();
     signal(libc::SIGSTOP);
-    service.child = Some(service.launch());
+    service.restart();
     service.ready();
     assert_eq!(fixture.held_entrance(&terminal).1, "waiting");
     signal(libc::SIGKILL);

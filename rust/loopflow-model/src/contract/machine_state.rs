@@ -2,8 +2,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use super::{
-    Checkpoint, MachineReading, MachineReadingValue, RunStatus, SessionStatus, UnixSeconds,
-    Workspace,
+    Checkpoint, MachineReading, MachineReadingValue, QueuedCompletion, RunStatus, SessionStatus,
+    UnixSeconds, Workspace,
 };
 use crate::durable::MachineId;
 use crate::id::{LfSessionId, WorkId};
@@ -127,6 +127,8 @@ pub struct WorkExecution {
     /// Display word for the Run status, null while idle.
     #[serde(deserialize_with = "Option::deserialize")]
     pub status_word: Option<String>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub completion: Option<QueuedCompletion>,
     #[serde(deserialize_with = "Option::deserialize")]
     pub primary_run: Option<RunStatus>,
     /// The live agent running the primary Run's current step on this Machine while this Work is working.

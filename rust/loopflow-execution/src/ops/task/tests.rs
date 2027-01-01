@@ -3133,7 +3133,7 @@ fn completion_settles_an_unpublished_request_and_keeps_local_work() {
 }
 
 #[test]
-fn completion_pending_follows_publication_without_a_retry() {
+fn queued_completion_follows_publication_without_a_retry() {
     let ledger = crate::journal::TestLedgerGuard::new();
     let runtime = tokio::runtime::Runtime::new().unwrap();
     let repo = loopflow_test_support::TestRepo::new();
@@ -3172,8 +3172,8 @@ fn completion_pending_follows_publication_without_a_retry() {
     });
     let snapshot = super::task_snapshot(&fx.task, |_| false).unwrap();
     assert_eq!(
-        snapshot.completion_pending.as_deref(),
-        Some("WORK-1 will complete when PR #1979 merges")
+        snapshot.completion.unwrap().sentence,
+        "WORK-1 will complete when PR #1979 merges"
     );
 }
 
@@ -3238,22 +3238,6 @@ fn completion_of_a_closed_pr_is_refused_without_queueing() {
         .task_completion_pending(&fx.task.id)
         .unwrap()
         .is_none());
-    assert_eq!(
-        super::completion_pending_text("WORK-1", Some(&pr), None),
-        error.to_string()
-    );
-}
-
-#[test]
-fn completion_status_distinguishes_ready_from_failed_settlement() {
-    assert_eq!(
-        super::completion_pending_text("WORK-1", None, None),
-        "WORK-1 is ready to complete; run lf work complete WORK-1"
-    );
-    assert_eq!(
-        super::completion_pending_text("WORK-1", None, Some("blocked")),
-        "WORK-1 could not complete: blocked. Retry: lf work complete WORK-1"
-    );
 }
 
 #[test]

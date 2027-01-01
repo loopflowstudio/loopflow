@@ -275,12 +275,19 @@ pub fn show(directory: &Path, address: &str, json: bool, subscribe: bool) -> Res
     if personal {
         return Ok(());
     }
-    let (auto, pending) = work::local_status(&detail.work.id)?;
-    let auto = auto
+    let auto = work::local_auto(&detail.work.id)?
         .map(|auto| super::task_row::auto_phrase(&auto))
         .unwrap_or_default();
     if let Some(state) = detail.execution {
-        println!("{}{auto}", execution_line(&state));
+        let completion = state.completion.as_ref();
+        if completion.is_some_and(|queued| queued.sentence == state.sentence) {
+            println!("  completion: {}{auto}", state.sentence);
+        } else {
+            println!("{}{auto}", execution_line(&state));
+            if let Some(queued) = completion {
+                println!("  completion: {}", queued.sentence);
+            }
+        }
         if let Some(run) = state.primary_run {
             println!("  Run {}", run.id);
         }
@@ -330,9 +337,6 @@ pub fn show(directory: &Path, address: &str, json: bool, subscribe: bool) -> Res
         );
     } else {
         println!("No live execution recorded here.{auto}");
-    }
-    if let Some(pending) = pending {
-        println!("  completion: {pending}");
     }
     Ok(())
 }

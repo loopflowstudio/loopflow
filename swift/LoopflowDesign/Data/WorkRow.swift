@@ -50,8 +50,8 @@ public struct WorkRow<MarkView: View, Facts: View, Actions: View>: View {
                     .font(parent ? Typography.textStrong : Typography.text)
                     .foregroundStyle(palette.text)
                     .lineLimit(1)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                facts
+                    .layoutPriority(1)
+                facts.frame(maxWidth: .infinity, alignment: .trailing)
             }
             .help(titleHelp)
         } actions: { hover in

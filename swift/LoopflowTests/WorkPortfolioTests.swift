@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Testing
 import ViewInspector
@@ -22,6 +23,63 @@ func withPalette(
 
 @MainActor
 struct WorkPortfolioTests {
+    @Test func queuedCompletionSurvivesNoticeExpiryAndStaysOnItsLeaf() async throws {
+        let fixture = try PortfolioFixture(largeCatalog: false, deskId: "z-desk", queued: true)
+        try await withPalette(fixture.snapshot, localMachineId: "z-desk") { window, _ in
+            let tree = window.store.projection
+            let parent = WorkId("release")
+            window.setScope(parent)
+            window.notices.post(Notice("LOO-12 will complete when PR #1979 merges"))
+            window.notices.expire(window.notices.posted)
+            #expect(window.notices.current == nil)
+            let waiting = try #require(window.sidebarEntries.first { $0.title == "Docs" })
+            #expect(waiting.ownExecution?.machine == "z-desk")
+            #expect(waiting.ownExecution?.completionHelp == "LOO-12 will complete when PR #1979 merges · Desk")
+            #expect(waiting.ownExecution?.value.completion?.fact.tone == nil)
+            #expect(waiting.state(in: tree, narrow: true) == "Completes on merge")
+            let failed = try #require(window.sidebarEntries.first { $0.title == "CLI" })
+            #expect(failed.state(in: tree, narrow: false) == "Completion failed")
+            #expect(failed.ownExecution?.value.completion?.fact.tone == .warning)
+            #expect(failed.ownExecution?.value.status == .idle)
+            #expect(failed.ownExecution?.completionHelp?.contains("PR #1980 was closed without merging") == true)
+            let area = try #require(tree.scopeParent(of: parent))
+            let collapsed = try #require(tree.sidebarEntries(.init(root: area)).first { $0.id == parent })
+            #expect(collapsed.execution?.value.completion != nil)
+            #expect(collapsed.ownExecution == nil)
+            #expect(collapsed.state(in: tree, narrow: true).isEmpty)
+            #expect(collapsed.activity.waiting == 0 && collapsed.activity.stopped == 0)
+        }
+    }
+
+    @Test func workflowShowsOneQueuedSentenceEvenWithoutAPrimaryRun() async throws {
+        let fixture = try PortfolioFixture(largeCatalog: false, queued: true)
+        try await withPalette(fixture.snapshot) { window, _ in
+            for id in [WorkId("docs"), WorkId("cli"), WorkId("guide")] {
+                let execution = try #require(window.store.projection.status(for: id))
+                let completion = try #require(execution.completion)
+                let page = try WorkDetailView(window: window, selection: .work(id)).inspect()
+                let words = try page.findAll(ViewType.Text.self).map { try $0.string() }
+                #expect(words.count { $0 == completion.sentence } == 1)
+                #expect(words.contains("View Workflow") == (execution.primaryRun != nil))
+            }
+        }
+    }
+
+    @Test func reusedStateCellOnlyWarnsOnTheFailedCompletionWord() throws {
+        let tree = try PortfolioFixture(largeCatalog: false, queued: true).tree
+        let completion = try #require(tree.status(for: WorkId("cli"))?.completion)
+        let field = NSTextField(labelWithString: "")
+        let palette = OutlinerTablePalette(.dark)
+        let detail = MetaLine.plainText(["Stopped", completion.word])
+        palette.applyDetail(detail, completion: completion, to: field)
+        let label = field.attributedStringValue
+        #expect(label.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor == NSColor(palette.source.textSecondary))
+        #expect(label.attribute(.foregroundColor, at: label.length - 1, effectiveRange: nil) as? NSColor == NSColor(palette.source.warning))
+        palette.applyDetail("Working", completion: nil, to: field)
+        #expect(field.stringValue == "Working")
+        #expect(field.textColor == NSColor(palette.source.textSecondary))
+    }
+
     @Test func portfolioAndSidebarUseTheReportedStatusWord() throws {
         let fixture = try PortfolioFixture(largeCatalog: false)
         let tree = fixture.tree
@@ -428,7 +486,7 @@ struct PortfolioFixture {
 
     init(attended: Bool = false, conductor: Bool = false, largeCatalog: Bool = true,
          deskId: String = "desk", stoppedRun: RunState? = nil, studioCheckout: Checkout = .unlisted,
-         foundAt: [String] = [],
+         foundAt: [String] = [], queued: Bool = false,
          editWorks: (inout [[String: Any]]) throws -> Void = { _ in }) throws {
         typealias Fields = [String: Any]
         let work = try loadFixture("contract_work.json")
@@ -465,6 +523,12 @@ struct PortfolioFixture {
         nodes[3]["title"] = "Launch sequence" + String(repeating: "x", count: 285)
         nodes[3]["parent_id"] = "intermediate"
         add("intermediate", "Sprint", to: area)
+        if queued {
+            add("release", "Release", to: area)
+            add("docs", "Docs", to: "release")
+            add("cli", "CLI", to: "release")
+            add("guide", "Publish the migration guide", to: "release")
+        }
         add("working", "Stream build logs", to: area)
         add("failed", "Verify release notes", to: area)
         repository("repo_101", "api", Checkout.current.fields(at: "/src/api"), remote: "git@example.com:north/api.git")
@@ -554,10 +618,26 @@ struct PortfolioFixture {
             stopped["primary_run"] = ["id": "run_verify", "state": stoppedRun.rawValue, "current_step_id": NSNull()] as Fields
             stopped["sentence"] = stoppedRun == .failed ? "Release failed at verify." : "Release stopped at verify."
         }
+        var travel = [remote, execution("outside", .working)]
+        if queued {
+            let data = try loadFixtureData("contract_work_executions.json")
+            let rows = try #require(JSONSerialization.jsonObject(with: data) as? [Fields])
+            for (id, status) in [("docs", "waiting"), ("cli", "failed")] {
+                var row = try #require(rows.first { ($0["completion"] as? Fields)?["status"] as? String == status })
+                row["work_id"] = id
+                desk.append(row)
+            }
+            var ready = execution("guide", .idle)
+            let sentence = "guide is ready to complete; run lf work complete guide"
+            ready["completion"] = ["status": "waiting", "word": "Ready to complete", "sentence": sentence]
+            ready["sentence"] = sentence
+            desk.append(ready)
+            travel.append(execution("docs", .idle))
+        }
         desk += [waiting, working, stopped]
         machines = [
             deskId: try machine("Desk", records, desk),
-            "travel": try machine("Travel", [], [remote, execution("outside", .working)]),
+            "travel": try machine("Travel", [], travel),
             "away": away,
         ]
     }

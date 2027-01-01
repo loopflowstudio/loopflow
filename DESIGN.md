@@ -170,7 +170,7 @@ Signals render inside the declared slot of the smallest scope containing their c
 
 ### Data (`swift/LoopflowDesign/Data/`)
 
-- **`MetaLine`** joins facts with `·`, drops low-priority facts whole and truncates only the last survivor. VoiceOver reads the full list. Both `MetaLine` and `MetaText` use `textSecondary` unless you pass a `WorkTone` of `.warning` or `.failure`.
+- **`MetaLine`** joins facts with `·`, drops low-priority facts whole and truncates only the last survivor. Sidebar rows use `truncatesLastFact: false` to drop even that fact whole. VoiceOver reads the full list. Both `MetaLine` and `MetaText` use `textSecondary` unless you pass a `WorkTone` of `.warning` or `.failure`.
 
   ```swift
   MetaLine([.init("1 waiting", tone: .warning), .init("2 working")]).monospacedDigit()

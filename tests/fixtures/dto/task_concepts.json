@@ -341,7 +341,7 @@
         },
         "runs_on": null,
         "runtime": {
-          "completion_pending": null,
+          "completion": null,
           "owner": {
             "machine": {
               "id": null,
@@ -448,7 +448,7 @@
         },
         "runs_on": null,
         "runtime": {
-          "completion_pending": null,
+          "completion": null,
           "owner": {
             "machine": {
               "id": null,
@@ -555,7 +555,7 @@
         },
         "runs_on": null,
         "runtime": {
-          "completion_pending": null,
+          "completion": null,
           "owner": null,
           "provider": null,
           "reason": "No Work Graph has run. Independent Sessions may still be active.",
@@ -654,7 +654,7 @@
         },
         "runs_on": null,
         "runtime": {
-          "completion_pending": null,
+          "completion": null,
           "owner": {
             "machine": {
               "id": null,
@@ -1058,7 +1058,7 @@
         },
         "runs_on": null,
         "runtime": {
-          "completion_pending": null,
+          "completion": null,
           "owner": {
             "machine": {
               "id": null,
@@ -1184,7 +1184,7 @@
         },
         "runs_on": null,
         "runtime": {
-          "completion_pending": null,
+          "completion": null,
           "owner": {
             "machine": {
               "id": null,
@@ -1291,7 +1291,7 @@
         },
         "runs_on": null,
         "runtime": {
-          "completion_pending": null,
+          "completion": null,
           "owner": null,
           "provider": null,
           "reason": "No Work Graph has run. Independent Sessions may still be active.",
@@ -1390,7 +1390,7 @@
         },
         "runs_on": null,
         "runtime": {
-          "completion_pending": null,
+          "completion": null,
           "owner": {
             "machine": {
               "id": null,
@@ -1803,7 +1803,7 @@
         },
         "runs_on": null,
         "runtime": {
-          "completion_pending": null,
+          "completion": null,
           "owner": {
             "machine": {
               "id": null,
@@ -1929,7 +1929,7 @@
         },
         "runs_on": null,
         "runtime": {
-          "completion_pending": null,
+          "completion": null,
           "owner": {
             "machine": {
               "id": null,
@@ -2036,7 +2036,7 @@
         },
         "runs_on": null,
         "runtime": {
-          "completion_pending": null,
+          "completion": null,
           "owner": null,
           "provider": null,
           "reason": "No Work Graph has run. Independent Sessions may still be active.",
@@ -2135,7 +2135,7 @@
         },
         "runs_on": null,
         "runtime": {
-          "completion_pending": null,
+          "completion": null,
           "owner": {
             "machine": {
               "id": null,
@@ -2548,7 +2548,7 @@
         },
         "runs_on": null,
         "runtime": {
-          "completion_pending": null,
+          "completion": null,
           "owner": {
             "machine": {
               "id": null,
@@ -2674,7 +2674,7 @@
         },
         "runs_on": null,
         "runtime": {
-          "completion_pending": null,
+          "completion": null,
           "owner": {
             "machine": {
               "id": null,
@@ -2781,7 +2781,7 @@
         },
         "runs_on": null,
         "runtime": {
-          "completion_pending": null,
+          "completion": null,
           "owner": null,
           "provider": null,
           "reason": "No Work Graph has run. Independent Sessions may still be active.",
@@ -2880,7 +2880,7 @@
         },
         "runs_on": null,
         "runtime": {
-          "completion_pending": null,
+          "completion": null,
           "owner": {
             "machine": {
               "id": null,

@@ -747,6 +747,11 @@ fn prepared_checkout_retains_owning_home_without_starting_execution() {
         serde_json::to_value(&snapshot).unwrap(),
         serde_json::from_str::<serde_json::Value>(json).unwrap()
     );
+    let mut missing = serde_json::to_value(&snapshot).unwrap();
+    missing.as_object_mut().unwrap().remove("completion");
+    assert!(
+        serde_json::from_value::<loopflow_execution::ops::task::TaskSnapshot>(missing).is_err()
+    );
 }
 
 #[test]
@@ -958,14 +963,27 @@ fn task_delivery_preserves_execution_and_due_unstarted_tasks() {
     use loopflow::lf::commands::waves::RoadmapTask;
     let json = include_str!("../../../tests/fixtures/dto/task_delivery_rows.json");
     let rows: std::collections::BTreeMap<String, RoadmapTask> = serde_json::from_str(json).unwrap();
-    assert!(rows["pending"]
+    let pending = &rows["pending"];
+    let completion = pending
         .runtime
         .as_ref()
         .unwrap()
-        .completion_pending
+        .completion
         .as_ref()
+        .unwrap();
+    assert_eq!(
+        completion.status,
+        loopflow_model::delivery::QueuedCompletionStatus::Failed
+    );
+    assert!(completion.sentence.contains("lf work complete"));
+    assert_eq!(pending.actions.reason, completion.sentence);
+    assert_eq!(pending.next_move.reason, completion.sentence);
+    let mut missing = serde_json::to_value(&rows["completed_running"]).unwrap();
+    missing["runtime"]
+        .as_object_mut()
         .unwrap()
-        .contains("lf work complete"));
+        .remove("completion");
+    assert!(serde_json::from_value::<RoadmapTask>(missing).is_err());
     assert_eq!(
         rows["completed_running"].runtime.as_ref().unwrap().status,
         loopflow_execution::durable::TaskState::Done

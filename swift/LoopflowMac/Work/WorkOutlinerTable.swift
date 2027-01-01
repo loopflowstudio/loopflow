@@ -47,7 +47,7 @@ extension WorkTreeProjection.PortfolioRow {
             return MetaLine.plainText(setAside.map { "\($0.value.sentence) · \(workEvidence($0))" })
         }
         guard let rollup else {
-            if let execution { return execution.value.statusWord ?? "" }
+            if let execution { return MetaLine.plainText([execution.value.statusWord, execution.value.completion?.word]) }
             let reports = tree.states[id] ?? []
             guard !reports.contains(where: { $0.cachedAt == nil }) else { return "" }
             return MetaLine.plainText(reports.map(workEvidence))
@@ -436,9 +436,9 @@ private final class OutlinerCell: NSTableCellView {
                 state = label
             }
             label.isHidden = false
-            palette.applyDetail(to: label)
-            label.stringValue = detail
-            label.toolTip = detail
+            let leaf = row?.rollup == nil ? row?.ownExecution : nil
+            palette.applyDetail(detail, completion: leaf?.value.completion, to: label)
+            label.toolTip = leaf?.completionHelp ?? detail
         }
         if let expanded = row?.expanded {
             if !disclosable { addSubview(disclosure) }

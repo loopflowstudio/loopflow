@@ -238,6 +238,7 @@ pub(super) fn observed_execution(
     let (facts, sessions) = work_reading(store, work)?;
     if !facts.open
         && !facts.held
+        && facts.completion.is_none()
         && !facts.primary_unended
         && facts.workspaces.is_empty()
         && sessions.is_empty()
@@ -363,6 +364,10 @@ fn project_execution(
         }
         _ => None,
     };
+    let progress = match (run_state, &facts.completion) {
+        (None | Some(RunState::Ended), Some(completion)) => Some(completion.sentence.clone()),
+        _ => run_sentence,
+    };
     let sentence = match (facts.held, person_checkpoint, blocked_landing) {
         (true, _, _) => "Held here.".into(),
         (false, Some(checkpoint), Some(landing)) => format!(
@@ -379,7 +384,7 @@ fn project_execution(
             }
         ),
         (false, None, Some(landing)) => format!("Landing blocked: {}", landing.sentence),
-        (false, None, None) => match (repair.or(run_sentence), workspaces.first()) {
+        (false, None, None) => match (repair.or(progress), workspaces.first()) {
             (Some(sentence), _) => sentence,
             (None, Some(workspace)) => format!("Checked out at {}.", workspace.path),
             (None, None) if !sessions.is_empty() => "A Session is here.".into(),
@@ -395,6 +400,7 @@ fn project_execution(
             status,
             failed,
             status_word: status.word(failed).map(str::to_owned),
+            completion: facts.completion,
             primary_run,
             agent,
             checkpoints: facts.checkpoints,
@@ -1149,6 +1155,86 @@ mod tests {
             let result = set_aside(&store, value);
             assert_eq!(result, SetAside::Known { repositories }, "{name}");
         }
+    }
+
+    #[test]
+    fn queued_completion_replaces_run_end_until_reopened() {
+        use loopflow_model::contract::QueuedCompletionStatus::{Failed, Waiting};
+
+        let (home, store, task) = loopflow_storage::test_fixture::unowned_task();
+        let conn = Connection::open(store.path().unwrap()).unwrap();
+        let workspace = WorkspaceId::new();
+        conn.execute_batch(&format!(
+            "UPDATE tasks SET issue_identifier='LOO-12' WHERE id='{task}';
+             INSERT INTO workspaces(id,work_id,repo_id,path,branch,base_commit)
+             SELECT '{workspace}',id,repository_id,'/work','topic','abc' FROM tasks WHERE id='{task}';
+             INSERT INTO pull_requests(id,workspace_id,task_id,sequence,slug,branch,base_commit,
+                  github_number,github_url,publication_requested_at,created_at,updated_at)
+             VALUES('pr_00000000000000000000000000000001','{workspace}','{task}',1,'topic','topic','abc',1979,'https://example.com/pull/1979',1,1,1);"
+        )).unwrap();
+        crate::test_support::task_graph::live_codex_step(&store, &task, home.path());
+        let read = || {
+            let row = execution(&store, &task).unwrap();
+            assert_eq!(
+                machine_state(&store).unwrap().works,
+                std::slice::from_ref(&row)
+            );
+            row
+        };
+        let running = read();
+        store.request_task_completion(&task, None).unwrap().unwrap();
+        let queued = read();
+        assert_eq!(queued.status, WorkExecutionStatus::Working);
+        assert_eq!(queued.sentence, running.sentence);
+        assert_eq!(queued.completion.as_ref().unwrap().status, Waiting);
+
+        conn.execute_batch(
+            "UPDATE run_attempts SET ended_at=2,pid=NULL,os_started_at=NULL,exit_code=0;
+             UPDATE runs SET step='end',run_start=NULL,lf_process_id=NULL;",
+        )
+        .unwrap();
+        let ended = read();
+        assert_eq!(ended.status, WorkExecutionStatus::Idle);
+        assert_eq!(ended.status_word, None);
+        assert_eq!(ended.completion, queued.completion);
+        assert_eq!(ended.sentence, "LOO-12 will complete when PR #1979 merges");
+        assert_eq!(ended.sentence, ended.completion.unwrap().sentence);
+
+        conn.execute(
+            "UPDATE pull_requests SET abandoned_at=3 WHERE github_number=1979",
+            [],
+        )
+        .unwrap();
+        let closed = read();
+        assert_eq!(closed.status, WorkExecutionStatus::Idle);
+        assert!(!closed.failed);
+        assert_eq!(closed.completion.unwrap().status, Failed);
+        assert_eq!(
+            closed.sentence,
+            "PR #1979 was closed without merging; publish again or abandon the Task"
+        );
+
+        store.reopen_task(&task, None).unwrap();
+        let reopened = read();
+        assert_eq!(reopened.completion, None);
+        assert!(reopened.sentence.starts_with("Reached the end of "));
+    }
+
+    #[test]
+    fn observed_execution_retains_a_request_without_a_workspace_or_run() {
+        let (_home, store, task) = loopflow_storage::test_fixture::unowned_task();
+        let read = || observed_execution(&store, &task).unwrap();
+        assert!(read().is_none());
+        let request = store.request_task_completion(&task, None).unwrap().unwrap();
+        let ready = read().unwrap();
+        assert_eq!(ready.completion.unwrap().word, "Ready to complete");
+        store
+            .set_completion_error(&task, request, Some("blocked"))
+            .unwrap();
+        let stuck = read().unwrap();
+        assert_eq!(stuck.completion.unwrap().word, "Completion failed");
+        assert!(stuck.sentence.contains("could not complete: blocked"));
+        assert_eq!(stuck.status, WorkExecutionStatus::Idle);
     }
 
     #[test]

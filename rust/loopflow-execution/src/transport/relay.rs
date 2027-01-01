@@ -51,6 +51,8 @@ pub fn relay(id: &TerminalId, session: Option<&LfSessionId>, json: bool) -> Resu
     };
     let mut input = RelayInput::new(initial_focus(false));
     std::env::remove_var(RELAY_FOCUSED_ENV);
+    input.tried_installed_lf = std::env::var_os(REPLACED_ENV).is_some();
+    std::env::remove_var(REPLACED_ENV);
     if attach_with_terminal(id, session, terminal, &mut input)? != Some(CloseReason::Replaced) {
         return Ok(());
     }
@@ -179,6 +181,7 @@ impl Replay {
 
 pub(super) struct RelayInput {
     focused: bool,
+    tried_installed_lf: bool,
     paste: Paste,
 }
 
@@ -186,6 +189,7 @@ impl RelayInput {
     pub(super) fn new(focused: bool) -> Self {
         Self {
             focused,
+            tried_installed_lf: false,
             paste: Paste::default(),
         }
     }
@@ -267,7 +271,7 @@ pub(super) fn attach_with_terminal(
             Ok(None) => return Ok(None),
             Err(error) => {
                 drop(terminal);
-                return finish_local_view(id, session, input.focused, error);
+                return finish_local_view(id, session, input, error);
             }
         }
     };
@@ -494,7 +498,7 @@ fn view(
                     Ok(next) => next,
                     Err(error) => {
                         drop(terminal.take());
-                        return finish_local_view(held, session, input.focused, error);
+                        return finish_local_view(held, session, input, error);
                     }
                 }
             };
@@ -608,6 +612,7 @@ fn view(
                             } => {
                                 acknowledgement_deadline = None;
                                 attached = true;
+                                input.tried_installed_lf = false;
                                 let recovered = std::mem::take(&mut recovering);
                                 let continued = output.acknowledged(&nonce);
                                 replay = if continued {
@@ -924,26 +929,22 @@ fn reconnect_held(terminal: &TerminalId, input: &mut RelayInput) -> Result<Optio
     }
 }
 
-/// Set on a view that replaced one of another build, so that meeting another
-/// revision again ends it instead of starting a third.
+/// Carry the replacement attempt across exec until the new view attaches.
 const REPLACED_ENV: &str = "LF_VIEW_REPLACED";
 
-/// A server of another build hosts `host`: become the installed lf as a fresh
-/// view of the same terminal. A fresh view repaints from that server's screen,
-/// so no position crosses builds. The agent keeps running either way; a view
-/// that cannot be replaced ends with one line.
+/// The installed lf repaints from the server's screen so no position crosses builds.
 fn replace_view(
     terminal: &TerminalId,
     session: Option<&LfSessionId>,
-    focused: bool,
+    input: &RelayInput,
     skew: &registry::OtherRevision,
 ) -> Result<()> {
-    let failure = if std::env::var_os(REPLACED_ENV).is_some() {
+    let failure = if input.tried_installed_lf {
         "the installed lf is this build".to_owned()
     } else {
         match crate::os_process::resolve_lf_binary() {
             Ok(lf) => {
-                let mut command = relay_command(lf, terminal, session, focused);
+                let mut command = relay_command(lf, terminal, session, input.focused);
                 command.env(REPLACED_ENV, "1");
                 crate::journal::carry_across_exec(&mut command)?;
                 pass_open(&mut command);
@@ -959,11 +960,11 @@ fn replace_view(
 fn finish_local_view(
     terminal: &TerminalId,
     session: Option<&LfSessionId>,
-    focused: bool,
+    input: &RelayInput,
     error: anyhow::Error,
 ) -> Result<Option<CloseReason>> {
     if let Some(skew) = error.downcast_ref::<registry::OtherRevision>() {
-        return replace_view(terminal, session, focused, skew).map(|_| None);
+        return replace_view(terminal, session, input, skew).map(|_| None);
     }
     let Some(data) = error
         .downcast_ref::<crate::engine::Error>()

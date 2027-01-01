@@ -38,9 +38,9 @@ owned by Rust and shown consistently everywhere the Task's state appears:
 
 ```bash
 # Rust: model, sentence rules, indexed machine_facts query plan, wire fixtures, server schema
-env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow-model delivery:: contract:: < /dev/null
+env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow-model --lib -- delivery:: contract:: < /dev/null
 env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow-storage machine_facts_cover_live_work_and_unowned_workspaces_by_search < /dev/null
-env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow-execution --lib ops::task_actions:: ops::machine_state:: < /dev/null
+env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow-execution --lib -- ops::task_actions:: ops::machine_state:: < /dev/null
 env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow --lib server::schema:: < /dev/null
 env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow --test integration dto_fixtures:: < /dev/null
 uv run python scripts/check_repo_rules.py
@@ -102,23 +102,11 @@ via `store_revision_work_local_update`. Wire protocol bumps from `76` to `77` (e
 
 ### Storage query design
 
-- `pull_requests` carries `UNIQUE (task_id, sequence)`; its autoindex serves
-  `WHERE historical=0 AND task_id IN (SELECT value FROM json_each(?1))` as a SEARCH
-  (checked with `EXPLAIN QUERY PLAN` on the local store). `task_details.rs:154`
-  (`active_prs`) already runs exactly this. No `UNION ALL` through `workspaces`.
-- `queued_completions_in`:
-  1. `SELECT work_id,completion_error FROM work_local WHERE completion_request IS NOT NULL
-     AND work_id IN (SELECT value FROM json_each(?1))` (primary-key lookups). Empty → return.
-  2. For the queued IDs only: the `active_prs` query above (keep the newest `sequence` per
-     Work), and labels by the `work_tree::label` rule restricted to open Work. Batch the
-     label read if the statement-count assertion needs it.
-  3. `QueuedCompletion::of(label, pr.completion_hold(), error)`.
-- `work_facts_in` calls it once with the carried IDs inside its savepoint and sets
-  `WorkFacts.completion`. `machine_facts_cover_live_work_and_unowned_workspaces_by_search`
-  gains a queued Work: `query_plans::growing_scans` stays empty and statement count stays
-  constant.
-- In `ops::machine_state::observed_execution`: add `&& facts.completion.is_none()` so
-  `WorkDetail.execution` does not drop a Work whose only local state is a queued completion.
+Machine state selects queued IDs in its existing `work_local` join. `queued_completions_in`
+reads open Work labels and errors, `task_details::active_prs_in` seeks the newest current PR
+per queued ID, and `children::short_task_prefixes` checks unnamed local IDs in a batch.
+The query-plan check treats repeated SQL aliases as the same table, so keep `local`
+distinct from `work_path`'s recursive lineage alias `l`.
 
 ### Projection & sentence rules
 
@@ -268,18 +256,7 @@ via `store_revision_work_local_update`. Wire protocol bumps from `76` to `77` (e
 
 Land as one coherent PR on the `desktop` flow, ordered riskiest-first:
 
-1. **Model + Storage + Machine state projection (proves query plan & sentence rank).**
-   - Add `QueuedCompletion` / `QueuedCompletionStatus` + `QueuedCompletion::of` + unit tests
-     in `rust/loopflow-model/src/delivery.rs`; re-export in `contract`; add required-nullable
-     `completion: Option<QueuedCompletion>` to `WorkExecution`.
-   - Add `queued_completions_in` in `rust/loopflow-storage/src/sqlite/work_local.rs`
-     (tests: named Work uses its label; abandoned Work returns nothing; newest active PR
-     wins) and call it from `work_facts_in` for `WorkFacts.completion`; extend
-     `machine_facts_cover_live_work_and_unowned_workspaces_by_search` with a queued Work to
-     prove zero scans and constant query count.
-   - Update `ops/machine_state.rs::project_execution` (sentence rank + `completion`) and
-     `observed_execution`; add unit tests for ended+queued, running+queued, closed PR,
-     error+no PR, ready+no PR, and `planning` revision bump on queue/settle/reopen.
+1. Built in `7726dd2280` — typed completion, batched storage, Machine state and shared execution fixtures. Ten focused Rust tests passed, including one vs 41 queued Tasks with constant SQL count and no growing scans. Pass 2 should expose a single-Work read over `work_local::queued_completions_in` and remove the remaining `completion_pending_text` adapter.
 2. **Unified Run-end sentence & retirement of `completion_pending` strings.**
    - Update `ops/task_actions.rs` (`TaskActionEvidence.completion`, `paused_task_reason`,
      `Finished::reason`) + unit tests.
@@ -289,10 +266,9 @@ Land as one coherent PR on the `desktop` flow, ordered riskiest-first:
      `TaskSnapshot` / `TaskRuntimeSnapshot` and their Rust tests (`task_graph_launch_tests`,
      `dto_fixtures`, `ops/task/tests.rs`) and 9 DTO fixture JSONs.
 3. **Wire protocol 77, Rust/Swift contract fixtures, and server schema.**
-   - Bump `REVISION = 77` / `MIN_REVISION = 77` in `wire.rs` and `ServerProtocol.swift`.
+   - Bump `REVISION = 77` / `MIN_REVISION = 77` in `rust/loopflow-execution/src/machine/wire.rs` and `ServerProtocol.swift`.
    - Add `QueuedCompletion` / `QueuedCompletionStatus` / `WorkExecution.completion` in `swift/Loopflow/Models/Contract/MachineState.swift`.
-   - Update `contract_work_executions.json`, `contract_machine_state.json`,
-     `contract_work_attendance.json`, server DTO fixtures, `WorkFixtureTransport.swift`,
+   - Use the updated Rust and shared execution fixtures. Update `WorkFixtureTransport.swift`,
      `WorkPortfolioTests.swift`, `WorkFeedTests.swift`, `docs/server.md`; regenerate
      `tests/fixtures/dto/server_schema.json`; verify `ContractFixtureTests`,
      `ServerProtocolTests`, `server::schema::`, `dto_fixtures::`, and `check_repo_rules.py`.

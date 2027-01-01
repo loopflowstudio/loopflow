@@ -71,3 +71,8 @@ proceed.
 12. **Queued requests on abandoned Tasks.** (concept review)
     Taken: the reader returns nothing for ended Work. The local store has four such rows.
     Clearing the request when a Task is abandoned is recorded as a deferred finding.
+
+13. **Lookup cost in Machine state.** The existing join on `work_local` can select
+    queued IDs directly. Use it to skip extra statements when nothing is queued.
+    Batch the remaining lookups, including collision checks across both local ID
+    spellings. Exclude deleted planning rows along with done and abandoned Work.

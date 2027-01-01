@@ -1,15 +1,41 @@
 at: 61f60e7eb148f40c09f0a65b46cfb997812cb174
 first:
   - path: docs/sessions.md
-    why: Outcome and user-facing behavior
+    why: Outcome and surface behavior
+  - path: docs/server.md
+    why: Wire contract for take_over_required and LF_SERVER_STATUS
+  - path: rust/loopflow-execution/tests/fixtures/dto/server/error_take_over_required.json
+    why: Shared server refusal shape
+  - path: tests/fixtures/dto/server_connection_reading_take_over.json
+    why: Desktop status socket reading while waiting for consent
   - path: rust/loopflow-execution/src/ops/session.rs
-    why: Canonical take-over sentences and action help
+    why: Canonical sentences, take_over_refusal, and row action help
+  - path: rust/loopflow-execution/src/transport.rs
+    why: Unified open_with_confirmation opener for Desktop panes
   - path: rust/loopflow-execution/src/transport/connection.rs
-    why: Refusal and consent handling on the wire
+    why: Waiting for Action::TakeOver on LF_SERVER_STATUS
+  - path: rust/loopflow/src/lf/commands/open/conversation.rs
+    why: Remote Desktop panes using open_with_confirmation
+  - path: swift/Loopflow/Design/TakeOverConfirmation.swift
+    why: Shared Desktop and Mobile dialog labels
+  - path: swift/Loopflow/Services/ServerProtocol.swift
+    why: Swift mirror of take_over_refusal
   - path: swift/LoopflowMac/Services/ServerConnection.swift
-    why: Desktop take-over action on status socket
+    why: Single-shot TakeOver offer and Action enum
+  - path: swift/LoopflowMac/Services/Ghostty/GhosttyTerminalView.swift
+    why: Desktop TUI connection bar Take over button
+  - path: swift/LoopflowMac/Work/TakeOverConfirmationSheet.swift
+    why: macOS SheetSurface confirmation dialog
+  - path: swift/LoopflowMac/Work/WorkSessionDeckView.swift
+    why: Wiring the sheet to the pane offer
   - path: swift/LoopflowMobile/TerminalLink.swift
-    why: Mobile consent and reattach
+    why: Mobile refusal state and one-shot takeOver(_:)
+  - path: swift/LoopflowiOS/TerminalView.swift
+    why: Mobile StateView and confirmationDialog
 hide:
-  - path: tests/fixtures/dto/
-    why: Regenerated wire fixtures
+  - path: tests/fixtures/dto/session_actions.json
+    why: Mechanical SessionAction.help copy update
+  - path: tests/fixtures/dto/session_memberships.json
+  - path: tests/fixtures/dto/session_page.json
+  - path: tests/fixtures/dto/sessions.json
+  - path: tests/fixtures/dto/task_concepts.json

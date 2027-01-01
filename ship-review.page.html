@@ -1,0 +1,172 @@
+<h1>Ship review: Confirm a Session take-over from Desktop and Mobile</h1>
+
+<p>Task <code>dad2c0</code>, following up on <code>ae6928</code> (PR #2531, <code>208ef58e84</code>). Opening an unshared interactive Session from Loopflow Desktop or Loopflow Mobile stays non-destructive (<code>take_over: false</code>), explains why in plain language, and requires one explicit confirmation before stopping the other terminal client.</p>
+
+<h2>What changes for the person</h2>
+
+<ul>
+  <li><strong>Loopflow Desktop (local and remote Machines):</strong> switching to <strong>TUI</strong> on a Session running in another terminal shows <code>This Session is running in another terminal.</code> with a trailing <strong>Take over…</strong> button in the existing one-line connection bar (replacing the raw CLI command sentence and looping <strong>Reattach</strong>). Clicking <strong>Take over…</strong> opens a themed sheet (<em>Take over this Session?</em> / <em>Taking over stops the client there. Unsent text there will be lost.</em> / neutral <strong>Cancel</strong>, destructive <strong>Take over</strong>). Confirming sends one <code>take_over</code> action over the pane's status socket; the waiting pane repeats its own <code>session.open(take_over: true)</code> and attaches in place.</li>
+  <li><strong>Loopflow Mobile:</strong> after <strong>Use terminal here</strong> → <strong>Start it</strong>, <code>TerminalView</code> shows <code>This Session is running in another terminal.</code> with <strong>Take over…</strong>. Tapping it opens a native <code>.confirmationDialog</code> with the same title, cost sentence, destructive <strong>Take over</strong>, and Cancel (on iOS 26.5 rendered as a popover dismissed by tapping outside). Confirming sends one <code>session.open(take_over: true)</code> request and attaches.</li>
+  <li><strong>CLI and row actions:</strong> <code>lf resume &lt;session&gt;</code> and external terminals opened via <strong>Open in…</strong> keep the CLI refusal with <code>--take-over</code> and <code>--fork</code>. <code>SessionAction.help</code> (in <code>lf session ls --json</code> / <code>--explain</code>) now shares the canonical warning: <code>Taking over stops the client there. Unsent text there will be lost. From a terminal, run lf resume with --take-over.</code></li>
+</ul>
+
+<p>Try it locally:</p>
+<pre><code>lf -i   # start an unshared chat in one terminal, then open that Session's TUI in Desktop (or Use terminal here → Start it on Mobile)</code></pre>
+
+<h2>Visual verification</h2>
+
+<p>All twelve captures below were rendered from the current code across <strong>Loopflow Dark</strong>, <strong>Loopflow Light</strong>, and <strong>Terracotta</strong> (Desktop offscreen AppKit snapshot harness at 900 pt pane width and 480 pt sheet width; Mobile iOS Simulator <code>SessionTerminalTests</code> at 390 pt width) and inspected directly:</p>
+
+<ul>
+  <li><strong>Pane alignment:</strong> Desktop's one-line connection bar keeps the full refusal sentence and trailing <strong>Take over…</strong> button unclipped at 900 pt; <code>TakeOverConfirmationSheet</code> renders at <code>SheetSurface.formWidth</code> (480 pt) with right-aligned <strong>Cancel</strong> and <strong>Take over</strong>; Mobile's <code>StateView</code> and confirmation popover wrap legibly at 390 pt.</li>
+  <li><strong>Control styling from <code>Design/</code>:</strong> Desktop reuses the existing AppKit <code>connectionBar</code> (zero added persistent chrome) and presents <code>TakeOverConfirmationSheet</code> with <code>SheetSurface()</code>, <code>Typography.lede</code>, <code>MetaText</code>, neutral <code>LoopflowButtonStyle()</code> (Cancel), and <code>LoopflowButtonStyle(.destructive)</code> (Take over). Mobile uses <code>StateView</code> with <code>LoopflowButtonStyle(.accent)</code> and native iOS <code>.confirmationDialog</code>.</li>
+  <li><strong>Hierarchy:</strong> neutral status sentence + single button before click; lede heading &gt; muted cost &gt; destructive confirm in the dialog. No badges, status dots, accent bars, or nested cards.</li>
+  <li><strong>No leaked internal IDs or raw paths:</strong> no <code>session_*</code>, <code>task_*</code>, filesystem paths, or CLI flags appear in either app surface.</li>
+  <li><strong>iOS 26.5 popover behavior:</strong> UIKit registers both the <code>.destructive</code> <strong>Take over</strong> and <code>.cancel</code> <strong>Cancel</strong> actions (asserted in <code>SessionTerminalTests</code>), and iOS 26.5 presents the dialog as a centered popover without a separate Cancel row (tapping outside dismisses). Documented in <code>docs/surfaces.md</code>.</li>
+</ul>
+
+<p>
+  <button data-show="theme:dark">Loopflow Dark</button>
+  <button data-show="theme:light">Loopflow Light</button>
+  <button data-show="theme:terracotta">Terracotta</button>
+</p>
+
+<section data-panel="theme:dark">
+  <h3>Loopflow Dark</h3>
+  <p><strong>Desktop TUI connection bar (900 pt) and confirmation sheet (480 pt):</strong></p>
+  <img src="screenshots/desktop/desktop-take-over-tui-narrow-loopflow-dark.png" alt="Desktop TUI connection bar showing This Session is running in another terminal. and Take over… in Loopflow Dark">
+  <img src="screenshots/desktop/desktop-take-over-confirmation-sheet-loopflow-dark.png" alt="Desktop TakeOverConfirmationSheet with neutral Cancel and destructive Take over in Loopflow Dark">
+  <p><strong>Mobile terminal refusal state and confirmation dialog (390 pt):</strong></p>
+  <img src="screenshots/mobile/terminal-take-over-Loopflow-Dark.png" alt="Mobile TerminalView refusal state with Take over… button in Loopflow Dark">
+  <img src="screenshots/mobile/terminal-confirm-take-over-Loopflow-Dark.png" alt="Mobile confirmation dialog with warning and destructive Take over in Loopflow Dark">
+</section>
+
+<section data-panel="theme:light">
+  <h3>Loopflow Light</h3>
+  <p><strong>Desktop TUI connection bar (900 pt) and confirmation sheet (480 pt):</strong></p>
+  <img src="screenshots/desktop/desktop-take-over-tui-narrow-loopflow-light.png" alt="Desktop TUI connection bar showing This Session is running in another terminal. and Take over… in Loopflow Light">
+  <img src="screenshots/desktop/desktop-take-over-confirmation-sheet-loopflow-light.png" alt="Desktop TakeOverConfirmationSheet with neutral Cancel and destructive Take over in Loopflow Light">
+  <p><strong>Mobile terminal refusal state and confirmation dialog (390 pt):</strong></p>
+  <img src="screenshots/mobile/terminal-take-over-Loopflow-Light.png" alt="Mobile TerminalView refusal state with Take over… button in Loopflow Light">
+  <img src="screenshots/mobile/terminal-confirm-take-over-Loopflow-Light.png" alt="Mobile confirmation dialog with warning and destructive Take over in Loopflow Light">
+</section>
+
+<section data-panel="theme:terracotta">
+  <h3>Terracotta</h3>
+  <p><strong>Desktop TUI connection bar (900 pt) and confirmation sheet (480 pt):</strong></p>
+  <img src="screenshots/desktop/desktop-take-over-tui-narrow-terracotta.png" alt="Desktop TUI connection bar showing This Session is running in another terminal. and Take over… in Terracotta">
+  <img src="screenshots/desktop/desktop-take-over-confirmation-sheet-terracotta.png" alt="Desktop TakeOverConfirmationSheet with neutral Cancel and destructive Take over in Terracotta">
+  <p><strong>Mobile terminal refusal state and confirmation dialog (390 pt):</strong></p>
+  <img src="screenshots/mobile/terminal-take-over-Terracotta.png" alt="Mobile TerminalView refusal state with Take over… button in Terracotta">
+  <img src="screenshots/mobile/terminal-confirm-take-over-Terracotta.png" alt="Mobile confirmation dialog with warning and destructive Take over in Terracotta">
+</section>
+
+<h2>How it works</h2>
+
+<p>Consent belongs to the invocation that was refused: on Desktop that is the pane process (local or remote), which pauses on its existing <code>LF_SERVER_STATUS</code> socket and repeats its own <code>session.open</code> in place; on Mobile there is no pane process, so <code>TerminalLink</code> holds the refusal offer and resends <code>session.open(take_over: true)</code> once.</p>
+
+<div class="lf-split">
+  <div class="lf-sticky">
+    <lf-map group="arch">
+      <lf-node key="refusal" title="Server refusal" kicker="Rust · ops/session.rs" delta="summary + cost" diff="changed">Canonical sentences and Session-scoped refusal parser</lf-node>
+      <lf-node key="pane" title="Desktop pane opener" kicker="Rust · transport + open" delta="open_with_confirmation" diff="changed">Local and remote panes wait on LF_SERVER_STATUS</lf-node>
+      <lf-node key="mobile-link" title="Mobile TerminalLink" kicker="Swift · LoopflowMobile" delta="one-shot TakeOver" diff="changed">App-side refusal state and single-shot take_over: true</lf-node>
+      <lf-node key="desktop-ui" title="Desktop UI" kicker="Swift · LoopflowMac" delta="Action + Sheet" diff="changed">Connection bar trigger and SheetSurface dialog</lf-node>
+      <lf-node key="mobile-ui" title="Mobile UI" kicker="Swift · LoopflowiOS" delta="confirmationDialog" diff="changed">StateView trigger and native confirmation dialog</lf-node>
+      <lf-tier label="Server">refusal</lf-tier>
+      <lf-tier label="Openers">pane mobile-link</lf-tier>
+      <lf-tier label="Surfaces">desktop-ui mobile-ui</lf-tier>
+      <lf-edge from="refusal" to="pane" diff="changed"/>
+      <lf-edge from="refusal" to="mobile-link" diff="changed"/>
+      <lf-edge from="pane" to="desktop-ui" diff="changed"/>
+      <lf-edge from="mobile-link" to="mobile-ui" diff="changed"/>
+    </lf-map>
+  </div>
+
+  <div>
+    <section data-panel="arch:refusal">
+      <h3>Server refusal &amp; shared wire format</h3>
+      <p>Rust owns both sentences (<code>RUNNING_ELSEWHERE</code> and <code>TAKE_OVER_COST</code>). <code>take_over_required</code> attaches them in <code>data.summary</code> and <code>data.cost</code> alongside <code>data.reason</code> and <code>data.session_id</code>, leaving the CLI refusal sentence untouched. <code>take_over_refusal</code> and Swift's <code>ServerError.takeOverRefusal(for:)</code> match only when the Session ID matches and both sentences are present.</p>
+      <lf-file path="rust/loopflow-execution/tests/fixtures/dto/server/error_take_over_required.json"></lf-file>
+      <lf-diff path="rust/loopflow-execution/src/ops/session.rs" lines="1219-1257">
+        <lf-note line="1234">Session ID matching ensures a mismatched refusal stays on the generic error path instead of prompting.</lf-note>
+      </lf-diff>
+    </section>
+
+    <section data-panel="arch:pane">
+      <h3>Desktop pane opener (local &amp; remote)</h3>
+      <p>Both local (<code>open_held_session</code>) and remote (<code>open/conversation.rs::present</code>) panes route through <code>transport::open_with_confirmation</code>. Remote panes take <code>Opening::lock</code> per attempt so an open confirmation sheet never holds it. While waiting, <code>Status::await_take_over</code> publishes required-nullable <code>take_over_cost</code> on <code>LF_SERVER_STATUS</code> and <code>take_action</code> consumes only <code>Action::TakeOver</code> for the active prompt.</p>
+      <lf-file path="tests/fixtures/dto/server_connection_reading_take_over.json"></lf-file>
+      <lf-diff path="rust/loopflow-execution/src/transport.rs" lines="312-339">
+        <lf-note line="327">If the pane closes while waiting, await_take_over returns false and the process exits cleanly without publishing ended.</lf-note>
+      </lf-diff>
+      <lf-diff path="rust/loopflow-execution/src/transport/connection.rs" lines="220-252">
+        <lf-note line="226">Only the expected action kind counts; stale or partial bytes from earlier states are discarded on refresh.</lf-note>
+      </lf-diff>
+      <lf-diff path="rust/loopflow/src/lf/commands/open/conversation.rs" lines="112-121"></lf-diff>
+    </section>
+
+    <section data-panel="arch:desktop-ui">
+      <h3>Desktop UI &amp; status socket offer</h3>
+      <p><code>ServerConnection</code> replaces separate <code>canRetry</code>/take-over flags with one <code>Action</code> enum (<code>.retry</code> or <code>.takeOver(TakeOver)</code>). Each <code>TakeOver</code> offer weakly references its connection and checks object identity before clearing <code>action</code> and sending <code>{"kind":"take_over"}</code>, so a stale sheet after relay replacement or disconnect sends nothing.</p>
+      <lf-diff path="swift/LoopflowMac/Services/ServerConnection.swift" lines="89-114">
+        <lf-note line="109">Identity check plus clearing connection.action makes each confirmation strictly single-shot.</lf-note>
+      </lf-diff>
+      <lf-file path="swift/LoopflowMac/Work/TakeOverConfirmationSheet.swift"></lf-file>
+      <lf-diff path="swift/LoopflowMac/Work/WorkSessionDeckView.swift" lines="891-907"></lf-diff>
+    </section>
+
+    <section data-panel="arch:mobile-link">
+      <h3>Mobile TerminalLink</h3>
+      <p><code>RemoteMobileClient.start(..., takeOver:)</code> is the single Swift call site that builds <code>session.open</code> with <code>take_over: true</code>, reachable only from <code>TerminalLink.takeOver(_:)</code>. Each refusal mints a fresh reference-compared <code>TerminalLink.TakeOver</code>; after <code>outcome_unknown</code>, reconnecting checks for a held terminal and any new start resets to <code>take_over: false</code>.</p>
+      <lf-diff path="swift/LoopflowMobile/TerminalLink.swift" lines="32-54"></lf-diff>
+      <lf-diff path="swift/LoopflowMobile/TerminalLink.swift" lines="180-210">
+        <lf-note line="205">Only definite refusals (!refusal.mayHaveHappened) matching the requested Session ID enter .takeOverRequired.</lf-note>
+      </lf-diff>
+    </section>
+
+    <section data-panel="arch:mobile-ui">
+      <h3>Mobile TerminalView</h3>
+      <p><code>TerminalView</code> renders Rust's <code>offer.summary</code> in <code>StateView</code> with <code>TakeOverConfirmation.actionLabel</code> and binds the native <code>.confirmationDialog</code> directly to <code>offer.isConfirming</code>, so a replacement refusal retires an open dialog automatically.</p>
+      <lf-diff path="swift/LoopflowiOS/TerminalView.swift" lines="100-114"></lf-diff>
+      <lf-file path="swift/Loopflow/Design/TakeOverConfirmation.swift"></lf-file>
+    </section>
+  </div>
+</div>
+
+<h2>Trade-offs &amp; security</h2>
+
+<ul>
+  <li><strong>Status-socket action vs. app-side <code>session.open(take_over: true)</code> + remount:</strong> keeping consent inside the pane process (via <code>LF_SERVER_STATUS</code>) preserves one opener for local and remote Desktop panes, uses the pane's real terminal grid and progress bar, and keeps <code>--take-over</code> out of pane argv and cached <code>WorkSessionDeckStore.attachments</code>.</li>
+  <li><strong>Desktop <code>TakeOverConfirmationSheet</code> vs. <code>.confirmationDialog</code>:</strong> macOS <code>.confirmationDialog</code> paints Cancel red alongside a <code>.destructive</code> button; a custom <code>SheetSurface()</code> sheet matches <code>EndWorkSheet</code>, keeps Cancel neutral, and renders in offscreen snapshot verification.</li>
+  <li><strong>Row action copy:</strong> <code>SessionAction.help</code> says <code>From a terminal, run lf resume with --take-over.</code> rather than embedding <code>lf resume &lt;id&gt;</code> so <code>ssh::localize_remote_session</code> never rewrites it into nonexistent <code>lf open … --take-over</code>.</li>
+  <li><strong>Protocol &amp; security:</strong> <code>data.summary</code> and <code>data.cost</code> are additive error keys (no protocol revision). <code>Reading.take_over_cost</code> (required-nullable) and <code>Action::TakeOver</code> ship lockstep with Desktop and its <code>lf</code> binary on the <code>0600</code> + <code>getpeereid</code> local socket (documented in <code>release/unreleased/protocol-76-session-open-take-over.md</code>). Mobile uses the existing Tailscale-authenticated control connection. No credential forwarding, telemetry, or auth boundaries changed, so <code>lf security-review</code> is not required.</li>
+</ul>
+
+<h2>Outside findings</h2>
+
+<lf-component name="decision" id="f1" title="1. Mobile says “The Session is saved, but not running.” for a live unshared Session until Start it" recommendation="File Task">
+  <p>Opening a live unshared Session (<code>lf -i</code>) on Mobile first hits <code>session.attach</code> → <code>notRunning</code>, so <code>TerminalView</code> shows <em>The Session is saved, but not running.</em> with <strong>Start it</strong>. Only tapping <strong>Start it</strong> sends <code>session.open(take_over: false)</code> and surfaces <strong>Take over…</strong> (and the same happens after a dropped take-over). Fixing this needs <code>session.attach</code> to distinguish a live unshared client from a stopped Session and one new <code>TerminalLink</code> arm; <code>session.open(take_over: false)</code> cannot probe because it starts stopped Sessions. Docs already describe the <strong>Start it</strong> step, so this PR ships honestly without it.</p>
+  <p><button data-lf='{"kind":"work.create","title":"Distinguish live unshared clients in session.attach so Mobile offers Take over directly"}'>File follow-up Task</button></p>
+</lf-component>
+
+<p>Dropped without filing:</p>
+<ul>
+  <li><strong>Two per-refusal offer types</strong> (<code>ServerConnection.TakeOver</code> vs. <code>TerminalLink.TakeOver</code>): openers differ (pane process vs. app) and Mobile holds <code>isConfirming</code>; unifying them would not pay for itself across two call sites.</li>
+  <li><strong>Reconnecting status stream retiring an open Desktop sheet:</strong> fails safe (old offer sends nothing and the bar still shows <strong>Take over…</strong>); speculative, never observed.</li>
+  <li><strong>Waiting Desktop pane not polling for the other client exiting:</strong> confirming after exit performs a normal resume; polling adds complexity without changing the outcome.</li>
+  <li><strong><code>SessionAction.help</code> naming <code>--take-over</code> without the full command:</strong> intentional to keep remote SSH localization valid; pinned by <code>remote_take_over_help_keeps_the_resume_flag_on_resume</code>.</li>
+  <li><strong><code>open_held_session</code> reading <code>LF_SERVER_STATUS</code> twice:</strong> cosmetic.</li>
+</ul>
+
+<h2>Left for review &amp; CI</h2>
+
+<ul>
+  <li><strong>PR &amp; CI status:</strong> branch <code>jack-heart/dad2c0-add-desktop-and</code> is pushed to <code>origin</code> at <code>61f60e7eb1</code>, with no open GitHub PR or CI run yet. Running <code>lf publish</code> here failed at <code>git fetch origin main</code> because the local SSH agent refused ED25519 key signing in this headless session; unlock the SSH agent and run <code>lf publish</code> to open the PR and trigger CI.</li>
+  <li><strong>Physical / live interactive tap-through:</strong> headless runs have no display session, so live click-through against a running <code>lf -i</code> (Desktop) and tapping the native iOS 26.5 confirmation popover (including outside-tap dismissal) were not exercised by hand; Simulator <code>SessionTerminalTests</code> verified the presented <code>UIAlertController</code>, actions, and wire payloads.</li>
+  <li><strong>Full CI suites:</strong> workspace-wide Rust, Desktop, and Mobile suites run in CI once published.</li>
+</ul>
+
+<h2>Open questions</h2>
+
+<p>No irreversible contract or schema decisions remain (no SQLite migration, no protocol revision). Decide finding 1 above (<code>1a</code> File Task / <code>1b</code> Drop).</p>

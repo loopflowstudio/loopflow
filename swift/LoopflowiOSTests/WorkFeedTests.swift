@@ -28,7 +28,13 @@ actor HeldServer: ServerCarrier {
         case online([String: Any])
         case offline
     }
-    private var peer: Peer?
+    private var peer: Peer? {
+        didSet {
+            for (id, kind) in listReaders where kind == "machines.state" {
+                listReading(id, kind: kind, answers: nil)
+            }
+        }
+    }
     private var peerPlanning = 4
     private var answered = false
     private(set) var checkpointWrites = 0
@@ -65,7 +71,6 @@ actor HeldServer: ServerCarrier {
         var execution = executions[0]
         if let attended { execution["attended"] = attended }
         peer = online ? .online(execution) : .offline
-        for (id, kind) in listReaders where kind == "machines.state" { listReading(id, kind: kind, answers: nil) }
     }
 
     func confirmPeerUnattend() throws {
@@ -74,11 +79,10 @@ actor HeldServer: ServerCarrier {
         peerPlanning += 1
         var execution = executions[0]
         execution["attended"] = false
-        peer = .online(execution)
         deliver(["type": "response", "id": id, "trace_id": "fixture",
                  "result": ["machine_id": "mini", "execution": execution] as [String: Any],
                  "revisions": ["planning": peerPlanning]])
-        for (id, kind) in listReaders where kind == "machines.state" { listReading(id, kind: kind, answers: nil) }
+        peer = .online(execution)
     }
 
     private(set) var fileReads: [(path: String, maxBytes: Int?)] = []

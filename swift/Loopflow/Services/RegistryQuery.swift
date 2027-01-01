@@ -250,19 +250,6 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
     /// Started detached and headless; the result is the Process carrying the run.
     case skillRun(directory: String, name: String, message: String?, agent: String?)
 
-    /// The routing pin, matching the server's address_of. Work Move names a destination instead.
-    var machine: String? {
-        switch self {
-        case .workAttend(_, _, let machine), .workAuto(_, _, _, let machine),
-             .runPause(_, _, _, let machine), .runContinue(_, _, _, _, let machine),
-             .runAnswer(_, _, let machine), .steerRetract(_, _, let machine),
-             .steerSend(_, _, _, _, let machine), .repositoriesSet(_, let machine),
-             .sessionRename(_, _, _, let machine), .sessionBind(_, _, _, _, let machine),
-             .sessionTurnFork(_, _, _, let machine): machine
-        default: nil
-        }
-    }
-
     /// The envelope's `idempotency_key` for a change submitted under `requestID`.
     /// Creations, checkpoint answers and revision-checked saves carry their own
     /// identity or precondition, and the server refuses a key on them.

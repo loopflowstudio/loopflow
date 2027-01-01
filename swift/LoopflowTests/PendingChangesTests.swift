@@ -261,11 +261,7 @@ struct PendingChangesTests {
     }
 
     @Test func unpinnedAttendWaitsForTheMachineInTheReceipt() async throws {
-        var fixture = try loadFixture("contract_work_attendance.json")
-        var execution = try #require(fixture["execution"] as? [String: Any])
-        execution["attended"] = true
-        fixture["execution"] = execution
-        let result = RawJSON(try JSONSerialization.data(withJSONObject: fixture))
+        let result = try #require(RawJSON(serverFixture("work_attended")).fields()["result"])
         let receipt = try result.decode(WorkAttendance.self)
         let changes = PendingChanges { _, _ in ServerAnswer(result: result, revisions: at(6)) }
         let row = MobileWorkRow(id: receipt.execution.workId, title: "Review")
@@ -288,7 +284,7 @@ struct PendingChangesTests {
         ])
         #expect(row.holders == ["laptop", "mini"])
         let changes = PendingChanges { write, _ in
-            if write.machine == "mini" {
+            if case .workAttend(_, false, "mini") = write {
                 throw ServerError(code: "unavailable", failure: .sentence("Offline"), data: .null)
             }
             return response(at(6))
@@ -299,7 +295,8 @@ struct PendingChangesTests {
         }
         #expect(!changes.apply(to: [row], readAt: at(5))[0].attended)
         for task in tasks { await task.value }
-        #expect(changes.apply(to: [row], readAt: at(5))[0].attended)
+        let preview = changes.apply(to: [row], readAt: at(5))[0]
+        #expect(preview.attended && preview.holders == ["mini"])
         #expect(changes.hasPendingAttendance(for: row.id))
         changes.read("tasks", reading(5), machines: ["laptop": at(6)])
         #expect(!changes.hasPendingAttendance(for: row.id))
@@ -589,13 +586,15 @@ struct PendingChangesTests {
         await machine.answer(at(6))
     }
 
-    @Test func unassignClearsLocalControlsUntilRefreshed() async {
+    @Test func unassignClearsLocalControlsUntilRefreshed() async throws {
         let changes = changes()
         let work = WorkId("repo_studio")
+        let result = try #require(RawJSON(serverFixture("work_attended")).fields()["result"])
+        let held = try result.decode(WorkAttendance.self).execution
         var row = MobileWorkRow(id: work, identifier: "LOO-2", title: "Second", owner: "Laptop",
-                                shortName: "studio", repository: work, openChildren: 3, unread: "Offline")
+                                shortName: "studio", repository: work, openChildren: 3,
+                                placements: [.init(machine: "Laptop", execution: held)], unread: "Offline")
         row.auto = true
-        row.attended = true
         let submit = changes.make(.workUnassign(work: work), subject: row.title, verb: "unassigned", notices: notices)
         let preview = changes.apply(to: [row], readAt: at(4))[0]
         #expect(!preview.owned && !preview.auto && !preview.attended)

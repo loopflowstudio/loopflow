@@ -313,6 +313,18 @@ struct WorkPanelsView: View {
                     for: row, verb: stop ? "interrupted" : "paused")
     }
 
+    private func toggleAttendance(_ row: MobileWorkRow) {
+        guard row.attended else {
+            feed.change(.workAttend(work: row.id, attended: true, machine: nil), for: row, verb: "attended")
+            return
+        }
+        for machine in row.holders {
+            let place = feed.remoteMachineName(machine).map { " on \($0)" } ?? ""
+            feed.change(.workAttend(work: row.id, attended: false, machine: machine),
+                        for: row, verb: "left unattended\(place)")
+        }
+    }
+
     private func metadata(_ row: MobileWorkRow?, chat: SessionTranscriptStream?) -> some View {
         Menu {
             if let chat {
@@ -403,15 +415,7 @@ struct WorkPanelsView: View {
         .disabled(!row.auto && pending)
         .accessibilityIdentifier("task-auto")
         Button(row.attended ? "Unattend" : "Attend") {
-            if row.attended {
-                for machine in row.holders {
-                    let place = feed.remoteMachineName(machine).map { " on \($0)" } ?? ""
-                    feed.change(.workAttend(work: row.id, attended: false, machine: machine),
-                                for: row, verb: "left unattended\(place)")
-                }
-            } else {
-                feed.change(.workAttend(work: row.id, attended: true, machine: nil), for: row, verb: "attended")
-            }
+            toggleAttendance(row)
         }
         .disabled(feed.pendingChanges.hasPendingAttendance(for: row.id))
         .accessibilityIdentifier("task-attend")

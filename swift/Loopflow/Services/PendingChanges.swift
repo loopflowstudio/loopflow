@@ -2,6 +2,22 @@ import Foundation
 import Observation
 
 private extension ServedWrite {
+    /// Successful forwarded writes carry the executing Machine's revisions.
+    /// Work Move names a destination, not a routing pin.
+    func answerMachine(_ result: RawJSON) -> String? {
+        switch self {
+        case .workAttend(_, _, let machine):
+            (try? result.decode(WorkAttendance.self))?.machineId ?? machine
+        case .workAuto(_, _, _, let machine),
+             .runPause(_, _, _, let machine), .runContinue(_, _, _, _, let machine),
+             .runAnswer(_, _, let machine), .steerRetract(_, _, let machine),
+             .steerSend(_, _, _, _, let machine), .repositoriesSet(_, let machine),
+             .sessionRename(_, _, _, let machine), .sessionBind(_, _, _, _, let machine),
+             .sessionTurnFork(_, _, _, let machine): machine
+        default: nil
+        }
+    }
+
     var launchWork: WorkId? {
         switch self {
         case .runContinue(let work, _, _, _, _), .workAuto(let work, true, _, _): work
@@ -142,6 +158,7 @@ public final class PendingChanges {
                 let notice = Notice.write(subject, verb, unconfirmed: unconfirmed,
                                           failure: cancelled ? nil : describe(error), key: requestID, action: show)
                 if !refused(error, notice), shownInline != true { notices.post(notice) }
+                // Refusals can only report progress on the paired Machine.
                 recordAnswer(server?.revisions, for: requestID)
                 if unconfirmed || server?.revisions != nil { await answered() }
                 return
@@ -157,7 +174,9 @@ public final class PendingChanges {
                let earlier = changes[..<index].lastIndex(where: { $0.write.completionWork == work && $0.answer == nil }) {
                 changes.remove(at: earlier)
             }
-            if let revisions { recordAnswer(revisions, for: requestID, result: answer.result) }
+            if let revisions {
+                recordAnswer(revisions, for: requestID, on: write.answerMachine(answer.result))
+            }
             await answered()
             // A one-shot transport has no revisions. Keep the preview through its reread.
             if revisions == nil { recordAnswer(nil, for: requestID) }
@@ -203,22 +222,13 @@ public final class PendingChanges {
 
     /// The Machine answered: keep the change until a reading covers `revisions`.
     /// An answer without revisions needs no further reading.
-    private func recordAnswer(_ revisions: Revisions?, for requestID: String, result: RawJSON? = nil) {
+    private func recordAnswer(_ revisions: Revisions?, for requestID: String, on machine: String? = nil) {
         guard let index = changes.firstIndex(where: { $0.requestID == requestID }) else { return }
         guard let revisions, !revisions.domains.isEmpty else {
             changes.remove(at: index)
             return
         }
-        // Forwarding preserves the peer's revisions only on success. A refusal
-        // can carry the paired Machine's own planning progress during the request.
-        if let result {
-            let write = changes[index].write
-            var machine = write.machine
-            if case .workAttend = write, let receipt = try? result.decode(WorkAttendance.self) {
-                machine = receipt.machineId
-            }
-            changes[index].answerMachine = machine.map { StructuredIdentity.prefixed($0, "home_") }
-        }
+        changes[index].answerMachine = machine.map { StructuredIdentity.prefixed($0, "home_") }
         changes[index].answer = revisions
         prune()
     }

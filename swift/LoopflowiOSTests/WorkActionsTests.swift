@@ -14,9 +14,8 @@ import XCTest
 final class WorkActionsTests: XCTestCase {
     /// Opens `LOO-1`, taps `button` in its menu and answers what the Machine was sent.
     private func sent(by button: String, paused: Bool = false,
-                      run: String? = nil, attended: Bool = false) async throws -> JSONValue {
-        let server = try HeldServer(machineID: "HOME_\(UUID().uuidString.lowercased())", paused: paused, run: run,
-                                    attended: attended)
+                      run: String? = nil) async throws -> JSONValue {
+        let server = try HeldServer(machineID: "HOME_\(UUID().uuidString.lowercased())", paused: paused, run: run)
         let feed = WorkFeed(client: server.client())
         defer { try? feed.forget() }
         try await tap(button, in: feed)
@@ -378,33 +377,26 @@ final class WorkActionsTests: XCTestCase {
         XCTAssertEqual(operation["kind"], .string("run.continue"))
     }
 
-    func testTheMenuOffersAttendOrUnattendByTheRowsState() async throws {
-        for (button, attended) in [("Attend", false), ("Unattend", true)] {
-            let operation = try await sent(by: button, attended: attended)
-            XCTAssertEqual(operation["kind"], .string("work.attend"))
-            XCTAssertEqual(operation["work_id"], .string(HeldServer.task(1)))
-            XCTAssertEqual(operation["attended"], .bool(!attended))
-            if attended {
-                XCTAssertNotEqual(operation["machine"], .null)
-            } else {
-                XCTAssertEqual(operation["machine"], .null)
-            }
-        }
+    func testAttendLeavesMachineSelectionToTheServer() async throws {
+        let operation = try await sent(by: "Attend")
+        XCTAssertEqual(operation["kind"], .string("work.attend"))
+        XCTAssertEqual(operation["work_id"], .string(HeldServer.task(1)))
+        XCTAssertEqual(operation["attended"], .bool(true))
+        XCTAssertEqual(operation["machine"], .null)
     }
 
     func testUnattendTargetsOnlyHoldersAndDisablesAttendanceWhilePending() async throws {
-        for local in [false, true] {
-            let paired = "home_\(UUID().uuidString.lowercased())"
-            let server = try HeldServer(machineID: paired, attended: local)
-            await server.setPeerOnline(true, attended: true)
+        let paired = "home_\(UUID().uuidString.lowercased())"
+        for targets in [[paired], ["mini"], [paired, "mini"]] {
+            let server = try HeldServer(machineID: paired, attended: targets.contains(paired))
+            await server.setPeerOnline(true, attended: targets.contains("mini"))
             let feed = WorkFeed(client: server.client())
             defer { try? feed.forget() }
             let root = try await tap("Unattend", in: feed)
-            let targets: Set<JSONValue> = local ? [.string(paired), .string("mini")] : [.string("mini")]
             try await Self.until { await server.commands.count >= targets.count }
             let commands = await server.commands
             XCTAssertEqual(commands.count, targets.count)
-            XCTAssertEqual(Set(commands.map { $0["machine"] }), targets)
+            XCTAssertEqual(Set(commands.map { $0["machine"] }), Set(targets.map(JSONValue.string)))
             for command in commands {
                 XCTAssertEqual(command["kind"], .string("work.attend"))
                 XCTAssertEqual(command["work_id"], .string(HeldServer.task(1)))
@@ -412,7 +404,7 @@ final class WorkActionsTests: XCTestCase {
             }
             let menu = try root.inspect().find(WorkPanelsView.self)
             XCTAssertTrue(try menu.find(button: "Attend").isDisabled())
-            if !local {
+            if targets == ["mini"] {
                 try await server.confirmPeerUnattend()
                 let work = WorkId(HeldServer.task(1))
                 try await Self.until { !feed.pendingChanges.hasPendingAttendance(for: work) }

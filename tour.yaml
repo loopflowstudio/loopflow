@@ -1,0 +1,13 @@
+at: f96452707a3590e983e3c4d67c2a049c5e559fe1
+first:
+  - path: rust/loopflow/src/lf/commands/write.rs
+    why: pinned forward and resident attend logic
+  - path: rust/loopflow/src/server/catalog.rs
+    why: work.attend runs on machine or work
+  - path: rust/loopflow-storage/src/sqlite/work_local.rs
+    why: set_work_attended store write
+  - path: rust/loopflow/tests/step4_single_writer_e2e.rs
+    why: two-Machine integration test
+hide:
+  - path: tests/fixtures/dto/
+    why: regenerated wire fixtures

@@ -242,8 +242,6 @@
     const stage = el("div", "lf-zoom-stage");
     const caption = el("span", "lf-zoom-caption");
     const scale = makeButton("1:1", toggleSize);
-    const bar = el("div", "lf-zoom-bar", caption, scale, makeButton("Close", close));
-    const overlay = el("div", "lf-zoom", stage, bar);
     const slot = el("span", "lf-zoom-slot");
     const prev = makeButton("←", () => step(-1));
     const next = makeButton("→", () => step(1));
@@ -251,22 +249,21 @@
     next.setAttribute("aria-label", "Next image");
     const counter = el("span", { attrs: { "aria-live": "polite" } });
     const navigation = el("span", "lf-zoom-nav", prev, counter, next);
+    const bar = el("div", "lf-zoom-bar", caption, navigation, scale, makeButton("Close", close));
+    const overlay = el("div", "lf-zoom", stage, bar);
     let current = null;
     let dismissedComposer = false;
 
-    function eligible(img) {
-      return img.complete && img.naturalWidth > 0 &&
-        !img.closest("[hidden], a[href], button, .lf-zoom") && img.getClientRects().length;
-    }
-
     // The slot keeps the capture’s document order and panel while it is on stage.
     function images() {
-      return Array.from(mainEl.querySelectorAll("img, .lf-zoom-slot"))
-        .filter(node => node === slot || eligible(node));
+      return Array.from(mainEl.querySelectorAll("img, .lf-zoom-slot")).filter(img =>
+        img === slot || (img.complete && img.naturalWidth > 0 &&
+          !img.closest("[hidden], a[href], button, .lf-zoom") && img.getClientRects().length)
+      );
     }
 
     function fit() {
-      overlay.classList.toggle("is-actual", false);
+      overlay.classList.remove("is-actual");
       scale.textContent = "1:1";
       scale.hidden = current.naturalWidth <= stage.clientWidth && current.naturalHeight <= stage.clientHeight;
       stage.scrollTop = stage.scrollLeft = 0;
@@ -279,11 +276,9 @@
       scale.textContent = "Fit";
     }
 
-    function restore() {
-      slot.replaceWith(stage.firstElementChild);
-    }
-
-    function show(img, index, count) {
+    function show(list, index) {
+      if (current) slot.replaceWith(stage.firstElementChild);
+      const img = list[index];
       const capture = img.closest(".lf-capture") || img;
       caption.textContent = img.closest("figure")?.querySelector("figcaption")?.textContent ||
         img.alt || shortPath(img.dataset.lfSrc) || "";
@@ -293,29 +288,22 @@
       capture.replaceWith(slot);
       stage.append(capture);
       current = img;
-      if (count > 1) {
-        counter.textContent = (index + 1) + " / " + count;
-        if (!navigation.parentElement) caption.after(navigation);
-      }
+      navigation.hidden = list.length < 2;
+      counter.textContent = (index + 1) + " / " + list.length;
       fit();
     }
 
     function step(delta) {
-      if (!current) return;
       const list = images();
       if (list.length < 2) return;
-      const index = (list.indexOf(slot) + delta + list.length) % list.length;
-      restore();
-      show(list[index], index, list.length);
+      show(list, (list.indexOf(slot) + delta + list.length) % list.length);
     }
 
     function close() {
       if (!current) return;
-      restore();
+      slot.replaceWith(stage.firstElementChild);
       overlay.remove();
       current = null;
-      if (navigation.parentElement) navigation.remove();
-      document.documentElement.classList.remove("lf-zoomed");
       window.removeEventListener("resize", fit);
       if (stamp.retained) document.removeEventListener("keydown", onKey);
     }
@@ -338,18 +326,19 @@
         else if ((img === stage || img === overlay) && !dismissedComposer) close();
         return;
       }
-      if (!img.matches("img") || !eligible(img)) return;
+      if (!img.matches("img")) return;
       const list = images();
+      const index = list.indexOf(img);
+      if (index < 0) return;
       mainEl.append(overlay);
-      show(img, list.indexOf(img), list.length);
-      document.documentElement.classList.add("lf-zoomed");
+      show(list, index);
       window.addEventListener("resize", fit);
       if (stamp.retained) document.addEventListener("keydown", onKey);
     });
 
     return {
       close, onKey,
-      slot: img => img === current ? slot : null,
+      origin: node => node === current ? slot : node,
       dismissingComposer: active => { dismissedComposer = active; },
     };
   }
@@ -1616,7 +1605,7 @@
   function composeMark(anchor, target, rect, preview) {
     const note = {
       kind: "mark", n: state.nextMark, target, rect, tag: "",
-      panel: panelScope(zoom.slot(anchor) || anchor).getAttribute("data-panel") || undefined,
+      panel: panelScope(zoom.origin(anchor)).getAttribute("data-panel") || undefined,
     };
     openFloatingComposer(preview.getBoundingClientRect(), note, {
       placeholder: "Add a note or choose a tag",

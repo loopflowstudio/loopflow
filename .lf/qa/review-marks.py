@@ -45,18 +45,24 @@ def _check_native(browser: Browser) -> None:
     thumb = image.bounding_box()
     image.tap()
     zoom = page.locator(".lf-zoom")
+    stage = zoom.locator(".lf-zoom-stage")
     expect(zoom).to_be_visible()
     expect(zoom).to_contain_text("Dark · 1200×600")
-    expect(zoom.get_by_label("Next image")).to_have_count(0)
+    expect(zoom.get_by_label("Next image")).to_be_hidden()
     assert image.evaluate("img => img === original")
     assert page.locator(".lf-zoom-slot").bounding_box() == thumb
     assert thumb["width"] < image.bounding_box()["width"] < page.viewport_size["width"]
     zoom.get_by_text("1:1").tap()
     assert image.bounding_box()["width"] == 2400
     assert zoom.locator(".lf-capture").bounding_box() == image.bounding_box()
-    assert zoom.locator(".lf-zoom-stage").evaluate("s => s.scrollWidth > s.clientWidth")
+    assert stage.evaluate("s => s.scrollWidth > s.clientWidth")
     zoom.get_by_text("Fit").tap()
     assert image.bounding_box()["width"] < page.viewport_size["width"]
+    viewport = page.viewport_size
+    page.set_viewport_size({"width": viewport["width"], "height": 480})
+    assert image.bounding_box()["height"] == stage.bounding_box()["height"]
+    assert zoom.locator(".lf-capture").bounding_box() == image.bounding_box()
+    page.set_viewport_size(viewport)
     page.keyboard.press("m")
     editor = page.locator(".lf-float-composer")
 
@@ -72,7 +78,7 @@ def _check_native(browser: Browser) -> None:
     expect(editor).to_have_count(0)
     expect(zoom).to_be_visible()
     zoom.get_by_text("1:1").click()
-    zoom.locator(".lf-zoom-stage").evaluate("s => s.scrollTo(900, 300)")
+    stage.evaluate("s => s.scrollTo(900, 300)")
     image.tap(position={"x": 1200, "y": 600})
     page.mouse.click(8, 200)
     expect(editor).to_have_count(0)

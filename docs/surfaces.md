@@ -85,23 +85,17 @@ On the page:
   click `+` (or the line number) to comment on that line; `Shift+click` a
   second line to anchor a multi-line range (`<path>:<start>–<end>`). Line notes
   highlight their rows and join the **Comments** sidebar.
-- **Zoom an image.** Outside Mark mode, click or tap an image to fit it to the
-  viewport without upscaling. This works in a browser, Desktop, Mobile, and on
-  read-only retained pages. Images inside links or buttons keep their usual
-  action. Click the zoomed image or **1:1** to inspect
-  natural pixels with scroll/pan and toggle back to **Fit** (images smaller than
-  the viewport stay at natural size with no **1:1** toggle). Use `←` / `→` (or
-  the overlay arrows) to step across visible images in the current panels,
-  skipping hidden panels. Press `Esc`, click **Close**, or click the backdrop to
-  return. Existing marks stay visible while zoomed, and clicking a mark badge
-  opens its note without closing zoom.
-- **Mark screenshots and HTML.** Click **Mark** beside **Comments** or press `M`
-  outside an input to enter Mark mode—both on the page and while an image is
-  zoomed. On a stamped screenshot, click to drop a pin or drag to draw a box (on
-  touch screens, tap to pin and drag to scroll). On HTML, hover to outline an
-  element, then click it or drag across a region. Press `Esc` to unwind one layer
-  at a time: open editor, **Comments** sidebar, Mark mode (leaving zoom open),
-  then zoom.
+- **Zoom an image.** Click or tap an unlinked image to fit it on screen.
+  For large images, click again or choose **1:1** to inspect natural pixels.
+  Scroll or pan to see more, then choose **Fit** to return. Use the arrows
+  or `←` / `→` to step through visible images. Click a mark badge to read its
+  note. Click **Close** or the backdrop to return to the page.
+- **Mark screenshots and HTML.** Click **Mark** beside **Comments** or press
+  `M` outside an input. On a screenshot, even while zoomed, click to pin or
+  drag to draw a box. On touch screens, tap to pin and drag to scroll. On
+  HTML, hover to outline an element, then click it or drag across a region.
+  Press `Esc` to dismiss the editor, close **Comments**, exit Mark mode, and
+  close zoom, one step per press.
 - **Save a mark.** Choose **Incorporate**, **Like**, **Iterate**, or **Cut**,
   write a note, or do both. `Esc` cancels the editor. Each saved mark keeps
   its number across edits, deletions, and sends within the same page build.

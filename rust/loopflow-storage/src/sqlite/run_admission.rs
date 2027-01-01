@@ -793,7 +793,7 @@ mod tests {
                 &task,
                 &attempt,
                 "review",
-                Some((&parked, "Read the review")),
+                Some((&parked, &mut |_| "Read the review".into())),
             )
             .unwrap();
         store.settle_task_pause(&task, false).unwrap();

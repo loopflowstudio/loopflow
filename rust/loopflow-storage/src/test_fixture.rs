@@ -778,7 +778,12 @@ pub fn park_breakpoint(store: &SqliteStore, task: &WorkId, step: &str, text: &st
         .unwrap();
     let record = serde_json::json!({"id": attempt, "cursor": {"index": 1}}).to_string();
     store
-        .arrive_task_graph(task, &attempt, step, Some((&record, text)))
+        .arrive_task_graph(
+            task,
+            &attempt,
+            step,
+            Some((&record, &mut |_| text.to_owned())),
+        )
         .unwrap();
     attempt
 }

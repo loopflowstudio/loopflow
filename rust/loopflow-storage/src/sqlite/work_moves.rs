@@ -983,7 +983,7 @@ mod tests {
                 "review",
                 Some((
                     r#"{"id":"lfp_00000000000040008000000000000001","cursor":{"index":1}}"#,
-                    "review",
+                    &mut |_| "review".into(),
                 )),
             )
             .unwrap();

@@ -1024,7 +1024,26 @@ fn a_closed_childs_checkpoint_is_its_open_parent_sessions_until_opened() {
     );
     let show = read(path, &home, &["work", "show", &child], None);
     assert!(show.contains("Waiting checkpoint · review"), "{show}");
-    assert!(show.contains("--generation 1"), "{show}");
+    let command = show
+        .lines()
+        .map(str::trim)
+        .find(|line| line.starts_with("lf run ") && line.ends_with("--generation 1"))
+        .unwrap_or_else(|| panic!("missing command in {show}"));
+    let store = loopflow_execution::store::open_sqlite(&home.join("loopflow.db")).unwrap();
+    store.save_checkpoint_notices(&session).unwrap();
+    for source in [
+        format!("breakpoint:{child}"),
+        format!("checkpoint:{}", review.0),
+    ] {
+        let text: String = db
+            .query_row(
+                "SELECT text FROM steers WHERE source=?1",
+                [&source],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(text.contains(command), "missing {command} in {text}");
+    }
     assert!(!show.contains("    page: "), "{show}");
     let working = json_cli(path, &home, &["work", "ls", "--state", "working", "--json"]);
     let row = working
@@ -2037,16 +2056,7 @@ fn machines_state() -> Read {
 }
 
 #[test]
-fn review_page_retains_arrival_reply_after_pruning() {
-    review_page_reply(false);
-}
-
-#[test]
 fn review_page_retains_generation_reply_after_pruning() {
-    review_page_reply(true);
-}
-
-fn review_page_reply(fenced: bool) {
     let home = tempfile::tempdir().unwrap();
     let _env = support::EnvGuard::with_home(&[], Some(home.path()));
     let home = home.path().canonicalize().unwrap();
@@ -2126,8 +2136,12 @@ fn review_page_reply(fenced: bool) {
             |row| row.get(0),
         )
         .unwrap();
-    assert!(handoff.contains("--reason - <<'EOF'"), "{handoff}");
-    assert!(handoff.contains("lf run --at-arrival"));
+    let prefix = format!("lf run {label} --generation 1");
+    assert!(
+        handoff.contains(&format!("{prefix} --reason - <<'EOF'")),
+        "{handoff}"
+    );
+    assert!(ready.contains(&prefix), "{ready}");
     let click = format!("`{page}` § f1: File Task");
     assert!(handoff.contains(&click), "{handoff}");
     assert!(before.contains(&click), "{before}");
@@ -2162,18 +2176,7 @@ fn review_page_reply(fenced: bool) {
     }
     assert!(!open.contains("lf steer"), "{open}");
     assert!(!open.contains("§ f1:"), "{open}");
-    let command: &[&str] = if fenced {
-        &["run", label, "--generation", "1", "--reason", "-", "--json"]
-    } else {
-        let arrival = handoff
-            .split_once("lf run --at-arrival ")
-            .unwrap()
-            .1
-            .split_whitespace()
-            .next()
-            .unwrap();
-        &["run", label, "--at-arrival", arrival, "--reason", "-"]
-    };
+    let command = &["run", label, "--generation", "1", "--reason", "-", "--json"];
     let empty = rejected(
         isolated_lf(path, &home, command)
             .wait_with_output()
@@ -2184,12 +2187,10 @@ fn review_page_reply(fenced: bool) {
     let answers =
         format!("{areas}\n{why}Keep retained answers complete.\nRationale on its own line.\n");
     let reply = read(path, &home, command, Some(&answers));
-    if fenced {
-        assert_eq!(
-            serde_json::from_str::<Value>(&reply).unwrap()["kind"],
-            "accepted"
-        );
-    }
+    assert_eq!(
+        serde_json::from_str::<Value>(&reply).unwrap()["kind"],
+        "accepted"
+    );
     let db = rusqlite::Connection::open(home.join("loopflow.db")).unwrap();
     let steers: i64 = db
         .query_row(

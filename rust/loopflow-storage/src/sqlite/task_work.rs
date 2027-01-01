@@ -411,6 +411,9 @@ pub(super) fn set_task_auto_in(
     Ok(before)
 }
 
+/// Render the steer with the committed stop address. Runs under the store lock.
+pub type BreakpointHandoff<'a> = (&'a str, &'a mut dyn FnMut(&str) -> String);
+
 /// Move the Task to the stop only while this attempt holds the cursor.
 /// Returns whether this put the Run at `end`.
 fn arrive_in(
@@ -418,7 +421,7 @@ fn arrive_in(
     task: &WorkId,
     attempt: &LfProcessId,
     step: &str,
-    breakpoint: Option<(&str, &str)>,
+    breakpoint: Option<BreakpointHandoff<'_>>,
 ) -> StoreResult<bool> {
     let arrived = tx.execute(
         "UPDATE runs SET step=?2,run_start=NULL,lf_process_id=NULL,
@@ -431,8 +434,13 @@ fn arrive_in(
             attempt.as_str()
         ],
     )? > 0;
-    if let Some((record, review)) = breakpoint.filter(|_| arrived) {
-        super::runs::park_in(tx, task, record)?;
+    if let Some((record, render)) = breakpoint.filter(|_| arrived) {
+        let (id, generation) =
+            super::runs::park_in(tx, task, record)?.ok_or(crate::StoreError::NotFound)?;
+        let label = super::work_tree::label(tx, task)?;
+        let review = render(&super::runs::reply_command_in(
+            tx, task, &id, generation, &label,
+        )?);
         tx.execute(
             "UPDATE run_attempts
              SET parked=json_object('name',?2,'position',json_extract(?1,'$.position'))
@@ -445,7 +453,10 @@ fn arrive_in(
             &format!("breakpoint:{task}"),
             attempt.as_str(),
             &loopflow_model::durable::Author::Named("Loopflow".into()),
-            crate::steer::SteerMessage::unkeyed(review, crate::steer::SteerDeliveryMode::Immediate),
+            crate::steer::SteerMessage::unkeyed(
+                &review,
+                crate::steer::SteerDeliveryMode::Immediate,
+            ),
         )?;
     }
     let ended = arrived && step == END;
@@ -945,7 +956,7 @@ impl SqliteStore {
         task: &WorkId,
         attempt: &LfProcessId,
         step: &str,
-        breakpoint: Option<(&str, &str)>,
+        breakpoint: Option<BreakpointHandoff<'_>>,
     ) -> StoreResult<bool> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction()?;

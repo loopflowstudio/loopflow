@@ -1841,7 +1841,6 @@ impl TaskCommand {
             || run.flow.is_some()
             || run.request_id.is_some()
             || run.from.is_some()
-            || run.at_arrival.is_some()
             || run.name.is_some()
             || run.stack_on.is_some()
             || run.directive.is_some()
@@ -1858,34 +1857,23 @@ impl TaskCommand {
         if names_run {
             return Ok(());
         }
-        self.make_reply(work)
+        self.make_reply(work);
+        Ok(())
     }
 
-    fn make_reply(&mut self, work: &mut Option<String>) -> Result<(), clap::Error> {
+    fn make_reply(&mut self, work: &mut Option<String>) {
         let Self::Run(run) = self else {
             unreachable!("only a run can answer a checkpoint")
         };
-        let (target, work) = match run.issue.take() {
-            Some(target) => (target, work.take()),
-            None => (
-                work.take().ok_or_else(|| {
-                    clap::Error::raw(
-                        clap::error::ErrorKind::MissingRequiredArgument,
-                        "--generation needs the Work or Run it counts\n",
-                    )
-                })?,
-                None,
-            ),
-        };
+        let target = run.issue.take().or_else(|| work.take());
         *self = Self::Reply(CheckpointAnswerArgs {
             target,
             decision: run.decision,
             generation: run.generation,
-            work,
+            work: work.take(),
             session: run.session.take(),
             reason: run.reason.take(),
         });
-        Ok(())
     }
 }
 
@@ -1960,7 +1948,7 @@ impl RunArgs {
 /// One checkpoint answer: `lf run` addressed by Run id, step or generation.
 #[derive(Debug)]
 pub struct CheckpointAnswerArgs {
-    pub target: String,
+    pub target: Option<String>,
     /// A loop decision; `None` continues with the step's own proposal.
     pub decision: Option<loopflow_execution::graph::transitions::GraphDecision>,
     pub generation: Option<u64>,
@@ -1983,22 +1971,19 @@ pub struct TaskRunArgs {
     #[arg(value_name = "FLOW")]
     pub graph: Option<String>,
     /// Admit an ephemeral Flow from a YAML file or inline YAML
-    #[arg(long, value_name = "YAML_OR_FILE", allow_hyphen_values = true, conflicts_with_all = ["graph", "at_arrival", "decision", "name", "stack_on", "directive", "reason", "pool", "rent", "quote", "open"])]
+    #[arg(long, value_name = "YAML_OR_FILE", allow_hyphen_values = true, conflicts_with_all = ["graph", "decision", "name", "stack_on", "directive", "reason", "pool", "rent", "quote", "open"])]
     pub flow: Option<String>,
     /// Admit a new Run, or recover one by retrying the same request
-    #[arg(long, conflicts_with_all = ["at_arrival", "decision", "name", "stack_on", "directive", "reason", "pool", "rent", "quote", "open"])]
+    #[arg(long, conflicts_with_all = ["decision", "name", "stack_on", "directive", "reason", "pool", "rent", "quote", "open"])]
     pub request_id: Option<String>,
     /// Start at this step instead: to go back, skip ahead, or stop at a named checkpoint
     #[arg(long, value_name = "STEP")]
     pub from: Option<String>,
-    /// Continue only the checkpoint visit this conversation reviewed
-    #[arg(long)]
-    pub at_arrival: Option<loopflow_model::id::LfProcessId>,
     /// Choose the loop's next move at this checkpoint
     #[arg(long, value_enum, conflicts_with = "from")]
     pub decision: Option<loopflow_execution::graph::transitions::GraphDecision>,
     /// Continue only if the Run still waits at this checkpoint, as `lf ready` prints it
-    #[arg(long, value_name = "N", conflicts_with_all = ["graph", "flow", "request_id", "from", "at_arrival", "name", "stack_on", "directive", "pool", "rent", "quote", "open"])]
+    #[arg(long, value_name = "N", conflicts_with_all = ["graph", "flow", "request_id", "from", "name", "stack_on", "directive", "pool", "rent", "quote", "open"])]
     pub generation: Option<u64>,
     /// Set by the server when it carries a Session's `run.answer`
     #[arg(long, hide = true, requires = "generation")]
@@ -4058,19 +4043,20 @@ mod tests {
         let work_id = "task_00000000000040008000000000000001";
 
         for (argv, expected_target, expected_work) in [
+            (vec!["lf", "run", "--generation", "1"], None, None),
             (
                 vec!["lf", "--work", work_id, "run", step_id, "--generation", "1"],
-                step_id,
+                Some(step_id),
                 Some(work_id),
             ),
             (
                 vec!["lf", "work", "run", work_id, "--generation", "1"],
-                work_id,
+                Some(work_id),
                 None,
             ),
             (
                 vec!["lf", "task", "run", work_id, "--generation", "1"],
-                work_id,
+                Some(work_id),
                 None,
             ),
         ] {
@@ -4088,7 +4074,7 @@ mod tests {
                         ref work,
                         ..
                     })
-                }) if target == expected_target && work.as_deref() == expected_work
+                }) if target.as_deref() == expected_target && work.as_deref() == expected_work
             ));
         }
     }

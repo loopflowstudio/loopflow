@@ -557,9 +557,6 @@ writes! {
         from: from.clone(),
         agent: agent.clone(),
         approve: false,
-        at_arrival: None,
-        decision: None,
-        reason: None,
     }, environment)?,
 
     /// `lf steer`: save `body` for a Work or a Session, wherever it runs, and

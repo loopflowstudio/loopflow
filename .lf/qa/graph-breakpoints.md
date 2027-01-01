@@ -12,8 +12,8 @@ file exists) to stop a run after a breakpoint and check the retry reruns that st
 Read the review a Task conversation gets with `lf session steers <session> --json`
 (`.items[].steer.text`); it names `lf run <target> --generation <n>` (matching
 `lf work show <id>`). Inside the Task checkout you can also omit `<target>`
-(`lf run --generation <n>`). Answering prints `Answered <value>.` while the
-server starts the next step; replaying an answered generation prints
+(`lf run --generation <n>`). Answering prints `Answered <value>.`
+Replaying an answered generation prints
 `Already answered <value>.` without advancing a later visit.
 `lf task status <id> --json` shows `.graph.control` (`continue`/`pause`/`done`
 and its label), which the Mac and iPhone workflow bars render as-is. `lf run ls` and `lf run show <run>` show each

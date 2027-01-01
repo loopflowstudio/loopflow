@@ -396,8 +396,8 @@ Answered iterate.
 ```
 
 The Task conversation uses the same `--generation <n>` command from its
-handoff when it continues a review. Answering prints `Answered <value>.`
-while the server starts the next step in the background; replaying an earlier
+handoff when it continues a review. An accepted answer prints `Answered <value>.`
+Any next step runs in the background. Replaying an earlier
 generation prints `Already answered <value>.` and leaves any later visit
 waiting.
 

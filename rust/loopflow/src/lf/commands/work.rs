@@ -17,7 +17,6 @@ use loopflow_model::contract::{
 use loopflow_model::id::WorkId;
 use loopflow_model::plan::PlanField;
 use loopflow_storage::planning_sync::TrackerKind;
-use loopflow_storage::sqlite::runs::CheckpointScope;
 use loopflow_storage::sqlite::work_tree::{WorkLink, WorkRow};
 use loopflow_storage::sqlite::SqliteStore;
 use serde_json::json;
@@ -210,7 +209,6 @@ pub(super) fn execution_line(state: &WorkExecution) -> Cow<'_, str> {
 pub(super) fn print_checkpoint(
     checkpoint: &Checkpoint,
     work: &WorkId,
-    label: &str,
     here: Option<&SqliteStore>,
     checkout: Option<&Path>,
 ) -> Result<()> {
@@ -226,13 +224,10 @@ pub(super) fn print_checkpoint(
     }
     let generation = checkpoint.generation;
     let stop = if let Some(store) = here {
-        let target = store
-            .checkpoint_step(CheckpointScope::Work(work), generation)?
-            .reply_target(&checkpoint.run_step_id, label);
-        format!("{target} --generation {generation}")
+        store.reply_command(work, &checkpoint.run_step_id, generation)?
     } else {
         // A Run id routes to another Machine without a saved label here.
-        format!("{}@{generation}", checkpoint.run_id)
+        format!("lf run {}@{generation}", checkpoint.run_id)
     };
     for option in &checkpoint.options {
         let decision = if option.value == "continue" {
@@ -240,19 +235,9 @@ pub(super) fn print_checkpoint(
         } else {
             format!(" --decision {}", option.value)
         };
-        println!("    lf run {stop}{decision}");
+        println!("    {stop}{decision}");
     }
     Ok(())
-}
-
-/// A Work label as one shell argument.
-pub(super) fn shell_word(label: &str) -> String {
-    let plain = |c: char| c.is_ascii_alphanumeric() || "-_./:".contains(c);
-    if !label.is_empty() && label.chars().all(plain) {
-        label.to_string()
-    } else {
-        format!("'{}'", label.replace('\'', r"'\''"))
-    }
 }
 
 pub(super) fn review_controls(work: &WorkId, checkout: &Path, page: &str) -> Option<String> {
@@ -317,7 +302,6 @@ pub fn show(directory: &Path, address: &str, json: bool, subscribe: bool) -> Res
                 .context("Work registry unavailable")?
                 .sqlite;
             let work = &state.work_id;
-            let label = shell_word(&store.work_label(work)?);
             for checkpoint in &state.checkpoints {
                 println!("  Waiting checkpoint · {}", checkpoint.question);
                 let checkout = state
@@ -325,7 +309,7 @@ pub fn show(directory: &Path, address: &str, json: bool, subscribe: bool) -> Res
                     .iter()
                     .find(|ws| ws.primary_run_id.as_ref() == Some(&checkpoint.run_id))
                     .map(|ws| Path::new(&ws.path));
-                print_checkpoint(checkpoint, work, &label, Some(&store), checkout)?;
+                print_checkpoint(checkpoint, work, Some(&store), checkout)?;
             }
         }
         for session in state.sessions {

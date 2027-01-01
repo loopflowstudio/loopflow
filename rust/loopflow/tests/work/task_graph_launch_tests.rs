@@ -2692,13 +2692,12 @@ assert paused.returncode == 0, paused.stderr"#,
         "{status}"
     );
 
-    let arrival = paused["position"]["arrival"].as_str().unwrap();
     let rejected = task.run(&[
         "task",
         "run",
         "INF-123",
-        "--at-arrival",
-        arrival,
+        "--generation",
+        "1",
         "--from",
         "missing-step",
     ]);
@@ -2706,7 +2705,8 @@ assert paused.returncode == 0, paused.stderr"#,
     assert_eq!(task.graph()["position"], paused["position"]);
     assert_eq!(task.state(), "idle");
     task.publish(true);
-    task.task_run_ok(&["task", "run", "INF-123", "--at-arrival", arrival]);
+    task.task_run_ok(&["task", "run", "INF-123", "--generation", "1"]);
+    assert_eq!(task.state(), "done");
     assert_eq!(task.graph()["position"], at("end"));
     assert_eq!(support::recorded_graphs(task.home.path()).len(), 1);
 }
@@ -5540,8 +5540,8 @@ fn an_auto_run_blocked_at_verification_waits_there_without_building_again() {
         "task",
         "run",
         "INF-123",
-        "--at-arrival",
-        position["arrival"].as_str().unwrap(),
+        "--generation",
+        "1",
         "--decision",
         "advance",
         "--reason",

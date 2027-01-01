@@ -10,6 +10,10 @@ is refused as an unknown model is. Each turn is appended to the conversation's
 A file `hold-turn` beside `bin/` keeps a headless turn running, with `holding`
 written once it is under way, until the file is removed.
 
+With `agy-server-mode`, the held TUI also plays the shared server. Once
+`agy-check-wake` is set, a second client hands it a turn over a file. The
+server admits the input but withholds the answer until that client is gone.
+
 A fixture that leaves `tool_turn.py` beside `bin/` gets a turn that runs one
 tool and a subagent, and reads, in order: `hook-context` (what the first
 model call's hook put in front of the model), `holding` (the tool is running)
@@ -19,6 +23,7 @@ put there).
 
 import json
 import os
+import select
 import signal
 import subprocess
 import sys
@@ -145,6 +150,14 @@ def _wait(released, what):
         time.sleep(0.02)
 
 
+def _gone(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    return False
+
+
 def _terminal():
     """Handle the opening prompt and, while held, any typed turns."""
     opening = _option("-i") or ""
@@ -152,25 +165,42 @@ def _terminal():
     resumed = _option("--conversation")
     conversation = resumed or str(uuid.uuid4())
     heard = []
+    server = "--server" in sys.argv
+    inbox = HOME / "agy-inbox"
+    if server and (HOME / "agy-check-wake").exists() and (HOME / "tui-ready").exists():
+        _write_atomic(inbox, json.dumps([os.getpid(), resumed, opening]))
+        _wait(lambda: False, "disposable client's detachment")
 
-    def turn(conversation, prompt):
+    def turn(conversation, prompt, client=None):
         transcript = _transcript(conversation)
         previous = transcript.read_text().splitlines() if transcript.exists() else []
         step = len(previous)
+        request = {"source": "USER_EXPLICIT", "content": f"<USER_REQUEST>\n{prompt}\n</USER_REQUEST>"}
+        _keep(conversation, [(step, "USER_INPUT", request)])
+        if client:
+            _wait(lambda: _gone(client), "disposable client's exit")
         inline = []
         context = _hook(
             "PreInvocation", conversation, inline=inline, lastUserInput=prompt,
             invocationNum=0, initialNumSteps=step + 1,
         )
-        heard.append({"conversation": conversation, "context": context, "inline": inline})
-        rows = [("USER_INPUT", {"source": "USER_EXPLICIT",
-                              "content": f"<USER_REQUEST>\n{prompt}\n</USER_REQUEST>"})]
-        rows.extend(("USER_INPUT", {"source": "SYSTEM_SDK", "content": text}) for text in inline)
+        heard.append({
+            "conversation": conversation, "prompt": prompt, "context": context, "inline": inline,
+        })
+        if client and (script := HOME / "tool.sh").exists():
+            subprocess.run(
+                ["/bin/sh", str(script)], check=True,
+                env=os.environ | {"ANTIGRAVITY_ROOT_CONVERSATION_ID": conversation},
+            )
+        rows = [("USER_INPUT", {"source": "SYSTEM_SDK", "content": text}) for text in inline]
         rows.append(("PLANNER_RESPONSE", _call(20, 5, content=f"answer to: {prompt}\n")))
-        _keep(conversation, [(step + i, kind, value) for i, (kind, value) in enumerate(rows)])
+        _keep(conversation, [(step + i, kind, value) for i, (kind, value) in enumerate(rows, 1)])
         _hook(
-            "Stop", conversation, executionNum=0, terminationReason="NO_TOOL_CALL", fullyIdle=True
+            "Stop", conversation, executionNum=0, terminationReason="NO_TOOL_CALL",
+            fullyIdle=not (HOME / "agy-timer").exists(),
         )
+        if server and (HOME / "agy-check-wake").exists():
+            print(f"answer to: {prompt}", flush=True)
 
     if opening:
         turn(conversation, opening)
@@ -201,12 +231,22 @@ def _terminal():
                 signal.signal(signal.SIGINT, signal.SIG_DFL)
                 signal.signal(signal.SIGTERM, lambda *_: (HOME / "tui-term-seen").touch())
         _write_atomic(HOME / "tui-ready", str(os.getpid()))
-        for line in sys.stdin:
-            if line.strip() == "/exit":
-                break
-            if line.strip():
+        while True:
+            if server and not select.select([sys.stdin], [], [], 0.02)[0]:
+                if not inbox.exists():
+                    continue
+                client, thread, prompt = json.loads(inbox.read_text())
+                inbox.unlink()
+                assert thread == conversation
+                turn(conversation, prompt, client)
+            else:
+                line = sys.stdin.readline()
+                if not line or line.strip() == "/exit":
+                    break
+                if not line.strip():
+                    continue
                 turn(conversation, line.rstrip())
-                _write_atomic(HOME / "tui-heard.json", json.dumps(heard))
+            _write_atomic(HOME / "tui-heard.json", json.dumps(heard))
 
 
 def main():

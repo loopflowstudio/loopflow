@@ -4684,6 +4684,11 @@ fn antigravity_steer_rolls_over_a_cold_thread_in_the_same_terminal() {
 }
 
 #[test]
+fn antigravity_steer_rolls_over_a_cold_server_thread_without_a_draft() {
+    antigravity_steer_restarts(AntigravityWake::ColdServer);
+}
+
+#[test]
 fn a_slow_antigravity_wake_keeps_its_original_steer_after_the_claim_expires() {
     antigravity_steer_restarts(AntigravityWake::SlowExit);
 }
@@ -4691,6 +4696,7 @@ fn a_slow_antigravity_wake_keeps_its_original_steer_after_the_claim_expires() {
 enum AntigravityWake {
     Warm,
     Cold,
+    ColdServer,
     SlowExit,
 }
 
@@ -4720,12 +4726,113 @@ exec python3 "$HOME/bin/agy_fixture.py" "$@"
     (server, Terminal::spawn_with_placement(command, Some(true)))
 }
 
+fn age_antigravity_thread(home: &Path, session: &str, thread: &str) {
+    let history = rusqlite::Connection::open(home.join("history.db")).unwrap();
+    assert_eq!(
+        history
+            .execute(
+                "UPDATE turns SET started_at=unixepoch()-4201,ended_at=unixepoch()-4200,
+                usage_at=unixepoch()-4200,peak_input_tokens=210000
+             WHERE session_id=?1 AND provider_thread=?2",
+                [session, thread],
+            )
+            .unwrap(),
+        1
+    );
+}
+
+#[test]
+fn antigravity_steer_keeps_the_draft_and_timer_on_a_cold_server_thread() {
+    let fixture = Fixture::new();
+    let home = fixture.home.path();
+    std::fs::write(home.join("agy-server-mode"), "").unwrap();
+    std::fs::write(home.join("agy-timer"), "").unwrap();
+    std::fs::write(home.join("tui-new"), "Start a timer").unwrap();
+    let (_service, mut view) = open_held_antigravity(&fixture);
+    let pid: libc::pid_t = fixture.wait_file("tui-ready").parse().unwrap();
+    let session = session_of(&fixture.sql(), &fixture.launches(1)[0]);
+    let terminal = fixture.terminal_of(&session);
+    let timer_thread = || -> String {
+        fixture
+            .sql()
+            .query_one(
+                "SELECT s.provider_thread FROM agent_sessions s JOIN session_activity a
+             ON s.id=a.session_id AND s.agent_process_id=a.agent_process_id
+             WHERE s.id=?1 AND s.agent_pid=?2 AND a.yielded=1 AND a.open_tools=1",
+                rusqlite::params![session, pid],
+                |row| row.get(0),
+            )
+            .unwrap()
+    };
+    let thread = timer_thread();
+    age_antigravity_thread(home, &session, &thread);
+    std::fs::remove_file(home.join("tui-new")).unwrap();
+    std::fs::write(home.join("agy-check-wake"), "").unwrap();
+
+    view.keyboard
+        .as_mut()
+        .unwrap()
+        .write_all(b"unsent ")
+        .unwrap();
+    view.wait_text("unsent ");
+    let steer = fixture
+        .command(&["steer", &session, "PELICAN", "--json"])
+        .output()
+        .unwrap();
+    assert!(steer.status.success(), "{steer:?}");
+    let receipt: Value = serde_json::from_slice(&steer.stdout).unwrap();
+    assert!(
+        receipt["delivery"]["sentence"]
+            .as_str()
+            .unwrap()
+            .contains("is set to wake"),
+        "{receipt}"
+    );
+    view.wait_text("PELICAN");
+    let transient = fixture.wait_file("wake-pid").parse().unwrap();
+    assert!(!alive(transient));
+    assert_eq!(timer_thread(), thread);
+    let page = fixture
+        .command(&["session", "steers", &session, "--json"])
+        .output()
+        .unwrap();
+    assert!(page.status.success(), "{page:?}");
+    let page: Value = serde_json::from_slice(&page.stdout).unwrap();
+    assert_eq!(page["pending"], 0);
+    assert!(
+        page["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| item["steer"]["id"] == receipt["steer_id"]
+                && item["delivered_at"].is_number())
+    );
+
+    view.keyboard
+        .as_mut()
+        .unwrap()
+        .write_all(b"draft\n")
+        .unwrap();
+    view.wait_text("answer to: unsent draft");
+    assert_eq!(timer_thread(), thread);
+    view.keyboard
+        .as_mut()
+        .unwrap()
+        .write_all(b"/exit\n")
+        .unwrap();
+    assert!(view.wait_exit().success());
+    fixture.held_ends(&terminal);
+}
+
 fn antigravity_steer_restarts(wake: AntigravityWake) {
     let fixture = Fixture::new();
     let home = fixture.home.path();
     let first_turn = home.join("tui-new");
     let previous = "Earlier request in the old thread";
-    let cold = matches!(wake, AntigravityWake::Cold);
+    let cold = matches!(wake, AntigravityWake::Cold | AntigravityWake::ColdServer);
+    if matches!(wake, AntigravityWake::ColdServer) {
+        std::fs::write(home.join("agy-server-mode"), "").unwrap();
+    }
     let slow = matches!(wake, AntigravityWake::SlowExit);
     if cold {
         std::fs::write(&first_turn, previous).unwrap();
@@ -4752,18 +4859,7 @@ fn antigravity_steer_restarts(wake: AntigravityWake) {
     let old_thread = cold.then(|| thread().expect("first turn recorded a thread"));
     if let Some(thread) = &old_thread {
         std::fs::remove_file(first_turn).unwrap();
-        let history = rusqlite::Connection::open(home.join("history.db")).unwrap();
-        assert_eq!(
-            history
-                .execute(
-                    "UPDATE turns SET started_at=unixepoch()-4201,ended_at=unixepoch()-4200,
-                usage_at=unixepoch()-4200,peak_input_tokens=210000
-             WHERE session_id=?1 AND provider_thread=?2",
-                    [&session, thread],
-                )
-                .unwrap(),
-            1
-        );
+        age_antigravity_thread(home, &session, thread);
     }
     std::fs::remove_file(home.join("tui-ready")).unwrap();
     let original = "use the other table";
@@ -4790,6 +4886,10 @@ fn antigravity_steer_restarts(wake: AntigravityWake) {
     }
     let received = std::fs::read(home.join("received.json")).unwrap();
     let Opening { args, input } = serde_json::from_slice(&received).unwrap();
+    assert_eq!(
+        args.first().is_some_and(|arg| arg == "--server"),
+        matches!(wake, AntigravityWake::ColdServer)
+    );
     assert!(input.contains(original), "{input}");
     let arguments = args.join("\n");
     assert_eq!(arguments.matches(original).count(), 1, "{arguments}");

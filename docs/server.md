@@ -764,7 +764,8 @@ A leaf ignores the child choice. If its PR is open or publishing, the Machine
 queues completion and leaves the leaf open. The
 [`TaskCompleted` result](../tests/fixtures/dto/work_completed.json) includes
 the Task fields, `children`, and `pending`. While queued, `children` is empty
-and `pending` holds the waiting sentence for the one-shot receipt and Notice.
+and `pending` holds the `<label>: <sentence>` reply (such as
+`LOO-12: Completes when PR #1979 merges`) for the one-shot receipt and Notice.
 Once completed, `pending` is `null`. The standing queued state on live reads
 lives on [`WorkExecution.completion`](#work-and-agent-fields).
 
@@ -961,13 +962,12 @@ lf machine state --json | jq '.machines[].reading.value.works[]? | {work_id, sta
 Every `WorkExecution` requires a `completion` key. It holds the Machine’s
 `QueuedCompletion` for open Work, or `null` when no request is pending.
 Rust uses the Work’s path name, tracker identifier, or shortest unique local
-ID as `<label>`, in that order. Only the PR wait sentence starts with
-`<label>` because it also appears as a standalone `lf work complete` reply
-and Notice. A blocking PR takes precedence over an earlier settlement error.
+ID as `<label>`, in that order. A blocking PR takes precedence over an
+earlier settlement error.
 
 | Recorded state | `status` | `word` | `sentence` |
 |---|---|---|---|
-| PR publishing or open | `waiting` | `"Completes on merge"` | `<label> will complete when PR #<n> merges` (or `when its pull request opens and merges`) |
+| PR publishing or open | `waiting` | `"Completes on merge"` | `Completes when PR #<n> merges` (or `Completes when its pull request opens and merges`, or `Completes when its pull request merges`) |
 | PR closed without merging | `failed` | `"Completion failed"` | `PR #<n> was closed without merging; publish again or abandon the Task` |
 | No blocking PR, recorded error | `failed` | `"Completion failed"` | `Could not complete: <error>. Retry: lf work complete <label>` |
 | No blocking PR, no error | `waiting` | `"Completion queued"` | `Completion is queued. Finish now: lf work complete <label>` |

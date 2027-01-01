@@ -1408,7 +1408,7 @@ again. It shows any remaining choices or reports the refusal without retrying.
 Earlier successes stand. Failed rows stay selected.
 
 A leaf with an open or publishing PR stays open and selected. Desktop shows
-a Notice such as `LOO-12 will complete when PR #1979 merges`. A failed write
+a Notice such as `LOO-12: Completes when PR #1979 merges`. A failed write
 in the same batch takes priority over the waiting Notice.
 
 After the six-second Notice expires, the sidebar row, the **State** column in

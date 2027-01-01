@@ -618,13 +618,14 @@ open or being published, it queues completion, leaves the Task open, and exits 0
 
 ```text
 $ lf work complete LOO-12
-LOO-12 will complete when PR #1979 merges
+LOO-12: Completes when PR #1979 merges
 ```
 
-`lf work show LOO-12` lists the same line under `completion:` and stays offline.
-Loopflow Desktop keeps a [completion label](surfaces.md#changes-show-at-once)
-on the Task after the Notice expires. Hover the sidebar title for the full
-sentence. At Run end, **Brief → Workflow** shows that sentence once.
+`lf work show LOO-12` lists `Completes when PR #1979 merges` under `completion:`
+and stays offline. Loopflow Desktop keeps a
+[completion label](surfaces.md#changes-show-at-once) on the Task after the
+Notice expires. Hover the sidebar title for the full sentence. At Run end,
+**Brief → Workflow** shows that sentence once.
 
 Loopflow completes the Task when it sees the merge through `lf land`, `auto`,
 `lf publish`, `lf submit`, `lf sync` in a stacked child, or the five-minute

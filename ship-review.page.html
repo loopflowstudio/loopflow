@@ -1,0 +1,134 @@
+<title>Ship review: Route pinned work.attend to peer-held repository rows</title>
+<h1>Ship review: Route pinned <code>work.attend</code> to peer-held repository rows</h1>
+<p>Task <code>76d109</code> · PR #2536 · branch <code>jack-heart/76d109-route-pinned-work</code> at <code>f96452707</code> (protocol revision <code>78</code>, minimum <code>77</code>).</p>
+
+<h2>What changes for the person</h2>
+<p>Unattending (or undoing) a repository row (<code>repo_*</code>), <code>personal_root</code>, an Org Area, or a peer-only Task that is attended on an always-on peer Machine now clears attendance on that Machine from Desktop instead of failing with <code>not_found</code> on the local gateway.</p>
+
+<lf-component name="before-after">
+  <div slot="before">
+    <p><strong>Before (protocol 77)</strong></p>
+    <p><code>work.attend</code> ran <code>on_work</code>. Even with <code>machine</code> set, the gateway called <code>route_to</code> against its local planning store, which only indexes routable Tasks. Pinning a peer-held <code>repo_*</code> row or <code>personal_root</code> returned <code>not_found</code> before contacting the peer.</p>
+  </div>
+  <div slot="after">
+    <p><strong>After (protocol 78)</strong></p>
+    <p><code>work.attend</code> runs <code>on_machine_or_work</code> as a resident peer write. A pinned request goes straight to the named Machine, commits <code>work_local</code> and its <code>idempotency_key</code> receipt in one transaction, and returns that Machine's <code>planning</code> revision (or <code>not_found</code> if absent there).</p>
+  </div>
+</lf-component>
+
+<p>Wire round-trip for clearing a peer-held repository row unregistered on the gateway:</p>
+<pre><code data-no-check>// Request (gateway → peer)
+{
+  "type": "request",
+  "id": "2",
+  "idempotency_key": "019a0000-0000-7000-8000-000000000002",
+  "operation": {
+    "kind": "work.attend",
+    "work_id": "repo_30115cfb3a8ecb51494082029703a1fa",
+    "attended": false,
+    "machine": "home_00000000000000000000000000000002"
+  }
+}
+
+// Response (from the peer)
+{
+  "type": "response",
+  "id": "2",
+  "result": {
+    "machine_id": "home_00000000000000000000000000000002",
+    "execution": { "work_id": "repo_30115cfb3a8ecb51494082029703a1fa", "attended": false, "status": "idle", "sentence": "Idle here." }
+  },
+  "revisions": { "planning": 13 }
+}</code></pre>
+
+<p>Try the two-Machine integration check locally (attends and unattends an unregistered <code>repo_*</code> row, <code>personal_root</code>, and a peer-only Task over the SSH peer pipe, verifies lost-reply retry after an intervening edit, and checks unknown Work returns <code>not_found</code>):</p>
+<pre><code>env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow --test step4_single_writer_e2e pinned_attend_reaches_peer_repository_rows -- --nocapture &lt; /dev/null</code></pre>
+
+<h2>How it works</h2>
+
+<p>Four seams move together: the operation catalog declares resident Machine-or-Work routing, the gateway forwards pins directly (carrying an origin-only sender only when a revision-77 peer can accept it), the peer service threads the caller's <code>WriteContext</code> into resident writes so the retry receipt survives, and SQLite rejects unknown Work before binding a receipt.</p>
+
+<h3>1. Operation catalog and wire contract</h3>
+<lf-diff path="rust/loopflow/src/server/catalog.rs">
+  <lf-note line="280">Moves <code>work.attend</code> to match <code>steer.retract</code> and <code>session.*</code> resident writes. <code>work.auto</code> and other Task-only writes stay on <code>OnWork</code>, so <code>route_to</code> keeps rejecting <code>repo_*</code> and <code>personal_root</code> for them.</lf-note>
+</lf-diff>
+
+<h3>2. Gateway pin routing and revision-77 compatibility shim</h3>
+<lf-diff path="rust/loopflow/src/lf/commands/write.rs" lines="1089-1115">
+  <lf-note line="1102">Only pinned <code>WorkAttend</code> checks for a repository ID. If present, it sends an origin-only <code>Sender</code> with empty <code>Secrets</code> so revision-77 peers can still verify repository membership; otherwise it falls through to <code>PeerContext::Resident</code> unpinned.</lf-note>
+</lf-diff>
+
+<lf-diff path="rust/loopflow/src/lf/commands/write.rs" lines="1832-1860">
+  <lf-note line="1845">Compile-time expiry: raising <code>MIN_REVISION</code> to 78 fails the build until this shim and the branch above are deleted.</lf-note>
+</lf-diff>
+
+<h3>3. Peer receiver threads <code>WriteContext</code> and unifies sender/resident semantics</h3>
+<lf-diff path="rust/loopflow/src/server/service.rs">
+  <lf-note line="2414">Previously <code>run_resident</code> substituted <code>WriteContext::default()</code>, dropping <code>context.key</code> and skipping <code>work_attend_receipts</code> on resident forwards.</lf-note>
+</lf-diff>
+
+<lf-diff path="rust/loopflow/src/lf/commands/write.rs" lines="222-230">
+  <lf-note old-line="226">Drops <code>require_peer_task</code> for <code>WorkAttend</code> in <code>run_here</code> so upgraded peers treat <code>PeerScope::Sender</code> and <code>PeerScope::Resident</code> identically.</lf-note>
+</lf-diff>
+
+<h3>4. Storage lookup and atomic <code>NotFound</code> refusal</h3>
+<lf-diff path="rust/loopflow-storage/src/sqlite/work_local.rs" lines="44-58">
+  <lf-note line="49">Checked inside the <code>Immediate</code> transaction after any already-bound receipt lookup: prevents SQLite FK errors (<code>OutcomeUnknown</code>) on <code>attended: true</code> and prevents binding a receipt for nonexistent Work on <code>attended: false</code>.</lf-note>
+</lf-diff>
+
+<lf-diff path="rust/loopflow-storage/src/sqlite/children.rs" lines="922-938">
+  <lf-note line="926">Replaces <code>repository_has_task</code> with one indexed PK lookup shared by <code>attend_peer_repository</code> (gateway) and <code>require_peer_task</code> (receiver).</lf-note>
+</lf-diff>
+
+<h3>Contracts future work builds on</h3>
+<table>
+  <thead>
+    <tr><th>Surface</th><th>Contract at <code>f96452707</code></th><th>Notes</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>Wire protocol</td>
+      <td><code>REVISION = 78</code>, <code>MIN_REVISION = 77</code> (<code>rust/loopflow-execution/src/machine/wire.rs</code>, <code>swift/Loopflow/Services/ServerProtocol.swift</code>)</td>
+      <td><code>tests/fixtures/dto/server_schema.json</code> changes only <code>x-revision</code> (78) and <code>work.attend</code>'s <code>x-runs</code> (<code>on_machine_or_work</code>). Request/response shapes are unchanged; zero Swift UI changes.</td>
+    </tr>
+    <tr>
+      <td>Peer dispatch</td>
+      <td><code>PeerContext::Resident</code> on <code>work.attend</code>; <code>PeerScope::Sender</code> fallback via <code>attend_peer_repository</code></td>
+      <td>Unpinned (<code>machine: null</code>) still follows <code>route_to</code> for Tasks and runs locally for <code>repo_*</code> / <code>personal_root</code>.</td>
+    </tr>
+    <tr>
+      <td>SQLite storage</td>
+      <td><code>work_local.open_at</code> + <code>work_attend_receipts</code> via <code>SqliteStore::set_work_attended</code>; <code>work_repository_id(&amp;WorkId)</code></td>
+      <td>No schema migration. Unknown <code>work_id</code> returns <code>StoreError::NotFound</code> without writing a receipt.</td>
+    </tr>
+  </tbody>
+</table>
+
+<h2>Trade-offs &amp; security</h2>
+<ul>
+  <li><strong>Revision 78 over <code>MIN_REVISION = 77</code> vs staying at 77 or bumping minimum to 78:</strong> Staying at 77 is rejected by <code>scripts/check_repo_rules.py</code> because <code>x-runs</code> is wire shape. Raising <code>MIN_REVISION</code> to 78 would delete ~60 lines (<code>attend_peer_repository</code>, its pinned branch, and its unit assertions) at the cost of forcing every Machine to upgrade together and shipping a release note. Kept at 77 per the Task brief; reversible whenever a later bump raises <code>MIN_REVISION</code> to 78 (see Finding 1).</li>
+  <li><strong>Repository-driven scope vs threading <code>Welcome.revision</code>:</strong> Picking <code>Sender</code> vs <code>Resident</code> from <code>attend_peer_repository</code> avoids plumbing peer revision through <code>PeerPool::save</code> and CLI <code>Connection</code>. Against a rev-77 peer, <code>repo_*</code> rows and gateway-known Tasks succeed; <code>personal_root</code>, Org Areas, and peer-only Tasks cleanly return <code>invalid</code> without side effects until the peer upgrades.</li>
+  <li><strong>Intentional behavior change — pinned attend no longer checks that the pin is the Task's runner:</strong> Attendance is per-Machine, not runner-owned. Pinning a Task to any Machine writes that Machine's attendance or returns <code>not_found</code> there; Desktop only pins Machines reporting the row attended.</li>
+  <li><strong><code>run_resident</code> omits <code>require_local_machine</code>:</strong> Every resident forward is sent <code>unpinned()</code>, and the SSH peer handshake already verifies <code>Welcome.machine.id</code>.</li>
+  <li><strong>Security &amp; review scope:</strong> Reuses the existing SSH <code>MACHINE_CLIENT</code> + verified <code>Welcome.machine.id</code> trust boundary shared by <code>steer.retract</code>, <code>session.*</code>, and <code>workspace.commit</code>. <code>Selection::origin_only()</code> carries only the local Machine ID with empty <code>Secrets</code> and no local settings. No credential forwarding, telemetry, mobile/Tailscale auth, or release/install code changed, so <code>lf security-review</code> is not needed. Run <code>lf tech-review</code> only if auditing mixed-revision policy across other <code>PeerContext::Resident</code> operations.</li>
+  <li><strong>Verification limit:</strong> No live revision-77 binary ran in QA; rev-77 receiver acceptance is covered by calling <code>require_peer_task(&amp;repository, &amp;root)</code> in the <code>write.rs</code> unit test. A post-merge spot check against an unupgraded rev-77 peer can confirm peer-only Work returns <code>invalid</code> cleanly.</li>
+</ul>
+
+<h2>Outside findings</h2>
+
+<lf-component name="decision" id="f1" title="1. Keep revision-77 compatibility (MIN_REVISION = 77) vs raise minimum to 78" recommendation="Drop">
+  <p>29 of the last 30 protocol bumps set <code>MIN_REVISION = REVISION</code> and required co-upgrading Machines. Doing that here deletes <code>attend_peer_repository</code>, its pinned branch in <code>write.rs</code>, and the rev-77 unit assertions (~60 lines), leaving a single <code>PeerScope::Resident</code> path—at the cost of rejecting unupgraded rev-77 peers with <code>incompatible</code> and adding a <code>release/unreleased/</code> note.</p>
+  <p>Recommendation is <strong>Drop</strong> (keep <code>MIN_REVISION = 77</code> as built): mixed-version peers were requested in the Task brief, and the compile-time <code>assert!(MIN_REVISION &lt; 78)</code> guarantees the shim is deleted automatically on the next minimum bump.</p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2. Pin Mobile Unattend to peer Machines holding attendance" recommendation="File Task">
+  <p>Loopflow Mobile always sends <code>machine: nil</code> on <code>work.attend</code>. For a Task, that follows the runner; for a <code>repo_*</code> row held only on an always-on peer Machine, it runs on the paired Mac and leaves the peer attended. Fixing this is a separate Swift change on the <code>mobile</code> flow: carry attendance holders into the Mobile row and pin them as Desktop does.</p>
+  <lf-file path="swift/LoopflowiOS/WorkPanelsView.swift" lines="405-409"></lf-file>
+  <p><button type="button" data-lf='{"kind":"work.create","title":"Pin Mobile work.attend to Machines holding attendance","request":"Carry attendance holders into Mobile Work rows and pass the holding Machine on work.attend (Unattend/Undo) in swift/LoopflowiOS/WorkPanelsView.swift, matching Desktop so peer-held repo_* rows clear cleanly.","flow":"mobile"}'>File mobile follow-up Task</button></p>
+</lf-component>
+
+<h3>Dropped without action</h3>
+<ul>
+  <li><strong><code>service.rs::admit</code> still admits <code>PeerScope::Sender</code> for <code>work.attend</code> after <code>MIN_REVISION</code> reaches 78:</strong> Drop — harmless and identical to <code>steer.retract</code> and <code>session.*</code> resident writes today.</li>
+  <li><strong>Revision-77 compatibility sentences in <code>docs/server.md</code> and <code>rust/loopflow/src/server/README.md</code>:</strong> Drop — remove alongside <code>attend_peer_repository</code> when <code>MIN_REVISION</code> reaches 78 (the stale "update together" opening sentence in <code>docs/server.md</code> was already removed in <code>70b75bc6f</code>).</li>
+</ul>

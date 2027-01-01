@@ -1,0 +1,16 @@
+<h1>QA: screenshot catalog via lf page build</h1>
+<h2>Works</h2>
+<ul>
+<li>Live catalog: 86 stamped PNGs, 154.8 KiB compiled, stamp paths under <code>.lf/scratch/screenshots/catalog/</code>, no anchors, grid CSS present.</li>
+<li><code>--output</code> outside <code>.lf/scratch/</code> and a missing <code>lf</code> both fail before Swift starts with a one-line message.</li>
+<li>13 focused tests in <code>python/tests/test_loopflow_dev.py</code> pass.</li>
+<li>Earlier pass: Chrome via <code>lf page show</code> decoded all 86 images, 3 columns at 1500 px, 1 at 420 px, mark composer opens on click.</li>
+</ul>
+<h2>Not reached</h2>
+<ul>
+<li>Desktop Companion Review, Mobile Review and a retained post-merge copy (no Desktop/Simulator in this headless run). No Swift UI changed, so no theme screenshots apply.</li>
+</ul>
+<h2>Still rough</h2>
+<ul>
+<li>Full-size view is gone (Review has no zoom); a retained catalog keeps about 24 of 86 captures; remote open moves ~40 MiB. Recorded as deferred findings in the plan.</li>
+</ul>

@@ -445,6 +445,7 @@ struct WorkTreeProjection: Sendable {
     private(set) var states: [WorkId: [Report<WorkExecution>]] = [:]
     private(set) var reportedRunPositions: Set<RunPosition> = []
     private(set) var attendedOwners: [WorkId: Set<String>] = [:]
+    private(set) var health = WorkHealthSummary()
     private(set) var waiting: [WaitingItem] = []
     private var waitingRanges: [WorkId: Range<Int>] = [:]
     private(set) var providerLimits: [Report<ProviderLimit>] = []
@@ -482,6 +483,7 @@ struct WorkTreeProjection: Sendable {
         }
 
         for (id, machine) in machines.sorted(by: { $0.key < $1.key }) {
+            health.record(machine, id: id)
             guard let body = machine.state else { continue }
             let state = Report(machine: id, label: machine.displayName, cachedAt: machine.cachedAt, value: body)
             for record in body.repositories {
@@ -502,6 +504,11 @@ struct WorkTreeProjection: Sendable {
                 }
                 for workspace in work.workspaces {
                     workspaces[.workspace(machineId: id, id: workspace.id)] = state.withValue(workspace)
+                    if machine.stateReach.isLive, let retirement = workspace.retirement, retirement.needsPerson {
+                        health.rows.append(.init(id: .init(machine: id, kind: .cleanup(workspace.id)),
+                                                 title: scopes.works[work.workId]?.title ?? workspace.branch,
+                                                 sentence: retirement.sentence, evidence: machine.displayName))
+                    }
                 }
             }
             for workspace in body.unboundWorkspaces {

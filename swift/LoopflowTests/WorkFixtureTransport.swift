@@ -51,7 +51,7 @@ actor WorkFixtureTransport: WorkTransport {
         case pause(run: RunId, on: String)
         case complete, abandon, reopen
     }
-    private var retainedAbandons: Set<WorkId> = []
+    private var retainedAbandons: [WorkId: String] = [:]
     private var triageWrite: (@Sendable (TriageAction, WorkId) async throws -> Void)?
     private(set) var triageWrites: [(action: TriageAction, work: WorkId, children: TaskChildChoice?)] = []
     private(set) var sessionFeedOpens: [WorkTreeProjection.SessionAddress: Int] = [:]
@@ -384,8 +384,10 @@ actor WorkFixtureTransport: WorkTransport {
 
     private var prPhases: [WorkId: PrPhase] = [:]
 
-    func setRetainedAbandon(for ids: [WorkId]) {
-        retainedAbandons.formUnion(ids)
+    func setRetainedAbandon(for ids: [WorkId], sentence: String? = nil) {
+        for id in ids {
+            if let node = works[id] { retainedAbandons[id] = sentence ?? "Server retained \(node.displayName)" }
+        }
     }
 
     func setPR(_ phase: PrPhase, for ids: [WorkId]) {
@@ -445,8 +447,7 @@ actor WorkFixtureTransport: WorkTransport {
         -> (revisions: Revisions?, receipt: AbandonOutcome) {
         try await recordTriage(.abandon, work, children: children)
         guard let node = works[work] else { throw FixtureError.missingWork }
-        let retained = retainedAbandons.contains(work) ? "Server retained \(node.displayName)" : nil
-        let receipt = AbandonOutcome(label: node.displayName, retained: retained)
+        let receipt = AbandonOutcome(label: node.displayName, retained: retainedAbandons[work])
         return (try setWorkEnded(work, reason: .abandoned), receipt)
     }
 

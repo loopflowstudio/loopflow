@@ -13,7 +13,7 @@
 
 - During the schema transition, `tasks` stores shared Work, including repository roots and named Work.
 - `task_checkouts` holds this Machine's checkout path, workspace slug, branch, base commit, and parent PR.
-- `work_local` holds this Machine's pending completion and latest error for an open Task; completing, abandoning, reopening, or syncing an ended Task clears both. A request can wait for a merge without a checkout here.
+- `work_local` holds this Machine's attendance (`open_at`), pause (`paused_at`, `paused_by`, `stopping_sessions`), and pending completion (`completion_request`, `completion_error`). Any finish or deletion transition on `tasks` (`end_finished_work_execution`, covering local complete/abandon, Hub sync, tracker edits, and deletion) deletes the `work_local` row; local complete and abandon still refuse while `stopping_sessions` is unsettled. Reopening clears any pause or pending completion, and a completion request can wait for a merge without a checkout here.
 
 ## Attribution, binding and ownership
 

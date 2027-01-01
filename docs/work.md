@@ -210,10 +210,12 @@ run `lf run LOO-12` to land, or jump back to a checkpoint
 `lf work complete LOO-12`.
 
 [Unassigning](#unassign-a-task) clears the pause and releases the checkout.
-Complete, abandon, and reopen also clear it. A move carries the pause to the
-destination, including a pause issued while the source is pushing the
-Workspace. A pause issued after the payload was sent can need a retry when the
-Workspace arrives.
+Completing, abandoning, deleting, or reopening the Task also clears it—including
+when the Task ends or is deleted through the hub or a tracker, so reopening it
+later brings it back unpaused. Local complete and abandon refuse until pause
+cleanup settles. A move carries the pause to the destination, including a pause
+issued while the source is pushing the Workspace. A pause issued after the
+payload was sent can need a retry when the Workspace arrives.
 
 Use `lf run pause <run-id> --stop` to stop the current Run and allow another to start.
 
@@ -692,10 +694,11 @@ Loopflow Desktop and Loopflow Mobile
 PR allows completion, and always ask before abandoning Work—including parents
 whose PR is still open.
 
-Completing or abandoning a Task closes any waiting stop, ends its live primary
-Run, clears `attended` and any queued completion on its Machine, and removes
-its waiting checkpoints from `lf ready`. A Workspace or Session can still keep
-the Task in `lf machine state`. See [Execution reads and writes](server.md#execution-reads-and-writes).
+Completing, abandoning, or deleting a Task—locally or through hub or tracker
+sync—closes any waiting stop, ends its live primary Run, clears `attended`,
+any pause, and any queued completion (and its error) on its Machine, and
+removes its waiting checkpoints from `lf ready`. A Workspace or Session can
+still keep the Task in `lf machine state`. See [Execution reads and writes](server.md#execution-reads-and-writes).
 
 `lf work reopen` reopens done or abandoned Tasks and cancels queued completion
 requests. It turns auto off and restores owned Tasks to `started` and unowned

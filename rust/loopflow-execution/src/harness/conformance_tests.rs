@@ -645,6 +645,7 @@ fn every_harness_chooses_how_its_conversation_shows_task_steps() {
     use super::StepDisplay;
     let socket = std::path::PathBuf::from("/tmp/lf-wake-x/s");
     let endpoints = crate::steer::Endpoints {
+        agy_server: Some(vec!["agy".into(), "--server".into()]),
         endpoint: Some("/tmp/codex.sock".into()),
         inbox: Some("/tmp/claude.key".into()),
         socket: Some(socket.clone()),

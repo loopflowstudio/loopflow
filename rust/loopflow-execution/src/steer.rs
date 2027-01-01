@@ -66,7 +66,7 @@ pub fn claim_work_session_wake(
     thread: &str,
 ) -> crate::store::StoreResult<Option<ClaimedSteers>> {
     store.with_provider_context(adapter, thread, NativeBoundary::Turn, || {
-        let (steers, remaining) = store.claim_wake_steers(adapter, Some(thread), false)?;
+        let (steers, remaining, _) = store.claim_wake_steers(adapter, Some(thread), false)?;
         render_claim(steers, remaining, |steers, remaining| {
             Ok(render_complete(steers, remaining))
         })
@@ -83,11 +83,8 @@ pub fn claim_launch(
     if !store.has_undelivered_steers(&adapter.session)? {
         return Ok(None);
     }
-    let (steers, remaining, claimed_at) = store.claim_launch_steers(adapter, require_idle)?;
-    let claimed = render_claim(steers, remaining, |steers, remaining| {
-        render(cwd, &adapter.session, steers, remaining)
-    })?;
-    Ok(claimed.map(|steers| (steers, claimed_at)))
+    let claim = store.claim_launch_steers(adapter, require_idle)?;
+    render_terminal_claim(store, cwd, adapter, claim)
 }
 
 /// Claim the named direction for a chat's idle turn.
@@ -97,10 +94,27 @@ pub fn claim_chat_wake(
     adapter: &SteerAdapter,
     thread: Option<&str>,
 ) -> crate::store::StoreResult<Option<ClaimedSteers>> {
-    let (steers, remaining) = store.claim_wake_steers(adapter, thread, true)?;
-    render_claim(steers, remaining, |steers, remaining| {
-        render(cwd, &adapter.session, steers, remaining)
-    })
+    let claim = store.claim_wake_steers(adapter, thread, true)?;
+    Ok(render_terminal_claim(store, cwd, adapter, claim)?.map(|(claim, _)| claim))
+}
+
+/// Terminal prompts have a per-argument cap. Save complete sources and
+/// return the claim time so a failed spawn can release exactly these rows.
+pub(crate) fn render_terminal_claim(
+    store: &loopflow_storage::sqlite::SqliteStore,
+    cwd: &Path,
+    adapter: &SteerAdapter,
+    (steers, remaining, claimed_at): (Vec<Steer>, usize, i64),
+) -> crate::store::StoreResult<Option<(ClaimedSteers, i64)>> {
+    let claimed = render_claim(steers, remaining, |steers, remaining| {
+        render(cwd, &adapter.session, steers, remaining).inspect_err(|_| {
+            let ids = steers.iter().map(|s| s.id.clone()).collect::<Vec<_>>();
+            if let Err(error) = store.release_launch_steers(&adapter.session, &ids, claimed_at) {
+                tracing::warn!(%error, "unrendered steer claims will lapse");
+            }
+        })
+    })?;
+    Ok(claimed.map(|steers| (steers, claimed_at)))
 }
 
 fn render_claim(
@@ -111,7 +125,6 @@ fn render_claim(
     if steers.is_empty() {
         return Ok(None);
     }
-    // A render that fails leaves its claim to lapse, like a hook that died.
     let text = render(&steers, remaining)
         .map_err(|error| crate::store::StoreError::InvalidData(error.to_string()))?;
     let steers = steers
@@ -270,6 +283,8 @@ pub enum Reach {
     Codex(std::path::PathBuf),
     /// What the provider's own code listens on.
     Inbox(Inbox),
+    /// Replay the launch in a disposable client of the same conversation.
+    AntigravityServer(Vec<String>),
     /// The held terminal whose child takes a new turn at launch.
     Terminal(loopflow_model::id::TerminalId),
     /// The parent waiting for Antigravity in the person's terminal.

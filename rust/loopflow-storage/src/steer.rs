@@ -115,6 +115,8 @@ pub enum SteerRetraction {
 /// The endpoints a conversation recorded.
 #[derive(Debug)]
 pub struct Endpoints {
+    /// The interactive launch attached to the selected server conversation.
+    pub agy_server: Option<Vec<String>>,
     pub endpoint: Option<std::path::PathBuf>,
     pub inbox: Option<std::path::PathBuf>,
     pub socket: Option<std::path::PathBuf>,

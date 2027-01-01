@@ -210,11 +210,29 @@ def _terminal():
 
 
 def main():
+    if sys.argv[1:3] == ["server", "status"]:
+        active = (HOME / "agy-server-mode").exists()
+        print("Status: running" if active else "Status: inactive")
+        return
     if sys.argv[1:3] == ["server", "start"]:
         if not (HOME / "agy-server-mode").exists():
             sys.exit(1)
         _write_atomic(HOME / "agy-server-env.json", json.dumps(sorted(os.environ)))
         sys.exit(0)
+    if "--server" in sys.argv:
+        # The shared server runs hooks and commands without client bindings.
+        for name in list(os.environ):
+            if name.startswith("LF_") or name == "LOOPFLOW_DIRECTIVE_FILE":
+                del os.environ[name]
+        if (HOME / "agy-check-wake").exists():
+            assert all(os.isatty(fd) for fd in range(3))
+            assert os.tcgetpgrp(0) == os.getpgrp() == os.getpid()
+            _write_atomic(HOME / "wake-pid", str(os.getpid()))
+            # A client must drain the PTY while waiting for admission.
+            print("x" * 131072, flush=True)
+            if (HOME / "agy-refuse").exists():
+                _keep(_option("--conversation"), [(0, "SYSTEM_MESSAGE", {"content": "timer"})])
+                sys.exit(1)
     if "--output-format" not in sys.argv:
         return _terminal()
     line = sys.stdin.readline()

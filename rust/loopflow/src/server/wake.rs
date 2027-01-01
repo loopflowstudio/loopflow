@@ -7,8 +7,8 @@
 //! A server restart forgets nothing. No process or
 //! clock per Session: Claude takes the message in its cross-session inbox,
 //! Codex as a turn its app-server starts, OpenCode and Pi as a turn their
-//! plugin or extension starts, and Antigravity as the opening turn of a
-//! replacement child in the same terminal. A cold, large held thread can
+//! plugin or extension starts, and Antigravity through its shared server
+//! or a replacement child in the same terminal. A cold, large held thread can
 //! take its next turn in a replacement child on any harness.
 //! A conversation the server cannot reach hears it at its next boundary.
 //!
@@ -335,6 +335,16 @@ fn wake(
     // news for its next boundary.
     let (thread, reach) = match (reach, thread.as_deref()) {
         (Reach::Terminal(_), _) => return Ok(()),
+        (Reach::AntigravityServer(argv), Some(thread)) => {
+            return loopflow_execution::harness::antigravity::server::wake(
+                store,
+                conversation,
+                argv,
+                thread,
+                terminals.map(Registry::terminal_environment),
+                TURN_START_DEADLINE,
+            );
+        }
         (Reach::AntigravityChat(socket), _) => {
             let mut stream = open_socket(socket)?;
             stream.shutdown(std::net::Shutdown::Write)?;
@@ -1471,6 +1481,136 @@ mod tests {
             "{harness:?} {wake_at:?}"
         );
         assert_eq!(page.pending, 0, "{harness:?} {wake_at:?}");
+    }
+
+    #[test]
+    fn antigravity_server_wakes_a_yielded_turn_with_timers_and_releases_refused_input() {
+        use std::fs;
+        use std::os::unix::fs::PermissionsExt;
+
+        let session = "server-agy";
+        let fixture = fixture(session);
+        let store = &fixture.store;
+        let home = fixture.home.path();
+        let _env = crate::test_ambient::EnvGuard::snapshot(&["HOME", "LF_HOME"]);
+        std::env::set_var("HOME", home);
+        std::env::set_var("LF_HOME", home);
+        fs::create_dir(home.join("bin")).unwrap();
+        let program = home.join("bin/agy");
+        fs::write(
+            &program,
+            include_bytes!("../../../loopflow-execution/tests/support/agy_cli.py"),
+        )
+        .unwrap();
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+        fs::write(home.join("agy-check-wake"), "").unwrap();
+        fs::write(home.join("tui-hold"), "").unwrap();
+        let argv = serde_json::json!([
+            program,
+            "--server",
+            "--model",
+            "opal",
+            "--conversation",
+            "old",
+            "--add-dir",
+            "hooks",
+            "--add-dir",
+            "git",
+            "--dangerously-skip-permissions",
+            "--settings",
+            "old settings",
+            "-i",
+            "old input"
+        ]);
+        store
+            .conn
+            .lock()
+            .unwrap()
+            .execute(
+                "UPDATE agent_sessions SET provider='agy', agent_command=?1 WHERE id=?2",
+                [argv.to_string().as_str(), session],
+            )
+            .unwrap();
+        fixture.boundary(store, BoundaryMoment::Stop, serde_json::json!({
+            "session_id": "native", "hook_event_name": "Stop", "provider": "agy", "fullyIdle": false
+        }), None);
+        let steer = store
+            .save_session_steer(
+                session,
+                "Fixture",
+                "PELICAN",
+                steer::SteerDeliveryMode::AfterTurn,
+            )
+            .unwrap();
+        let receipt = SteerDeliveryContext::Server(None)
+            .read(store, &steer.id)
+            .unwrap();
+        assert!(
+            receipt.sessions[0].sentence.contains("is set to wake"),
+            "{receipt:?}"
+        );
+        let wake = || wake_idle(store, Some(session), None).unwrap();
+        // Status inactive exits zero. Do not launch or reserve the input.
+        wake();
+        assert!(!home.join("wake-pid").exists());
+        assert!(!store.session_steer_waiter(session).unwrap().claimed);
+
+        fs::write(home.join("agy-server-mode"), "").unwrap();
+        fs::write(home.join("agy-refuse"), "").unwrap();
+        wake();
+        let waiter = store.session_steer_waiter(session).unwrap();
+        assert!(
+            waiter.idle && !waiter.claimed && waiter.start_failure.is_some(),
+            "{waiter:?}"
+        );
+        assert_eq!(store.session_steers(session, 0, 8).unwrap().pending, 1);
+
+        // Retry immediately. A fresh claim should not have to wait for a lease.
+        fs::remove_file(home.join("agy-refuse")).unwrap();
+        wake();
+        let page = store.session_steers(session, 0, 8).unwrap();
+        assert_eq!(page.pending, 0, "{:?}", store.session_steer_waiter(session));
+        assert!(page.items[0].delivered_at.is_some());
+        assert!(!store.has_yielded(&fixture.adapter).unwrap());
+        let received: serde_json::Value =
+            serde_json::from_slice(&fs::read(home.join("received.json")).unwrap()).unwrap();
+        let input = received["input"].as_str().unwrap();
+        assert!(input.contains("PELICAN"));
+        let cwd = home.join("repo");
+        let mut folders = vec![cwd.clone()];
+        let real = cwd.canonicalize().unwrap();
+        if real != cwd {
+            folders.push(real);
+        }
+        assert_eq!(
+            received["args"],
+            serde_json::json!([
+                "--server",
+                "--model",
+                "opal",
+                "--add-dir",
+                "hooks",
+                "--add-dir",
+                "git",
+                "--dangerously-skip-permissions",
+                "--conversation",
+                "native",
+                "--settings",
+                serde_json::json!({"trustedWorkspaces": folders}).to_string(),
+                "-i",
+                input
+            ])
+        );
+        let pid: i32 = fs::read_to_string(home.join("wake-pid"))
+            .unwrap()
+            .parse()
+            .unwrap();
+        // SAFETY: signal zero only checks existence.
+        assert_eq!(
+            unsafe { libc::kill(pid, 0) },
+            -1,
+            "disposable client still alive"
+        );
     }
 
     #[test]

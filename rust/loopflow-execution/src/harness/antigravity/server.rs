@@ -3,25 +3,28 @@
 //! for one AgentProcess must never remove its replacement's credentials.
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::Write;
+use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom, Write};
+use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{ensure, Context, Result};
+use loopflow_harness::Harness;
 use loopflow_model::id::AgentProcessId;
+use loopflow_storage::sqlite::SqliteStore;
 
 use crate::os_process::{shell_escape, ProviderLaunch};
+use crate::steer::{self, IdleConversation, SteerAdapter};
 
-pub(super) fn start(client: &ProviderLaunch) -> bool {
+fn command(program: &str, cwd: &Path, env: &BTreeMap<String, String>) -> Command {
     // A daemon outlives the invoking shell. In particular, never give later
     // conversations this terminal's credentials, caller or directive file.
-    let mut command = Command::new(&client.argv[0]);
+    let mut command = Command::new(program);
     command
-        .args(["server", "start"])
-        .current_dir(&client.cwd)
+        .current_dir(cwd)
         .env_clear()
-        .envs(client.env.iter().filter(|(name, _)| {
+        .envs(env.iter().filter(|(name, _)| {
             matches!(
                 name.as_str(),
                 "HOME"
@@ -37,7 +40,14 @@ pub(super) fn start(client: &ProviderLaunch) -> bool {
                     | "XDG_RUNTIME_DIR"
                     | "XDG_CACHE_HOME"
             ) || name.starts_with("LC_")
-        }))
+        }));
+    command
+}
+
+pub(super) fn start(client: &ProviderLaunch) -> bool {
+    let mut command = command(&client.argv[0], &client.cwd, &client.env);
+    command
+        .args(["server", "start"])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
@@ -150,4 +160,186 @@ pub(crate) fn restore_tool_environment() -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// A second interactive client submits one turn without touching the open TUI.
+/// The caller holds the Session launch lock, never a store transaction.
+pub fn wake(
+    store: &SqliteStore,
+    conversation: &IdleConversation,
+    argv: &[String],
+    thread: &str,
+    env: Option<BTreeMap<String, String>>,
+    timeout: Duration,
+) -> Result<()> {
+    let IdleConversation {
+        adapter, cwd, chat, ..
+    } = conversation;
+    let (program, args) = argv.split_first().context("missing Antigravity launch")?;
+    let env = env.unwrap_or_else(|| crate::os_process::current_environment().collect());
+    let client = || command(program, cwd, &env);
+    // An inactive server also exits successfully.
+    let status = crate::os_process::collect_output(
+        client().args(["server", "status"]),
+        Duration::from_secs(2),
+        Stdio::null(),
+        65536,
+    )?;
+    ensure!(
+        status.status.success()
+            && String::from_utf8_lossy(&status.stdout)
+                .lines()
+                .any(|line| line.trim() == "Status: running"),
+        "Antigravity server unavailable"
+    );
+
+    let pending = store.claim_wake_steers(adapter, Some(thread), *chat)?;
+    let Some((claim, claimed_at)) = steer::render_terminal_claim(store, cwd, adapter, pending)?
+    else {
+        return Ok(());
+    };
+    let result = (|| {
+        crate::agent::validate_terminal_turn(&claim.text)?;
+        let mut command = client();
+        replay(&mut command, args, cwd, thread, &claim.text);
+        // A very short turn may have already reported Stop by the time
+        // admission is visible. Never overwrite that Stop after delivery.
+        store.record_woken(adapter)?;
+        if let Err(error) = submit(command, thread, &claim, timeout, store, adapter) {
+            store.undo_wake(adapter, &format!("{error:#}"))?;
+            return Err(error);
+        }
+        Ok(())
+    })();
+    if result.is_err() {
+        store.release_launch_steers(&adapter.session, &claim.ids(), claimed_at)?;
+    }
+    result
+}
+
+fn replay(command: &mut Command, args: &[String], cwd: &Path, thread: &str, text: &str) {
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "-i" | "--conversation" | "--settings" => {
+                args.next();
+            }
+            _ => {
+                command.arg(arg);
+            }
+        }
+    }
+    // The original terminal already ran a turn in this checkout. The
+    // disposable client has nobody to answer another folder trust prompt.
+    command.args([
+        "--conversation",
+        thread,
+        "--settings",
+        &super::trust(cwd),
+        "-i",
+        text,
+    ]);
+}
+
+fn submit(
+    mut command: Command,
+    thread: &str,
+    claim: &steer::ClaimedSteers,
+    timeout: Duration,
+    store: &SqliteStore,
+    adapter: &SteerAdapter,
+) -> Result<()> {
+    let path = loopflow_harness::transcript::antigravity::file(
+        &loopflow_harness::Antigravity.transcript_home(),
+        thread,
+    );
+    let before = match fs::metadata(&path) {
+        Ok(metadata) => metadata.len(),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => 0,
+        Err(error) => return Err(error.into()),
+    };
+    let (mut master, slave) = crate::transport::terminal_pair()?;
+    crate::transport::nonblocking(master.as_raw_fd())?;
+    command
+        .stdin(slave.try_clone()?)
+        .stdout(slave.try_clone()?)
+        .stderr(slave.try_clone()?);
+    crate::transport::controlling_terminal(&mut command, slave);
+    let mut child = command.spawn().context("start Antigravity wake client")?;
+    drop(command);
+    let mut offset = before;
+    let deadline = Instant::now() + timeout;
+    let mut check_stop = Instant::now();
+    let result = (|| {
+        let mut buffer = [0u8; 16384];
+        loop {
+            // Bound each drain so a busy renderer cannot starve the deadline.
+            for _ in 0..32 {
+                match master.read(&mut buffer) {
+                    Ok(0) | Err(_) => break,
+                    Ok(_) => {}
+                }
+            }
+            let exit = child.try_wait()?;
+            let accepted = admitted(&path, &mut offset, &claim.text)?;
+            // A very fast Stop can precede the transcript flush. Once we
+            // have seen unrelated input, wait for this steer specifically.
+            let check = offset == before && (exit.is_some() || Instant::now() >= check_stop);
+            if accepted || (check && store.has_yielded(adapter)?) {
+                steer::delivered(store, &adapter.session, claim);
+                return Ok(());
+            }
+            if check {
+                check_stop = Instant::now() + Duration::from_millis(250);
+            }
+            if let Some(status) = exit {
+                anyhow::bail!("Antigravity wake client exited before turn start ({status})");
+            }
+            ensure!(
+                Instant::now() < deadline,
+                "Antigravity turn start timed out"
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    })();
+    // Unblock teardown writes before terminating only the disposable group.
+    // Cleanup trouble cannot make an admitted turn unread again.
+    drop(master);
+    if !matches!(child.try_wait(), Ok(Some(_))) {
+        if let Err(error) = crate::os_process::terminate_process_group(child.id()) {
+            tracing::warn!(%error, "Antigravity wake client cleanup failed");
+            let _ = child.kill();
+        }
+        // terminate_process_group can itself reap the leader.
+        let _ = child.wait();
+    }
+    result
+}
+
+/// A timer or another client can append to the same transcript. Read only
+/// complete new rows and require this prompt, not merely a change in size.
+fn admitted(path: &Path, offset: &mut u64, text: &str) -> io::Result<bool> {
+    let mut file = match fs::File::open(path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
+        Err(error) => return Err(error),
+    };
+    file.seek(SeekFrom::Start(*offset))?;
+    let mut reader = BufReader::new(file.take(1024 * 1024));
+    let mut line = Vec::new();
+    while reader.read_until(b'\n', &mut line)? != 0 && line.ends_with(b"\n") {
+        *offset += line.len() as u64;
+        if let Ok(row) = serde_json::from_slice::<serde_json::Value>(&line) {
+            if row["type"] == "USER_INPUT"
+                && row["source"] != "SYSTEM_SDK"
+                && row["content"]
+                    .as_str()
+                    .is_some_and(|body| body.contains(text.trim()))
+            {
+                return Ok(true);
+            }
+        }
+        line.clear();
+    }
+    Ok(false)
 }

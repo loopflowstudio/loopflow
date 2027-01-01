@@ -519,20 +519,19 @@ pending until delivery is recorded.
   Pending updates can also arrive in a turn opened by a steer or notice.
   On Antigravity, `lf` starts the shared local CLI server (`agy server start`)
   when supported and attaches interactive conversations with `agy --server`.
-  Once a conversation has completed its first turn, waking it sends the steer
-  through the shared server without restarting `agy`: the open TUI stays alive,
-  live-renders the turn, keeps unsent drafts and in-TUI toggles untouched, and
-  wakes even while schedule timers or background tasks are active. When
-  `agy server` is unavailable (or before the first turn), `lf` falls back to
-  standalone `agy`, which restarts `agy` in place inside the same terminal with
-  the steer text as its turn input: held terminals then wait for active timers
-  to finish and wait for your next submit if you have typed or edited text since
-  the last turn ended (Esc, arrows, and focus changes do not hold it;
-  backspacing a draft away still counts until you submit), and unsaved in-TUI
-  toggles (such as `shift+tab` mode or `/model` picks) reset on wake. If an
-  Antigravity terminal was already running at the upgrade, quit Antigravity and
-  run `lf resume` to attach it to `agy --server`. Attaching another viewer keeps
-  the existing terminal.
+  After the first turn, the open TUI shows the new turn without restarting.
+  Unsent drafts and in-TUI toggles stay in place, even with active timers or
+  background tasks. If the shared server becomes unreachable, the steer stays
+  queued for the next wake or turn.
+  If server startup fails, the terminal opens standalone. Standalone sessions
+  and sessions without a conversation ID wake by restarting `agy` in the same
+  terminal. Held terminals then wait for active timers to finish and for your
+  next submit if you edited the prompt since the last turn. Esc, arrows, and
+  focus changes do not count. Backspacing a draft away still counts until you
+  submit. Restarting resets unsaved in-TUI toggles such as `shift+tab` mode
+  or `/model` picks. If Antigravity was already running at the upgrade, quit
+  it and run `lf resume` to attach to `agy --server`. Attaching another viewer
+  keeps the existing terminal.
 - **Idle chats** wake in the terminal they are open in while `lf server` is
   running, on every harness, for direct steers (`lf steer <session>`), for Work
   steers targeting a live primary conversation (`lf steer <task>` for an

@@ -1449,6 +1449,30 @@ fn editing_after_a_turn_blocks_a_cycle_until_the_next_boundary() {
             .as_deref(),
         Some("will read it when you submit your draft")
     );
+    // A server launch needs the same protection until a native
+    // conversation exists. After that the second client bypasses the draft.
+    let select = |thread: Option<&str>, command: &str| {
+        store
+            .conn
+            .lock()
+            .unwrap()
+            .execute(
+                "UPDATE agent_sessions SET provider_thread=?2,agent_command=?3 WHERE id=?1",
+                rusqlite::params![session.id, thread, command],
+            )
+            .unwrap();
+        receipts
+            .page(&store, &session.id, 0, 1)
+            .unwrap()
+            .waiting
+            .unwrap()
+    };
+    let server = r#"["agy","--server"]"#;
+    let draft = "will read it when you submit your draft";
+    assert_eq!(select(None, server), draft);
+    assert_eq!(select(Some("native"), server), "is set to wake");
+    assert_eq!(readiness(), Draft);
+    assert_eq!(select(Some("native"), r#"["agy","-i","--server"]"#), draft);
     registry
         .reset_draft(&terminal, Some(pid), Instant::now())
         .unwrap();

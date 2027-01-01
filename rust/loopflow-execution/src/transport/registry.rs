@@ -1277,9 +1277,15 @@ impl Registry {
         &self,
         machine: &loopflow_storage::child::ChildExecutionContext,
     ) -> BTreeMap<String, String> {
-        let mut env = self.environment.to_variables();
+        let mut env = self.terminal_environment();
         env.insert("LF_HOME".into(), machine.lf_home.display().to_string());
         env.insert("LF_BIN".into(), machine.lf_bin.display().to_string());
+        env
+    }
+
+    /// The login PATH and terminal settings, before adding lf's own bindings.
+    pub fn terminal_environment(&self) -> BTreeMap<String, String> {
+        let mut env = self.environment.to_variables();
         held_environment(&mut env);
         env
     }

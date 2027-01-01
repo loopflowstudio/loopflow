@@ -542,7 +542,7 @@ mod tests {
     }
 
     #[test]
-    fn antigravity_wakes_only_after_its_background_work_settles() {
+    fn standalone_antigravity_waits_for_background_work_before_restarting() {
         let (_home, store, adapter, delivery) = fixture();
         store
             .conn

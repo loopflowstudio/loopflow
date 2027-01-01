@@ -291,14 +291,14 @@ fn an_after_turn_steer_waits_for_the_turn_to_end() {
         )
         .unwrap();
     assert_eq!(read(&store, &adapter, "native"), [now]);
-    let (woken, _) = store
+    let (woken, _, _) = store
         .claim_wake_steers(&adapter, Some("native"), true)
         .unwrap();
     assert!(woken.is_empty(), "the turn is still running");
     store
         .record_native_turn(&adapter, "native", true, Some(0))
         .unwrap();
-    let (woken, remaining) = store
+    let (woken, remaining, _) = store
         .claim_wake_steers(&adapter, Some("native"), true)
         .unwrap();
     assert_eq!((woken, remaining), (vec![held], 0));

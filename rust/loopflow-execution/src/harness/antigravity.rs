@@ -3,7 +3,7 @@
 //! reads one message and exits; `agy` names the conversation in its first
 //! line, and the next turn continues it with `--conversation`. A terminal is
 //! `agy -i <prompt>`, whose first hook callback names the conversation.
-pub(crate) mod server;
+pub mod server;
 
 use std::io::Write;
 use std::os::unix::net::{UnixListener, UnixStream};
@@ -392,9 +392,10 @@ impl StreamDriver for Driver {
 impl super::Launcher for loopflow_harness::Antigravity {
     fn reach(&self, endpoints: &Endpoints) -> Option<Reach> {
         endpoints
-            .held_terminal
+            .agy_server
             .clone()
-            .map(Reach::Terminal)
+            .map(Reach::AntigravityServer)
+            .or_else(|| endpoints.held_terminal.clone().map(Reach::Terminal))
             .or_else(|| endpoints.socket.clone().map(Reach::AntigravityChat))
     }
 
@@ -560,8 +561,8 @@ impl super::Launcher for loopflow_harness::Antigravity {
         if let Some(git) = main_git_dir(cwd) {
             args.extend(["--add-dir".into(), git.display().to_string()]);
         }
-        if let Some(trust) = trust(cwd) {
-            args.extend(["--settings".into(), trust]);
+        if crate::git::lf_created_worktree(cwd).is_some() {
+            args.extend(["--settings".into(), trust(cwd)]);
         }
         let delivery = launch.config.launch_delivery();
         let recording = launch.recording;
@@ -816,11 +817,10 @@ fn main_git_dir(cwd: &Path) -> Option<PathBuf> {
 /// without asking whether its folder is trusted. Nothing is saved; a main
 /// checkout and a hand-made worktree keep the dialog. `agy` was seen to
 /// accept the folder with both spellings of its path given, so both go.
-fn trust(cwd: &Path) -> Option<String> {
-    crate::git::lf_created_worktree(cwd)?;
+fn trust(cwd: &Path) -> String {
     let mut folders = vec![cwd.to_owned()];
     folders.extend(cwd.canonicalize().ok().filter(|real| real != cwd));
-    Some(serde_json::json!({"trustedWorkspaces": folders}).to_string())
+    serde_json::json!({"trustedWorkspaces": folders}).to_string()
 }
 
 #[cfg(all(test, unix))]

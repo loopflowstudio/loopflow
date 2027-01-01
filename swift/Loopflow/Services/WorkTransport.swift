@@ -63,10 +63,11 @@ public protocol WorkTransport: Sendable {
 }
 
 extension CheckpointReplyRequest {
-    public init(runStepId: RunStepId, generation: UInt64, value: String) {
+    public init(runStepId: RunStepId, generation: UInt64, value: String, reason: String?) {
         self.runStepId = runStepId
         self.generation = generation
         self.value = value
+        self.reason = reason
     }
 }
 

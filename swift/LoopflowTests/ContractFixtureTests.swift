@@ -141,6 +141,7 @@ struct ContractFixtureTests {
         #expect(run.steps.map(\.executionOrdinal) == [1, 2, 3])
         #expect(run.status.currentStepId == stop.runStepId)
         #expect(fixture.answerRequest.generation == stop.generation)
+        #expect(fixture.answerRequest.reason == "f1: File Task")
         #expect(stop.answer == nil)
         #expect(fixture.runs[1].flow == .ephemeral(compiled: .object(["steps": .array([.string("verify")])])))
         guard case .accepted(let winner) = fixture.answerResponses[0],

@@ -198,6 +198,9 @@ pub struct CheckpointReplyRequest {
     #[serde(deserialize_with = "Option::deserialize")]
     pub generation: Option<u64>,
     pub value: String,
+    /// Reply text delivered to the next step and saved on the Work.
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub reason: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

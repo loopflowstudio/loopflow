@@ -393,7 +393,7 @@ struct WorkDesktopTests {
             }
             #expect(answer.runStepId == stop.id.runStepId && answer.generation == stop.id.generation)
             #expect(await fixture.checkpointReads == [stop.id])
-            #expect(await fixture.checkpointWrites == [.init(runStepId: stop.id.runStepId, generation: stop.id.generation, value: "hold")])
+            #expect(await fixture.checkpointWrites == [.init(runStepId: stop.id.runStepId, generation: stop.id.generation, value: "hold", reason: nil)])
             #expect(composer.draft == "Keep this draft")
         }
     }
@@ -649,7 +649,7 @@ struct WorkDesktopTests {
             window.sendEvent(try terminalKeyEvent("1", 18, windowNumber: window.windowNumber))
             try await awaitWorkChange { workWindow.store.checkpointReply(for: stop)?.sentence != nil }
             #expect(await fixture.checkpointWrites == [
-                .init(runStepId: stop.id.runStepId, generation: stop.id.generation, value: first.value),
+                .init(runStepId: stop.id.runStepId, generation: stop.id.generation, value: first.value, reason: nil),
             ])
         }
     }

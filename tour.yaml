@@ -1,0 +1,10 @@
+at: bf15bd0cfeb58ddd15468cba2f04a309ddd3831f
+first:
+  - path: docs/dev/reference.md
+    why: Steer callback conversation rule
+  - path: rust/loopflow-storage/src/sqlite/steers.rs
+    why: Root fix; turns select new thread
+  - path: rust/loopflow-storage/src/steer.rs
+    why: NativeBoundary shapes
+  - path: rust/loopflow/src/server/boundary.rs
+  - path: rust/loopflow/src/lf/commands/context.rs

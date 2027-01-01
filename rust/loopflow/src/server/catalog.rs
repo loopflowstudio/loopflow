@@ -277,7 +277,7 @@ pub(crate) const CATALOG: &[OperationSpec] = &[
         .replay(Replay::Body),
     // The body's `creation_id` is its identity.
     write("work.create").replay(Replay::Body),
-    write("work.attend").runs(OnWork),
+    write("work.attend").runs(OnMachineOrWork).resident(),
     write("work.auto").fresh_peer().runs(OnWork),
     write("work.complete"),
     write("work.reopen"),

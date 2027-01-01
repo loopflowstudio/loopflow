@@ -34,7 +34,7 @@ nc -U ~/.lf/machine.sock
 ## Operation catalog & authority
 
 `catalog.rs` has one row per operation kind. `lf server describe --json`
-publishes revision 77 and each row's `x-effect`, `x-subscribable`, `x-callers`,
+publishes revision 78 (minimum 77) and each row's `x-effect`, `x-subscribable`, `x-callers`,
 `x-audience`, `x-replay`, and `x-runs`. Schema tests check the routing fields
 against each wire type.
 
@@ -143,13 +143,16 @@ Machines (with a Unix timestamp in `synced_at`). If local history is unreadable,
 its last rollup is used when available. `cost_usd` is `null` when no turn
 reported it, and `completeness: "partial"` when only some did.
 
-`work.attend` (`{ work_id, attended: bool, machine }`) updates `attended` on the
-owning Machine atomically with its `idempotency_key` receipt in
-`work_attend_receipts` and returns `WorkAttendance { machine_id, execution }`.
-`work.auto` (`{ work_id, auto: bool, reason, machine }`) toggles Auto on the
-owning Machine. Turning it on admits a Run. An unreachable owner returns
-`unavailable`. [Write answers](../../../../docs/server.md#client-envelope-idempotency-and-replay)
-use only the owner's `planning` revision, the domain shared by
+`work.attend` records attendance and its `idempotency_key` receipt in one
+transaction on the [target Machine](../../../../docs/server.md#attend-example).
+For revision 77 compatibility, pinned attendance changes with a known repository send
+`Selection::origin_only()` and empty `Secrets`. Other pins run as resident
+writes. Both paths must pass the request key to storage.
+
+`work.auto` (`{ work_id, auto: bool, reason, machine }`)
+toggles Auto on the owning Machine. Turning it on admits a Run. An unreachable
+owner returns `unavailable`. [Write answers](../../../../docs/server.md#client-envelope-idempotency-and-replay)
+use only the target Machine's `planning` revision, the domain shared by
 `MachineState.read_at` and `WorkList.revisions`.
 
 ```json

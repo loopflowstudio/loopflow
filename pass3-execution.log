@@ -1,0 +1,13 @@
+warning: ignoring `registry.global-min-publish-age` without `-Zmin-publish-age`
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/ae6928-never-close-held/rust/loopflow-execution)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 04s
+     Running unittests src/lib.rs (target/debug/deps/loopflow_execution-a875ce42a99a1668)
+
+running 4 tests
+test harness::agent_process::tests::move_after_agent_death_preserves_unknown_outcome ... ok
+test ops::session::tests::resuming_an_ended_conversation_launches_its_provider_as_the_session ... ok
+test ops::session::tests::opening_an_admitted_holder_of_unknown_liveness_requires_take_over ... ok
+test ops::session::tests::resume_refuses_a_run_and_leaves_its_provider_running ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 2105 filtered out; finished in 7.32s
+

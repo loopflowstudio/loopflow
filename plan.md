@@ -111,30 +111,7 @@ Plus new focused Rust tests proving:
 
 - Passes 1–2 built together in `10d30143c3` with 18 focused tests passing, including indexed SQL, restart, stale heartbeat, real shell job settlement, and idle shutdown. Registration had been clearing viewer evidence before adoption, and direct abandonment bypassed shell settlement. Both paths now preserve the checkout for viewers. `f93e2ebdce` aligns the upgrade note with revision 75.
 
-### Pass 3: Refuse implicit `TakeOver` of live non-holder interactive PTYs across CLI, server, and wire mirrors
-- `rust/loopflow-execution/src/ops/session.rs` & `resume_explanation.rs`:
-  - Add `take_over_required(session)` returning `Error::new(ErrorCode::Conflict, ...)` with `{"reason": "take_over_required", "session_id": ...}`.
-  - Add `take_over: bool` parameter to `open`, `prepare_held_input`, and `open_waiting_locked`.
-  - Check `resume_intent(&summary) == SessionResumeIntent::TakeOver && !take_over` *before* `NewThread` rollover/handoff (`replace_thread`) and before `stop_session_agent`.
-  - In `open_waiting_locked`, never signal a live agent when `!take_over` (only settle already-dead attachments).
-  - Update `opening()` help copy and `resume_explanation.rs::render()` to mention `--take-over` (keeping label `"Take over"`).
-- `rust/loopflow-execution/src/machine/wire.rs` & `rust/loopflow-execution/src/transport.rs`:
-  - Bump `REVISION = 75`, `MIN_REVISION = 75`.
-  - Add `take_over: bool` to `ServerOperation::SessionOpen`; plumb through `transport::open_held_session` and `transport::open_session`.
-- `rust/loopflow/src/server/session_runtime.rs` & `rust/loopflow/src/server/service.rs`:
-  - Add `pub take_over: bool` to `Start` (defaulting `false` in `Start::new` for `recovery` and `wake`), pass through `SessionOpen` handler and `prepare_held_input`.
-- `rust/loopflow/src/lf/mod.rs`, `commands/session.rs`, `commands/ssh.rs`, `commands/open/conversation.rs`:
-  - Add `--take-over` (`conflicts_with = "fork"`) to `SessionCommand::Resume` and update `after_help`.
-  - Forward `--take-over` through `commands/session.rs` and `commands/ssh.rs` (including the `--prepare` + `relay_over` path); pass `take_over: false` in `open/conversation.rs::routed_terminal`.
-- Wire fixtures, Swift protocol mirror (non-UI), and release note:
-  - Update `tests/fixtures/dto/server/{hello,welcome,status,readiness,session_open}.json`.
-  - Update `swift/Loopflow/Services/ServerProtocol.swift` (`revision = 75`, `minRevision = 75`, `.sessionOpen(..., takeOver: Bool)`), `swift/LoopflowMobile/RemoteMobileClient.swift`, and `swift/LoopflowTests/ServerProtocolTests.swift`.
-  - Keep `release/unreleased/protocol-75-session-open-take-over.md` (f93e2ebdce) aligned with exact-match server revision 75.
-- **Tests**:
-  - `ops/session/tests.rs`: live non-holder PTY (and unknown-liveness admitted holder, and rollover/handoff on live non-holder PTY) refuses with `Conflict` (`take_over_required`) when `take_over == false` and leaves PID/attachment untouched; succeeds with `take_over == true`; `--fork` and `--prepare` still work without `--take-over`.
-  - `transport_tests.rs` / `machine_commands.rs`: `ServerOperation::SessionOpen { take_over: false }` returns `conflict` (`take_over_required`) and leaves live non-holder PID alive; `take_over: true` stops it and opens a held terminal.
-  - `schema.rs` and Swift `ServerProtocolTests` round-trip validation for revision 75.
-- **Check before building Pass 3**: follow one real case through `server/wake.rs` and `server/recovery.rs` — a Session running in a person's own terminal, bound to a Task, when a steer arrives. If either can reach the refusal, it must not call `record_start_failure`: a Session someone is typing in has not failed to start. If neither selects a Session with a live client, say so in a test and leave them alone.
+- Pass 3 built in `e1c2a5dc8f` with 14 focused Rust and 3 Swift tests passing. Wake skips known live clients but can reach refusal with unknown liveness. Wake and recovery now preserve start status on refusal. A real PTY survived resume, open, handoff, preparation, fork and Task binding until CLI confirmation. Protocol 75 matched `lf server describe --json`.
 
 ---
 

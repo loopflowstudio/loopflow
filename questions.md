@@ -10,6 +10,8 @@
 7. **Abandonment** follows the documented immediate cleanup for unviewed Workspace shells. The direct path in `ops/task/lifecycle.rs` bypasses the completion sweep, so it now uses the same host refusal and waits for shell job settlement before removing the checkout.
 8. **Restart** preserves the last store observation when registering a lifetime watcher. Registration used to write an empty hold, racing adoption. A failed read logs a warning and leaves the prior hold unknown.
 
+9. **Explicit consent lasts one invocation.** Resume, fork, and takeover are exclusive modes. The SSH JSON relay forwards consent only to the immediate viewer. Saved `--prepare` commands stay safe to reuse. The launch lock now covers recording the start as well as checking the client so a refused opening leaves the prior status intact.
+
 # Open, cannot be undone once released
 
 - **Server protocol `MIN_REVISION = 75`**: older Desktop, Mobile and CLI builds stop talking to an upgraded server. Proceeding, since `SessionOpen.take_over` has no default by rule and the take-over refusal is recorded direction. Desktop and Mobile get the refusal sentence but no way to confirm until a `desktop`/`mobile` Task adds one.

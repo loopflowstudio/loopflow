@@ -34,7 +34,7 @@ nc -U ~/.lf/machine.sock
 ## Operation catalog & authority
 
 `catalog.rs` has one row per operation kind. `lf server describe --json`
-publishes revision 79 and each row's `x-effect`, `x-subscribable`, `x-callers`,
+publishes revision 80 and each row's `x-effect`, `x-subscribable`, `x-callers`,
 `x-audience`, `x-replay`, and `x-runs`. Schema tests check the routing fields
 against each wire type.
 
@@ -114,14 +114,30 @@ Session-addressed operations carry their ID alongside required-nullable
 {"type":"request","id":"wl-1","idempotency_key":null,"operation":{"kind":"work.ls","root":"00000000-0000-4000-8000-000000000002","depth":1,"include_ended":false}}
 ```
 
-`work.ls` accepts `{ root, depth, include_ended }`, returns `WorkList`, and
-supports live subscriptions (`Watch::Planning`). `root: null` starts at
-`My Work`. Depth counts levels below the root, defaults to 64, and is capped
-at 64. `include_ended: false` prunes ended subtrees and keeps the root itself.
-Each `Work` carries a required `kind` (`personal_root`, `repository`, `area`,
-or `task`, with `kind == "repository"` agreeing with `repository != null`),
-optional typed modalities (`repository`, `tracker`, `doc`, `chat`), and
-`ended`, `rank`, and `owner`.
+```json
+{"works":[…],"routes":{"00000000-0000-4000-8000-000000000004":"home_00000000000000000000000000000002"},"revisions":{"planning":27,"history":4}}
+```
+
+`work.ls` accepts `{ root, depth, include_ended }`, returns `WorkList`
+(`{ works, routes, revisions }`), and supports live subscriptions
+(`Watch::Planning`). `root: null` starts at `My Work`. Depth counts levels
+below the root, defaults to 64, and is capped at 64. `include_ended: false`
+prunes ended subtrees and keeps the root itself. Each `Work` carries a required
+`kind` (`personal_root`, `repository`, `area`, or `task`, with
+`kind == "repository"` agreeing with `repository != null`), optional typed
+modalities (`repository`, `tracker`, `doc`, `chat`), and `ended`, `rank`, and
+`owner`.
+
+`routes` is a required `WorkId -> MachineId` map holding the answering
+Machine's default route for each listed Work (the same rule as unpinned
+`work.attend`: your claimed Machine if you hold the claim, otherwise
+`machine.tasks`, otherwise this Machine; non-routable Work maps to this
+Machine). It reflects the answering Machine's local config and store rather
+than planning truth. A Work whose route cannot be resolved (for example, an
+invalid `machine.tasks` preference or unreadable config) is omitted with a
+warning instead of failing `work.ls`. Live subscriptions observe the config
+inputs behind `routes` and re-emit whenever `routes` changes, even at the same
+`revisions.planning`.
 
 ```json
 {"type":"request","id":"ws-1","idempotency_key":null,"operation":{"kind":"work.show","work_id":"00000000-0000-4000-8000-000000000004"}}

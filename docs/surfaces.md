@@ -456,10 +456,19 @@ workflow alongside it.
   names the Machine when possible. Changing attendance keeps the current Work
   open. Closing the window leaves attendance unchanged.
 
-  - **Attend** sends checkpoints to you on the owning Machine, which must be
-    online. For unowned Work, this Mac must be online and the server chooses
-    the Machine. Cached reports from other Machines don’t block **Attend**.
-    The Work’s primary conversation can answer for unattended Work beneath it.
+  - **Attend** sends checkpoints to you on the Work’s default Machine — the
+    Machine running your claim if you hold one, otherwise your `machine.tasks`
+    preference (global, repository, Wave, or Work setting), or this Mac when
+    none applies (including Work claimed by a teammate). That Machine must be
+    online, and clicking **Attend** pins it. For example, after
+    `lf config set machine.tasks mini`, the bell updates live on unowned Work
+    to read `Attend · Its checkpoints come to you on Mini. Its conversation can
+    answer for unattended Work beneath it.` If Mini is offline, the disabled
+    bell says `Attend · Mini is offline.` If this Mac cannot choose a route
+    (such as an invalid `machine.tasks` preference), the disabled bell says
+    `Attend · This Mac can't choose a Machine for this Work.` Cached reports
+    from other Machines don’t block **Attend**. The Work’s primary conversation
+    can answer for unattended Work beneath it.
   - **Unattend** clears attendance on every Machine holding it. Only those
     Machines need to be online. If this Mac and Mini both hold attendance
     and Mini is offline, the disabled bell says `Unattend · Mini is offline.`
@@ -2199,9 +2208,11 @@ filters; see [Work](work.md#see-where-everything-stands)).
   match a local `--state` filter. Closed pages wrap the same rows in
   `{ "tasks": […], "next": … }`.
 - **Outside Git or with `--all`:** returns the saved `My Work` planning tree as
-  `WorkList` (`{ "works": […], "revisions": {…} }`, matching server `work.ls`)
-  and rejects search and inventory filters (`--named`, `--attended`, `--state`,
-  `--project`, `--closed`, query).
+  `WorkList` (`{ "works": […], "routes": {…}, "revisions": {…} }`, matching
+  server `work.ls`) and rejects search and inventory filters (`--named`,
+  `--attended`, `--state`, `--project`, `--closed`, query). `routes` maps each
+  listed Work ID to this Machine’s default route Machine ID, omitting a Work
+  when this Machine cannot resolve a route.
 
 **Session record shape** (`lf session ls --json`):
 

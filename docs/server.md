@@ -16,8 +16,8 @@ running build (`executable_sha256`) and [Work readiness](#server-readiness-and-s
 Older servers that answer only the legacy probe report `unknown`.
 
 Update Loopflow Desktop, Loopflow Mobile, the CLI, and all connected Machine
-servers together. Protocol revision 79 requires an exact match
-(`x-revision: 79`, `x-min-revision: 79`). Older clients receive `incompatible`.
+servers together. Protocol revision 80 requires an exact match
+(`x-revision: 80`, `x-min-revision: 80`). Older clients receive `incompatible`.
 
 Run `lf server describe --json` to see the request and response schemas.
 Each operation lists its permitted callers (`x-callers`), visibility
@@ -283,7 +283,7 @@ before touching storage:
 
 | Operation | What it returns or changes |
 |---|---|
-| `work.ls` | Subscribable planning tree (`{ root, depth, include_ended }`) returning `WorkList`. Starts at `My Work` when `root` is null. Depth counts levels below the root and is capped at 64. The root stays visible when ended subtrees are pruned (`include_ended: false`). Each `Work` carries a required `kind` (`personal_root`, `repository`, `area`, or `task`), optional typed modalities (`repository`, `tracker`, `doc`, `chat`), and `ended`, `rank`, and `owner`. |
+| `work.ls` | Subscribable planning tree (`{ root, depth, include_ended }`) returning `WorkList` (`{ works, routes, revisions }`). Starts at `My Work` when `root` is null. Depth counts levels below the root and is capped at 64. The root stays visible when ended subtrees are pruned (`include_ended: false`). Each `Work` carries a required `kind` (`personal_root`, `repository`, `area`, or `task`), optional typed modalities (`repository`, `tracker`, `doc`, `chat`), and `ended`, `rank`, and `owner`. `routes` is a required map from listed `WorkId` to the answering Machine’s default route `MachineId` (following the same routing rule as unpinned `work.attend`; omitted for a Work only when this Machine cannot resolve a route). Config changes that alter `routes` re-emit on live subscriptions even when `revisions.planning` is unchanged. |
 | `work.show` | Subscribable detail for one `work_id` returning `WorkDetail` (`work`, `lineage`, `brief`, `memory`, `settings`, `comments`, `spend`, `execution`). `execution` is nullable and carries what the answering Machine observes locally (Workspaces, primary Run, Sessions, checkpoints) for locally owned or unowned repository Work, never a peer reading. |
 | `work.attend` | Takes `{ work_id, attended, machine }` and returns `WorkAttendance` (`{ machine_id, execution }`). Sets attendance on the [named Machine](#attend-example). With `machine: null`, the request follows the Work to its runner or runs locally if there is none. |
 | `work.auto` | Sets Auto (`true` or `false`) on the owning Machine for `{ work_id, auto, reason, machine }`. Turning Auto on checks [ownership](#task-held-by-a-teammate) and the [checkout](#missing-or-removed-checkout) before writing `auto` or admitting a Run; turning it off needs no checkout and returns `unavailable` on an unreachable owner rather than no-oping locally. Auto (run through checkpoints and merge without waiting) is distinct from Attend (route checkpoints to you). |

@@ -341,16 +341,19 @@ private struct WorkSidebarRow: View {
         return window.store.machineName(machine)
     }
 
+    private var rowFacts: [MetaLine.Fact] {
+        [entry.ownExecution?.value.completion?.fact, remote.map { .init($0) }].compactMap { $0 }
+    }
+
     private var summaryFacts: [MetaLine.Fact] {
         let activity = entry.activity
         var facts = activity.statusFacts
         if activity.open > 0 { facts.append(.init("\(activity.open) open")) }
-        if let completion = entry.ownExecution?.value.completion { facts.append(completion.fact) }
-        if let remote { facts.append(.init(remote)) }
-        return facts
+        return facts + rowFacts
     }
 
     @ViewBuilder private var row: some View {
+        let titleHelp = entry.ownExecution?.completionHelp ?? entry.work.displayHelp
         if atRoot {
             RowChrome(raised: entry.work.isRepository, selected: selected || marked,
                       highlighted: dropTargeted || containsSelection, keyboardCursor: keyboardCursor, select: select) {
@@ -361,32 +364,18 @@ private struct WorkSidebarRow: View {
                         .help(entry.title)
                 } else {
                     WorkSummaryRow(entry.title, facts: summaryFacts) { sidebarStatus(entry.execution) }
-                        .help(entry.ownExecution?.completionHelp ?? entry.work.displayHelp)
+                        .help(titleHelp)
                 }
             } actions: { actions($0) }
         } else {
-            WorkRow(entry.title, titleHelp: entry.ownExecution?.completionHelp ?? entry.work.displayHelp, depth: entry.depth,
+            WorkRow(entry.title, titleHelp: titleHelp, depth: entry.depth,
                     parent: window.store.projection.hasOpenChildren(entry.id), expanded: entry.expanded,
                     selected: selected || marked, emphasized: dropTargeted, containsSelection: containsSelection,
                     keyboardCursor: keyboardCursor, select: select, disclose: { window.toggleBranch(entry.id) }) {
                 sidebarStatus(entry.execution)
             } facts: {
-                let completion = entry.ownExecution?.value.completion
-                if completion != nil || remote != nil {
-                    ViewThatFits(in: .horizontal) {
-                        if let completion, let remote {
-                            MetaLine([completion.fact, .init(remote)]).fixedSize()
-                        }
-                        if let completion {
-                            MetaLine([completion.fact]).fixedSize()
-                        } else if let remote {
-                            MetaLine([.init(remote)]).fixedSize()
-                        }
-                        Color.clear.frame(width: 0, height: 0)
-                    }
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(MetaLine.plainText([completion?.word, remote]))
-                }
+                let facts = rowFacts
+                if !facts.isEmpty { MetaLine(facts, truncatesLastFact: false) }
             } actions: { actions($0) }
         }
     }

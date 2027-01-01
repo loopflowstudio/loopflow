@@ -2921,7 +2921,7 @@ fn completion_refusal(pr: Option<&TaskPr>) -> Option<String> {
     pr?.completion_hold().map(|hold| hold.refusal())
 }
 
-pub fn recorded_completion_refusal(
+pub(super) fn recorded_completion_refusal(
     store: &SharedStore,
     pr: Option<&TaskPr>,
 ) -> OpsResult<Option<String>> {

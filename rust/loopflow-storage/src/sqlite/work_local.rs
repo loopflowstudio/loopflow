@@ -1,7 +1,4 @@
 //! Open, pause and completion are independent, Machine-local facts about Work.
-use std::collections::HashMap;
-
-use loopflow_model::delivery::QueuedCompletion;
 use loopflow_model::id::WorkId;
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 
@@ -26,13 +23,6 @@ pub(super) fn work_wakes_itself_sql(work: &str) -> String {
 const RECEIPT_SECONDS: i64 = 7 * 24 * 60 * 60;
 
 impl SqliteStore {
-    pub fn queued_completion(&self, work: &WorkId) -> StoreResult<Option<QueuedCompletion>> {
-        let mut conn = self.conn.lock().expect("store mutex poisoned");
-        let snapshot = conn.savepoint()?;
-        let ids = super::children::ids_json([work.as_str()]);
-        Ok(queued_completions_in(&snapshot, &ids)?.remove(work))
-    }
-
     /// Set whether a person here attends `work`. Under a `key` already bound to
     /// this change nothing is written, so a late retry leaves a newer attend
     /// standing. `false` means the key names a different change.
@@ -159,55 +149,6 @@ pub(super) fn settle_pause_in(conn: &Connection, task: &WorkId) -> StoreResult<(
         [task.as_str()],
     )?;
     Ok(())
-}
-
-/// Project only requests that still belong to open Work in this snapshot.
-pub(super) fn queued_completions_in(
-    conn: &Connection,
-    ids: &str,
-) -> StoreResult<HashMap<WorkId, QueuedCompletion>> {
-    let mut query = conn.prepare_cached(&format!(
-        "SELECT w.id,{},local.completion_error FROM work_local local
-         CROSS JOIN tasks w ON w.id=local.work_id
-         WHERE local.work_id IN (SELECT value FROM json_each(?1))
-           AND local.completion_request IS NOT NULL AND {} AND w.planning_deleted_at IS NULL",
-        super::work_tree::label_sql(),
-        super::durable::task_open_sql("w"),
-    ))?;
-    let queued = query
-        .query_map([ids], |row| {
-            Ok((
-                row.get::<_, WorkId>(0)?,
-                row.get::<_, Option<String>>(1)?,
-                row.get::<_, Option<String>>(2)?,
-            ))
-        })?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
-    if queued.is_empty() {
-        return Ok(HashMap::new());
-    }
-    let ids = super::children::ids_json(queued.iter().map(|(id, ..)| id.as_str()));
-    let prs = super::task_details::active_prs_in(conn, &ids)?;
-    let mut prefixes = super::children::short_task_prefixes(
-        conn,
-        queued
-            .iter()
-            .filter(|(_, label, _)| label.is_none())
-            .map(|(id, ..)| id),
-    )?;
-    Ok(queued
-        .into_iter()
-        .map(|(id, label, error)| {
-            let label = label.or_else(|| prefixes.remove(&id));
-            let hold = prs.get(&id).and_then(|pr| pr.completion_hold());
-            let completion = QueuedCompletion::of(
-                label.as_deref().unwrap_or(id.as_str()),
-                hold,
-                error.as_deref(),
-            );
-            (id, completion)
-        })
-        .collect())
 }
 
 pub(super) fn request_completion_in(

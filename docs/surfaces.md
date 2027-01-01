@@ -1391,16 +1391,13 @@ the completion label.
 - **Completion failed** (warning ink) if the PR closes without merging or
   settlement records an error.
 
-Hovering the row or **State** cell shows the full sentence (for example,
-`LOO-12 will complete when PR #1979 merges · Studio Mac` or
-`PR #1979 was closed without merging; publish again or abandon the Task`). In
-narrow sidebars, the label drops whole so the title stays readable. At Run end,
-the **Workflow** section in **Brief** shows that queued completion sentence
-once. While a Run or hold is still active, the queued sentence appears
-beneath the active sentence. Queued completion
-never adds a status dot, changes **Waiting** / **Stopped** filters or `● N`
-counts, or sends notifications, and a collapsed parent never inherits a child’s
-queued completion.
+Hover the row or **State** cell for the full sentence and Machine, even
+when a narrow sidebar hides the label to make room for the title. In
+**Brief → Workflow**, the sentence replaces the Run-end message or appears
+below an active Run or hold.
+
+A collapsed parent never inherits a child’s completion label. Queued
+completion leaves dots, filters, counts, and notifications unchanged.
 
 To cancel the request and clear the inline state, run `lf work reopen LOO-12`.
 

@@ -45,17 +45,18 @@ public struct MetaLine: View {
     }
 
     private let facts: [Fact]
-    private let priorityOrder: [Int]
+    private let layout: FactsLayout
     @Environment(\.palette) private var palette
 
-    public init(_ facts: [Fact]) {
+    public init(_ facts: [Fact], truncatesLastFact: Bool = true) {
         let facts = facts.filter { !$0.text.isEmpty }
         self.facts = facts
-        self.priorityOrder = facts.indices.sorted { facts[$0].priority > facts[$1].priority }
+        let order = facts.indices.sorted { facts[$0].priority > facts[$1].priority }
+        self.layout = FactsLayout(priorityOrder: order, truncatesLastFact: truncatesLastFact)
     }
 
     public var body: some View {
-        FactsLayout(priorityOrder: priorityOrder) {
+        layout {
             ForEach(facts.indices, id: \.self) { index in
                 let fact = facts[index]
                 Text(verbatim: fact.text)
@@ -78,6 +79,7 @@ public struct MetaLine: View {
 
     private struct FactsLayout: Layout {
         let priorityOrder: [Int]
+        let truncatesLastFact: Bool
 
         func makeCache(subviews: Subviews) -> [CGSize] {
             subviews.map { $0.sizeThatFits(.unspecified) }
@@ -112,7 +114,7 @@ public struct MetaLine: View {
             let separator = sizes.last?.width ?? 0
             for fact in priorityOrder {
                 let next = width + sizes[2 * fact].width + (facts.isEmpty ? 0 : separator)
-                if next > limit && !facts.isEmpty { break }
+                if next > limit && (!truncatesLastFact || !facts.isEmpty) { break }
                 facts.insert(fact)
                 width = min(next, limit)
                 if next > limit { break }

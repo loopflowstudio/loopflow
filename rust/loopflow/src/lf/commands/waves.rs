@@ -207,7 +207,7 @@ use loopflow_execution::durable::GraphProcessDetail;
 pub use loopflow_execution::ops::task_actions::{
     ci_failure_reason, derive_task_actions, TaskAction, TaskActionEvidence, TaskActionModel,
 };
-use loopflow_execution::ops::task_actions::{paused_task_reason, BreakpointActionEvidence};
+use loopflow_execution::ops::task_actions::{BreakpointActionEvidence, CompletionReason};
 use loopflow_execution::ops::task_run::TaskRunControl;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -477,9 +477,9 @@ pub struct RoadmapTask {
     /// Carried to `lf task status`'s `TaskRow`, not on the wire.
     #[serde(skip)]
     pub(crate) step: Option<String>,
-    /// How the Task's own work ended, while it is open. Not on the wire.
+    /// Whether this open Task has finished its own work.
     #[serde(skip)]
-    pub(crate) finished: Option<loopflow_execution::ops::task_actions::Finished>,
+    pub(crate) finished: bool,
     /// Why a finished Task stays open: it has open children to conduct.
     /// Stands for the reason in `TaskRow` and the lists, not on the wire.
     #[serde(skip)]
@@ -1875,7 +1875,9 @@ async fn snapshot_task_detail(
 ) -> Result<RoadmapTask> {
     let facts = &reads.facts;
     let shared = reads.shared;
-    let pr = facts.active_prs.get(&task.id);
+    let delivery = facts.delivery.get(&task.id);
+    let pr = delivery.and_then(|d| d.pr.as_ref());
+    let completion = delivery.and_then(|d| d.completion.as_ref());
     let pr_phase = pr.map(TaskPr::phase);
     let open_pr = pr.filter(|_| pr_phase == Some(PrPhase::Open));
     let presentation_current = open_pr.map(|pr| pr.presentation().is_some());
@@ -1901,7 +1903,6 @@ async fn snapshot_task_detail(
         .work
         .get(work_id)
         .ok_or_else(|| anyhow!("Work {work_id} is unavailable"))?;
-    let completion = facts.completion.get(&task.id);
     let ownership = facts.ownership.get(&task.id);
     let owner = ownership.and_then(|ownership| ownership.owner.clone());
     let runs_on = ownership.and_then(|ownership| ownership.runs_on(&shared.local_machine));
@@ -2012,28 +2013,6 @@ async fn snapshot_task_detail(
         }
         _ => None,
     };
-    let refusal = if at_end && completion.is_none() {
-        loopflow_execution::ops::task::recorded_completion_refusal(store, pr)?
-    } else {
-        None
-    };
-    let finished = loopflow_execution::ops::task_actions::Finished::of(
-        status,
-        pr_phase,
-        at_end,
-        breakpoint.is_some(),
-    );
-    let finished_reason =
-        finished.map(|state| state.reason(open_children, refusal.as_deref(), completion));
-    let conducting = finished_reason
-        .as_ref()
-        .filter(|_| {
-            !held
-                && elsewhere.is_none()
-                && open_children > 0
-                && execution.state != TaskExecutionState::Running
-        })
-        .cloned();
     let run_control = loopflow_execution::ops::task_run::task_run_control(
         &loopflow_execution::ops::task_run::TaskRunEvidence {
             status,
@@ -2054,11 +2033,47 @@ async fn snapshot_task_detail(
             launch_refusal: launch_refusal.as_deref(),
         },
     );
+    let reason = CompletionReason::recorded(store, pr, at_end, completion)?;
     let hold_reason = held.then(|| {
-        run_control.unavailable.clone().unwrap_or_else(|| {
-            paused_task_reason(&task.identifier, at_end, refusal.as_deref(), completion)
-        })
+        run_control
+            .unavailable
+            .clone()
+            .unwrap_or_else(|| reason.paused_reason(&task.identifier, at_end))
     });
+    let predecessor_phase = task
+        .parent_pr_id
+        .as_ref()
+        .and_then(|parent_id| facts.parent_prs.get(parent_id))
+        .map(TaskPr::phase);
+    let action_evidence = TaskActionEvidence {
+        hold_reason: hold_reason.as_deref(),
+        status: runtime.status,
+        execution: Some(&execution),
+        latest_pr_phase: pr_phase,
+        latest_pr_merge_request: merge_request,
+        latest_pr_presentation_current: presentation_current,
+        at_end,
+        completion: &reason,
+        breakpoint: breakpoint.as_ref().map(|(_, review)| *review),
+        open_children,
+        run_refusal: worktree_blocker
+            .as_ref()
+            .map(|blocker| blocker.reason.as_str()),
+        ci,
+        predecessor_phase,
+        launch_refusal: launch_refusal.as_deref(),
+    };
+    let finished_reason = action_evidence.finished_reason();
+    let finished = finished_reason.is_some();
+    let conducting = finished_reason
+        .as_ref()
+        .filter(|_| {
+            !held
+                && elsewhere.is_none()
+                && open_children > 0
+                && execution.state != TaskExecutionState::Running
+        })
+        .cloned();
     let next_move = if let Some(runs_on) = elsewhere {
         NextMove {
             owner: NextMoveOwner::Work,
@@ -2096,31 +2111,6 @@ async fn snapshot_task_detail(
     };
     let local_progress =
         task_local_progress(Some(task), Some(&runtime), pr, worktree_blocker.as_ref());
-    let run_refusal = worktree_blocker
-        .as_ref()
-        .map(|blocker| blocker.reason.clone());
-    let predecessor_phase = task
-        .parent_pr_id
-        .as_ref()
-        .and_then(|parent_id| facts.parent_prs.get(parent_id))
-        .map(TaskPr::phase);
-    let action_evidence = TaskActionEvidence {
-        hold_reason: hold_reason.as_deref(),
-        status: runtime.status,
-        execution: Some(&execution),
-        latest_pr_phase: pr_phase,
-        latest_pr_merge_request: merge_request,
-        latest_pr_presentation_current: presentation_current,
-        at_end,
-        completion,
-        completion_refusal: refusal.as_deref(),
-        breakpoint: breakpoint.as_ref().map(|(_, review)| *review),
-        open_children,
-        run_refusal: run_refusal.as_deref(),
-        ci,
-        predecessor_phase,
-        launch_refusal: launch_refusal.as_deref(),
-    };
     let condition = derive_task_condition(
         Some(&runtime),
         &next_move,
@@ -2671,7 +2661,7 @@ mod tests {
         TaskRuntimeSnapshot,
     };
     use loopflow_execution::durable::{TaskSection, TaskState};
-    use loopflow_execution::ops::task_actions::TaskActionEvidence;
+    use loopflow_execution::ops::task_actions::{CompletionReason, TaskActionEvidence};
     use loopflow_execution::ops::task_execution::{TaskExecutionSnapshot, TaskExecutionState};
     use loopflow_execution::work::wave::Wave;
     use loopflow_model::durable::WorkStatus;
@@ -3481,8 +3471,7 @@ mod tests {
             latest_pr_merge_request: None,
             latest_pr_presentation_current: None,
             at_end: false,
-            completion: None,
-            completion_refusal: None,
+            completion: &CompletionReason::Clear,
             breakpoint: Some(
                 loopflow_execution::ops::task_actions::BreakpointActionEvidence {
                     blocked,
@@ -3603,8 +3592,7 @@ mod tests {
                         latest_pr_merge_request: None,
                         latest_pr_presentation_current: None,
                         at_end: false,
-                        completion: None,
-                        completion_refusal: None,
+                        completion: &CompletionReason::Clear,
                         breakpoint: None,
                         open_children: 0,
                         run_refusal: None,
@@ -3645,8 +3633,7 @@ mod tests {
                 latest_pr_merge_request: None,
                 latest_pr_presentation_current: None,
                 at_end: false,
-                completion: None,
-                completion_refusal: None,
+                completion: &CompletionReason::Clear,
                 breakpoint: None,
                 open_children: 0,
                 run_refusal: None,
@@ -3774,8 +3761,7 @@ mod tests {
                     latest_pr_merge_request: None,
                     latest_pr_presentation_current: None,
                     at_end: false,
-                    completion: None,
-                    completion_refusal: None,
+                    completion: &CompletionReason::Clear,
                     breakpoint: None,
                     open_children: 0,
                     run_refusal: None,
@@ -3809,8 +3795,7 @@ mod tests {
             latest_pr_merge_request: None,
             latest_pr_presentation_current: Some(true),
             at_end: false,
-            completion: None,
-            completion_refusal: None,
+            completion: &CompletionReason::Clear,
             breakpoint: None,
             open_children: 0,
             run_refusal: None,

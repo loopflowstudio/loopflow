@@ -5,7 +5,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::ops::task_execution::{TaskExecutionSnapshot, TaskExecutionState};
 use loopflow_storage::execution::TaskState;
-use loopflow_storage::work::task::{CiObservation, CiState, PrMergeMode, PrMergeRequest, PrPhase};
+use loopflow_storage::work::task::{
+    CiObservation, CiState, PrMergeMode, PrMergeRequest, PrPhase, TaskPr,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -56,8 +58,7 @@ pub struct TaskActionEvidence<'a> {
     pub latest_pr_presentation_current: Option<bool>,
     /// The Task's Graph stands at `end`.
     pub at_end: bool,
-    pub completion: Option<&'a QueuedCompletion>,
-    pub completion_refusal: Option<&'a str>,
+    pub completion: &'a CompletionReason<'a>,
     /// The Task's Graph is parked at a breakpoint.
     pub breakpoint: Option<BreakpointActionEvidence<'a>>,
     pub open_children: u32,
@@ -77,21 +78,63 @@ impl<'a> TaskActionEvidence<'a> {
                     .is_some_and(|stop| stop.owns_execution(execution.state))
         })
     }
+
+    /// An open Task can finish its own work while it still conducts children.
+    pub fn finished_reason(&self) -> Option<String> {
+        if self.status.is_terminal() || self.breakpoint.is_some() {
+            return None;
+        }
+        let word = match self.latest_pr_phase {
+            Some(PrPhase::Merged) => "Merged",
+            Some(PrPhase::Working) | None if self.at_end => "Finished",
+            _ => return None,
+        };
+        Some(match self.completion {
+            CompletionReason::Queued(sentence) => (*sentence).to_owned(),
+            CompletionReason::Refused(reason) => reason.clone(),
+            CompletionReason::Clear => match self.open_children {
+                0 => format!("{word}; complete the Task"),
+                1 => format!("{word} · 1 child open"),
+                count => format!("{word} · {count} children open"),
+            },
+        })
+    }
 }
 
-pub fn paused_task_reason(
-    identifier: &str,
-    at_end: bool,
-    refusal: Option<&str>,
-    completion: Option<&QueuedCompletion>,
-) -> String {
-    if !at_end {
-        return loopflow_storage::sqlite::task_pause::paused_sentence(identifier);
+#[derive(Debug)]
+pub enum CompletionReason<'a> {
+    Queued(&'a str),
+    Refused(String),
+    Clear,
+}
+
+impl<'a> CompletionReason<'a> {
+    pub fn recorded(
+        store: &crate::store::SharedStore,
+        pr: Option<&TaskPr>,
+        at_end: bool,
+        completion: Option<&'a QueuedCompletion>,
+    ) -> super::OpsResult<Self> {
+        if let Some(queued) = completion {
+            return Ok(Self::Queued(&queued.sentence));
+        }
+        if !at_end {
+            return Ok(Self::Clear);
+        }
+        Ok(super::task::recorded_completion_refusal(store, pr)?.map_or(Self::Clear, Self::Refused))
     }
-    match (completion, refusal) {
-        (Some(queued), _) => queued.sentence.clone(),
-        (None, Some(reason)) => format!("Task is at the end. {reason}."),
-        (None, None) => format!("Task is at the end. `lf work complete {identifier}` finishes it."),
+
+    pub fn paused_reason(&self, identifier: &str, at_end: bool) -> String {
+        if !at_end {
+            return loopflow_storage::sqlite::task_pause::paused_sentence(identifier);
+        }
+        match self {
+            Self::Queued(sentence) => (*sentence).to_owned(),
+            Self::Refused(reason) => format!("Task is at the end. {reason}."),
+            Self::Clear => {
+                format!("Task is at the end. `lf work complete {identifier}` finishes it.")
+            }
+        }
     }
 }
 
@@ -108,12 +151,7 @@ pub fn derive_task_actions(evidence: &TaskActionEvidence) -> TaskActionModel {
     {
         return action(TaskAction::NoAction, &execution.reason);
     }
-    let finished = Finished::of(
-        evidence.status,
-        evidence.latest_pr_phase,
-        evidence.at_end,
-        evidence.breakpoint.is_some(),
-    );
+    let finished = evidence.finished_reason();
     if finished.is_none() {
         if let Some(execution) = evidence.pending_execution() {
             return action(TaskAction::NoAction, &execution.reason);
@@ -123,14 +161,7 @@ pub fn derive_task_actions(evidence: &TaskActionEvidence) -> TaskActionModel {
         }
     }
     let model = match (finished, evidence.breakpoint) {
-        (Some(finished), _) => action(
-            TaskAction::NoAction,
-            finished.reason(
-                evidence.open_children,
-                evidence.completion_refusal,
-                evidence.completion,
-            ),
-        ),
+        (Some(reason), _) => action(TaskAction::NoAction, reason),
         (None, Some(breakpoint)) => action(
             if breakpoint.blocked {
                 TaskAction::NoAction
@@ -192,60 +223,6 @@ fn phase_action(evidence: &TaskActionEvidence) -> TaskActionModel {
     }
 }
 
-/// How an open Task's own work ended.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Finished {
-    /// Its PR merged.
-    Merged,
-    /// It has no published PR and its Graph stands at `end`.
-    AtEnd,
-}
-
-impl Finished {
-    /// `None` while the Task still has work of its own (including a parked
-    /// breakpoint), or is closed.
-    pub fn of(
-        status: TaskState,
-        pr: Option<PrPhase>,
-        at_end: bool,
-        at_breakpoint: bool,
-    ) -> Option<Self> {
-        if status.is_terminal() || at_breakpoint {
-            return None;
-        }
-        match pr {
-            Some(PrPhase::Merged) => Some(Self::Merged),
-            Some(PrPhase::Working) | None if at_end => Some(Self::AtEnd),
-            _ => None,
-        }
-    }
-
-    /// With children open the Task stays open to conduct them; with none it
-    /// waits only to be completed.
-    pub fn reason(
-        self,
-        open_children: u32,
-        refusal: Option<&str>,
-        completion: Option<&QueuedCompletion>,
-    ) -> String {
-        if let Some(queued) = completion {
-            return queued.sentence.clone();
-        }
-        if let Some(reason) = refusal {
-            return reason.to_owned();
-        }
-        let word = match self {
-            Self::Merged => "Merged",
-            Self::AtEnd => "Finished",
-        };
-        match open_children {
-            0 => format!("{word}; complete the Task"),
-            1 => format!("{word} · 1 child open"),
-            count => format!("{word} · {count} children open"),
-        }
-    }
-}
-
 fn apply_predecessor(model: TaskActionModel, predecessor: Option<PrPhase>) -> TaskActionModel {
     match predecessor {
         Some(PrPhase::Abandoned) => action(
@@ -290,7 +267,10 @@ pub fn ci_failure_reason(ci: &CiObservation) -> String {
 mod tests {
     use time::OffsetDateTime;
 
-    use super::{derive_task_actions, BreakpointActionEvidence, TaskAction, TaskActionEvidence};
+    use super::{
+        derive_task_actions, BreakpointActionEvidence, CompletionReason, TaskAction,
+        TaskActionEvidence,
+    };
     use crate::ops::task_execution::{TaskExecutionSnapshot, TaskExecutionState};
     use loopflow_storage::execution::TaskState;
     use loopflow_storage::work::task::{
@@ -306,8 +286,7 @@ mod tests {
             latest_pr_merge_request: None,
             latest_pr_presentation_current: Some(true),
             at_end: false,
-            completion: None,
-            completion_refusal: None,
+            completion: &CompletionReason::Clear,
             breakpoint: None,
             open_children: 0,
             run_refusal: None,
@@ -448,12 +427,13 @@ mod tests {
 
         evidence.latest_pr_phase = Some(PrPhase::Working);
         assert_eq!(derive_task_actions(&evidence), model);
-        evidence.completion_refusal = Some("INF-456 is stacked on this Task");
+        let refusal = CompletionReason::Refused("INF-456 is stacked on this Task".into());
+        evidence.completion = &refusal;
         assert_eq!(
             derive_task_actions(&evidence).reason,
             "INF-456 is stacked on this Task"
         );
-        evidence.completion_refusal = None;
+        evidence.completion = &CompletionReason::Clear;
 
         // At `end` with a PR still open, the PR is what is left.
         evidence.latest_pr_phase = Some(PrPhase::Open);
@@ -461,36 +441,21 @@ mod tests {
     }
 
     #[test]
-    fn queued_completion_replaces_a_paused_refusal_only_at_end() {
-        use loopflow_model::delivery::{CompletionHold, QueuedCompletion};
-
-        let hold = CompletionHold::Open(Some(42));
-        let queued = QueuedCompletion::of("platform/sync", Some(hold), None);
-        let refusal = hold.refusal();
-        let reason =
-            |end, completion| super::paused_task_reason("INF-123", end, Some(&refusal), completion);
-        assert_eq!(reason(true, Some(&queued)), queued.sentence);
-        assert_eq!(reason(false, Some(&queued)), reason(false, None));
-        assert_eq!(
-            reason(true, None),
-            format!("Task is at the end. {refusal}.")
-        );
-    }
-
-    #[test]
-    fn finished_work_reports_the_queued_request_but_an_open_pr_keeps_its_next_action() {
-        use loopflow_model::delivery::QueuedCompletion;
-
+    fn queued_completion_replaces_end_prompts_but_keeps_the_open_pr_action() {
         let mut evidence = evidence(PrPhase::Working, None);
+        evidence.completion = &CompletionReason::Queued("queued sentence");
+        assert_eq!(
+            evidence.completion.paused_reason("INF-123", false),
+            CompletionReason::Clear.paused_reason("INF-123", false)
+        );
         evidence.at_end = true;
-        let failed = QueuedCompletion::of("sync", None, Some("blocked"));
-        evidence.completion = Some(&failed);
-        evidence.completion_refusal = Some("stacked");
-        assert_eq!(derive_task_actions(&evidence).reason, failed.sentence);
-        let ready = QueuedCompletion::of("sync", None, None);
+        assert_eq!(
+            evidence.completion.paused_reason("INF-123", true),
+            "queued sentence"
+        );
+        assert_eq!(derive_task_actions(&evidence).reason, "queued sentence");
         evidence.latest_pr_phase = Some(PrPhase::Merged);
-        evidence.completion = Some(&ready);
-        assert_eq!(derive_task_actions(&evidence).reason, ready.sentence);
+        assert_eq!(derive_task_actions(&evidence).reason, "queued sentence");
         evidence.latest_pr_phase = Some(PrPhase::Open);
         assert!(derive_task_actions(&evidence).reason.contains("`lf land`"));
     }
@@ -597,7 +562,7 @@ mod tests {
         assert_eq!(model.recommended, Some(TaskAction::Run));
         assert_eq!(model.reason, "At breakpoint after-ship-review.");
 
-        // after-verify with a merged PR is not treated as Finished::Merged.
+        // after-verify with a merged PR still belongs to the breakpoint.
         let mut verify = evidence(PrPhase::Merged, None);
         verify.breakpoint = Some(BreakpointActionEvidence {
             blocked: false,

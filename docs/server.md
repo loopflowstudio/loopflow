@@ -940,29 +940,11 @@ Both `Stopped` and `Failed` match the `stopped` filter.
 lf machine state --json | jq '.machines[].reading.value.works[]? | {work_id, status, failed, status_word, completion}'
 ```
 
-Every `WorkExecution` must include `completion`. Its value is the queued
-request recorded on that Machine for open Work, or `null` when none is queued.
-Omitting the key fails decoding.
-
-```json
-{
-  "status": "waiting",
-  "word": "Completes on merge",
-  "sentence": "LOO-12 will complete when PR #1979 merges"
-}
-```
-
-```json
-{
-  "status": "failed",
-  "word": "Completion failed",
-  "sentence": "PR #1979 was closed without merging; publish again or abandon the Task"
-}
-```
-
-Rust derives the three `QueuedCompletion` fields from the Work’s label (path
-name, or short ID when unnamed), its active PR phase, and any recorded
-settlement error.
+Every `WorkExecution` requires a `completion` key. It holds the Machine’s
+`QueuedCompletion` for open Work, or `null` when no request is pending.
+Rust uses the Work’s path name, tracker identifier, or shortest unique local
+ID as `<label>`, in that order. A blocking PR takes precedence over an
+earlier settlement error.
 
 | Recorded state | `status` | `word` | `sentence` |
 |---|---|---|---|
@@ -971,17 +953,15 @@ settlement error.
 | No blocking PR, recorded error | `failed` | `"Completion failed"` | `<label> could not complete: <error>. Retry: lf work complete <label>` |
 | No blocking PR, no error | `waiting` | `"Ready to complete"` | `<label> is ready to complete; run lf work complete <label>` |
 
-`completion` never alters `status`, `failed`, or `status_word`: those stay
-strictly about Run, hold, checkpoint, and CI state. On `WorkExecution.sentence`,
-`completion.sentence` ranks below local holds, unanswered checkpoints or
-blocked landings, PR repair, and active (non-ended) Runs, and above ended Runs
-(`Reached the end of <flow>.`) and idle or checkout sentences.
+Queued completion leaves `status`, `failed`, and `status_word` unchanged.
+`WorkExecution.sentence` uses the queued sentence in place of an ended Run,
+checkout, or idle message. Holds, checkpoints, blocked landings, PR repair,
+and non-ended Runs take precedence.
 
-The same required nullable field appears at `execution.completion` in
-`lf work show <ID> --json` and `runtime.completion` in
-`lf work status <ID> --json` when those objects are present. At Run end a
-paused Task reports the queued sentence in place of a completion refusal.
-A finished Task uses it in place of the prompt to complete the Task.
+The same field appears in `lf work show <ID> --json` at `execution.completion`
+and `lf work status <ID> --json` at `runtime.completion` when those objects
+are present. At Run end the queued sentence replaces a paused Task’s
+completion refusal or a finished Task’s prompt to complete.
 
 #### Answering a checkpoint
 

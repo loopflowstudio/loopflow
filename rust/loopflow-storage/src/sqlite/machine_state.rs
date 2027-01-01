@@ -338,9 +338,9 @@ fn work_facts_in(
     }
     if !queued.is_empty() {
         let ids = super::children::ids_json(queued.iter().map(WorkId::as_str));
-        let mut completions = super::work_local::queued_completions_in(conn, &ids)?;
+        let mut deliveries = super::task_details::task_deliveries_in(conn, &ids)?;
         for facts in &mut works {
-            facts.completion = completions.remove(&facts.work);
+            facts.completion = deliveries.remove(&facts.work).and_then(|d| d.completion);
         }
     }
     let stopped: Vec<_> = works

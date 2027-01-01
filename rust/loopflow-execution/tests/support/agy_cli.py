@@ -167,7 +167,7 @@ def _terminal():
     heard = []
     server = "--server" in sys.argv
     inbox = HOME / "agy-inbox"
-    if server and (HOME / "agy-check-wake").exists() and (HOME / "tui-ready").exists():
+    if server and resumed and (HOME / "agy-check-wake").exists() and (HOME / "tui-ready").exists():
         _write_atomic(inbox, json.dumps([os.getpid(), resumed, opening]))
         _wait(lambda: False, "disposable client's detachment")
 
@@ -175,7 +175,10 @@ def _terminal():
         transcript = _transcript(conversation)
         previous = transcript.read_text().splitlines() if transcript.exists() else []
         step = len(previous)
-        request = {"source": "USER_EXPLICIT", "content": f"<USER_REQUEST>\n{prompt}\n</USER_REQUEST>"}
+        request = {
+            "source": "USER_EXPLICIT",
+            "content": f"<USER_REQUEST>\n{prompt}\n</USER_REQUEST>",
+        }
         _keep(conversation, [(step, "USER_INPUT", request)])
         if client:
             _wait(lambda: _gone(client), "disposable client's exit")
@@ -264,7 +267,7 @@ def main():
         for name in list(os.environ):
             if name.startswith("LF_") or name == "LOOPFLOW_DIRECTIVE_FILE":
                 del os.environ[name]
-        if (HOME / "agy-check-wake").exists():
+        if _option("--conversation") and (HOME / "agy-check-wake").exists():
             assert all(os.isatty(fd) for fd in range(3))
             assert os.tcgetpgrp(0) == os.getpgrp() == os.getpid()
             _write_atomic(HOME / "wake-pid", str(os.getpid()))

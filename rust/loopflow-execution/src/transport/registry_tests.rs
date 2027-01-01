@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use super::super::hosted::{read_kept, write_kept};
 use super::super::wire::{frame, parse_position, Decoder, Incoming, Request, Tag};
-use super::{connect, exit_record_file, ProviderReceipt, Registry, Start};
+use super::{connect, exit_record_file, DraftBoundary, ProviderReceipt, Registry, Start};
 use crate::journal::TestLedgerGuard;
 use crate::terminal_holder::{serve, Place};
 use loopflow_model::id::{LfSessionId, TerminalId};
@@ -1407,7 +1407,7 @@ fn editing_after_a_turn_blocks_a_cycle_until_the_next_boundary() {
         .unwrap_err();
     assert!(refusal.to_string().contains("terminal has a draft"));
     registry
-        .reset_draft(&terminal, Some(pid), Instant::now())
+        .reset_draft(&terminal, Some(pid), DraftBoundary::Turn(Instant::now()))
         .unwrap();
     assert_eq!(readiness(), Ready, "mid-turn input precedes Stop");
 
@@ -1422,7 +1422,9 @@ fn editing_after_a_turn_blocks_a_cycle_until_the_next_boundary() {
     let stop = Instant::now();
     view.type_in(b"my draft");
     view.wait_for("my draft");
-    registry.reset_draft(&terminal, Some(pid), stop).unwrap();
+    registry
+        .reset_draft(&terminal, Some(pid), DraftBoundary::Turn(stop))
+        .unwrap();
     assert_eq!(
         readiness(),
         Draft,
@@ -1471,10 +1473,17 @@ fn editing_after_a_turn_blocks_a_cycle_until_the_next_boundary() {
     let draft = "will read it when you submit your draft";
     assert_eq!(select(None, server), draft);
     assert_eq!(select(Some("native"), server), "is set to wake");
-    assert_eq!(readiness(), Draft);
+    registry
+        .reset_draft(
+            &terminal,
+            Some(pid),
+            DraftBoundary::SharedPrompt(Instant::now()),
+        )
+        .unwrap();
+    assert_eq!(readiness(), Draft, "a timer can start a turn without Enter");
     assert_eq!(select(Some("native"), r#"["agy","-i","--server"]"#), draft);
     registry
-        .reset_draft(&terminal, Some(pid), Instant::now())
+        .reset_draft(&terminal, Some(pid), DraftBoundary::Turn(Instant::now()))
         .unwrap();
     assert_eq!(readiness(), Ready);
     assert_eq!(
@@ -1533,7 +1542,7 @@ fn editing_after_a_turn_blocks_a_cycle_until_the_next_boundary() {
     };
     assert!(!registry.end_for_idle(&candidate, None).unwrap());
     registry
-        .reset_draft(&terminal, Some(pid), Instant::now())
+        .reset_draft(&terminal, Some(pid), DraftBoundary::Turn(Instant::now()))
         .unwrap();
     assert_eq!(readiness(), Ready);
     let arriving = connect(&terminal).unwrap();

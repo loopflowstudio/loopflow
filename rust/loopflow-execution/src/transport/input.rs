@@ -118,8 +118,16 @@ fn report_length(bytes: &[u8]) -> Option<usize> {
     }
 }
 
-/// Whether input could edit or submit the current draft.
-pub(super) fn edits_prompt(mut bytes: &[u8]) -> bool {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum PromptEdit {
+    Edit,
+    Enter,
+}
+
+/// Only the last edit counts. Input after Enter starts a new draft, even
+/// when the viewer sent both in one frame.
+pub(super) fn prompt_edit(mut bytes: &[u8]) -> Option<PromptEdit> {
+    let mut last = None;
     while let Some((&key, tail)) = bytes.split_first() {
         if let Some(length) = report_length(bytes).or_else(|| mouse_event_length(bytes)) {
             bytes = &bytes[length..];
@@ -132,8 +140,13 @@ pub(super) fn edits_prompt(mut bytes: &[u8]) -> bool {
                     // Cursor navigation and Shift+Tab.
                     Some(b'A' | b'B' | b'C' | b'D' | b'F' | b'H' | b'Z') => {}
                     // Delete, bracketed paste, and extended keyboard input.
-                    Some(b'~') if matches!(&body[..at], b"3" | b"200" | b"201") => return true,
-                    Some(b'u') => return true,
+                    Some(b'~') if matches!(&body[..at], b"3" | b"200" | b"201") => {
+                        last = Some(PromptEdit::Edit);
+                    }
+                    Some(b'u') if matches!(&body[..at], b"13" | b"13;1") => {
+                        last = Some(PromptEdit::Enter);
+                    }
+                    Some(b'u') => last = Some(PromptEdit::Edit),
                     _ => {}
                 }
                 bytes = body.get(at + 1..).unwrap_or_default();
@@ -146,11 +159,13 @@ pub(super) fn edits_prompt(mut bytes: &[u8]) -> bool {
             _ => {}
         }
         match key {
-            b' '..=255 | b'\r' | b'\n' | 0x08 | 0x0b | 0x15 | 0x17 => return true,
-            _ => bytes = tail,
+            b'\r' | b'\n' => last = Some(PromptEdit::Enter),
+            b' '..=255 | 0x08 | 0x0b | 0x15 | 0x17 => last = Some(PromptEdit::Edit),
+            _ => {}
         }
+        bytes = tail;
     }
-    false
+    last
 }
 
 /// The length of a terminal mouse report `bytes` starts with: SGR (`1006`),
@@ -221,7 +236,7 @@ impl PendingInput {
 mod tests {
     use std::io::{self, Write};
 
-    use super::{edits_prompt, keys, Paste, PendingInput};
+    use super::{keys, prompt_edit, Paste, PendingInput, PromptEdit};
 
     #[test]
     fn only_prompt_editing_input_marks_a_draft() {
@@ -242,18 +257,23 @@ mod tests {
             b"\x1b[Z",
             b"\x1bOD",
         ] {
-            assert!(!edits_prompt(ignored), "{ignored:?}");
+            assert_eq!(prompt_edit(ignored), None, "{ignored:?}");
         }
         for typed in [
             b"a".as_slice(),
-            b"\r",
+            b"\rnext draft",
+            b"\x1b[13;2u",
+            b"\x1b[200~pasted\n\x1b[201~",
             b"\x7f",
             b"\x1b[3~",
             b"\x1b[A/",
             b"\x1b[<64;10;20Mhello",
             b"\x1b[200~pasted\x1b[201~",
         ] {
-            assert!(edits_prompt(typed), "{typed:?}");
+            assert_eq!(prompt_edit(typed), Some(PromptEdit::Edit), "{typed:?}");
+        }
+        for typed in [b"\r".as_slice(), b"draft\n", b"\x1b[13u", b"draft\r\x1b[O"] {
+            assert_eq!(prompt_edit(typed), Some(PromptEdit::Enter), "{typed:?}");
         }
     }
 

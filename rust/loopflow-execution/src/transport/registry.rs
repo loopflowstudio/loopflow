@@ -53,6 +53,14 @@ pub enum CycleReadiness {
     Unavailable,
 }
 
+#[derive(Debug, Clone, Copy)]
+pub enum DraftBoundary {
+    /// Earlier input belongs to this provider turn.
+    Turn(Instant),
+    /// A shared conversation can start a turn without the viewer submitting.
+    SharedPrompt(Instant),
+}
+
 struct CycleTarget {
     place: Place,
     pid: u32,
@@ -304,7 +312,7 @@ enum Command {
         entries: Vec<(TerminalId, Entry)>,
         unsettled: Vec<Unsettled>,
     },
-    ResetDraft(TerminalId, Option<u32>, Instant),
+    ResetDraft(TerminalId, Option<u32>, DraftBoundary),
     CycleTarget(TerminalId, Option<u32>, mpsc::Sender<Option<CycleTarget>>),
     ClaimIdle {
         terminal: TerminalId,
@@ -656,9 +664,13 @@ impl Registry {
             .context("held terminal did not answer the screen observation")??)
     }
 
-    /// A provider turn began or ended. Earlier input belongs to that turn.
-    pub fn reset_draft(&self, terminal: &TerminalId, pid: Option<u32>, at: Instant) -> Result<()> {
-        self.send(Command::ResetDraft(terminal.clone(), pid, at))
+    pub fn reset_draft(
+        &self,
+        terminal: &TerminalId,
+        pid: Option<u32>,
+        boundary: DraftBoundary,
+    ) -> Result<()> {
+        self.send(Command::ResetDraft(terminal.clone(), pid, boundary))
     }
 
     /// Can the holder end this child without dropping a draft?
@@ -1582,12 +1594,12 @@ fn run(
                     }
                     unsettled.extend(ended);
                 }
-                Command::ResetDraft(terminal, pid, at) => {
+                Command::ResetDraft(terminal, pid, boundary) => {
                     if let Some(entry) = terminals
                         .get_mut(&terminal)
                         .filter(|entry| pid.is_none_or(|pid| entry.child.owns(pid)))
                     {
-                        entry.hosted.reset_draft(at);
+                        entry.hosted.reset_draft(boundary);
                     }
                 }
                 Command::CycleTarget(terminal, pid, reply) => {

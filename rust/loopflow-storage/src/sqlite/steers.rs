@@ -9,7 +9,7 @@ use super::work_local::work_wakes_itself_sql;
 use super::SqliteStore;
 use crate::process::SessionAttachment;
 use crate::steer::{
-    ConversationCandidate, Endpoints, Inbox, NativeBoundary, PendingSteer, SavedSteer,
+    ConversationCandidate, Endpoints, Inbox, NativeBoundary, NativeTurn, PendingSteer, SavedSteer,
     ScopeAddress, SessionSteerPage, SessionSteerStatus, Steer, SteerAdapter, SteerDeliveryMode,
     SteerMessage, SteerOwner, SteerRecipient, SteerRecipients, SteerRetraction, SteerTask,
     SteerWake,
@@ -199,25 +199,31 @@ impl SqliteStore {
         thread: &str,
         yielded: bool,
         open_tools: Option<usize>,
-    ) -> StoreResult<()> {
+    ) -> StoreResult<NativeTurn> {
         self.with_provider_context(adapter, thread, NativeBoundary::SavedTurn, || {
-            let (native, previous_work, reset_recovery): (bool, i64, bool) =
+            let (native, previous_work, reset_recovery, turn): (bool, i64, bool, NativeTurn) =
                 self.conn.lock().expect("store mutex poisoned").query_row(
+                    &format!(
                     "SELECT s.interactive, COALESCE(act.open_tools,0),
                             s.starts_since_turn>0 OR s.last_started_at IS NOT NULL
-                                OR s.start_failure IS NOT NULL
+                                OR s.start_failure IS NOT NULL,
+                            CASE WHEN {AGY_SERVER_ATTACHED} THEN 1 ELSE 0 END,
+                            act.observed_at IS NOT NULL AND act.observed_at<>0 AND act.yielded=0
                      FROM agent_sessions s
                      LEFT JOIN session_activity act
                        ON act.agent_process_id=s.agent_process_id AND act.session_id=s.id
-                     WHERE s.id=?2 AND s.agent_process_id=?1",
+                     WHERE s.id=?2 AND s.agent_process_id=?1"),
                     params![adapter.agent_process_id, adapter.session],
-                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, NativeTurn {
+                        agy_server: row.get(3)?,
+                        was_active: row.get(4)?,
+                    })),
                 )?;
             // A headless run reports through the stream lf owns. A person's
             // conversation reports here, Codex's included: its AgentProcess is
             // an app-server lf spawned, but a native client takes the turns.
             if !native {
-                return Ok(());
+                return Ok(turn);
             }
             let attachment = self.session_attachment(&adapter.session)?.ok_or_else(|| {
                 StoreError::InvalidAuthority("Native provider has no attachment".into())
@@ -243,7 +249,8 @@ impl SqliteStore {
                     pending_input: 0,
                     yielded,
                 },
-            )
+            )?;
+            Ok(turn)
         })
     }
 

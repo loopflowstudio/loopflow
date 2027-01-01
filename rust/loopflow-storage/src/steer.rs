@@ -29,6 +29,13 @@ pub enum NativeBoundary<'a> {
     SavedTurn,
 }
 
+/// The live launch and its activity immediately before a native turn hook.
+#[derive(Debug, Clone, Copy)]
+pub struct NativeTurn {
+    pub agy_server: bool,
+    pub was_active: bool,
+}
+
 /// What a steer addressed to a Work is saved on.
 #[derive(Debug, Clone)]
 pub enum SteerOwner {

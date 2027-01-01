@@ -16,9 +16,9 @@ use crate::harness::exit::ExitSettlement;
 use loopflow_model::id::TerminalId;
 
 use super::held::Source;
-use super::input::{self, PendingInput};
+use super::input::{self, PendingInput, PromptEdit};
 use super::live_tail::{ScreenObserver, ScreenSender};
-use super::registry::{CycleReadiness, ProviderReceipt, StoreWork};
+use super::registry::{CycleReadiness, DraftBoundary, ProviderReceipt, StoreWork};
 use super::wire::{CloseReason, Event, Incoming, Reply, Request, Tag};
 use super::{
     close_viewers, dimensions, end_viewers, lifetime, native, output, place_events,
@@ -102,8 +102,8 @@ pub(super) struct Hosted {
     replayed_through: Option<u64>,
     nudge_restore_at: Option<Instant>,
     reported_focus: Option<bool>,
-    /// Editing input that arrived after the last turn boundary.
-    draft: Option<Instant>,
+    /// Last viewer edit awaiting a matching turn boundary.
+    draft: Option<(Instant, PromptEdit)>,
 }
 
 /// The threads the Machine server's held terminals share: viewing records
@@ -258,8 +258,11 @@ impl Hosted {
         self.output.terminal.program_status()
     }
 
-    pub fn reset_draft(&mut self, at: Instant) {
-        self.draft = self.draft.filter(|edited| *edited > at);
+    pub fn reset_draft(&mut self, boundary: DraftBoundary) {
+        self.draft = self.draft.filter(|&(edited, key)| match boundary {
+            DraftBoundary::Turn(at) => edited > at,
+            DraftBoundary::SharedPrompt(at) => edited > at || key != PromptEdit::Enter,
+        });
     }
 
     /// Its live views and the one sizing the terminal.
@@ -371,8 +374,13 @@ impl Hosted {
                                 if input::keys(&typed).next().is_some() {
                                     output.terminal.acknowledge_results();
                                 }
-                                if input::edits_prompt(&typed) {
-                                    *draft = Some(Instant::now());
+                                if let Some(edit) = input::prompt_edit(&typed) {
+                                    let edit = if pending_input.in_paste() {
+                                        PromptEdit::Edit
+                                    } else {
+                                        edit
+                                    };
+                                    *draft = Some((Instant::now(), edit));
                                 }
                                 *writer = Some(viewer.id.clone());
                                 sizing.touch(viewer);

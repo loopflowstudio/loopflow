@@ -4728,7 +4728,7 @@ exec python3 "$HOME/bin/agy_fixture.py" "$@"
 
 fn age_antigravity_thread(home: &Path, session: &str, thread: &str) {
     let history = rusqlite::Connection::open(home.join("history.db")).unwrap();
-    assert_eq!(
+    assert!(
         history
             .execute(
                 "UPDATE turns SET started_at=unixepoch()-4201,ended_at=unixepoch()-4200,
@@ -4736,8 +4736,8 @@ fn age_antigravity_thread(home: &Path, session: &str, thread: &str) {
              WHERE session_id=?1 AND provider_thread=?2",
                 [session, thread],
             )
-            .unwrap(),
-        1
+            .unwrap()
+            > 0
     );
 }
 
@@ -4808,6 +4808,21 @@ fn antigravity_steer_keeps_the_draft_and_timer_on_a_cold_server_thread() {
                 && item["delivered_at"].is_number())
     );
 
+    // The first disposable client's hooks did not submit the viewer's draft.
+    // A later cold wake must still leave the same prompt editor alive.
+    age_antigravity_thread(home, &session, &thread);
+    let again = fixture
+        .command(&["steer", &session, "HERON"])
+        .output()
+        .unwrap();
+    assert!(again.status.success(), "{again:?}");
+    view.wait_text("HERON");
+    assert!(
+        alive(pid),
+        "the second cold wake restarted a drafted terminal"
+    );
+    assert_eq!(timer_thread(), thread);
+
     view.keyboard
         .as_mut()
         .unwrap()
@@ -4815,6 +4830,18 @@ fn antigravity_steer_keeps_the_draft_and_timer_on_a_cold_server_thread() {
         .unwrap();
     view.wait_text("answer to: unsent draft");
     assert_eq!(timer_thread(), thread);
+
+    // Once the viewer submits, the next cold wake can roll over again.
+    age_antigravity_thread(home, &session, &thread);
+    let rollover = fixture
+        .command(&["steer", &session, "EGRET"])
+        .output()
+        .unwrap();
+    assert!(rollover.status.success(), "{rollover:?}");
+    view.wait_text("EGRET");
+    assert!(!alive(pid), "viewer submission should allow cold rollover");
+    view.wait_text("steer opened in the same terminal");
+    assert_eq!(fixture.terminal_of(&session), terminal);
     view.keyboard
         .as_mut()
         .unwrap()

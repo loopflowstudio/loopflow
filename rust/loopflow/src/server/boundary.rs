@@ -16,7 +16,7 @@ use loopflow_execution::git::turn_snapshots::{self, Boundary};
 use loopflow_execution::runtime::block_on;
 use loopflow_execution::steer::{NativeBoundary, SteerAdapter};
 use loopflow_execution::store::SharedStore;
-use loopflow_execution::transport::registry::Registry;
+use loopflow_execution::transport::registry::{DraftBoundary, Registry};
 use loopflow_storage::sqlite::SqliteStore;
 
 /// How long a pending Session move waits after its Stop is answered: the hook
@@ -141,7 +141,7 @@ pub(super) fn answer_with(
                 .map(|(tasks, crons)| tasks.len() + crons.len())
         };
         let thread = thread.ok_or_else(no_thread)?;
-        store.record_native_turn(adapter, thread, yielded, open_tools)?;
+        let turn = store.record_native_turn(adapter, thread, yielded, open_tools)?;
         let boundary = if yielded {
             Boundary::End
         } else {
@@ -154,8 +154,20 @@ pub(super) fn answer_with(
             boundary,
             callback["turn_id"].as_str(),
         );
-        if !yielded || callback["provider"] == "agy" {
-            reset_draft(store, terminals, adapter, received)?;
+        if turn.agy_server {
+            // record_woken reserves a turn before the disposable client starts.
+            // Even an unreserved prompt may be a timer. Only a viewer submit
+            // consumes the held draft, and Stop says nothing about the editor.
+            if !yielded && !turn.was_active {
+                reset_draft(
+                    store,
+                    terminals,
+                    adapter,
+                    DraftBoundary::SharedPrompt(received),
+                )?;
+            }
+        } else if !yielded || callback["provider"] == "agy" {
+            reset_draft(store, terminals, adapter, DraftBoundary::Turn(received))?;
         }
     }
     if let Some(gap) = gap {
@@ -180,7 +192,7 @@ pub(super) fn answer_with(
         match callback["type"].as_str() {
             Some("agent_start") => {
                 record_checkout(store, adapter, &delivery.repo, Boundary::Start, None);
-                reset_draft(store, terminals, adapter, received)?;
+                reset_draft(store, terminals, adapter, DraftBoundary::Turn(received))?;
             }
             Some("agent_settled") => {
                 record_checkout(store, adapter, &delivery.repo, Boundary::End, None);
@@ -241,13 +253,12 @@ fn record_checkout(
     }
 }
 
-/// A submitted prompt consumed the draft before this hook began. A new edit
-/// made after receipt still belongs to the current prompt in the terminal.
+/// A new edit made after hook receipt still belongs to the terminal.
 fn reset_draft(
     store: &SqliteStore,
     terminals: Option<&Registry>,
     adapter: &SteerAdapter,
-    received: std::time::Instant,
+    boundary: DraftBoundary,
 ) -> Result<()> {
     let Some(terminals) = terminals else {
         return Ok(());
@@ -262,7 +273,7 @@ fn reset_draft(
     let pid = agent
         .pid
         .filter(|_| agent.provider.as_deref() != Some("codex"));
-    if let Err(error) = terminals.reset_draft(&terminal, pid, received) {
+    if let Err(error) = terminals.reset_draft(&terminal, pid, boundary) {
         tracing::warn!(%terminal, %error, "terminal draft boundary unrecorded");
     }
     Ok(())

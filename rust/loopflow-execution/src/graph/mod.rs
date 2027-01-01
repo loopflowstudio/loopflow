@@ -517,7 +517,7 @@ impl<'a> DefinitionLoader<'a> {
                     self.load_graph(selected).map(Target::Graph)
                 } else {
                     catalog
-                        .load_source(
+                        .capture_source(
                             catalog
                                 .exact(selected)
                                 .expect("selected definition is a skill"),
@@ -533,7 +533,7 @@ impl<'a> DefinitionLoader<'a> {
                 Err(error) => return Err(error),
             }
         }
-        match self.catalog.load_skill(name) {
+        match self.catalog.capture_skill(name) {
             Ok(skill) => Ok(Target::Skill(skill)),
             Err(LoadError::SkillNotFound(_)) if kind.is_none() => {
                 Err(LoadError::TargetNotFound(name.to_string()))
@@ -1155,6 +1155,7 @@ fn parse_skill_value(value: &Value, interactive: bool) -> Result<Step, LoadError
                 })?;
             validate_step_settings(step.id.as_deref())?;
             step.skill.content = None;
+            step.skill.source = None;
             Ok(Step {
                 target: Target::Skill(step.skill),
                 id: step.id,
@@ -1339,11 +1340,11 @@ fn parse_optional_string(map: &serde_yaml_ng::Mapping, field: &str) -> Option<St
 fn resolve_skill_reference(skill: &Skill, catalog: &SkillCatalog) -> Result<Skill, LoadError> {
     // Bare names arrive loaded, with the definition's style. Only a step
     // mapping supplies an override that should outlive the definition.
-    let (mut definition, style) = if skill.content.is_some() {
+    let (mut definition, style) = if skill.content.is_some() || skill.source.is_some() {
         (skill.clone(), None)
     } else {
         (
-            catalog.load_skill(&skill.name)?,
+            catalog.capture_skill(&skill.name)?,
             skill.action_style.as_ref(),
         )
     };
@@ -2286,6 +2287,80 @@ Design the feature.
             file.skill.resolved().unwrap().content.as_deref(),
             Some("Original")
         );
+    }
+
+    #[test]
+    fn captured_extensions_freeze_only_the_direct_addendum() {
+        let tmp = TempDir::new().unwrap();
+        let repo = tmp.path();
+        let skills = repo.join(".lf/skills");
+        fs::create_dir_all(&skills).unwrap();
+        for (name, parent) in [
+            ("qa", "builtin"),
+            ("implement", "implement"),
+            ("check", "lf:qa"),
+            ("probe", "unbreak"),
+            ("chain", "qa"),
+        ] {
+            fs::write(
+                skills.join(format!("{name}.md")),
+                format!("---\nextends: {parent}\nagent: codex\ndocs: []\n---\nAdd {name}\n"),
+            )
+            .unwrap();
+        }
+        let graph = super::parse_inline_graph(
+            "- qa\n- implement\n- step: {name: check, action_style: exploratory}\n- probe\n- chain\n",
+            repo,
+        ).unwrap();
+        let steps = compile_graph(&graph, repo).unwrap();
+        let steps: Vec<ConcreteStep> =
+            serde_json::from_value(serde_json::to_value(steps).unwrap()).unwrap();
+        let expected = steps
+            .iter()
+            .map(|step| {
+                let ConcreteStep::Skill(step) = step else {
+                    panic!("expected skill")
+                };
+                load_skill(&step.skill.name, repo).unwrap()
+            })
+            .collect::<Vec<_>>();
+        fs::remove_dir_all(skills).unwrap();
+        for (step, mut expected) in steps.iter().zip(expected) {
+            let ConcreteStep::Skill(step) = step else {
+                panic!("expected skill")
+            };
+            let skill = &step.skill;
+            let source = skill.source.as_ref().unwrap();
+            if skill.name == "chain" {
+                assert!(skill.content.is_some());
+                assert!(source.body.is_none());
+            } else {
+                assert!(skill.content.is_none());
+                assert_eq!(
+                    source.body.as_ref().unwrap(),
+                    &format!("Add {}\n", skill.name)
+                );
+                let parent = match skill.name.as_str() {
+                    "probe" => "unbreak",
+                    "implement" => "implement",
+                    _ => "qa",
+                };
+                assert!(source
+                    .frontmatter
+                    .as_ref()
+                    .unwrap()
+                    .contains(&format!("extends: lf:{parent}")));
+            }
+            expected.occurrence.clone_from(&skill.occurrence);
+            if skill.name == "check" {
+                expected.action_style = Some("exploratory".into());
+            }
+            let resolved = skill.resolved().unwrap();
+            assert_eq!(resolved.version(), expected.version());
+            assert_eq!(resolved, expected);
+            // Older captures keep the complete merged text even without an addendum.
+            assert_eq!(expected.resolved().unwrap(), expected);
+        }
     }
 
     #[test]

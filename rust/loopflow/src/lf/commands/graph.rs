@@ -1754,7 +1754,9 @@ mod tests {
         use crate::lf::Cli;
         use clap::Parser;
         use loopflow_execution::graph::runner::{ExecutionCursor, SkillExecutor, SkillOutcome};
-        use loopflow_execution::graph::{Command, ConcreteCommand, ConcreteSkill, Skill};
+        use loopflow_execution::graph::{
+            compile_graph, parse_inline_graph, Command, ConcreteCommand,
+        };
         use loopflow_execution::test_support::planning_tasks::{
             mark_issue_updated, with_planning_task,
         };
@@ -1771,7 +1773,11 @@ import json, sqlite3, sys
 if '__step' in sys.argv:
     with open(sys.argv[sys.argv.index('--skill-input') + 1]) as stream:
         invocation = json.load(stream)
-    assert invocation['skill']['content']
+    skill = invocation['skill']
+    assert skill['content'].strip().endswith('Saved addition')
+    assert skill['content'].strip() != 'Saved addition'
+    assert skill['action_style'] == 'exploratory'
+    assert skill['occurrence']
     assert invocation['arguments'] == 'original request'
     assert any('follow-up' in arg for arg in sys.argv)
 with sqlite3.connect({}) as db:
@@ -1786,12 +1792,17 @@ assert title == 'Acquired before step', title
             fs::set_permissions(&child, fs::Permissions::from_mode(0o755)).unwrap();
             std::env::set_var("LF_BIN", &child);
             let cli = Cli::try_parse_from(["lf", "--batch"]).unwrap();
-            let skill = ConcreteSkill {
-                skill: Skill::named("implement"),
-                id: None,
-                returns: None,
-                sources: Vec::new(),
+            let skills = repo.join(".lf/skills");
+            fs::create_dir_all(&skills).unwrap();
+            let path = skills.join("probe.md");
+            fs::write(&path, "---\nextends: lf:implement\n---\nSaved addition").unwrap();
+            let graph =
+                parse_inline_graph("- step: {name: probe, action_style: exploratory}", repo)
+                    .unwrap();
+            let [ConcreteStep::Skill(skill)] = &compile_graph(&graph, repo).unwrap()[..] else {
+                panic!("expected skill")
             };
+            fs::remove_file(path).unwrap();
             let command = ConcreteCommand {
                 item: Command {
                     command: "context".into(),
@@ -1838,7 +1849,7 @@ assert title == 'Acquired before step', title
                     };
                     cursor.progress.direction = Some("follow-up".into());
                     let outcome = if index == 0 {
-                        (&running).run_skill(&skill, &cursor).await
+                        (&running).run_skill(skill, &cursor).await
                     } else {
                         (&running).run_command(&command, &cursor).await
                     }

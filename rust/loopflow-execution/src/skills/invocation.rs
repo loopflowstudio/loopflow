@@ -408,6 +408,7 @@ mod tests {
         let invocation = SkillInvocation {
             skill: Skill {
                 source: Some(SkillOrigin {
+                    body: None,
                     config_source: None,
                     path: "/skills/audit/SKILL.md".into(),
                     dialect: SkillDialect::Claude,
@@ -438,6 +439,7 @@ mod tests {
         let invocation = SkillInvocation {
             skill: Skill {
                 source: Some(SkillOrigin {
+                    body: None,
                     config_source: None,
                     path: "/skills/prompts/audit.md".into(),
                     dialect: SkillDialect::Codex,
@@ -458,6 +460,7 @@ mod tests {
         let invocation = SkillInvocation {
             skill: Skill {
                 source: Some(SkillOrigin {
+                    body: None,
                     config_source: None,
                     path: "/skills/audit/SKILL.md".into(),
                     dialect: SkillDialect::Claude,

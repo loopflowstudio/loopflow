@@ -1,0 +1,7 @@
+stops:
+  - path: swift/LoopflowMac/Work/WorkStore.swift
+    note: Triage gates — Pause follows WorkList.routes; Complete and Abandon gate on this Mac.
+  - path: swift/LoopflowMac/Work/LiveWorkTransport.swift
+    note: run.pause pins the route Machine.
+  - path: swift/LoopflowTests/WorkStoreTests.swift
+    note: New Pause route test.

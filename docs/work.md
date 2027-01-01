@@ -78,8 +78,10 @@ lf run LOO-12                                  # continue from the saved step
 lf work unassign LOO-12                        # push branch, remove checkout, return to unstarted
 ```
 
-Use `lf steer <ID> -` to read multiline direction or
-[Review page replies](orchestration.md#answer-review-page-controls) from stdin.
+Use `lf steer <ID> -` to read multiline direction or Review page replies from
+stdin without advancing a checkpoint. To answer Review page controls and
+continue a waiting checkpoint in one command, pass `--reason -` to
+[`lf run`](orchestration.md#answer-review-page-controls).
 
 `lf steer` names the running Flow step or batch first.
 
@@ -445,14 +447,17 @@ explore maps, follow hash links, and toggle diff notes. Reply tools and
 shortcuts disappear, and action buttons stay visible but disabled.
 
 The page shows each control’s latest answer from the browser dock, Desktop
-**Chat** or **Steer**, Mobile **Chat**, or reply lines sent with `lf steer`.
-Selected buttons stay highlighted and disabled. Questions show answers as
-plain text under the label.
+**Chat** or **Steer**, Mobile **Chat**, `lf steer`, or `lf run --reason`
+(inline or `--reason -`). Selected buttons stay highlighted and disabled.
+Questions show answers as plain text under the label.
 
-A prose comment, `lf run --reason`, or a reply pasted into a terminal with
-**Insert** leaves the card unanswered. Loopflow ignores retracted replies and
-skips controls that share a label on the same page. Older pages keep their
-original scripts and may omit answers or still offer to reply or rebuild.
+A prose comment or a reply pasted into a terminal with **Insert** leaves the
+card unanswered. Loopflow ignores retracted replies and skips controls that
+share a label on the same page. Replies sent through `lf run --reason` survive
+on the owning Machine and across hub or Linear sync; Asana strips hidden
+markers, so an Asana-only round trip without hub does not preserve them. Older
+pages keep their original scripts and may omit answers or still offer to reply
+or rebuild.
 
 Loopflow embeds PNG and JPEG captures as `data:` URIs. Each must be a regular
 file under `.lf/scratch/` whose format, dimensions, and SHA-256 match the

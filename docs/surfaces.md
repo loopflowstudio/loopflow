@@ -62,7 +62,7 @@ lf page show .lf/scratch/ship-review.html --host browser   # force the browser
 | Browser beside Rex or any terminal | `lf page show` opens and prints `http://127.0.0.1:<port>/<token>/f/<path>` | `⌘↩` uploads marked screenshots and calls `steer.send` through `lf server`. The dock shows the delivery result. |
 | Loopflow Desktop or Mobile | Open a card in **Chat** or a full page in **Companion → Review** | Send answers and notes with your next **Chat** message or Desktop **Steer**. In Desktop **TUI**, click **Insert** to paste them into the prompt. |
 | Headless Graph step (`lf -b` / auto) | Prints the local URL and exits without popping a browser window | Open the URL or file when ready |
-| Terminal or stand-in Session | `lf ready` shows the path and `lf work show <ID>` lists open controls | [Send reply lines](orchestration.md#answer-review-page-controls) with `lf steer <ID> -`, then continue with `lf run` |
+| Terminal or stand-in Session | `lf ready` shows the path and `lf work show <ID>` lists open controls | [Pass reply lines](orchestration.md#answer-review-page-controls) directly to `lf run … --reason - <<'EOF'` |
 | Offline (`file://` or stopped server) | Double-click the file | `⌘↩` copies the text reply and reports any omitted images |
 
 A checkpoint links to the last compiled page in the Run’s Workspace that
@@ -198,10 +198,10 @@ hash links, and toggle diff notes. A short explanation replaces each skipped
 capture.
 
 The [retained page](work.md#review-pages-and-landed-work) shows answers sent
-through the browser dock, **Chat**, **Steer**, or reply lines sent with
-`lf steer`. For example, **File Task** stays highlighted and disabled after
-you send its reply. Prose comments, **TUI** inserts, and `lf run --reason`
-leave the card unanswered.
+through the browser dock, **Chat**, **Steer**, `lf steer`, or `lf run --reason`
+(inline or `--reason -`). For example, **File Task** stays highlighted and
+disabled after you send its reply. Prose comments and **TUI** inserts leave
+the card unanswered.
 
 To author or customize review pages and components, see
 [Build and customize review pages](orchestration.md#build-and-customize-review-pages)

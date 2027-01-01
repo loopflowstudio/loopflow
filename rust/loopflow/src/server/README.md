@@ -34,7 +34,7 @@ nc -U ~/.lf/machine.sock
 ## Operation catalog & authority
 
 `catalog.rs` has one row per operation kind. `lf server describe --json`
-publishes revision 75 and each row's `x-effect`, `x-subscribable`, `x-callers`,
+publishes revision 76 and each row's `x-effect`, `x-subscribable`, `x-callers`,
 `x-audience`, `x-replay`, and `x-runs`. Schema tests check the routing fields
 against each wire type.
 
@@ -376,6 +376,6 @@ to the terminal. Preview text stays in memory.
   require `listed.machine && local_authority.is_some()`. Ticketed uploads accept
   `Request`, `PeerRequest`, and `PeerRead` up to `MAX_BULK` (32 MiB) and use the
   issuing connection's authority.
-- `run.answer` accepts optional `generation` (`Some(g)` fences that exact generation; `None` applies atomic `(run_step_id, generation)` CAS to the current waiting stop). `addressee` is routing-only and `answered_by` is provenance-only.
+- `run.answer` accepts required-nullable `generation` (`Some(g)` fences that exact generation; `None` applies atomic `(run_step_id, generation)` CAS to the current waiting stop) and required-nullable `reason` (`Some(text)` rejects empty/whitespace and NUL bytes and commits the breakpoint comment atomically with the answer and cursor advance only on `Accepted`, writing nothing on `AlreadyAnswered`). `addressee` is routing-only and `answered_by` is provenance-only.
 - Loopback HTTP enforces `Host`/`Origin`/CSP/`no-store` and constant-time token comparison.
 - iOS Simulator same-device pairing requires opt-in (`touch ~/.lf/mobile-same-device`).

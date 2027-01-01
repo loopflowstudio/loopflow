@@ -19,7 +19,7 @@ pngs = sorted(p.name for p in cat.glob("*.png"))
 assert sorted(img["src"] for img in stamp["images"]) == pngs
 assert stamp["path"] == ".lf/scratch/screenshots/catalog/index.html"
 assert all(img["path"] == f".lf/scratch/screenshots/catalog/{img['src']}" for img in stamp["images"])
-assert 'class="lf-captures"' in html and "<a href=" not in html
+assert 'class="capture-grid"' in html and ".capture-grid {" in html and "<a href=" not in html
 print(f"OK: {len(pngs)} stamped PNGs, {len(html)/1024:.1f} KiB compiled HTML")
 PY
 lf page show .lf/scratch/screenshots/catalog/index.html --print
@@ -56,10 +56,11 @@ Two probe findings shape the generated markup:
 |---|---|---|
 | `_catalog_index` (hand-written HTML + `<style>`) | `deleted` | Replaced by body-only `.page.html` generation + `lf page build` |
 | `_catalog_page_source` (helper in `scripts/loopflow-dev.py`) | `survives` | Validates `manifest.json` against staged PNGs and formats the body-only `.page.html` fragment |
-| `_find_lf` (helper in `scripts/loopflow-dev.py`) | `survives` | Resolves `lf` (`LF_BIN` → `PATH` → `target/debug/lf`) so `--catalog` fails fast before Swift build/test when missing |
+| `_find_lf` (helper in `scripts/loopflow-dev.py`) | `deleted` | One expression, `os.environ.get("LF_BIN") or shutil.which("lf")`, the same lookup `scripts/resource_envelope.py` uses. No `target/debug/lf` fallback: a stale debug build is a surprise, and with the grid in the repo any stamping `lf` gives the same page |
 | `index.page.html` (in catalog output dir) | `survives` | Body-only source compiled by `lf page build` into `index.html`; skipped by `scratch::is_review_page` and merge retention |
 | `index.html` (in catalog output dir) | `collapsed` | Now a standard `lf page build` Review page with `#lf-page` stamp instead of a one-off hand-written page |
-| `.captures` (inline `<style>` class) | `collapsed` | Replaced by `.lf-captures` in built-in `rust/loopflow-definitions/src/builtins/page/base.css` (widens `main.lf-page` to 1280 px alongside `.lf-split` and `.lf-rail-layout`) |
+| `.captures` (inline `<style>` class) | `collapsed` | Becomes the repo-local page component `.lf/components/capture-grid/` (`template.html` + `style.css`), the existing extension point for repo-specific page layout. The grid ships in the same commit as the script that emits it |
+| `.lf-captures` (built-in class in `base.css`) | `deleted` before it existed | Would add an authoring noun one letter from the runtime's `.lf-capture` wrapper, plus docs, help text and a Rust test, and would make the catalog's layout depend on the installed `lf` version. Promote `capture-grid` to a builtin when a second page wants it |
 | `<a href="{file}">` + `loading="lazy"` | `deleted` | Unreachable under `runtime.js` mark clicks / +386 ms Mobile decode regression |
 | `ReviewPageBridge` / `runtime.js` `loadImages` | `survives` (unchanged) | Existing stamped-capture pipeline meets latency bar as-is |
 
@@ -69,22 +70,22 @@ Two probe findings shape the generated markup:
   - **Staging invariant:** `lf page build` must run on `output / "index.page.html"` **after** moving staged PNGs into `output`, never inside the `.capture-*` temp directory—otherwise `stamp.path` and `stamp.images[].path` permanently record the deleted temp path and every image fails verification.
   - Validate `manifest.json` against staged PNGs and render the `.page.html` string in memory **before** moving any files into `output`, so an invalid manifest leaves `output` untouched.
 - **Affected surfaces & consumers:**
-  - `rust/loopflow-definitions/src/builtins/page/base.css`: add `.lf-captures` grid layout + `figure`/`figcaption` spacing and include `.lf-captures` in `main.lf-page:has(.lf-split, .lf-rail-layout, .lf-captures) { max-width: 1280px; }`.
-  - `scripts/loopflow-dev.py`: update `cmd_screenshots` (`--catalog`) to enforce `.lf/scratch/` destination and `_find_lf()` before running Swift, publish verified PNGs + `manifest.json` + `index.page.html`, run `lf page build` with `cwd=REPO_ROOT` and inherited `LF_*` env (so `#lf-page` stamps the active Work/steer target), and print published paths including `index.html`.
+  - `.lf/components/capture-grid/template.html` (`<div class="capture-grid"><slot></slot></div>`) and `style.css` (grid, `figure`/`figcaption` spacing, and `main.lf-page:has(.capture-grid) { max-width: 100rem; }` to keep the old page's width). `lf page build` reads both from the repo at build time. Verified on the live 86-PNG catalog with the installed `lf`: exit 0, 153.7 KiB compiled, 86 stamped images, grid CSS present.
+  - `scripts/loopflow-dev.py`: update `cmd_screenshots` (`--catalog`) to enforce `.lf/scratch/` destination and an `lf` on `LF_BIN` or `PATH` before running Swift, publish verified PNGs + `manifest.json` + `index.page.html`, delete any previous `index.html`, run `lf page build` with `cwd=REPO_ROOT` and inherited `LF_*` env (so `#lf-page` stamps the active Work/steer target), and print published paths including `index.html`.
   - Desktop **Companion → Review**, Mobile **Review**, Browser (`lf page show`), and merge retention (`review_evidence.rs`): zero code changes required; all four automatically consume the compiled `index.html` and `#lf-page` manifest.
-  - Docs: document `.lf-captures` in `docs/orchestration.md` and `rust/loopflow/src/lf/mod.rs` (`lf help page`), and note `lf page show` / Review compatibility in `.lf/qa/desktop.md`.
+  - Docs: updated `.lf/qa/desktop.md` (written in `write-docs`) to document `lf page build` compilation, `lf page show` / Desktop & Mobile Review compatibility, `LF_BIN`/`PATH` requirement, and `.lf/scratch/` `--output` constraint. No `docs/orchestration.md` or `lf help page` change: components are already documented there.
 - **Absent / error states:**
   - `--catalog --output <outside .lf/scratch/>`: fail fast before build/capture with exit code 1 and an explicit message explaining `.lf/scratch/` is required for `lf page build`.
-  - Missing `lf` binary (`LF_BIN`, `PATH`, `target/debug/lf` all absent): fail fast before build/capture with exit code 1 telling the caller to install `lf` or set `LF_BIN`.
+  - Missing `lf` binary (`LF_BIN` unset and none on `PATH`): fail fast before build/capture with exit code 1 telling the caller to install `lf` or set `LF_BIN`.
   - Manifest mismatch / empty PNG: fail before moving anything into `output` (existing behavior preserved).
-  - `lf page build` failure: propagate nonzero exit code and stderr verbatim.
-  - Post-merge retention (`review_evidence.rs`): 8 MiB per-page budget embeds the first ~18–20 captures as `data:` URIs and replaces remaining captures with `It was too large to keep with this page.` instead of broken images + the missing-files notice.
+  - `lf page build` failure: propagate nonzero exit code and stderr verbatim. The previous `index.html` is deleted before the build, so a failed build leaves no index rather than an old one whose stamps (or unstamped `<img>`s) disagree with the fresh PNGs.
+  - Post-merge retention (`review_evidence.rs`): 8 MiB per-page budget embeds about 24 of 86 captures as `data:` URIs and replaces remaining captures with `It was too large to keep with this page.` instead of broken images + the missing-files notice. The budget is spent in stamp order, which is file-name order, not document order: the kept set is `companion-*`, `foundations-*`, `frame-and-chrome-*` and so on, and almost none of the 48 Work window captures.
 
 ## Boundaries & security
 
 - **Trust boundaries unchanged:** `lf page build` enforces `.lf/scratch/` containment, symlink canonicalization, PNG/JPEG header verification, 16 MiB single-file cap, and SHA-256 stamping; `ReviewPageRules.offline()`, `about:blank`, and loopback token grants hold verbatim. `lf security-review` is **not** needed.
 - **Scale & bandwidth bounds:** Current catalog is 86 PNGs / 29.93 MiB raw (~40 MiB base64 JSON over remote `workspace.file.read`). Compiled `index.html` is ~156 KiB (< 1 MB `MAX_FILE_BYTES` and < 256 KiB `ReviewPage.maxBytes`). Opening over a 25 ms Tailscale link takes ~4.1–4.7 s for all images (above-the-fold in ~0.44 s Desktop / ~1.65 s Mobile); over slow cellular links, the background eager serial transfer remains the known ceiling.
-- **Stale `lf` binary note:** If `scripts/loopflow-dev.py` runs against an older installed `lf` whose baked-in `base.css` predates `.lf-captures`, `lf page build` still succeeds cleanly and stamps every image; cards stack in one column until `lf` is updated.
+- **`lf` version:** any `lf` that stamps images produces the same catalog, because the grid CSS comes from `.lf/components/capture-grid/` in the checkout rather than from the binary's `base.css`.
 
 ## What goes
 
@@ -96,5 +97,16 @@ Two probe findings shape the generated markup:
 
 ## Passes
 
-1. **Built-in `.lf-captures` layout in `lf page build`:** Add `.lf-captures` responsive grid + `figure`/`figcaption` rules and 1280 px `main.lf-page:has(...)` widening to `rust/loopflow-definitions/src/builtins/page/base.css`; update `docs/orchestration.md` and `rust/loopflow/src/lf/mod.rs`; add a focused test in `rust/loopflow/tests/page_tests.rs` verifying `.lf-captures` CSS compiles into built pages. Run focused Rust tests (`cargo test -p loopflow --test page_tests` with `LF_*` unset and `< /dev/null`).
-2. **Switch `scripts/loopflow-dev.py screenshots --catalog` to `lf page build`:** Replace `_catalog_index` with `_find_lf()`, fail-fast `.lf/scratch/` + `lf` checks, `_catalog_page_source()`, atomic publish of PNGs + `manifest.json` + `index.page.html`, and `lf page build` invocation in `REPO_ROOT`. Update `.lf/qa/desktop.md` and `python/tests/test_loopflow_dev.py` (cover manifest mismatch leaving `output` clean, outside-scratch `--output` rejection, missing `lf` rejection, and `lf page build` invocation + `.page.html` contents). Verify with `uv run pytest python/tests/test_loopflow_dev.py` and the full headless acceptance check above.
+1. **Switch `scripts/loopflow-dev.py screenshots --catalog` to `lf page build`:** Add `.lf/components/capture-grid/{template.html,style.css}`. Replace `_catalog_index` with `_catalog_page_source()` (each surface's cards inside `<lf-component name="capture-grid">`), fail-fast `.lf/scratch/` + `lf` checks, publish of PNGs + `manifest.json` + `index.page.html`, removal of the previous `index.html`, and `lf page build` invocation in `REPO_ROOT`. Update `.lf/qa/desktop.md` and `python/tests/test_loopflow_dev.py` (cover manifest mismatch leaving `output` clean, outside-scratch `--output` rejection, missing `lf` rejection, and `lf page build` invocation + `.page.html` contents). Verify with `uv run pytest python/tests/test_loopflow_dev.py` and the full headless acceptance check above, then open the built page with `lf page show` and look at it at full width and at Companion width.
+
+No Rust changes: the earlier pass that added `.lf-captures` to `base.css`, `docs/orchestration.md`, `lf help page` and `page_tests.rs` is dropped (see Noun inventory).
+
+## Deferred findings
+
+For `ship-review`. None blocks the switch.
+
+- **Full-size view is gone** *(separate outcome: image zoom in `runtime.js`, small)*. The old page linked each thumbnail to its PNG. Review intercepts clicks on stamped images for marks, so the link is dead there, and Review has no zoom. In a three-column grid a 980 pt-wide capture shows at about 40% scale; Companion and Mobile fall to one column at pane width. People can still open the PNG from Files; agents read PNGs directly.
+- **A retained catalog keeps an arbitrary quarter** *(separate outcome: let a page opt out of retention, or order the stamp by document order)*. About 24 of 86 captures survive merge, chosen by file name. Every merged UI Task keeps 8 MiB of mostly Design library specimens. Honest and bounded, and better than 37 catalogs of broken images, but a regenerable whole-design-system gallery is not evidence about one Task.
+- **Per-theme runs make same-titled pages** *(note)*. `.lf/qa/desktop.md` suggests `--themes "$theme" --output ".lf/scratch/screenshots/$theme"` when a capture times out. With `--catalog` that yields three Review pages all titled "Loopflow Design Catalog" and three 8 MiB retained copies.
+- **Remote open moves ~40 MiB of base64 every time** *(note; constraint recorded in the probe verdict)*. Serial eager fetch over `workspace.file.read`; 4.1–4.7 s at 25 ms RTT, unmeasured on cellular.
+- **`capture-grid` as a builtin** *(note)*. `.lf/skills/qa.md` has every UI Task embed captures across three themes in `qa.page.html`. If those pages start wanting the grid, move the component into `rust/loopflow-definitions/src/builtins/page/components/` unchanged.

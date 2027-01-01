@@ -2928,6 +2928,117 @@ fn gh_log(home: &std::path::Path) -> String {
 }
 
 #[test]
+fn sync_plan_resolves_open_task_ids_without_mutating() {
+    let home = tempfile::TempDir::new().unwrap();
+    let repo = TestRepo::new();
+    let _env = EnvGuard::with_lf_home(&[("gh", GH_PR_42)], home.path());
+    let (parent, _, child, path) = parent_and_published_child(&repo, home.path());
+    let head = git(&path, &["rev-parse", "HEAD"]);
+    let main = repo.head_sha();
+    let output = lf(&path, &["sync", "INF-123", "--plan"]);
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(stdout.contains("base: origin/parent\n"), "{stdout}");
+    assert!(stdout.contains(&format!("fork_base: {main}\n")), "{stdout}");
+    assert!(stdout.contains("strategy: merge_target\n"), "{stdout}");
+
+    let preview = |target: &str| {
+        let output = lf(&path, &["ws", "sync", target, "--plan", "--json"]);
+        let result: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        result["plan"].clone()
+    };
+    let plan = preview("INF-123");
+    assert_eq!(plan["base_ref"], "origin/parent");
+    assert_eq!(plan["fork_base"], main);
+    assert_eq!(plan["strategy"], "merge_target");
+    assert_eq!(git(&path, &["rev-parse", "HEAD"]), head);
+    assert_eq!(git(&path, &["status", "--porcelain"]), "");
+    assert_eq!(gh_log(home.path()), "");
+    assert!(task_stack(&path).unwrap().is_none());
+
+    // The next parent shares the child's first commit, unlike the original parent.
+    let next = repo.create_named_worktree("next");
+    git(&next, &["merge", "--ff-only", "child"]);
+    commit_file(&next, "next.txt", "next work\n");
+    support::register_sibling_task(&parent, "INF-125", "next", &next);
+    lf(&path, &["sync", "INF-123"]);
+    let stacked = task_stack(&path).unwrap().unwrap();
+    let stacked_head = git(&path, &["rev-parse", "HEAD"]);
+    let log = gh_log(home.path());
+    assert_ne!(stacked.fork_base, head);
+    assert_eq!(preview("INF-123")["fork_base"], stacked.fork_base);
+    let restack = preview("INF-125");
+    assert_eq!(restack["base_ref"], "next");
+    assert_eq!(restack["fork_base"], head);
+    assert_eq!(gh_log(home.path()), log);
+    assert_eq!(git(&path, &["rev-parse", "HEAD"]), stacked_head);
+    assert_eq!(git(&path, &["status", "--porcelain"]), "");
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let saved = runtime
+        .block_on(parent.store.get_task(&child.id))
+        .unwrap()
+        .unwrap();
+    assert_eq!(saved.parent_pr_id, Some(stacked.parent_pr));
+    assert_eq!(saved.base_commit, stacked.fork_base);
+}
+
+#[test]
+fn sync_plan_uses_the_unpublished_parent_tip_without_pushing() {
+    let home = tempfile::TempDir::new().unwrap();
+    let repo = TestRepo::new();
+    let _env = EnvGuard::with_lf_home(&[], home.path());
+    let path = repo.create_named_worktree("parent");
+    commit_file(&path, "parent.txt", "first\n");
+    let parent = support::register_task_without_pr(home.path(), &path, "parent", &repo.head_sha());
+    let child = repo.create_named_worktree("child");
+    support::register_sibling_task(&parent, "INF-124", "child", &child);
+    let preview = || {
+        let remote = git(
+            repo.bare_path(),
+            &["branch", "--list", "parent", "--format=%(objectname)"],
+        );
+        let output = lf(&child, &["sync", "INF-123", "--plan"]);
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        assert!(stdout.contains("base: parent\n"), "{stdout}");
+        assert_eq!(
+            git(
+                repo.bare_path(),
+                &["branch", "--list", "parent", "--format=%(objectname)"]
+            ),
+            remote
+        );
+    };
+    preview();
+    git(&path, &["push", "origin", "parent"]);
+    commit_file(&path, "parent.txt", "second\n");
+    preview();
+}
+
+#[test]
+fn sync_plan_rejects_an_unplaced_parent() {
+    let home = tempfile::TempDir::new().unwrap();
+    let repo = TestRepo::new();
+    let _env = EnvGuard::with_lf_home(&[], home.path());
+    let path = repo.create_named_worktree("child");
+    let child = support::register_task_without_pr(home.path(), &path, "child", &repo.head_sha());
+    let mut parent = child.task.clone();
+    parent.id = loopflow_model::id::WorkId::from_issue("unplaced");
+    parent.identifier = "INF-125".into();
+    parent.tracker_id = None;
+    support::planning::seed_unplaced_task(&child.database, &parent);
+    let output = Command::new(env!("CARGO_BIN_EXE_lf"))
+        .args(["sync", "INF-125", "--plan"])
+        .current_dir(&path)
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("stack parent INF-125 has no placed branch"),
+        "{stderr}"
+    );
+}
+
+#[test]
 fn sync_onto_an_open_task_stacks_it_moves_its_pr_and_main_detaches_it() {
     let home = tempfile::TempDir::new().unwrap();
     let repo = TestRepo::new();

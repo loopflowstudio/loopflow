@@ -1,65 +1,64 @@
 <h1>Concept review: failed queued completion as Waiting (51272a)</h1>
-<p>Area: what makes a Work count as <strong>Waiting</strong>, on one laptop running Desktop and <code>lf</code>, one always-on Machine, and Mobile reading both. Reviewed at plan stage; no code exists on this branch yet. Two fixes went straight into <code>.lf/scratch/plan.md</code>; nothing needs a decision before <code>implement</code>.</p>
+<p>Area: what makes a Work count as <strong>Waiting</strong>, on one laptop running Desktop and <code>lf</code>, one always-on Machine, and Mobile reading both. Built review at <code>f139f9002e</code> (three commits over <code>main</code>). The code carries the domain rule in one place and every surface follows it. Nothing found meets the bar for another pass; <strong>advance</strong>.</p>
 
 <h2>Domain vs code concepts</h2>
 <table>
-<thead><tr><th>Domain</th><th>Code today</th><th>Verdict</th></tr></thead>
+<thead><tr><th>Domain</th><th>Code at HEAD</th><th>Verdict</th></tr></thead>
 <tbody>
-<tr><td>A Work is Waiting when a person must act and nothing else will move it.</td><td><code>work_status(waiting_for_person)</code> fed by person checkpoints and blocked landings.</td><td>Matches. A closed PR under a queued completion, or a settlement error whose sentence says <em>Retry: lf work complete X</em>, is exactly this. The plan's rule is the right one.</td></tr>
-<tr><td>A Run in flight means an agent is acting, so the Work is Working.</td><td><code>progress</code> already hides the completion sentence unless the Run is absent or Ended.</td><td>Matches. Keep the plan's gate: a repair Run should read Working and count toward Working, not sit in Waiting.</td></tr>
-<tr><td>A Waiting Work says why it waits.</td><td><code>sentence</code> names the checkpoint or landing; for anything else it takes <code>repair.or(progress)</code>.</td><td><strong>Mismatch, fixed in plan.</strong> The plan claimed status and sentence share a gate. They share the Run gate, but <code>repair</code> still outranks the completion sentence.</td></tr>
-<tr><td>One list of reasons a Work waits.</td><td>Each cause is re-derived in the status input, the sentence match, <code>print_state</code>, Desktop <code>collectWaiting()</code>, and <code>MobileReadyDetail</code>.</td><td>Mismatch, pre-existing. This Task adds a third cause to all five. Deferred.</td></tr>
-<tr><td>A completion request is either pending on something that happens by itself, or refused and needs a person.</td><td><code>QueuedCompletionStatus::{Waiting, Failed}</code>.</td><td>Names collide: completion <code>waiting</code> ⇒ Work Idle; completion <code>failed</code> ⇒ Work <code>waiting</code>, <code>failed: false</code>. Deferred (wire rename).</td></tr>
+<tr><td>A Work is Waiting when a person must act and nothing else will move it.</td><td><code>project_execution</code> builds one <code>waiting: Option&lt;String&gt;</code> from a person checkpoint, a blocked landing, or a failed completion, and passes <code>waiting.is_some()</code> to <code>work_status</code>.</td><td>Matches. Closed PR and settlement error both read <code>Waiting</code>, <code>status_word: "Waiting"</code>, <code>failed: false</code>.</td></tr>
+<tr><td>A Waiting Work says why it waits.</td><td>The same <code>waiting</code> value is the sentence, ahead of <code>repair</code>.</td><td>Matches, and better than planned: the plan had one binding read twice; the code has one value, so status and sentence cannot disagree. Pinned by the test where the landing watcher still reports a repair on the closed PR.</td></tr>
+<tr><td>A Run in flight or stopped outranks the completion.</td><td><code>completion</code> is dropped unless the Run is absent or Ended, before either use.</td><td>Matches. Running with a closed PR reads <code>Working</code> with the Run's sentence; Failed and Interrupted stay Stopped.</td></tr>
+<tr><td>A queued completion is something this Machine holds for a Work.</td><td><code>machine_facts</code> now selects every Work with a <code>completion_request</code>, through the new partial index <code>work_local_completion</code>.</td><td>Matches, wider than the brief. See the first finding.</td></tr>
+<tr><td>One list of reasons a Work waits.</td><td>Rust has one now. <code>print_state</code>, Desktop <code>collectWaiting()</code>, and <code>MobileReadyDetail</code> still each re-derive the three causes from wire fields.</td><td>Mismatch, pre-existing, narrowed from five sites to four. Deferred.</td></tr>
+<tr><td>A completion request is pending by itself, or refused and needs a person.</td><td><code>QueuedCompletionStatus::{Waiting, Failed}</code>.</td><td>Names still cross Work status. Deferred (wire rename).</td></tr>
 </tbody>
 </table>
 
-<h2>Biggest mismatch: a Waiting Work that does not say why</h2>
-<p>The sentence is what the Mobile Waiting list row, <code>lf ready --json</code>, and <code>lf work ls</code> show. Under the plan as written, a Work made Waiting only by a failed completion takes its sentence from this arm, where a landing repair in any live Workspace wins.</p>
+<h2>Review targets</h2>
+<p><code>plan.md</code> had no <code>## Review targets</code> section. Checked against the plan's headless acceptance list instead:</p>
+<table>
+<thead><tr><th>Check</th><th>Evidence</th></tr></thead>
+<tbody>
+<tr><td>Rust status, word, sentence, Run gate</td><td>Met. Ran <code>cargo test -p loopflow-execution --lib ops::machine_state::</code> at HEAD in this pass: 17 passed. The earlier <code>test-rust.log</code> failure (<code>observed_execution_retains_a_request_without_a_workspace_or_run</code>) predates the index fix.</td></tr>
+<tr><td><code>lf ready</code> and <code>lf work ls</code> for request-only Work</td><td>Met at <code>26eeae037b</code> (<code>test-cli.log</code>). Not rerun after compress, which did not touch the CLI.</td></tr>
+<tr><td>Desktop Waiting item, count, rollup, notification, Next Waiting</td><td>Met at <code>26eeae037b</code>: 21 tests in 6 suites (<code>test-desktop.log</code>). Compress then edited <code>collectWaiting()</code> and <code>WorkAttentionTests</code>; no Swift run since. Left to gate.</td></tr>
+<tr><td>Mobile detail sentence</td><td>Met at <code>26eeae037b</code> (<code>test-ios-26-2.log</code>); file untouched since.</td></tr>
+<tr><td>Rendered captures</td><td>12 Desktop and 6 Mobile PNGs under <code>.lf/scratch/screenshots/</code>, recorded as inspected by the implement pass. Not re-inspected here.</td></tr>
+</tbody>
+</table>
+
+<h2>Biggest mismatch, now closed: status and sentence had separate reasons</h2>
 <lf-component name="before-after">
 <div slot="before">
-<p>Today, and under the original plan:</p>
-<lf-file path="rust/loopflow-execution/src/ops/machine_state.rs" lines="367-371"></lf-file>
-<lf-file path="rust/loopflow-execution/src/ops/machine_state.rs" lines="387-393"></lf-file>
+<p>On <code>main</code>: the status input and the sentence each match on checkpoint and landing, and a completion reaches the sentence only behind <code>repair</code>.</p>
+<lf-file path="rust/loopflow-execution/src/ops/machine_state.rs" lines="353-394" rev="base"></lf-file>
 </div>
 <div slot="after">
-<p>Proposed (now in <code>plan.md</code>): one binding read by status and sentence.</p>
-<pre><code>let failed_completion = facts
-    .completion
-    .as_ref()
-    .filter(|_| matches!(run_state, None | Some(RunState::Ended)))
-    .filter(|c| c.status == QueuedCompletionStatus::Failed);
-// work_status(.., .. || failed_completion.is_some(), ..)
-
-(false, None, None) => match (
-    failed_completion.map(|c| c.sentence.clone()).or(repair).or(progress),
-    workspaces.first(),
-) { … }</code></pre>
+<p>At HEAD: one reason, read twice.</p>
+<lf-file path="rust/loopflow-execution/src/ops/machine_state.rs" lines="353-403"></lf-file>
 </div>
 </lf-component>
-<p>The drift needs a live repair landing beside a failed completion (a second Workspace), so it is rare. The fix costs one line and makes the plan's own claim true, so it is in.</p>
-
-<h2>Second fix: <code>lf work ls</code> filter</h2>
-<lf-file path="rust/loopflow-execution/src/ops/work.rs" lines="339-350"></lf-file>
-<p>The plan added <code>|| state.completion.is_some()</code>. That also moves a never-started Work that is <strong>Ready to complete</strong> (a parent waiting for children) from Unstarted to Idle, in state and section. The plan now adds <code>|| state.status == WorkExecutionStatus::Waiting</code> instead: only the failed case changes, and a person sees <code>Waiting</code> where they saw <code>Unstarted</code>.</p>
+<p>Followed one example end to end: <code>LOO-12</code> with an ended Run and PR <code>#1979</code>. Queue completion: Idle, <em>Completes on merge</em>. Close the PR: <code>waiting</code> is the refusal sentence, status Waiting, the Desktop projection appends <code>.completion(machine:work:)</code>, the notification service sees a new ID, <code>lf ready</code> prints the sentence. <code>lf work reopen</code> nulls <code>completion_request</code>; every one of those drops with it. No second record of the wait exists anywhere to go stale.</p>
 
 <h2>Findings</h2>
-<lf-component name="decision" id="f1" title="Sentence follows the same binding as status" recommendation="Fix here">
-<p><em>This work.</em> Applied to <code>plan.md</code> (canonical rule, noun inventory, pass 1 test list).</p>
+<lf-component name="decision" id="b1" title="Machine state now lists every queued request, not only failed ones" recommendation="Drop">
+<p><em>This work, accepted.</em> The fleet read had to widen for a failed request on a Work with no Run or Workspace. It widened to all requests, so a parent that is <strong>Ready to complete</strong> and has nothing else on the Machine now shows in <code>lf machine state</code> and reaches clients as an Idle report carrying its completion word. That is the simpler rule (a request is local state, like an open view or a hold), it agrees with the single-Work read, and it is bounded: the request is nulled on settle, reopen, and abandon. <code>lf work ls</code> still reports such a Work as Unstarted, because its filter keys on Waiting.</p>
+<lf-diff path="rust/loopflow-storage/src/sqlite/machine_state.rs"></lf-diff>
 </lf-component>
-<lf-component name="decision" id="f2" title="lf work ls keys on Waiting, not on having a completion" recommendation="Fix here">
-<p><em>This work.</em> Applied to <code>plan.md</code> and <code>questions.md</code> item 4.</p>
+<lf-component name="decision" id="b2" title="lf ready parses the Work label back out of the sentence" recommendation="File Task">
+<p><em>Separate outcome, small.</em> The two refusal sentences differ in shape: a settlement error starts with the Work label, a closed PR does not. <code>print_state</code> strips the label so it prints once. Desktop's card and notification put the Work title above the same sentence and repeat it. The root is <code>QueuedCompletion::of</code> baking the label into some sentences; fixing it changes wire text read by both clients.</p>
+<lf-diff path="rust/loopflow/src/lf/commands/machine.rs" lines="200-222"></lf-diff>
 </lf-component>
-<lf-component name="decision" id="f3" title="Give wait causes one owner: a typed waits list on WorkExecution" recommendation="File Task">
-<p><em>Separate outcome.</em> Protocol bump, Rust and Swift mirrors, and moving checkpoints and blocked landings onto it. Until then clients approximate Rust: <code>status == waiting &amp;&amp; completion.status == failed</code> omits the Run gate, so a repair Run stopped at a person checkpoint lists the failed completion too. Both statements are true, so this ships as planned. Worth filing when a fourth cause arrives.</p>
+<lf-component name="decision" id="b3" title="Give wait causes one owner on the wire" recommendation="File Task">
+<p><em>Separate outcome.</em> Rust now has the single list internally; it travels as one joined sentence. A typed <code>waits</code> list on <code>WorkExecution</code> would let the three clients stop re-deriving it, at the cost of a protocol bump and Swift mirrors. Until then clients omit the Run gate: a repair Run parked at a person checkpoint, with the completion still failed, lists both. Both are true.</p>
 </lf-component>
-<lf-component name="decision" id="f4" title="Rename QueuedCompletionStatus values" recommendation="File Task">
-<p><em>Separate outcome, wire change.</em> After this Task a row reads <code>status: waiting, failed: false, completion.status: failed</code>, and <code>status: idle, completion.status: waiting</code>. Something like <code>pending</code> / <code>refused</code> would stop the words crossing.</p>
+<lf-component name="decision" id="b4" title="Rename QueuedCompletionStatus values" recommendation="File Task">
+<p><em>Separate outcome, wire change.</em> A row now reads <code>status: waiting, failed: false, completion.status: failed</code>; its neighbour reads <code>status: idle, completion.status: waiting</code>. The fixture pins exactly that.</p>
 </lf-component>
-<lf-component name="decision" id="f5" title="Ready to complete tells a person to run the command already queued" recommendation="File Task">
-<p><em>Separate outcome, small.</em> <code>QueuedCompletion::of</code> returns “X is ready to complete; run lf work complete X” when the request exists and is waiting on children or a Run end. The status (Idle) is right; the sentence is not.</p>
-<lf-file path="rust/loopflow-model/src/delivery.rs" lines="87-91"></lf-file>
+<lf-component name="decision" id="b5" title="Ready to complete tells a person to run the command already queued" recommendation="File Task">
+<p><em>Separate outcome, small.</em> Unchanged from the plan review, and now more visible because of the first finding.</p>
 </lf-component>
-<p><strong>Note, no real case found:</strong> the same Work with a failed request on both Machines gives two Waiting rows and two notifications, keyed by Machine, like blocked landings per Workspace. Transient settlement errors (“provider unavailable”) also land here; their sentence already asks for a retry, so Waiting is honest.</p>
+<p><strong>Note, no real case found:</strong> the same Work with a failed request on two Machines gives two Waiting rows and two notifications, keyed by Machine, like blocked landings per Workspace.</p>
 
 <h2>Open questions</h2>
-<p>None that block. The six assumptions in <code>.lf/scratch/questions.md</code> stand; item 4 was narrowed. No irreversible choice: no migration, no wire change.</p>
+<p>None. The one thing that persists is an additive partial index; it can be dropped by a later migration. No wire shape changed.</p>

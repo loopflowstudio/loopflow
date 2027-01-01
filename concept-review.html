@@ -1218,172 +1218,262 @@ button.lf-mark-number {
 <body>
 <main class="lf-page">
 <h1>Concept review: failed queued completion as Waiting (51272a)</h1>
-<p>Area: what makes a Work count as <strong>Waiting</strong>, on one laptop running Desktop and <code>lf</code>, one always-on Machine, and Mobile reading both. Reviewed at plan stage; no code exists on this branch yet. Two fixes went straight into <code>.lf/scratch/plan.md</code>; nothing needs a decision before <code>implement</code>.</p>
+<p>Area: what makes a Work count as <strong>Waiting</strong>, on one laptop running Desktop and <code>lf</code>, one always-on Machine, and Mobile reading both. Built review at <code>f139f9002e</code> (three commits over <code>main</code>). The code carries the domain rule in one place and every surface follows it. Nothing found meets the bar for another pass; <strong>advance</strong>.</p>
 
 <h2>Domain vs code concepts</h2>
 <table>
-<thead><tr><th>Domain</th><th>Code today</th><th>Verdict</th></tr></thead>
+<thead><tr><th>Domain</th><th>Code at HEAD</th><th>Verdict</th></tr></thead>
 <tbody>
-<tr><td>A Work is Waiting when a person must act and nothing else will move it.</td><td><code>work_status(waiting_for_person)</code> fed by person checkpoints and blocked landings.</td><td>Matches. A closed PR under a queued completion, or a settlement error whose sentence says <em>Retry: lf work complete X</em>, is exactly this. The plan's rule is the right one.</td></tr>
-<tr><td>A Run in flight means an agent is acting, so the Work is Working.</td><td><code>progress</code> already hides the completion sentence unless the Run is absent or Ended.</td><td>Matches. Keep the plan's gate: a repair Run should read Working and count toward Working, not sit in Waiting.</td></tr>
-<tr><td>A Waiting Work says why it waits.</td><td><code>sentence</code> names the checkpoint or landing; for anything else it takes <code>repair.or(progress)</code>.</td><td><strong>Mismatch, fixed in plan.</strong> The plan claimed status and sentence share a gate. They share the Run gate, but <code>repair</code> still outranks the completion sentence.</td></tr>
-<tr><td>One list of reasons a Work waits.</td><td>Each cause is re-derived in the status input, the sentence match, <code>print_state</code>, Desktop <code>collectWaiting()</code>, and <code>MobileReadyDetail</code>.</td><td>Mismatch, pre-existing. This Task adds a third cause to all five. Deferred.</td></tr>
-<tr><td>A completion request is either pending on something that happens by itself, or refused and needs a person.</td><td><code>QueuedCompletionStatus::{Waiting, Failed}</code>.</td><td>Names collide: completion <code>waiting</code> ⇒ Work Idle; completion <code>failed</code> ⇒ Work <code>waiting</code>, <code>failed: false</code>. Deferred (wire rename).</td></tr>
+<tr><td>A Work is Waiting when a person must act and nothing else will move it.</td><td><code>project_execution</code> builds one <code>waiting: Option&lt;String&gt;</code> from a person checkpoint, a blocked landing, or a failed completion, and passes <code>waiting.is_some()</code> to <code>work_status</code>.</td><td>Matches. Closed PR and settlement error both read <code>Waiting</code>, <code>status_word: "Waiting"</code>, <code>failed: false</code>.</td></tr>
+<tr><td>A Waiting Work says why it waits.</td><td>The same <code>waiting</code> value is the sentence, ahead of <code>repair</code>.</td><td>Matches, and better than planned: the plan had one binding read twice; the code has one value, so status and sentence cannot disagree. Pinned by the test where the landing watcher still reports a repair on the closed PR.</td></tr>
+<tr><td>A Run in flight or stopped outranks the completion.</td><td><code>completion</code> is dropped unless the Run is absent or Ended, before either use.</td><td>Matches. Running with a closed PR reads <code>Working</code> with the Run's sentence; Failed and Interrupted stay Stopped.</td></tr>
+<tr><td>A queued completion is something this Machine holds for a Work.</td><td><code>machine_facts</code> now selects every Work with a <code>completion_request</code>, through the new partial index <code>work_local_completion</code>.</td><td>Matches, wider than the brief. See the first finding.</td></tr>
+<tr><td>One list of reasons a Work waits.</td><td>Rust has one now. <code>print_state</code>, Desktop <code>collectWaiting()</code>, and <code>MobileReadyDetail</code> still each re-derive the three causes from wire fields.</td><td>Mismatch, pre-existing, narrowed from five sites to four. Deferred.</td></tr>
+<tr><td>A completion request is pending by itself, or refused and needs a person.</td><td><code>QueuedCompletionStatus::{Waiting, Failed}</code>.</td><td>Names still cross Work status. Deferred (wire rename).</td></tr>
 </tbody>
 </table>
 
-<h2>Biggest mismatch: a Waiting Work that does not say why</h2>
-<p>The sentence is what the Mobile Waiting list row, <code>lf ready --json</code>, and <code>lf work ls</code> show. Under the plan as written, a Work made Waiting only by a failed completion takes its sentence from this arm, where a landing repair in any live Workspace wins.</p>
+<h2>Review targets</h2>
+<p><code>plan.md</code> had no <code>## Review targets</code> section. Checked against the plan's headless acceptance list instead:</p>
+<table>
+<thead><tr><th>Check</th><th>Evidence</th></tr></thead>
+<tbody>
+<tr><td>Rust status, word, sentence, Run gate</td><td>Met. Ran <code>cargo test -p loopflow-execution --lib ops::machine_state::</code> at HEAD in this pass: 17 passed. The earlier <code>test-rust.log</code> failure (<code>observed_execution_retains_a_request_without_a_workspace_or_run</code>) predates the index fix.</td></tr>
+<tr><td><code>lf ready</code> and <code>lf work ls</code> for request-only Work</td><td>Met at <code>26eeae037b</code> (<code>test-cli.log</code>). Not rerun after compress, which did not touch the CLI.</td></tr>
+<tr><td>Desktop Waiting item, count, rollup, notification, Next Waiting</td><td>Met at <code>26eeae037b</code>: 21 tests in 6 suites (<code>test-desktop.log</code>). Compress then edited <code>collectWaiting()</code> and <code>WorkAttentionTests</code>; no Swift run since. Left to gate.</td></tr>
+<tr><td>Mobile detail sentence</td><td>Met at <code>26eeae037b</code> (<code>test-ios-26-2.log</code>); file untouched since.</td></tr>
+<tr><td>Rendered captures</td><td>12 Desktop and 6 Mobile PNGs under <code>.lf/scratch/screenshots/</code>, recorded as inspected by the implement pass. Not re-inspected here.</td></tr>
+</tbody>
+</table>
+
+<h2>Biggest mismatch, now closed: status and sentence had separate reasons</h2>
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-<p>Today, and under the original plan:</p>
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/machine_state.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/machine_state.rs</span><span class="lf-codeblock-range">:367-371</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="367"><td class="lf-ln lf-ln-single">367</td><td>    let progress = match (run_state, &amp;facts.completion) {</td></tr>
-<tr class="lf-code-row" data-line="368"><td class="lf-ln lf-ln-single">368</td><td>        (None | Some(RunState::Ended), Some(completion)) =&gt; Some(completion.sentence.clone()),</td></tr>
-<tr class="lf-code-row" data-line="369"><td class="lf-ln lf-ln-single">369</td><td>        _ =&gt; run_sentence,</td></tr>
-<tr class="lf-code-row" data-line="370"><td class="lf-ln lf-ln-single">370</td><td>    };</td></tr>
-<tr class="lf-code-row" data-line="371"><td class="lf-ln lf-ln-single">371</td><td>    let sentence = match (facts.held, person_checkpoint, blocked_landing) {</td></tr>
-</tbody></table></div></div>
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/machine_state.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/machine_state.rs</span><span class="lf-codeblock-range">:387-393</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="387"><td class="lf-ln lf-ln-single">387</td><td>        (false, None, None) =&gt; match (repair.or(progress), workspaces.first()) {</td></tr>
-<tr class="lf-code-row" data-line="388"><td class="lf-ln lf-ln-single">388</td><td>            (Some(sentence), _) =&gt; sentence,</td></tr>
-<tr class="lf-code-row" data-line="389"><td class="lf-ln lf-ln-single">389</td><td>            (None, Some(workspace)) =&gt; format!(&quot;Checked out at {}.&quot;, workspace.path),</td></tr>
-<tr class="lf-code-row" data-line="390"><td class="lf-ln lf-ln-single">390</td><td>            (None, None) if !sessions.is_empty() =&gt; &quot;A Session is here.&quot;.into(),</td></tr>
-<tr class="lf-code-row" data-line="391"><td class="lf-ln lf-ln-single">391</td><td>            (None, None) if facts.open =&gt; &quot;Attending here with nothing running.&quot;.into(),</td></tr>
-<tr class="lf-code-row" data-line="392"><td class="lf-ln lf-ln-single">392</td><td>            (None, None) =&gt; &quot;Idle here.&quot;.into(),</td></tr>
-<tr class="lf-code-row" data-line="393"><td class="lf-ln lf-ln-single">393</td><td>        },</td></tr>
+<p>On <code>main</code>: the status input and the sentence each match on checkpoint and landing, and a completion reaches the sentence only behind <code>repair</code>.</p>
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/machine_state.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/machine_state.rs</span><span class="lf-codeblock-range">:353-394 at base</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="353"><td class="lf-ln lf-ln-single">353</td><td>    let (status, failed) = work_status(</td></tr>
+<tr class="lf-code-row" data-old-line="354"><td class="lf-ln lf-ln-single">354</td><td>        facts.held,</td></tr>
+<tr class="lf-code-row" data-old-line="355"><td class="lf-ln lf-ln-single">355</td><td>        person_checkpoint.is_some() || blocked_landing.is_some(),</td></tr>
+<tr class="lf-code-row" data-old-line="356"><td class="lf-ln lf-ln-single">356</td><td>        run_state,</td></tr>
+<tr class="lf-code-row" data-old-line="357"><td class="lf-ln lf-ln-single">357</td><td>        workspaces</td></tr>
+<tr class="lf-code-row" data-old-line="358"><td class="lf-ln lf-ln-single">358</td><td>            .iter()</td></tr>
+<tr class="lf-code-row" data-old-line="359"><td class="lf-ln lf-ln-single">359</td><td>            .any(|workspace| workspace.ended_at.is_none() &amp;&amp; workspace.ci_incident.is_some()),</td></tr>
+<tr class="lf-code-row" data-old-line="360"><td class="lf-ln lf-ln-single">360</td><td>    );</td></tr>
+<tr class="lf-code-row" data-old-line="361"><td class="lf-ln lf-ln-single">361</td><td>    let agent = match (status, run_state, facts.current_step) {</td></tr>
+<tr class="lf-code-row" data-old-line="362"><td class="lf-ln lf-ln-single">362</td><td>        (WorkExecutionStatus::Working, Some(RunState::Running), Some(step)) if !step.stop =&gt; {</td></tr>
+<tr class="lf-code-row" data-old-line="363"><td class="lf-ln lf-ln-single">363</td><td>            work_agent(step, &amp;sessions)</td></tr>
+<tr class="lf-code-row" data-old-line="364"><td class="lf-ln lf-ln-single">364</td><td>        }</td></tr>
+<tr class="lf-code-row" data-old-line="365"><td class="lf-ln lf-ln-single">365</td><td>        _ =&gt; None,</td></tr>
+<tr class="lf-code-row" data-old-line="366"><td class="lf-ln lf-ln-single">366</td><td>    };</td></tr>
+<tr class="lf-code-row" data-old-line="367"><td class="lf-ln lf-ln-single">367</td><td>    let progress = match (run_state, &amp;facts.completion) {</td></tr>
+<tr class="lf-code-row" data-old-line="368"><td class="lf-ln lf-ln-single">368</td><td>        (None | Some(RunState::Ended), Some(completion)) =&gt; Some(completion.sentence.clone()),</td></tr>
+<tr class="lf-code-row" data-old-line="369"><td class="lf-ln lf-ln-single">369</td><td>        _ =&gt; run_sentence,</td></tr>
+<tr class="lf-code-row" data-old-line="370"><td class="lf-ln lf-ln-single">370</td><td>    };</td></tr>
+<tr class="lf-code-row" data-old-line="371"><td class="lf-ln lf-ln-single">371</td><td>    let sentence = match (facts.held, person_checkpoint, blocked_landing) {</td></tr>
+<tr class="lf-code-row" data-old-line="372"><td class="lf-ln lf-ln-single">372</td><td>        (true, _, _) =&gt; &quot;Held here.&quot;.into(),</td></tr>
+<tr class="lf-code-row" data-old-line="373"><td class="lf-ln lf-ln-single">373</td><td>        (false, Some(checkpoint), Some(landing)) =&gt; format!(</td></tr>
+<tr class="lf-code-row" data-old-line="374"><td class="lf-ln lf-ln-single">374</td><td>            &quot;Waiting for your reply at {}; landing blocked: {}&quot;,</td></tr>
+<tr class="lf-code-row" data-old-line="375"><td class="lf-ln lf-ln-single">375</td><td>            checkpoint.question, landing.sentence</td></tr>
+<tr class="lf-code-row" data-old-line="376"><td class="lf-ln lf-ln-single">376</td><td>        ),</td></tr>
+<tr class="lf-code-row" data-old-line="377"><td class="lf-ln lf-ln-single">377</td><td>        (false, Some(checkpoint), None) =&gt; format!(</td></tr>
+<tr class="lf-code-row" data-old-line="378"><td class="lf-ln lf-ln-single">378</td><td>            &quot;Waiting for your reply at {}{}&quot;,</td></tr>
+<tr class="lf-code-row" data-old-line="379"><td class="lf-ln lf-ln-single">379</td><td>            checkpoint.question,</td></tr>
+<tr class="lf-code-row" data-old-line="380"><td class="lf-ln lf-ln-single">380</td><td>            if checkpoint.question.ends_with(&#39;?&#39;) {</td></tr>
+<tr class="lf-code-row" data-old-line="381"><td class="lf-ln lf-ln-single">381</td><td>                &quot;&quot;</td></tr>
+<tr class="lf-code-row" data-old-line="382"><td class="lf-ln lf-ln-single">382</td><td>            } else {</td></tr>
+<tr class="lf-code-row" data-old-line="383"><td class="lf-ln lf-ln-single">383</td><td>                &quot;.&quot;</td></tr>
+<tr class="lf-code-row" data-old-line="384"><td class="lf-ln lf-ln-single">384</td><td>            }</td></tr>
+<tr class="lf-code-row" data-old-line="385"><td class="lf-ln lf-ln-single">385</td><td>        ),</td></tr>
+<tr class="lf-code-row" data-old-line="386"><td class="lf-ln lf-ln-single">386</td><td>        (false, None, Some(landing)) =&gt; format!(&quot;Landing blocked: {}&quot;, landing.sentence),</td></tr>
+<tr class="lf-code-row" data-old-line="387"><td class="lf-ln lf-ln-single">387</td><td>        (false, None, None) =&gt; match (repair.or(progress), workspaces.first()) {</td></tr>
+<tr class="lf-code-row" data-old-line="388"><td class="lf-ln lf-ln-single">388</td><td>            (Some(sentence), _) =&gt; sentence,</td></tr>
+<tr class="lf-code-row" data-old-line="389"><td class="lf-ln lf-ln-single">389</td><td>            (None, Some(workspace)) =&gt; format!(&quot;Checked out at {}.&quot;, workspace.path),</td></tr>
+<tr class="lf-code-row" data-old-line="390"><td class="lf-ln lf-ln-single">390</td><td>            (None, None) if !sessions.is_empty() =&gt; &quot;A Session is here.&quot;.into(),</td></tr>
+<tr class="lf-code-row" data-old-line="391"><td class="lf-ln lf-ln-single">391</td><td>            (None, None) if facts.open =&gt; &quot;Attending here with nothing running.&quot;.into(),</td></tr>
+<tr class="lf-code-row" data-old-line="392"><td class="lf-ln lf-ln-single">392</td><td>            (None, None) =&gt; &quot;Idle here.&quot;.into(),</td></tr>
+<tr class="lf-code-row" data-old-line="393"><td class="lf-ln lf-ln-single">393</td><td>        },</td></tr>
+<tr class="lf-code-row" data-old-line="394"><td class="lf-ln lf-ln-single">394</td><td>    };</td></tr>
 </tbody></table></div></div>
 
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-<p>Proposed (now in <code>plan.md</code>): one binding read by status and sentence.</p>
-<pre><code>let failed_completion = facts
-    .completion
-    .as_ref()
-    .filter(|_| matches!(run_state, None | Some(RunState::Ended)))
-    .filter(|c| c.status == QueuedCompletionStatus::Failed);
-// work_status(.., .. || failed_completion.is_some(), ..)
-
-(false, None, None) => match (
-    failed_completion.map(|c| c.sentence.clone()).or(repair).or(progress),
-    workspaces.first(),
-) { … }</code></pre>
+<p>At HEAD: one reason, read twice.</p>
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/machine_state.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/machine_state.rs</span><span class="lf-codeblock-range">:353-403</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="353"><td class="lf-ln lf-ln-single">353</td><td>    let run_state = primary_run.as_ref().map(|run| run.state);</td></tr>
+<tr class="lf-code-row" data-line="354"><td class="lf-ln lf-ln-single">354</td><td>    let completion = facts</td></tr>
+<tr class="lf-code-row" data-line="355"><td class="lf-ln lf-ln-single">355</td><td>        .completion</td></tr>
+<tr class="lf-code-row" data-line="356"><td class="lf-ln lf-ln-single">356</td><td>        .as_ref()</td></tr>
+<tr class="lf-code-row" data-line="357"><td class="lf-ln lf-ln-single">357</td><td>        .filter(|_| matches!(run_state, None | Some(RunState::Ended)));</td></tr>
+<tr class="lf-code-row" data-line="358"><td class="lf-ln lf-ln-single">358</td><td>    let waiting = match (person_checkpoint, blocked_landing) {</td></tr>
+<tr class="lf-code-row" data-line="359"><td class="lf-ln lf-ln-single">359</td><td>        (Some(checkpoint), Some(landing)) =&gt; Some(format!(</td></tr>
+<tr class="lf-code-row" data-line="360"><td class="lf-ln lf-ln-single">360</td><td>            &quot;Waiting for your reply at {}; landing blocked: {}&quot;,</td></tr>
+<tr class="lf-code-row" data-line="361"><td class="lf-ln lf-ln-single">361</td><td>            checkpoint.question, landing.sentence</td></tr>
+<tr class="lf-code-row" data-line="362"><td class="lf-ln lf-ln-single">362</td><td>        )),</td></tr>
+<tr class="lf-code-row" data-line="363"><td class="lf-ln lf-ln-single">363</td><td>        (Some(checkpoint), None) =&gt; {</td></tr>
+<tr class="lf-code-row" data-line="364"><td class="lf-ln lf-ln-single">364</td><td>            let question = &amp;checkpoint.question;</td></tr>
+<tr class="lf-code-row" data-line="365"><td class="lf-ln lf-ln-single">365</td><td>            let suffix = if question.ends_with(&#39;?&#39;) { &quot;&quot; } else { &quot;.&quot; };</td></tr>
+<tr class="lf-code-row" data-line="366"><td class="lf-ln lf-ln-single">366</td><td>            Some(format!(&quot;Waiting for your reply at {question}{suffix}&quot;))</td></tr>
+<tr class="lf-code-row" data-line="367"><td class="lf-ln lf-ln-single">367</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="368"><td class="lf-ln lf-ln-single">368</td><td>        (None, Some(landing)) =&gt; Some(format!(&quot;Landing blocked: {}&quot;, landing.sentence)),</td></tr>
+<tr class="lf-code-row" data-line="369"><td class="lf-ln lf-ln-single">369</td><td>        (None, None) =&gt; completion</td></tr>
+<tr class="lf-code-row" data-line="370"><td class="lf-ln lf-ln-single">370</td><td>            .filter(|c| c.status == QueuedCompletionStatus::Failed)</td></tr>
+<tr class="lf-code-row" data-line="371"><td class="lf-ln lf-ln-single">371</td><td>            .map(|c| c.sentence.clone()),</td></tr>
+<tr class="lf-code-row" data-line="372"><td class="lf-ln lf-ln-single">372</td><td>    };</td></tr>
+<tr class="lf-code-row" data-line="373"><td class="lf-ln lf-ln-single">373</td><td>    let (status, failed) = work_status(</td></tr>
+<tr class="lf-code-row" data-line="374"><td class="lf-ln lf-ln-single">374</td><td>        facts.held,</td></tr>
+<tr class="lf-code-row" data-line="375"><td class="lf-ln lf-ln-single">375</td><td>        waiting.is_some(),</td></tr>
+<tr class="lf-code-row" data-line="376"><td class="lf-ln lf-ln-single">376</td><td>        run_state,</td></tr>
+<tr class="lf-code-row" data-line="377"><td class="lf-ln lf-ln-single">377</td><td>        workspaces</td></tr>
+<tr class="lf-code-row" data-line="378"><td class="lf-ln lf-ln-single">378</td><td>            .iter()</td></tr>
+<tr class="lf-code-row" data-line="379"><td class="lf-ln lf-ln-single">379</td><td>            .any(|workspace| workspace.ended_at.is_none() &amp;&amp; workspace.ci_incident.is_some()),</td></tr>
+<tr class="lf-code-row" data-line="380"><td class="lf-ln lf-ln-single">380</td><td>    );</td></tr>
+<tr class="lf-code-row" data-line="381"><td class="lf-ln lf-ln-single">381</td><td>    let agent = match (status, run_state, facts.current_step) {</td></tr>
+<tr class="lf-code-row" data-line="382"><td class="lf-ln lf-ln-single">382</td><td>        (WorkExecutionStatus::Working, Some(RunState::Running), Some(step)) if !step.stop =&gt; {</td></tr>
+<tr class="lf-code-row" data-line="383"><td class="lf-ln lf-ln-single">383</td><td>            work_agent(step, &amp;sessions)</td></tr>
+<tr class="lf-code-row" data-line="384"><td class="lf-ln lf-ln-single">384</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="385"><td class="lf-ln lf-ln-single">385</td><td>        _ =&gt; None,</td></tr>
+<tr class="lf-code-row" data-line="386"><td class="lf-ln lf-ln-single">386</td><td>    };</td></tr>
+<tr class="lf-code-row" data-line="387"><td class="lf-ln lf-ln-single">387</td><td>    let sentence = if facts.held {</td></tr>
+<tr class="lf-code-row" data-line="388"><td class="lf-ln lf-ln-single">388</td><td>        &quot;Held here.&quot;.into()</td></tr>
+<tr class="lf-code-row" data-line="389"><td class="lf-ln lf-ln-single">389</td><td>    } else if let Some(sentence) = waiting.or(repair) {</td></tr>
+<tr class="lf-code-row" data-line="390"><td class="lf-ln lf-ln-single">390</td><td>        sentence</td></tr>
+<tr class="lf-code-row" data-line="391"><td class="lf-ln lf-ln-single">391</td><td>    } else if let Some(completion) = completion {</td></tr>
+<tr class="lf-code-row" data-line="392"><td class="lf-ln lf-ln-single">392</td><td>        completion.sentence.clone()</td></tr>
+<tr class="lf-code-row" data-line="393"><td class="lf-ln lf-ln-single">393</td><td>    } else if let Some(sentence) = run_sentence {</td></tr>
+<tr class="lf-code-row" data-line="394"><td class="lf-ln lf-ln-single">394</td><td>        sentence</td></tr>
+<tr class="lf-code-row" data-line="395"><td class="lf-ln lf-ln-single">395</td><td>    } else if let Some(workspace) = workspaces.first() {</td></tr>
+<tr class="lf-code-row" data-line="396"><td class="lf-ln lf-ln-single">396</td><td>        format!(&quot;Checked out at {}.&quot;, workspace.path)</td></tr>
+<tr class="lf-code-row" data-line="397"><td class="lf-ln lf-ln-single">397</td><td>    } else if !sessions.is_empty() {</td></tr>
+<tr class="lf-code-row" data-line="398"><td class="lf-ln lf-ln-single">398</td><td>        &quot;A Session is here.&quot;.into()</td></tr>
+<tr class="lf-code-row" data-line="399"><td class="lf-ln lf-ln-single">399</td><td>    } else if facts.open {</td></tr>
+<tr class="lf-code-row" data-line="400"><td class="lf-ln lf-ln-single">400</td><td>        &quot;Attending here with nothing running.&quot;.into()</td></tr>
+<tr class="lf-code-row" data-line="401"><td class="lf-ln lf-ln-single">401</td><td>    } else {</td></tr>
+<tr class="lf-code-row" data-line="402"><td class="lf-ln lf-ln-single">402</td><td>        &quot;Idle here.&quot;.into()</td></tr>
+<tr class="lf-code-row" data-line="403"><td class="lf-ln lf-ln-single">403</td><td>    };</td></tr>
+</tbody></table></div></div>
 
   </div>
 </div>
 
-<p>The drift needs a live repair landing beside a failed completion (a second Workspace), so it is rare. The fix costs one line and makes the plan's own claim true, so it is in.</p>
-
-<h2>Second fix: <code>lf work ls</code> filter</h2>
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/work.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/work.rs</span><span class="lf-codeblock-range">:339-350</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="339"><td class="lf-ln lf-ln-single">339</td><td>            Some((WorkExecutionStatus::Stopped, false))</td></tr>
-<tr class="lf-code-row" data-line="340"><td class="lf-ln lf-ln-single">340</td><td>        } else {</td></tr>
-<tr class="lf-code-row" data-line="341"><td class="lf-ln lf-ln-single">341</td><td>            execution</td></tr>
-<tr class="lf-code-row" data-line="342"><td class="lf-ln lf-ln-single">342</td><td>                .as_ref()</td></tr>
-<tr class="lf-code-row" data-line="343"><td class="lf-ln lf-ln-single">343</td><td>                .filter(|state| {</td></tr>
-<tr class="lf-code-row" data-line="344"><td class="lf-ln lf-ln-single">344</td><td>                    !state.workspaces.is_empty()</td></tr>
-<tr class="lf-code-row" data-line="345"><td class="lf-ln lf-ln-single">345</td><td>                        || !state.sessions.is_empty()</td></tr>
-<tr class="lf-code-row" data-line="346"><td class="lf-ln lf-ln-single">346</td><td>                        || state.primary_run.is_some()</td></tr>
-<tr class="lf-code-row" data-line="347"><td class="lf-ln lf-ln-single">347</td><td>                        || !state.checkpoints.is_empty()</td></tr>
-<tr class="lf-code-row" data-line="348"><td class="lf-ln lf-ln-single">348</td><td>                })</td></tr>
-<tr class="lf-code-row" data-line="349"><td class="lf-ln lf-ln-single">349</td><td>                .map(|state| (state.status, state.failed))</td></tr>
-<tr class="lf-code-row" data-line="350"><td class="lf-ln lf-ln-single">350</td><td>        };</td></tr>
-</tbody></table></div></div>
-<p>The plan added <code>|| state.completion.is_some()</code>. That also moves a never-started Work that is <strong>Ready to complete</strong> (a parent waiting for children) from Unstarted to Idle, in state and section. The plan now adds <code>|| state.status == WorkExecutionStatus::Waiting</code> instead: only the failed case changes, and a person sees <code>Waiting</code> where they saw <code>Unstarted</code>.</p>
+<p>Followed one example end to end: <code>LOO-12</code> with an ended Run and PR <code>#1979</code>. Queue completion: Idle, <em>Completes on merge</em>. Close the PR: <code>waiting</code> is the refusal sentence, status Waiting, the Desktop projection appends <code>.completion(machine:work:)</code>, the notification service sees a new ID, <code>lf ready</code> prints the sentence. <code>lf work reopen</code> nulls <code>completion_request</code>; every one of those drops with it. No second record of the wait exists anywhere to go stale.</p>
 
 <h2>Findings</h2>
-<div class="lf-decision" data-decision-id="f1">
+<div class="lf-decision" data-decision-id="b1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Sentence follows the same binding as status</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">Machine state now lists every queued request, not only failed ones</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p><em>This work.</em> Applied to <code>plan.md</code> (canonical rule, noun inventory, pass 1 test list).</p>
+<p><em>This work, accepted.</em> The fleet read had to widen for a failed request on a Work with no Run or Workspace. It widened to all requests, so a parent that is <strong>Ready to complete</strong> and has nothing else on the Machine now shows in <code>lf machine state</code> and reaches clients as an Idle report carrying its completion word. That is the simpler rule (a request is local state, like an open view or a hold), it agrees with the single-Work read, and it is bounded: the request is nulled on settle, reopen, and abandon. <code>lf work ls</code> still reports such a Work as Unstarted, because its filter keys on Waiting.</p>
+<div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/machine_state.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/machine_state.rs</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -237,6 +237,7 @@ impl SqliteStore {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="237" data-line="237"><td class="lf-ln lf-ln-old">237</td><td class="lf-ln lf-ln-new">237</td><td class="lf-sign"> </td><td>             UNION SELECT work_id FROM workspaces WHERE ended_at IS NULL AND work_id IS NOT NULL</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="238" data-line="238"><td class="lf-ln lf-ln-old">238</td><td class="lf-ln lf-ln-new">238</td><td class="lf-sign"> </td><td>             UNION SELECT work_id FROM work_local INDEXED BY work_local_open WHERE open_at IS NOT NULL</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="239" data-line="239"><td class="lf-ln lf-ln-old">239</td><td class="lf-ln lf-ln-new">239</td><td class="lf-sign"> </td><td>             UNION SELECT work_id FROM work_local INDEXED BY work_local_paused WHERE paused_at IS NOT NULL</td></tr>
+<tr class="lf-add lf-code-row" data-line="240"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">240</td><td class="lf-sign">+</td><td>             UNION SELECT work_id FROM work_local INDEXED BY work_local_completion WHERE completion_request IS NOT NULL</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="240" data-line="241"><td class="lf-ln lf-ln-old">240</td><td class="lf-ln lf-ln-new">241</td><td class="lf-sign"> </td><td>             UNION SELECT value FROM json_each(?1)&quot;,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="241" data-line="242"><td class="lf-ln lf-ln-old">241</td><td class="lf-ln lf-ln-new">242</td><td class="lf-sign"> </td><td>            [serde_json::to_string(also)?],</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="242" data-line="243"><td class="lf-ln lf-ln-old">242</td><td class="lf-ln lf-ln-new">243</td><td class="lf-sign"> </td><td>        )?;</td></tr>
+</tbody></table></div></div>
 </div>
-  <div data-choice="f1" data-label="Sentence follows the same binding as status">
+  <div data-choice="b1" data-label="Machine state now lists every queued request, not only failed ones">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
   </div>
 </div>
 
-<div class="lf-decision" data-decision-id="f2">
+<div class="lf-decision" data-decision-id="b2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">lf work ls keys on Waiting, not on having a completion</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-<p><em>This work.</em> Applied to <code>plan.md</code> and <code>questions.md</code> item 4.</p>
-</div>
-  <div data-choice="f2" data-label="lf work ls keys on Waiting, not on having a completion">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-<div class="lf-decision" data-decision-id="f3">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">Give wait causes one owner: a typed waits list on WorkExecution</span>
+    <span class="lf-decision-title">lf ready parses the Work label back out of the sentence</span>
     <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-<p><em>Separate outcome.</em> Protocol bump, Rust and Swift mirrors, and moving checkpoints and blocked landings onto it. Until then clients approximate Rust: <code>status == waiting &amp;&amp; completion.status == failed</code> omits the Run gate, so a repair Run stopped at a person checkpoint lists the failed completion too. Both statements are true, so this ships as planned. Worth filing when a fourth cause arrives.</p>
+<p><em>Separate outcome, small.</em> The two refusal sentences differ in shape: a settlement error starts with the Work label, a closed PR does not. <code>print_state</code> strips the label so it prints once. Desktop's card and notification put the Work title above the same sentence and repeat it. The root is <code>QueuedCompletion::of</code> baking the label into some sentences; fixing it changes wire text read by both clients.</p>
+<div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/machine.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/machine.rs</span><span class="lf-codeblock-range">:200-222</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -204,6 +205,18 @@ fn print_state(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="204" data-line="205"><td class="lf-ln lf-ln-old">204</td><td class="lf-ln lf-ln-new">205</td><td class="lf-sign"> </td><td>                println!(&quot;  {label}{attended}: {}&quot;, landing.sentence);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="205" data-line="206"><td class="lf-ln lf-ln-old">205</td><td class="lf-ln lf-ln-new">206</td><td class="lf-sign"> </td><td>            }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="206" data-line="207"><td class="lf-ln lf-ln-old">206</td><td class="lf-ln lf-ln-new">207</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="208"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">208</td><td class="lf-sign">+</td><td>        if let Some(completion) = work</td></tr>
+<tr class="lf-add lf-code-row" data-line="209"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">209</td><td class="lf-sign">+</td><td>            .completion</td></tr>
+<tr class="lf-add lf-code-row" data-line="210"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">210</td><td class="lf-sign">+</td><td>            .as_ref()</td></tr>
+<tr class="lf-add lf-code-row" data-line="211"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">211</td><td class="lf-sign">+</td><td>            .filter(|c| c.status == QueuedCompletionStatus::Failed)</td></tr>
+<tr class="lf-add lf-code-row" data-line="212"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">212</td><td class="lf-sign">+</td><td>        {</td></tr>
+<tr class="lf-add lf-code-row" data-line="213"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">213</td><td class="lf-sign">+</td><td>            // Settlement errors already name the Work. Closed PRs name the PR.</td></tr>
+<tr class="lf-add lf-code-row" data-line="214"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">214</td><td class="lf-sign">+</td><td>            if let Some(detail) = completion.sentence.strip_prefix(&amp;format!(&quot;{label} &quot;)) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="215"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">215</td><td class="lf-sign">+</td><td>                println!(&quot;  {label}{attended} {detail}&quot;);</td></tr>
+<tr class="lf-add lf-code-row" data-line="216"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">216</td><td class="lf-sign">+</td><td>            } else {</td></tr>
+<tr class="lf-add lf-code-row" data-line="217"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">217</td><td class="lf-sign">+</td><td>                println!(&quot;  {label}{attended}: {}&quot;, completion.sentence);</td></tr>
+<tr class="lf-add lf-code-row" data-line="218"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">218</td><td class="lf-sign">+</td><td>            }</td></tr>
+<tr class="lf-add lf-code-row" data-line="219"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">219</td><td class="lf-sign">+</td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="207" data-line="220"><td class="lf-ln lf-ln-old">207</td><td class="lf-ln lf-ln-new">220</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="208" data-line="221"><td class="lf-ln lf-ln-old">208</td><td class="lf-ln lf-ln-new">221</td><td class="lf-sign"> </td><td>    Ok(())</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="209" data-line="222"><td class="lf-ln lf-ln-old">209</td><td class="lf-ln lf-ln-new">222</td><td class="lf-sign"> </td><td>}</td></tr>
+</tbody></table></div></div>
 </div>
-  <div data-choice="f3" data-label="Give wait causes one owner: a typed waits list on WorkExecution">
+  <div data-choice="b2" data-label="lf ready parses the Work label back out of the sentence">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
   </div>
 </div>
 
-<div class="lf-decision" data-decision-id="f4">
+<div class="lf-decision" data-decision-id="b3">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">Give wait causes one owner on the wire</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
+  </div>
+  <div class="lf-decision-body">
+<p><em>Separate outcome.</em> Rust now has the single list internally; it travels as one joined sentence. A typed <code>waits</code> list on <code>WorkExecution</code> would let the three clients stop re-deriving it, at the cost of a protocol bump and Swift mirrors. Until then clients omit the Run gate: a repair Run parked at a person checkpoint, with the completion still failed, lists both. Both are true.</p>
+</div>
+  <div data-choice="b3" data-label="Give wait causes one owner on the wire">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+<div class="lf-decision" data-decision-id="b4">
   <div class="lf-decision-head">
     <span class="lf-decision-title">Rename QueuedCompletionStatus values</span>
     <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-<p><em>Separate outcome, wire change.</em> After this Task a row reads <code>status: waiting, failed: false, completion.status: failed</code>, and <code>status: idle, completion.status: waiting</code>. Something like <code>pending</code> / <code>refused</code> would stop the words crossing.</p>
+<p><em>Separate outcome, wire change.</em> A row now reads <code>status: waiting, failed: false, completion.status: failed</code>; its neighbour reads <code>status: idle, completion.status: waiting</code>. The fixture pins exactly that.</p>
 </div>
-  <div data-choice="f4" data-label="Rename QueuedCompletionStatus values">
+  <div data-choice="b4" data-label="Rename QueuedCompletionStatus values">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
   </div>
 </div>
 
-<div class="lf-decision" data-decision-id="f5">
+<div class="lf-decision" data-decision-id="b5">
   <div class="lf-decision-head">
     <span class="lf-decision-title">Ready to complete tells a person to run the command already queued</span>
     <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-<p><em>Separate outcome, small.</em> <code>QueuedCompletion::of</code> returns “X is ready to complete; run lf work complete X” when the request exists and is waiting on children or a Run end. The status (Idle) is right; the sentence is not.</p>
-<div class="lf-codeblock" data-path="rust/loopflow-model/src/delivery.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-model/src/delivery.rs</span><span class="lf-codeblock-range">:87-91</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="87"><td class="lf-ln lf-ln-single">87</td><td>                &quot;Ready to complete&quot;,</td></tr>
-<tr class="lf-code-row" data-line="88"><td class="lf-ln lf-ln-single">88</td><td>                format!(&quot;{label} is ready to complete; run lf work complete {label}&quot;),</td></tr>
-<tr class="lf-code-row" data-line="89"><td class="lf-ln lf-ln-single">89</td><td>            ),</td></tr>
-<tr class="lf-code-row" data-line="90"><td class="lf-ln lf-ln-single">90</td><td>        };</td></tr>
-<tr class="lf-code-row" data-line="91"><td class="lf-ln lf-ln-single">91</td><td>        Self {</td></tr>
-</tbody></table></div></div>
+<p><em>Separate outcome, small.</em> Unchanged from the plan review, and now more visible because of the first finding.</p>
 </div>
-  <div data-choice="f5" data-label="Ready to complete tells a person to run the command already queued">
+  <div data-choice="b5" data-label="Ready to complete tells a person to run the command already queued">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
   </div>
 </div>
 
-<p><strong>Note, no real case found:</strong> the same Work with a failed request on both Machines gives two Waiting rows and two notifications, keyed by Machine, like blocked landings per Workspace. Transient settlement errors (“provider unavailable”) also land here; their sentence already asks for a retry, so Waiting is honest.</p>
+<p><strong>Note, no real case found:</strong> the same Work with a failed request on two Machines gives two Waiting rows and two notifications, keyed by Machine, like blocked landings per Workspace.</p>
 
 <h2>Open questions</h2>
-<p>None that block. The six assumptions in <code>.lf/scratch/questions.md</code> stand; item 4 was narrowed. No irreversible choice: no migration, no wire change.</p>
+<p>None. The one thing that persists is an additive partial index; it can be dropped by a later migration. No wire shape changed.</p>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"51272a"},"steer":{"kind":"work","work_id":"51272a24-0534-85d7-b6f8-cf586c667700"},"operations":[],"images":[],"base":"b58d39b4b54e25b3f93a813e29a744f46ce32580","head":"b58d39b4b5","path":".lf/scratch/concept-review.html","build_id":"614c4feb5dda1574","controls":[{"kind":"choice","id":"f1","label":"Sentence follows the same binding as status","reference":"`.lf/scratch/concept-review.html` § Sentence follows the same binding as status: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"lf work ls keys on Waiting, not on having a completion","reference":"`.lf/scratch/concept-review.html` § lf work ls keys on Waiting, not on having a completion: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"Give wait causes one owner: a typed waits list on WorkExecution","reference":"`.lf/scratch/concept-review.html` § Give wait causes one owner: a typed waits list on WorkExecution: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"Rename QueuedCompletionStatus values","reference":"`.lf/scratch/concept-review.html` § Rename QueuedCompletionStatus values: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f5","label":"Ready to complete tells a person to run the command already queued","reference":"`.lf/scratch/concept-review.html` § Ready to complete tells a person to run the command already queued: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":78,"min_revision":77}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"51272a"},"steer":{"kind":"work","work_id":"51272a24-0534-85d7-b6f8-cf586c667700"},"operations":[],"images":[],"base":"b58d39b4b54e25b3f93a813e29a744f46ce32580","head":"f139f9002e","path":".lf/scratch/concept-review.html","build_id":"4994bd67b6631e31","controls":[{"kind":"choice","id":"b1","label":"Machine state now lists every queued request, not only failed ones","reference":"`.lf/scratch/concept-review.html` § Machine state now lists every queued request, not only failed ones: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"b2","label":"lf ready parses the Work label back out of the sentence","reference":"`.lf/scratch/concept-review.html` § lf ready parses the Work label back out of the sentence: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"b3","label":"Give wait causes one owner on the wire","reference":"`.lf/scratch/concept-review.html` § Give wait causes one owner on the wire: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"b4","label":"Rename QueuedCompletionStatus values","reference":"`.lf/scratch/concept-review.html` § Rename QueuedCompletionStatus values: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"b5","label":"Ready to complete tells a person to run the command already queued","reference":"`.lf/scratch/concept-review.html` § Ready to complete tells a person to run the command already queued: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":79,"min_revision":79}}</script>
 <script>
 (function () {
   "use strict";

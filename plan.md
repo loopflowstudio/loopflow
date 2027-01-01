@@ -45,7 +45,8 @@ and detail show the sentence, and `lf ready` prints the sentence. Running
 | Noun | Disposition | Reason |
 |---|---|---|
 | `WorkExecution.status` / `status_word` / `completion` | **survives** | Canonical wire fields on protocol 79; zero wire shape or schema change. |
-| `failed_completion` (`ops/machine_state.rs`) | **survives** | One Rust binding (`run_state` is `None \| Some(Ended)` and `QueuedCompletionStatus::Failed`) read by both `work_status(waiting_for_person)` and the `sentence` match, ahead of `repair`, so status and sentence cannot drift. |
+| `waiting: Option<String>` (`project_execution`) | **survives, replaced `failed_completion`** | One value built from a person checkpoint, a blocked landing, or a failed completion (Run absent or Ended); `work_status` reads `is_some()` and the sentence is the value, ahead of `repair`. |
+| Fleet membership by `completion_request` (`machine_facts`, index `work_local_completion`) | **survives** | Every queued request is local state like an open view or hold; a request-only **Ready to complete** Work now shows in `lf machine state` as Idle. Bounded: nulled on settle, reopen, abandon. |
 | `QueuedCompletionStatus::{Waiting, Failed}` | **survives, misnamed** | After this change completion `waiting` means the Work is Idle and completion `failed` means the Work is Waiting with `failed: false`. Renaming the values is a protocol bump; deferred. |
 | Typed wire `waits` list on `WorkExecution` | **collapsed** | Clients already derive wait reasons from `status == waiting` + existing fields (`checkpoints`, `workspaces[].landing`, now `completion`); avoids an unnecessary protocol 80 bump. |
 | `WorkExecution.failedCompletion` (`CheckpointReply.swift`) | **survives** | Shared Swift accessor beside `waitingStops(on:)`: returns `completion` when `status == .waiting && completion?.status == .failed`, used by Desktop and Mobile so both agree on one guard. |
@@ -221,31 +222,32 @@ Built all three in `26eeae037b`. Request-only Work needed an indexed fleet read.
 
 ## Deferred findings
 
-From the plan-stage concept review (`.lf/scratch/concept-review.html`). None
-blocks this Task; each is reversible.
+From the built concept review at `f139f9002e` (`.lf/scratch/concept-review.html`).
+No `## Review targets`: the outcome holds and nothing met the bar. Each item
+is reversible.
 
-- **Wait causes have no single owner.** Checkpoint, blocked landing, and now
-  failed completion are each re-derived in five places: `work_status` input,
-  the `sentence` match, `print_state`, Desktop `collectWaiting()`, and
-  `MobileReadyDetail`. A typed `waits` list on `WorkExecution` would make it
-  one; it costs a protocol bump plus Rust and Swift mirrors and moving the two
-  existing causes. Separate outcome; file it when a fourth cause appears or the
-  clients disagree.
-- **Clients approximate the Rust rule.** `failedCompletion` is
-  `status == waiting && completion.status == failed`; Rust also requires no Run
-  in the way. They differ only when a repair Run stops at a person checkpoint
-  while the completion is still failed: Desktop and Mobile list both reasons.
-  Kept, since both are true.
-- **`QueuedCompletionStatus` names collide with Work status.** Completion
-  `waiting` = nothing for a person to do; Work `waiting` = a person must act.
-  Rename (e.g. `pending` / `refused`) is a wire change. Separate outcome.
-- **"Ready to complete" sentence tells a person to run the command that is
-  already queued.** It is what a parent waiting for children reads as. If the
-  sentence were true the Work would be Waiting; it is not, so the wording is
-  wrong, not the status. Separate outcome, small.
-- **Note, no real case found:** the same Work with a failed request on two
-  Machines yields two Waiting rows and two notifications, keyed by Machine.
-  Same as blocked landings per Workspace.
+- **Wait causes have one owner in Rust, none on the wire.** `waiting` in
+  `project_execution` is the single list; `print_state`, Desktop
+  `collectWaiting()`, and `MobileReadyDetail` still re-derive the three causes.
+  A typed `waits` list on `WorkExecution` costs a protocol bump and Swift
+  mirrors. Separate outcome; file when a fourth cause appears.
+- **Clients omit the Run gate.** A repair Run parked at a person checkpoint
+  with the completion still failed lists both reasons on Desktop, Mobile, and
+  `lf ready`. Kept, since both are true.
+- **`lf ready` strips the Work label out of the sentence.** Settlement-error
+  sentences start with the label, closed-PR ones do not; Desktop's card and
+  notification repeat the label under the title. Root is `QueuedCompletion::of`
+  baking the label in; changing it changes wire text. Separate outcome, small.
+- **`QueuedCompletionStatus` names collide with Work status.** Rename
+  (e.g. `pending` / `refused`) is a wire change. Separate outcome.
+- **"Ready to complete" sentence tells a person to run the command already
+  queued.** More visible now that request-only Work shows in
+  `lf machine state`. Separate outcome, small.
+- **Left to gate:** no Swift run since compress edited `collectWaiting()` and
+  `WorkAttentionTests`; CLI test not rerun (untouched). Rust
+  `ops::machine_state::` reran green at HEAD (17 passed).
+- **Note, no real case found:** a failed request for one Work on two Machines
+  yields two Waiting rows and two notifications, keyed by Machine.
 
 ## Docs edited
 

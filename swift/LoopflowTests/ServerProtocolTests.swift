@@ -812,6 +812,8 @@ struct ServerProtocolTests {
             (.configCatalog, #"{"kind":"config.catalog"}"#),
             (.configUnset(destination: destination, key: "theme"),
              #"{"kind":"config.unset","destination":{"kind":"personal_global"},"key":"theme"}"#),
+            (.configPrefer(destination: destination, skill: "implement", agent: nil),
+             #"{"kind":"config.prefer","destination":{"kind":"personal_global"},"skill":"implement","agent":null}"#),
             (.configTheme(value: nil), #"{"kind":"config.theme","value":null}"#),
             (.configTheme(value: "Hearth"), #"{"kind":"config.theme","value":"Hearth"}"#),
         ]
@@ -995,7 +997,7 @@ struct ServerProtocolTests {
         let reads = try arms("Read", tag: "kind", of: schema)
         let writes = try arms("Write", tag: "kind", of: schema)
         for read in [ServedRead.workLs(), .workspaceLs(), .sessionShow(session: "session_fixture", task: nil),
-                     .configExplain(destination: .object(["kind": .string("personal_global")]), key: "agents.implement")] {
+                     .configExplain(destination: .object(["kind": .string("personal_global")]), key: "skill.implement.agent")] {
             let request = try encoded(.request(id: "read", operation: .read(read), idempotencyKey: nil))
             guard case .object(let operation) = request["operation"], case .string(let kind) = operation["kind"] else {
                 Issue.record("Missing read kind")
@@ -1006,10 +1008,14 @@ struct ServerProtocolTests {
         let settings = JSONValue.object(["kind": .string("work"),
                                          "work_id": .string("task_00000000000040008000000000000001")])
         for (read, fixture) in [(ServedRead.configExplain(destination: settings, key: "skill.debug.agent"), "config_explain"),
+                                (.configRoutes(destination: settings), "config_routes"),
                                 (.flowLs(directory: "/repo"), "flow_ls")] {
             #expect(try encoded(.request(id: "\(fixture.replacingOccurrences(of: "_", with: "-"))-1",
                                          operation: .read(read), idempotencyKey: nil)) == value(fixture))
         }
+        let prefer = ConfigOperation.configPrefer(destination: settings, skill: "implement", agent: "codex")
+        #expect(try encoded(.request(id: "config-prefer-1", operation: .config(prefer), idempotencyKey: nil))
+                == value("config_prefer"))
         #expect(try encoded(.request(id: "flow-customize-1",
                                      operation: .command(.flowCustomize(directory: "/repo", name: "code")),
                                      idempotencyKey: nil)) == value("flow_customize"))

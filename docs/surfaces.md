@@ -582,9 +582,20 @@ workflow alongside it.
   - **Brief / Overview (⌥⌘1)** shows the brief, children (as a single-line list defaulting
     to **All children**, with a **Reporting here │ All children** switch on
     attended Work), Run status, Workspaces, Sessions, verification receipts and
-    routing costs. Use the header bell to **Attend** or unattend Work, or manage
-    [memory](work.md#memory). In a Session’s **Brief**, click the branch to
-    open its Workspace. A local unbound Session offers **Bind to Work…**.
+    **Settings & Routing**. Use the header bell to **Attend** or unattend Work,
+    or manage [memory](work.md#memory). In a Session’s **Brief**, click the
+    branch to open its Workspace. A local unbound Session offers **Bind to
+    Work…**.
+
+    Expand **Settings & Routing** to see each Skill’s route and spend. Use
+    **Scope · …** to inspect another Work or **My Work**. **Agent** shows the
+    first choice, **Then** lists fallbacks or says `Pinned`, and **Set by**
+    names the deciding layer.
+
+    Click **Edit…** to inspect the layers. **Save Preference** sets
+    `default_agent` and replaces a pin at this scope. Pins from other layers
+    still take precedence. **Inherit** clears both settings here. To pin an
+    exact model, press `p` in [`lf config`](config.md) or edit YAML.
   - **Changes (⌥⌘2)** compares any live Workspace—bound or unbound—to its base.
     It shows edits to tracked files and new files Git does not ignore, even
     under `.lf/`. **Open in Changes** pins a Chat turn’s snapshots so you can

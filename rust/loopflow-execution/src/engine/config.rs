@@ -15,7 +15,7 @@ use serde_yaml_ng::Value;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use loopflow_model::contract::ConfigExplain;
+use loopflow_model::contract::{AgentOrder, ConfigExplain, SkillRoute};
 use loopflow_model::id::WorkId;
 use loopflow_storage::sqlite::WorkSettings;
 
@@ -85,6 +85,16 @@ pub fn set(destination: &Destination, key: &str, value: &str) -> Result<Declarat
     declared(destination, key, SettingEdit::Set(value))
 }
 
+/// Replace a Skill pin with a preference, or clear both to inherit.
+pub fn prefer(destination: &Destination, skill: &str, agent: Option<&str>) -> Result<Declaration> {
+    let value = agent.map(serde_json::to_string).transpose()?;
+    declared(
+        destination,
+        &format!("skill.{skill}.default_agent"),
+        SettingEdit::SkillPreference(value.as_deref()),
+    )
+}
+
 /// `config.unset`: remove `key`'s declaration at `destination`, so other
 /// sources choose.
 pub fn unset(destination: &Destination, key: &str) -> Result<Declaration> {
@@ -105,12 +115,67 @@ fn declared(destination: &Destination, key: &str, edit: SettingEdit<'_>) -> Resu
 /// Graph occurrence, each with every source's candidate.
 #[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct Inspection {
-    #[serde(skip)]
-    pub config: crate::config::Config,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub agent_order: Option<AgentOrder>,
     pub ignored_private_file: Option<IgnoredPrivateFile>,
     pub skill: Option<String>,
     pub occurrence: Option<crate::config::settings::OccurrenceSettings>,
     pub settings: BTreeMap<String, EffectiveSetting>,
+}
+
+/// The terminal also reports any private file ignored while resolving the table.
+#[derive(Debug)]
+pub struct Routes {
+    pub routes: BTreeMap<String, SkillRoute>,
+    pub ignored_private_file: Option<IgnoredPrivateFile>,
+}
+
+pub fn routes(destination: &Destination) -> Result<Routes> {
+    use crate::config::{settings, FileLayers};
+    use crate::skills::catalog::SkillCatalog;
+
+    let outside = settings::outside()?;
+    let (checkout, layers) = if let Destination::Work { work_id } = destination {
+        let work = SelectedWork::load(Path::new("/"), work_id.as_str(), false)?;
+        let layers = FileLayers::for_work(
+            work.checkout.as_deref(),
+            work.repository.as_deref(),
+            &work.lineage,
+            &outside,
+        )?;
+        (work.checkout, layers)
+    } else {
+        let repo = destination_checkout(destination);
+        let layers = FileLayers::for_checkout(
+            repo.as_deref(),
+            repo.as_deref(),
+            destination.wave(),
+            &outside,
+        )?;
+        (repo, layers)
+    };
+    let catalog = SkillCatalog::discover(checkout.as_deref())?;
+    let mut routes = BTreeMap::new();
+    for entry in catalog.entries() {
+        let route = catalog
+            .load_source(entry)
+            .and_then(|skill| settings::resolve_with(&layers.declarations, Some(&skill), &outside))
+            .and_then(|resolved| resolved.skill_route())
+            .unwrap_or_else(|error| SkillRoute::Invalid {
+                error: error.to_string(),
+            });
+        routes.insert(entry.name.clone(), route);
+    }
+    Ok(Routes {
+        routes,
+        ignored_private_file: layers.ignored_private_file,
+    })
+}
+
+fn destination_checkout(destination: &Destination) -> Option<PathBuf> {
+    destination
+        .repository()
+        .map(|repo| crate::git::worktree_root(repo).unwrap_or_else(|_| repo.to_owned()))
 }
 
 /// Resolve the same target and position as a launch at this destination.
@@ -130,9 +195,7 @@ pub fn explain_with_context(destination: &Destination, key: &str) -> Result<Expl
     if let Destination::Work { work_id } = destination {
         return explain_work(Path::new("/"), work_id.as_str(), key);
     }
-    let repo = destination
-        .repository()
-        .map(|repo| crate::git::worktree_root(repo).unwrap_or_else(|_| repo.to_owned()));
+    let repo = destination_checkout(destination);
     let home = crate::store::lf_home_dir();
     let (preference, skill) = explain_target(repo.as_deref().unwrap_or(&home), key)?;
     let resolved = crate::config::resolved(repo.as_deref(), destination.wave())?;
@@ -281,6 +344,19 @@ impl<'a> SettingEdit<'a> {
             Self::SkillPreference(value) => value,
             Self::Get | Self::Unset => None,
         }
+    }
+
+    fn pin_to_clear<'b>(self, parts: &[&'b str]) -> Result<Option<Vec<&'b str>>> {
+        if !matches!(self, Self::SkillPreference(_)) {
+            return Ok(None);
+        }
+        Ok(Some(match parts {
+            ["skills", skill, "default_agent"] => vec!["skills", skill, "agent"],
+            ["waves", wave, "skills", skill, "default_agent"] => {
+                vec!["waves", wave, "skills", skill, "agent"]
+            }
+            _ => anyhow::bail!("expected a Skill preference"),
+        }))
     }
 
     fn is_write(self) -> bool {
@@ -573,7 +649,7 @@ fn stored_declaration(
     saved: Option<&WorkSettings>,
     owner: impl FnOnce(&loopflow_storage::sqlite::SqliteStore) -> Result<WorkId>,
 ) -> Result<Declaration> {
-    use crate::config::{catalog, files, keys, settings};
+    use crate::config::{catalog, keys, settings};
     let value = edit.value();
     let spelled: Vec<_> = key.split('.').collect();
     let tracker = keys::tracker_path(&spelled);
@@ -618,35 +694,19 @@ fn stored_declaration(
         )
     };
     let (path, mut document) = if edit.is_write() {
-        let pin = if matches!(edit, SettingEdit::SkillPreference(_)) {
-            let ["skills", skill, "default_agent"] = parts.as_slice() else {
-                anyhow::bail!("expected a Skill preference");
-            };
-            Some(format!("skills.{skill}.agent"))
-        } else {
-            None
-        };
+        let pin = edit.pin_to_clear(&parts)?;
+        let pin_key = pin.as_deref().map(|path| path.join("."));
         let clear = (value.is_none() && tracker.is_none())
             .then_some(typed.as_str())
             .into_iter()
-            .chain(pin.as_deref());
+            .chain(pin_key.as_deref());
         let store = crate::store::open_sqlite(&crate::store::lf_home_dir().join("loopflow.db"))?;
         let id = owner(&store)?;
         let document = crate::ops::work::edit_settings(&store, &id, clear, |values| {
             let mut document = serde_yaml_ng::to_value(&*values)?;
             match tracker {
                 Some(fields) => keys::edit_tracker(&mut document, fields, parsed)?,
-                None => {
-                    files::edit_document(&mut document, &parts, parsed, root)?;
-                    if let Some(pin) = &pin {
-                        files::edit_document(
-                            &mut document,
-                            &pin.split('.').collect::<Vec<_>>(),
-                            None,
-                            root,
-                        )?;
-                    }
-                }
+                None => edit_preference(&mut document, &parts, parsed, pin.as_deref())?,
             }
             *values = serde_yaml_ng::from_value(document.clone())?;
             Ok(document)
@@ -672,6 +732,20 @@ fn stored_declaration(
         value,
         lifecycle,
     })
+}
+
+fn edit_preference(
+    document: &mut Value,
+    parts: &[&str],
+    value: Option<Value>,
+    pin: Option<&[&str]>,
+) -> Result<()> {
+    let root = crate::config::keys::Root::General;
+    files::edit_document(document, parts, value, root)?;
+    if let Some(pin) = pin {
+        files::edit_document(document, pin, None, root)?;
+    }
+    Ok(())
 }
 
 fn preference_value(document: &mut Value, parts: &[&str]) -> Result<Value> {
@@ -711,12 +785,14 @@ fn file_declaration(
     let mut parts: Vec<_> = destination.prefix.iter().map(String::as_str).collect();
     parts.extend(key.split('.'));
     let root = crate::config::keys::Root::General;
-    let path = &destination.file.path;
     if edit.is_write() {
+        let pin = edit.pin_to_clear(&parts)?;
         if let Some(repository) = &destination.repository {
             export_existing_local_settings(repository)?;
         }
-        crate::config::files::edit(path, &parts, parsed, root)?;
+        files::update(&destination.file.path, |document| {
+            edit_preference(document, &parts, parsed, pin.as_deref())
+        })?;
     }
     let mut document = destination.read()?;
     let preference = crate::config::settings::preference_path(key)?;
@@ -844,15 +920,15 @@ fn inspect_selection(
     step: Option<&str>,
 ) -> anyhow::Result<Vec<Inspection>> {
     let inspect = |selection: Option<&Skill>| -> Result<Inspection> {
-        let (config, settings) = match selection {
+        let (agent_order, settings) = match selection {
             Some(skill) => {
                 let resolved = crate::config::settings::resolve(&general.config, Some(skill))?;
-                (resolved.config, resolved.settings)
+                (resolved.config.agent_order()?, resolved.settings)
             }
-            None => (general.config.clone(), general.settings.clone()),
+            None => (general.config.agent_order()?, general.settings.clone()),
         };
         Ok(Inspection {
-            config,
+            agent_order,
             ignored_private_file: general.ignored_private_file.clone(),
             skill: selection.map(|skill| skill.name.clone()),
             occurrence: selection.and_then(|skill| skill.occurrence.as_deref().cloned()),

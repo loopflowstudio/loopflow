@@ -1,8 +1,8 @@
 {
   "type": "welcome",
   "client_id": "6f1c2d3e-4b5a-4c6d-8e7f-0a1b2c3d4e5f",
-  "revision": 73,
-  "server_revision": 73,
+  "revision": 74,
+  "server_revision": 74,
   "min_revision": 73,
   "instance": "service-incarnation",
   "build": "0.15.1",

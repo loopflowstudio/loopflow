@@ -214,7 +214,7 @@
     "settings": [
       {
         "work_id": "repo_00000000000000000000000000000002",
-        "key": "agents.implement",
+        "key": "skill.implement.agent",
         "value": {
           "kind": "set",
           "value": "codex:sol"
@@ -222,7 +222,7 @@
       },
       {
         "work_id": "00000000-0000-4000-8000-000000000004",
-        "key": "agents.implement",
+        "key": "skill.implement.agent",
         "value": {
           "kind": "cleared"
         }

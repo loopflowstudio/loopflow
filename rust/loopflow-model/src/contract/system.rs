@@ -58,6 +58,29 @@ impl<T> MachineReadingValue<T> {
     }
 }
 
+/// Launch order including model fallbacks, before provider availability checks.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AgentOrder {
+    pub order: Vec<String>,
+    pub pinned: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+#[non_exhaustive]
+pub enum SkillRoute {
+    Resolved {
+        agent_order: AgentOrder,
+        #[serde(deserialize_with = "Option::deserialize")]
+        source: Option<ConfigLayerSource>,
+    },
+    Unselected,
+    Invalid {
+        error: String,
+    },
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ConfigExplain {

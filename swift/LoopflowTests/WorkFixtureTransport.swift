@@ -19,7 +19,8 @@ actor WorkFixtureTransport: WorkTransport {
     private let fixtureDetail: WorkDetail
     private let emptyProof: WorkProof
     private var workProofs: [WorkId: WorkProof]
-    private let routingSeed: ConfigExplain
+    private let routingSeed: [String: SkillRoute]
+    private let layerSeed: ConfigExplain
     private let fixtureUsage: UsageReport
     private var usageRead: (@Sendable () async throws -> RepositoryUsageSeries)?
     private(set) var usageReadCount = 0
@@ -113,7 +114,8 @@ actor WorkFixtureTransport: WorkTransport {
             ]],
             "availability": ["kind": "available"], "truncated": false,
         ])]
-        routingSeed = try Self.decode(loadFixture("contract_config_explain.json"))
+        routingSeed = try Self.decode(loadFixture("contract_config_routes.json"))
+        layerSeed = try Self.decode(loadFixture("contract_config_explain.json"))
         fixtureUsage = try Self.decode(loadFixture("contract_usage_report.json"))
 
         let readingData = try loadFixtureData("contract_machine_reading.json")
@@ -272,7 +274,8 @@ actor WorkFixtureTransport: WorkTransport {
                 "availability": ["kind": "available"], "truncated": false,
             ])
         }
-        routingSeed = try Self.decode(loadFixture("contract_config_explain.json"))
+        routingSeed = try Self.decode(loadFixture("contract_config_routes.json"))
+        layerSeed = try Self.decode(loadFixture("contract_config_explain.json"))
         fixtureUsage = try Self.decode(loadFixture("contract_usage_report.json"))
         var machine = try loadFixture("contract_machine_state.json")
         machine["repositories"] = []
@@ -1064,10 +1067,22 @@ extension WorkFixtureTransport {
 }
 
 extension WorkFixtureTransport {
-    func routing(for work: WorkId) throws -> [ConfigExplain] {
+    func routing(for work: WorkId) throws -> [String: SkillRoute] {
         callCount += 1
         if let error = failures[.routing] { throw error }
-        return try fixtureUsage.skills.map { try setting("agents.\($0.skill)", in: work) }
+        guard let node = works[work] else { throw FixtureError.missingWork }
+        let personal = node.kind == .personalRoot
+        var routes = personal ? routingSeed.mapValues { _ in SkillRoute.unselected } : routingSeed
+        let source: ConfigLayerSource = personal ? .personalRoot : .workSetting(workId: work)
+        for skill in routingSeed.keys {
+            guard case .set(.string(let name)) = routeChanges[work]?["skill.\(skill).agent"] else { continue }
+            routes[skill] = .resolved(agentOrder: AgentOrder(order: [name], pinned: false), source: source)
+        }
+        return routes
+    }
+
+    func preferAgent(_ agent: String?, for skill: String, in work: WorkId) throws {
+        _ = try setSetting(agent, for: "skill.\(skill).agent", in: work)
     }
 
     func usage(for work: WorkId) throws -> UsageReport? {
@@ -1141,7 +1156,7 @@ extension WorkFixtureTransport {
         guard let leaf = works[work] else { throw FixtureError.missingWork }
         let chain = Array(sequence(first: leaf) { $0.parentId.flatMap { self.works[$0] } })
         func declared(_ source: ConfigLayerSource) -> ConfigValue {
-            routingSeed.layers.first { $0.source == source }?.value ?? .inherited
+            layerSeed.layers.first { $0.source == source }?.value ?? .inherited
         }
         func personal(_ id: WorkId) -> ConfigValue {
             if let changed = routeChanges[id]?[key] { return changed }
@@ -1160,8 +1175,12 @@ extension WorkFixtureTransport {
         }
         if let repository = chain.first(where: \.isRepository)?.id {
             let source = ConfigLayerSource.repoFile(workId: repository)
-            // Use the wire fixture's Git example for the Implement row of the matrix.
-            sources.append((source, key == "agents.implement" ? declared(source) : .inherited))
+            let shared: ConfigValue = switch key {
+            case "skill.implement.agent": declared(source)
+            case "skill.design.agent": .set(value: .string("claude:opus"))
+            default: .inherited
+            }
+            sources.append((source, shared))
         }
         if let root = chain.last {
             let source = ConfigLayerSource.personalRoot

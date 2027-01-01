@@ -260,7 +260,7 @@ struct LiveWorkTransportTests {
                 #expect(!store.attendedWork.contains(work))
                 #expect(await closing.value == [local])
                 try await awaitWorkChange { store.projection.states[work]?.contains { $0.value.attended } != true }
-                _ = try await transport.attendWork(work, attended: true, on: nil, requestID: UUID().uuidString)
+                _ = try await transport.attendWork(work, attended: true, on: local, requestID: UUID().uuidString)
                 try await awaitWorkChange { store.attendedWork.contains(work) }
 
                 let usage = try #require(try await transport.usage(for: work))

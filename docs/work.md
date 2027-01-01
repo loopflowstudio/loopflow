@@ -873,6 +873,8 @@ The CLI shows one unnamed peer as `another Machine`. It groups several as
 If the fleet read itself fails, the tree ends with
 `Set-aside standing unavailable: <error>`.
 
+#### Work list JSON
+
 Add `--json` or `--subscribe` for the planning tree (`WorkList`) with all
 repositories in scope, without waiting on peers. The `work.ls` server RPC
 also supports `include_ended` for Desktop and Mobile clients.
@@ -880,6 +882,7 @@ also supports `include_ended` for Desktop and Mobile clients.
 ```bash
 lf work ls --all --work <selector> --depth 1 --json    # one Work and its open direct children
 lf work ls --all --json | jq '.works[] | {id, kind, short_name, title}'
+lf work ls --all --json | jq '.routes'                 # default route Machine ID per listed Work
 ```
 
 Each entry carries a planning `kind` (`personal_root`, `repository`, `area`, or
@@ -887,9 +890,21 @@ Each entry carries a planning `kind` (`personal_root`, `repository`, `area`, or
 `rank`, and `owner`. Use `kind` to distinguish Areas from Tasks. A Task can
 have both a short name and a tracker Project link.
 
-`lf work sync-status --json` shows pending records, a frozen upload sequence if
-there is one, and the last delivery error or refusal for each channel. Both
-read this Machine's store without contacting the hub.
+`routes` maps Work IDs to the Machines that would handle `lf attend`.
+For a Task, the answering Machine uses the Machine holding your claim,
+then your `machine.tasks` preference, then itself. A teammate’s claim does
+not override your preference. Work outside a repository and repository
+roots stay on the answering Machine.
+
+Routes depend on local settings and can differ across Machines. If the
+server cannot resolve a route, for example because it cannot read the
+config file, the Work stays in `works` without an entry in `routes`.
+
+#### Sync status
+
+`lf work sync-status --json` shows each channel’s pending records, frozen
+upload sequence (if any), and last delivery error or refusal. Like the Work
+list JSON, it reads this Machine’s store without contacting the hub.
 
 Planning records, portable settings, work memory, and hourly usage rollups travel
 through the hub. Each Machine keeps its own Machine-local settings (`hub`,

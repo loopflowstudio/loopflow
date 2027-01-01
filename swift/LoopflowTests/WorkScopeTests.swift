@@ -288,7 +288,7 @@ struct WorkScopeTests {
         report["work_id"] = wave.rawValue
         state["works"] = [report]
         machine.state = try JSONDecoder().decode(MachineState.self, from: JSONSerialization.data(withJSONObject: state))
-        let tree = WorkTreeProjection(works: works, machines: ["desk": machine])
+        let tree = WorkTreeProjection(list: sample.list, machines: ["desk": machine])
         let row = try #require(tree.sidebarEntries(.init()).first { $0.id == wave })
         #expect(row.execution?.value.workId == wave)
         #expect(row.execution?.value.status == .waiting)
@@ -466,7 +466,7 @@ struct WorkScopeTests {
         let sample = try PortfolioFixture(largeCatalog: false)
         let works = sample.list.works
         let visit = WorkVisit(canvas: .work(works[3].id), scope: works[2].id)
-        let cold = WorkTreeProjection(works: [], machines: [:])
+        let cold = WorkTreeProjection(list: nil, machines: [:])
         #expect(cold.resolvedScope(visit.scope, at: visit.canvas) == nil)
         let ended = try PortfolioFixture(largeCatalog: false) { records in
             records[2]["ended"] = ["at": 1, "reason": "completed"] as [String: Any]
@@ -498,7 +498,7 @@ struct WorkScopeTests {
         reports[0]["workspaces"] = []
         state["works"] = reports
         machine.state = try JSONDecoder().decode(MachineState.self, from: JSONSerialization.data(withJSONObject: state))
-        let delegated = WorkTreeProjection(works: fixture.list.works, machines: ["desk": machine])
+        let delegated = WorkTreeProjection(list: fixture.list, machines: ["desk": machine])
         #expect(delegated.rollups[wave]?.waiting == 1)
         #expect(delegated.activity(in: wave).waiting == 0)
         #expect(delegated.portfolioRows(.init(root: wave, filter: .waiting)).isEmpty)

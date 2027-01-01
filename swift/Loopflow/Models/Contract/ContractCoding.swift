@@ -25,8 +25,16 @@ private struct ContractKey: CodingKey {
     let stringValue: String
     var intValue: Int? { nil }
 
-    init?(stringValue: String) { self.stringValue = stringValue }
+    init(stringValue: String) { self.stringValue = stringValue }
     init?(intValue: Int) { return nil }
+}
+
+extension WorkId: CodingKeyRepresentable {
+    public var codingKey: any CodingKey { ContractKey(stringValue: rawValue) }
+
+    public init?<Key: CodingKey>(codingKey: Key) {
+        self.init(codingKey.stringValue)
+    }
 }
 
 extension MachineRef {

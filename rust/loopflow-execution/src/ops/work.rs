@@ -1,4 +1,4 @@
-//! Work planning on the answering Machine, independent of Git and trackers.
+//! Work planning and default routes on the answering Machine.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
@@ -273,9 +273,20 @@ pub fn tree_in(
     include_ended: bool,
 ) -> anyhow::Result<WorkList> {
     match store {
-        Some(store) => Ok(store.planning_tree(root, depth, include_ended)?),
+        Some(store) => {
+            let tree = store.planning_tree(root, depth, include_ended)?;
+            let home = store.home_dir()?;
+            let routes =
+                crate::observe::reading(|| crate::store::ownership::work_routes(&home, &tree));
+            Ok(WorkList {
+                works: tree.works,
+                routes,
+                revisions: tree.revisions,
+            })
+        }
         None => Ok(WorkList {
             works: Vec::new(),
+            routes: BTreeMap::new(),
             revisions: Default::default(),
         }),
     }

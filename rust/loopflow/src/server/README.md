@@ -34,7 +34,7 @@ nc -U ~/.lf/machine.sock
 ## Operation catalog & authority
 
 `catalog.rs` has one row per operation kind. `lf server describe --json`
-publishes revision 80 and each row's `x-effect`, `x-subscribable`, `x-callers`,
+publishes revision 81 and each row's `x-effect`, `x-subscribable`, `x-callers`,
 `x-audience`, `x-replay`, and `x-runs`. Schema tests check the routing fields
 against each wire type.
 
@@ -114,14 +114,21 @@ Session-addressed operations carry their ID alongside required-nullable
 {"type":"request","id":"wl-1","idempotency_key":null,"operation":{"kind":"work.ls","root":"00000000-0000-4000-8000-000000000002","depth":1,"include_ended":false}}
 ```
 
-`work.ls` accepts `{ root, depth, include_ended }`, returns `WorkList`, and
-supports live subscriptions (`Watch::Planning`). `root: null` starts at
-`My Work`. Depth counts levels below the root, defaults to 64, and is capped
-at 64. `include_ended: false` prunes ended subtrees and keeps the root itself.
-Each `Work` carries a required `kind` (`personal_root`, `repository`, `area`,
-or `task`, with `kind == "repository"` agreeing with `repository != null`),
-optional typed modalities (`repository`, `tracker`, `doc`, `chat`), and
-`ended`, `rank`, and `owner`.
+`work.ls` accepts `{ root, depth, include_ended }`, returns
+[`WorkList`](../../../loopflow-execution/tests/fixtures/dto/server/work_tree_result.json)
+(`{ works, routes, revisions }`), and supports live subscriptions
+(`Watch::Planning`). `root: null` starts at `My Work`. Depth counts levels
+below the root, defaults to 64, and is capped at 64. `include_ended: false`
+prunes ended subtrees and keeps the root itself. Each `Work` carries a required
+`kind` (`personal_root`, `repository`, `area`, or `task`, with
+`kind == "repository"` agreeing with `repository != null`), optional typed
+modalities (`repository`, `tracker`, `doc`, `chat`), and `ended`, `rank`, and
+`owner`.
+
+The required `routes` map gives each Work ID the Machine ID that would handle
+unpinned `work.attend`. If resolution fails, the server logs a warning and
+omits the route, keeping the Work in `works`. Local config changes can update
+`routes` and trigger a new reading at the same `revisions.planning`.
 
 ```json
 {"type":"request","id":"ws-1","idempotency_key":null,"operation":{"kind":"work.show","work_id":"00000000-0000-4000-8000-000000000004"}}

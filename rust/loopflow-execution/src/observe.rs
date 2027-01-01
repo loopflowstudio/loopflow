@@ -88,6 +88,7 @@ enum Fact {
     ScratchPages(PathBuf),
     CheckoutFiles(PathBuf),
     Git(PathBuf, Vec<String>),
+    GitGlobal(Vec<String>, Vec<Option<std::ffi::OsString>>),
     GitTracked(PathBuf, PathBuf, PathBuf),
     Github(PathBuf, Vec<String>),
     File(PathBuf),
@@ -266,7 +267,7 @@ impl Fact {
     fn interval(&self) -> Duration {
         Duration::from_secs(match self {
             Self::Git(..) | Self::CheckoutFiles(..) => 3,
-            Self::Github(..) | Self::Clock | Self::VolumeLowFree(..) => 60,
+            Self::GitGlobal(..) | Self::Github(..) | Self::Clock | Self::VolumeLowFree(..) => 60,
             // Transcript watches say when to look sooner; these bound a missed event.
             Self::Turn(..) => TURN_RECONCILE.as_secs(),
             Self::TranscriptTail(_, Source::OpenCode { .. }) => 5,
@@ -286,6 +287,12 @@ impl Fact {
             }
             Self::GitTracked(index, repo, relative) => {
                 Answer::Tracked(retained(tracked::observe(index, repo, relative)))
+            }
+            Self::GitGlobal(args, _) => {
+                record_spawn();
+                Answer::Output(retained(
+                    Command::new("git").current_dir("/").args(args).output(),
+                ))
             }
             Self::Git(path, args) | Self::Github(path, args) => {
                 record_spawn();
@@ -1155,7 +1162,7 @@ impl Cache {
                 Some(current) => (true, Some(current)),
                 // Explicit reads must see edits and System Settings changes
                 // immediately, even within the refresh interval.
-                None if matches!(fact, Fact::Git(..) | Fact::FileAccess) => {
+                None if matches!(fact, Fact::Git(..) | Fact::GitGlobal(..) | Fact::FileAccess) => {
                     (observed.observed_by_reading != reading_id, None)
                 }
                 // A one-shot OpenCode read must see WAL commits even when the
@@ -1475,6 +1482,28 @@ pub fn git(path: &Path, args: &[&str]) -> io::Result<Output> {
     let Answer::Output(answer) = read(Fact::Git(
         absolute(path),
         args.iter().map(|s| s.to_string()).collect(),
+    )) else {
+        unreachable!("Git returns output")
+    };
+    restored(answer)
+}
+
+/// A single observation for repositories without local Git configuration.
+/// Run outside any checkout, without installing a checkout watcher.
+pub(crate) fn git_global(args: &[&str]) -> io::Result<Output> {
+    let environment = [
+        "HOME",
+        "XDG_CONFIG_HOME",
+        "GIT_CONFIG_GLOBAL",
+        "GIT_CONFIG_SYSTEM",
+        "GIT_CONFIG_NOSYSTEM",
+    ]
+    .into_iter()
+    .map(std::env::var_os)
+    .collect();
+    let Answer::Output(answer) = read(Fact::GitGlobal(
+        args.iter().map(|s| s.to_string()).collect(),
+        environment,
     )) else {
         unreachable!("Git returns output")
     };

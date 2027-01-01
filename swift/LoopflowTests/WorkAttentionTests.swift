@@ -9,7 +9,6 @@ struct WorkAttentionTests {
     @Test func alertsFollowHumanBoundariesAndIgnoreBaselinesAndFocusedWork() async throws {
         let fixture = try WorkFixtureTransport()
         let snapshot = await fixture.snapshot()
-        let works = try #require(snapshot.work?.works)
         let laptop = try #require(snapshot.machines.first { $0.value.name == "Laptop" }?.key)
         let machines = snapshot.machines.mapValues { report in
             var live = report
@@ -18,24 +17,24 @@ struct WorkAttentionTests {
         }
         let state = try #require(machines[laptop]?.state)
         let work = try #require(state.works.first?.workId)
-        let cached = WorkTreeProjection(works: works, machines: snapshot.machines)
-        let ready = WorkTreeProjection(works: works, machines: machines)
+        let cached = WorkTreeProjection(list: snapshot.work, machines: snapshot.machines)
+        let ready = WorkTreeProjection(list: snapshot.work, machines: machines)
         #expect(changes(cached, ready).isEmpty)
         #expect(changes(ready, cached).isEmpty)
         #expect(changes(ready, ready).isEmpty)
 
         var running = machines
         running[laptop]?.state = try state.editingExecution(work) { $0.setExecutionStatus(.idle) }
-        let idle = WorkTreeProjection(works: works, machines: running)
+        let idle = WorkTreeProjection(list: snapshot.work, machines: running)
         #expect(changes(idle, ready).filter { $0.work == work }.map(\.sentence) == ["Land the checked head?"])
         #expect(changes(idle, ready, focused: work).allSatisfy { $0.work != work })
 
         running[laptop]?.state = try state.stoppingRun(work, .failed, "Implement exited with status 1.")
-        let failed = WorkTreeProjection(works: works, machines: running)
+        let failed = WorkTreeProjection(list: snapshot.work, machines: running)
         #expect(changes(idle, failed).map(\.sentence) == ["Implement exited with status 1."])
 
         running[laptop]?.state = try state.stoppingRun(work, .interrupted, "Held here.")
-        let held = WorkTreeProjection(works: works, machines: running)
+        let held = WorkTreeProjection(list: snapshot.work, machines: running)
         #expect(changes(failed, held).isEmpty)
     }
 
@@ -46,7 +45,7 @@ struct WorkAttentionTests {
         let sentence = try #require(waiting.status(for: work)?.completion?.sentence)
         var machines = fixture.machines
         machines["desk"]?.stateReach = .cached
-        let cached = WorkTreeProjection(works: fixture.list.works, machines: machines)
+        let cached = WorkTreeProjection(list: fixture.list, machines: machines)
         #expect(cached.waitingItems(for: work).isEmpty)
         #expect(changes(cached, waiting).isEmpty)
 
@@ -56,7 +55,7 @@ struct WorkAttentionTests {
             row.setExecutionStatus(.working)
             row["primary_run"] = ["id": "run_repair", "state": "running", "current_step_id": NSNull()] as [String: Any]
         }
-        let repair = WorkTreeProjection(works: fixture.list.works, machines: machines)
+        let repair = WorkTreeProjection(list: fixture.list, machines: machines)
         #expect(repair.waitingItems(for: work).isEmpty)
         #expect(changes(waiting, repair).isEmpty)
         #expect(changes(repair, waiting).map(\.sentence) == [sentence])
@@ -71,7 +70,6 @@ struct WorkAttentionTests {
 
     @Test func waitingUsesMachineStepAndGenerationEvenWhenQuestionsMatch() async throws {
         let snapshot = await (try WorkFixtureTransport()).snapshot()
-        let works = try #require(snapshot.work?.works)
         let laptop = try #require(snapshot.machines.first { $0.value.name == "Laptop" })
         let studio = try #require(snapshot.machines.first { $0.value.name == "Studio Mac" })
         let original = try #require(laptop.value.state)
@@ -80,7 +78,7 @@ struct WorkAttentionTests {
             live.stateReach = .live
             return live
         }
-        let previous = WorkTreeProjection(works: works, machines: machines)
+        let previous = WorkTreeProjection(list: snapshot.work, machines: machines)
         let prior = try #require(previous.waiting.first)
         machines[laptop.key]?.state = try original.editingExecution(prior.work) { row in
             let checkpoints = try #require(row["checkpoints"] as? [[String: Any]])
@@ -94,7 +92,7 @@ struct WorkAttentionTests {
             row["checkpoints"] = [first, first, reissued, forSession]
         }
         machines[studio.key]?.state = original
-        let current = WorkTreeProjection(works: works, machines: machines)
+        let current = WorkTreeProjection(list: snapshot.work, machines: machines)
         #expect(current.waiting.count == 3)
         #expect(Set(current.waiting.map(\.id)).count == 3)
         #expect(current.waiting.allSatisfy { $0.work == prior.work && $0.sentence == prior.sentence })

@@ -123,7 +123,7 @@ struct WorkReviewTests {
         studio.stateReach = .live
         mini.stateReach = .live
         let both = ["studio": studio, "mini": mini]
-        let tree = WorkTreeProjection(works: [], machines: both)
+        let tree = WorkTreeProjection(list: nil, machines: both)
 
         func load(_ machines: [String: MachineReport], reply: WorkReview? = nil) async -> ReviewContents {
             await ReviewContents.load(machines: machines, local: "studio", checkpoints: [], parentName: { _ in nil }) { id in

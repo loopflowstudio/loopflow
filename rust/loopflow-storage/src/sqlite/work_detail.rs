@@ -5,15 +5,16 @@ use std::{collections::HashMap, path::Path};
 use loopflow_model::contract::{
     ChatBinding, Comment, ConfigValue, DocBinding, MemoryNote, ProviderTimestamp, Repository,
     Setting, TrackerBinding, UnixSeconds, Work, WorkDetail, WorkEnd, WorkEndReason, WorkKind,
-    WorkList, WorkOwner, WorkSpend,
+    WorkOwner, WorkSpend,
 };
-use loopflow_model::durable::{MemoryId, TaskOwner};
+use loopflow_model::durable::{MachineId, MemoryId, TaskOwner};
 use loopflow_model::id::WorkId;
 use rusqlite::{params, Connection, Row};
 use serde::de::value::{Error as ValueError, StrDeserializer};
 use serde::Deserialize;
 
 use super::revisions::planning_revision;
+use super::task_ownership;
 use super::usage_rollups::subtree_spend;
 use super::work_tree::WorkLink;
 use crate::work::ancestry::full_lineage;
@@ -160,6 +161,21 @@ const WORK_FACETS: &str = "w.remote_url,
 pub(super) const WORK_OPEN: &str = "w.abandoned_at IS NULL AND w.planning_completed_at IS NULL
     AND w.planning_deleted_at IS NULL AND w.superseded_by_id IS NULL";
 
+/// Saved inputs for the answering Machine's route, from the same snapshot as the rows.
+#[derive(Debug)]
+pub struct WorkRouteInputs {
+    pub local_machine: MachineId,
+    pub placements: HashMap<WorkId, StoreResult<super::scope_defaults::PlacementScope>>,
+    pub readings: HashMap<WorkId, task_ownership::Reading>,
+}
+
+#[derive(Debug)]
+pub struct PlanningTree {
+    pub works: Vec<Work>,
+    pub revisions: super::Revisions,
+    pub route_inputs: WorkRouteInputs,
+}
+
 impl super::SqliteStore {
     /// A bounded subtree and its planning revision, read in one snapshot.
     pub fn planning_tree(
@@ -167,7 +183,7 @@ impl super::SqliteStore {
         root: Option<&WorkId>,
         depth: Option<u32>,
         include_ended: bool,
-    ) -> StoreResult<WorkList> {
+    ) -> StoreResult<PlanningTree> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let snapshot = conn.savepoint()?;
         let mut query = snapshot.prepare_cached(&format!(
@@ -193,9 +209,15 @@ impl super::SqliteStore {
                 |row| WorkEntity::read(&snapshot, row),
             )?
             .collect::<Result<_, _>>()?;
-        let works = project_works(&snapshot, entities)?;
-        Ok(WorkList {
+        let mut route_inputs = WorkRouteInputs {
+            local_machine: task_ownership::local_machine_in(&snapshot)?,
+            placements: HashMap::new(),
+            readings: HashMap::new(),
+        };
+        let works = project_works(&snapshot, entities, Some(&mut route_inputs))?;
+        Ok(PlanningTree {
             works,
+            route_inputs,
             revisions: super::Revisions::planning(planning_revision(&snapshot)?),
         })
     }
@@ -324,24 +346,40 @@ pub(super) fn works_by_ids(
     let entities = query
         .query_and_then([ids], |row| WorkEntity::read(conn, row))?
         .collect::<Result<_, _>>()?;
-    Ok(project_works(conn, entities)?
+    Ok(project_works(conn, entities, None)?
         .into_iter()
         .map(|w| (w.id.clone(), w))
         .collect())
 }
 
-fn project_works(conn: &Connection, entities: Vec<WorkEntity>) -> StoreResult<Vec<Work>> {
-    if entities.is_empty() {
+fn project_works(
+    conn: &Connection,
+    entities: Vec<WorkEntity>,
+    mut routes: Option<&mut WorkRouteInputs>,
+) -> StoreResult<Vec<Work>> {
+    let Some(root) = entities.first() else {
         return Ok(Vec::new());
-    }
+    };
     let ids = super::children::ids_json(entities.iter().map(|entity| entity.id.as_str()));
     let mut links = direct_modalities(conn, &ids)?;
-    let mut owners = super::task_ownership::planning_owners(conn, &ids)?;
+    let logs = task_ownership::logs_in(conn, &ids)?;
+    if let Some(inputs) = &mut routes {
+        inputs.placements =
+            super::scope_defaults::tree_placements_in(conn, &root.id, &ids, &inputs.local_machine)?;
+    }
     Ok(entities
         .into_iter()
         .map(|entity| {
             let links = links.remove(&entity.id).unwrap_or_default();
-            let owner = owners.remove(&entity.id);
+            let owner = logs.get(&entity.id).and_then(|log| {
+                let Some(inputs) = &mut routes else {
+                    return task_ownership::planning_owner(log);
+                };
+                let reading = task_ownership::read_log(log, &inputs.local_machine);
+                let shared = reading.shared.clone();
+                inputs.readings.insert(entity.id.clone(), reading);
+                shared
+            });
             project_work(entity, links, owner)
         })
         .collect())
@@ -384,7 +422,7 @@ fn work_lineage(conn: &Connection, id: &WorkId) -> StoreResult<(Vec<Work>, Strin
         .last_mut()
         .and_then(|work| work.brief.take())
         .unwrap_or_default();
-    Ok((project_works(conn, entities)?, brief))
+    Ok((project_works(conn, entities, None)?, brief))
 }
 
 fn memory_in(conn: &Connection, repo: &str, owner: &Work) -> StoreResult<Vec<MemoryNote>> {

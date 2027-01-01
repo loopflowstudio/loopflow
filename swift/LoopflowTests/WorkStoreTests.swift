@@ -135,17 +135,16 @@ struct WorkStoreTests {
     func machineFrameRefreshesPortfolioFiltersOnce() async throws {
         let fixture = try WorkFixtureTransport()
         let snapshot = await fixture.snapshot()
-        let works = try #require(snapshot.work?.works)
         let studio = try #require(snapshot.machines.first { $0.value.name == "Studio Mac" })
         let running = try #require(studio.value.state?.works.first)
         let filter = PortfolioQuery(filter: .working)
-        let first = WorkTreeProjection(works: works, machines: snapshot.machines)
+        let first = WorkTreeProjection(list: snapshot.work, machines: snapshot.machines)
         #expect(first.portfolioRows(filter).isEmpty)
         #expect(first.portfolioRows(.init(filter: .idle)).isEmpty)
 
         var machines = snapshot.machines
         machines[studio.key]?.stateReach = .live
-        let next = WorkTreeProjection(works: works, machines: machines, carrying: first)
+        let next = WorkTreeProjection(list: snapshot.work, machines: machines, carrying: first)
         for _ in 0..<3 {
             let row = next.portfolioRows(filter).last
             #expect(row?.id == running.workId)
@@ -256,7 +255,7 @@ struct WorkStoreTests {
 
         try await fixture.setSessionWorkspace(workspace.id, for: session.id, on: local)
         try await fixture.bindSession(session.id, on: local, to: repo)
-        let tree = WorkTreeProjection(works: works, machines: await fixture.snapshot().machines)
+        let tree = WorkTreeProjection(list: before.work, machines: await fixture.snapshot().machines)
         #expect(tree.chatSessions(for: .work(repo)) == [address])
         let files = try #require(tree.checkouts(for: .session(machineId: local, id: session.id)).first)
         #expect(tree.pageOwner(files, asking: tree.work(for: address)) == repo)
@@ -627,7 +626,7 @@ struct WorkStoreTests {
             let writes = await fixture.attendWrites
             #expect(writes.count == 2)
             #expect(writes.allSatisfy { !$0.attended && $0.work == work })
-            #expect(Set(writes.compactMap(\.machine)) == [laptop, peer])
+            #expect(Set(writes.map(\.machine)) == [laptop, peer])
             #expect(Set(writes.map(\.requestID)).count == 2)
             #expect(!store.attendedWork.contains(work))
 
@@ -684,7 +683,7 @@ struct WorkStoreTests {
         #expect(await store.setAttended(false, for: work, notices: window.notices)?.value == ["second"])
         let writes = await fixture.attendWrites
         #expect(writes.count == 3)
-        #expect(Set(writes.prefix(2).compactMap(\.machine)) == ["desk", "second"])
+        #expect(Set(writes.prefix(2).map(\.machine)) == ["desk", "second"])
         #expect(writes.last?.machine == "second")
         #expect(!store.isAttended(work))
     }
@@ -699,7 +698,7 @@ struct WorkStoreTests {
             let closed = try WorkFixtureTransport.editing(opened) { $0["attended"] = false }
             let refusal = ServerError(code: "conflict", failure: .sentence("Peer refused"), data: .null)
             await fixture.handleAttendWrites { write in
-                let machine = try #require(write.machine)
+                let machine = write.machine
                 if machine == peer && write.attended == refuseUndo { throw refusal }
                 return try WorkFixtureTransport.receipt(write.attended ? opened : closed, on: machine,
                                                        revisions: Revisions(["planning": 200]))
@@ -712,7 +711,7 @@ struct WorkStoreTests {
             #expect(window.canUndoTriage)
             await window.undoTriage()
             let undo = await fixture.attendWrites.filter(\.attended)
-            #expect(Set(undo.compactMap(\.machine)) == (refuseUndo ? [laptop, peer] : [laptop]))
+            #expect(Set(undo.map(\.machine)) == (refuseUndo ? [laptop, peer] : [laptop]))
             #expect(window.canUndoTriage == refuseUndo)
             if refuseUndo {
                 #expect(store.holders(of: work) == [laptop])
@@ -765,83 +764,84 @@ struct WorkStoreTests {
             #expect(store.canSetAttended(work))
             #expect(await store.setAttended(true, for: work, notices: window.notices)?.value == [laptop])
             let writes = await fixture.attendWrites
-            #expect(writes.count == 1 && writes.first?.machine == nil)
+            #expect(writes.map(\.machine) == [laptop])
         }
     }
 
     @Test(.timeLimit(.minutes(1)))
-    func serverRoutesFirstAttendAndUnattendPinsTheAnsweringMachine() async throws {
-        try await withLiveFixture { window, fixture in
+    func firstAttendFollowsRouteChangesWithoutAPlanningRevision() async throws {
+        try await withLiveFixture(WorkFixtureTransport(secondLabel: "Mini")) { window, fixture in
             let store = window.store
             let laptop = await fixture.localMachine()
-            let peer = try #require(store.machines.keys.first { $0 != laptop })
-            let work = try #require(store.machines[laptop]?.state?.works.first?.workId)
-            _ = try await fixture.setSetting(peer, for: "machine.tasks", in: work)
-            let opening = try #require(store.setAttended(true, for: work, notices: window.notices))
-            #expect(store.holders(of: work) == [laptop])
-            #expect(await opening.value == [peer])
-            #expect(store.holders(of: work) == [peer])
-            #expect(await store.setAttended(false, for: work, notices: window.notices)?.value == [peer])
+            let mini = try #require(store.machines.keys.first { $0 != laptop })
+            let state = try #require(store.machines[mini]?.state)
+            let work = try #require(store.projection.catalog.first { $0.work.shortName == "fixture-5" }?.work)
+            try #require(work.owner == nil)
+            let before = try #require(store.projection.list)
+            await fixture.disconnect(mini)
+            try await awaitWorkChange { !store.isLive(mini) }
+            #expect(store.canSetAttended(work.id))
+            _ = store.projection.catalog(matching: "Fixture")
+
+            await fixture.publishRoute(mini, for: work.id)
+            try await awaitWorkChange { store.projection.list?.routes[work.id] == mini }
+            #expect(store.projection.list?.revisions == before.revisions)
+            #expect(store.projection.hasSearchIndex)
+            #expect(!store.canSetAttended(work.id))
+            #expect(store.attendanceHelp(work.id) == "Attend · Mini is offline.")
+            #expect(store.setAttended(true, for: work.id, notices: window.notices) == nil)
+            #expect(await fixture.attendWrites.isEmpty)
+
+            await fixture.publishState(.live(value: state), to: mini)
+            try await awaitWorkChange { store.isLive(mini) }
+            #expect(store.canSetAttended(work.id))
+            #expect(store.attendanceHelp(work.id) == "Attend · Its checkpoints come to you on Mini. Its conversation can answer for unattended Work beneath it.")
+            let opening = try #require(store.setAttended(true, for: work.id, notices: window.notices))
+            #expect(store.holders(of: work.id) == [mini])
+            #expect(await opening.value == [mini])
+
+            await fixture.publishRoute(laptop, for: work.id)
+            try await awaitWorkChange { store.projection.list?.routes[work.id] == laptop }
+            #expect(await store.setAttended(false, for: work.id, notices: window.notices)?.value == [mini])
             let writes = await fixture.attendWrites
-            #expect(writes.map(\.machine) == [nil, peer])
-            #expect(!store.isAttended(work))
+            #expect(writes.map(\.attended) == [true, false])
+            #expect(writes.allSatisfy { $0.work == work.id && $0.machine == mini })
+            #expect(!store.isAttended(work.id))
         }
     }
 
-    @Test func unreportedWorkNeedsThisMacForBothAttendAndAbandon() throws {
+    @Test(.timeLimit(.minutes(1)))
+    func firstAttendDistinguishesUnknownAndUnresolvedRoutes() async throws {
+        try await withLiveFixture { window, fixture in
+            let store = window.store
+            let work = try #require(store.projection.catalog.first { $0.work.shortName == "fixture-5" }?.id)
+            try #require(store.projection.states[work] == nil)
+            let cases: [(String?, String)] = [
+                ("unknown", "Attend · Another Machine is offline."),
+                (nil, "Attend · This Mac can't choose a Machine for this Work."),
+            ]
+            for (machine, help) in cases {
+                await fixture.publishRoute(machine, for: work)
+                try await awaitWorkChange { store.projection.list?.routes[work] == machine }
+                let action = try #require(window.rowMenu(for: .work(work)).first?.first)
+                #expect(!action.enabled && action.help == help)
+                #expect(store.setAttended(true, for: work, notices: window.notices) == nil)
+            }
+            #expect(await fixture.attendWrites.isEmpty)
+        }
+    }
+
+    @Test func unreportedWorkUsesItsListedRouteForAttendAndThisMacForAbandon() throws {
         let directory = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let snapshot = try PortfolioFixture(largeCatalog: false).snapshot
         let work = WorkId("intermediate")
-        let cases: [(String?, String?)] = [
-            ("desk", nil),
-            ("away", "This Mac is offline."),
-            (nil, "No live Machine reports this Work."),
-        ]
-        for (local, reason) in cases {
+        for local in ["desk", "away", nil] {
             let store = WorkStore(transport: try WorkFixtureTransport(), directory: directory,
                                   snapshot: snapshot, localMachineId: local)
-            try #require(store.isLive("travel"))
             try #require(store.projection.states[work] == nil)
-            #expect(store.canSetAttended(work) == (reason == nil))
-            #expect(store.canApply(.abandon, to: work) == (reason == nil))
-            if let reason { #expect(store.attendanceHelp(work) == "Attend · \(reason)") }
-        }
-    }
-
-    @Test(.timeLimit(.minutes(1)))
-    func firstAttendRequiresTheAnsweringMachineForUnattend() async throws {
-        try await withLiveFixture { window, fixture in
-            let store = window.store
-            let laptop = await fixture.localMachine()
-            let peer = try #require(store.machines.keys.first { $0 != laptop })
-            let initial = try #require(store.machines[laptop]?.state)
-            let peerState = try #require(store.machines[peer]?.state)
-            let opened = try state(initial, attended: true)
-            let execution = try #require(opened.works.first)
-            let work = execution.workId
-            let answer = try receipt(execution, on: peer, planning: planning(peerState) + 1)
-            await fixture.handleAttendWrites { _ in answer }
-
-            #expect(try #require(store.projection.work(work)).owner?.machineId == nil)
             #expect(store.canSetAttended(work))
-            try #require(await store.setAttended(true, for: work, notices: window.notices)?.value == [peer])
-            let fresh = try state(initial, attended: false, planning: planning(peerState) + 10)
-            await fixture.publishState(.live(value: fresh), to: laptop)
-            try await awaitWorkChange { store.machines[laptop]?.state == fresh }
-            #expect(store.holders(of: work) == [peer])
-            await fixture.disconnect(peer)
-            try await awaitWorkChange { !store.isLive(peer) }
-            #expect(store.isLive(laptop))
-            #expect(store.isAttended(work))
-            #expect(!store.canSetAttended(work))
-            await fixture.publishState(.live(value: peerState), to: peer)
-            try await awaitWorkChange { store.canSetAttended(work) }
-            #expect(store.isAttended(work))
-            let caughtUp = try state(peerState, attended: false, planning: planning(peerState) + 1, work: work)
-            await fixture.publishState(.live(value: caughtUp), to: peer)
-            try await awaitWorkChange { store.machines[peer]?.state == caughtUp }
-            #expect(!store.isAttended(work))
+            #expect(store.canApply(.abandon, to: work) == (local == "desk"))
         }
     }
 
@@ -954,7 +954,7 @@ struct WorkStoreTests {
             live.stateReach = .live
             return live
         }
-        let projection = WorkTreeProjection(works: try #require(snapshot.work).works, machines: machines)
+        let projection = WorkTreeProjection(list: snapshot.work, machines: machines)
         let task = try #require(projection.waiting.first?.work)
         let peer = try #require(projection.states[task]?.first { $0.label == "Studio Mac" })
         #expect(peer.value.sessions.contains { $0.availability == .available })

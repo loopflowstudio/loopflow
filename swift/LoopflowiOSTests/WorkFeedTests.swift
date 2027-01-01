@@ -312,7 +312,7 @@ actor HeldServer: ServerCarrier {
     }
 
     private func listBody(_ kind: String) -> Any {
-        if kind == "work.ls" { return ["works": works, "revisions": ["planning": 4]] }
+        if kind == "work.ls" { return ["works": works, "routes": [String: String](), "revisions": ["planning": 4]] }
         let rows = kind == "waiting" ? executions.filter { $0["status"] as? String == "waiting" } : executions
         var sentence = "Checkout missing at /src/archive."
         if !archivePaths.isEmpty { sentence += " Found at " + archivePaths.joined(separator: " and ") + "." }

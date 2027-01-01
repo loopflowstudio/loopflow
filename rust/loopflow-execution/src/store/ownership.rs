@@ -5,9 +5,10 @@ use loopflow_model::durable::{MachineId, MachineSetting, RepositoryId, TaskOwner
 use loopflow_model::id::WorkId;
 use loopflow_storage::sqlite::scope_defaults::TaskScope;
 use loopflow_storage::sqlite::task_ownership::{label_owner, OwnershipFacts, Person, You};
+use loopflow_storage::sqlite::work_detail::PlanningTree;
 use loopflow_storage::sqlite::SqliteStore;
 use loopflow_storage::work::task::{NewTask, Task, TaskPr};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 fn invalid(error: impl std::fmt::Display) -> StoreError {
@@ -230,6 +231,76 @@ pub(crate) fn promote_task(
             return Ok(result);
         }
     }
+}
+
+/// Resolve the default route of every listed Work after releasing the SQL snapshot.
+/// A broken preference leaves the rows and unrelated routes available.
+pub(crate) fn work_routes(home: &Path, tree: &PlanningTree) -> BTreeMap<WorkId, MachineId> {
+    let inputs = &tree.route_inputs;
+    let local = &inputs.local_machine;
+    let mut routes = BTreeMap::new();
+    for work in &tree.works {
+        if !inputs.placements.contains_key(&work.id) {
+            routes.insert(work.id.clone(), local.clone());
+        }
+    }
+    if inputs.placements.is_empty() {
+        return routes;
+    }
+    let settings = match crate::config::placement::global_settings_at(home) {
+        Ok(settings) => settings,
+        Err(error) => {
+            tracing::warn!(%error, "cannot resolve Work routes from Machine settings");
+            return routes;
+        }
+    };
+    let declared: HashSet<_> = settings
+        .machines
+        .values()
+        .map(|machine| &machine.id)
+        .collect();
+    let knows = |machine: &MachineId| machine == local || declared.contains(machine);
+    let mut placements = super::placement::TaskPlacements::default();
+    let mut keys = HashMap::new();
+    let mut warned = HashSet::new();
+    for (id, saved) in &inputs.placements {
+        let result = saved
+            .as_ref()
+            .map_err(ToString::to_string)
+            .and_then(|scope| {
+                let fallback = placements.machine(home, scope)?;
+                let Some(reading) = inputs.readings.get(id) else {
+                    return Ok(fallback);
+                };
+                let claim = reading.claimed_machine(
+                    settings.hub.as_ref(),
+                    knows,
+                    scope.person_id.as_deref(),
+                    |key| {
+                        let repo = &scope
+                            .chain
+                            .last()
+                            .expect("Task scope includes its repository")
+                            .repo;
+                        keys.entry(repo)
+                            .or_insert_with(|| crate::config::participant_email(Path::new(repo)))
+                            .as_deref()
+                            == Some(key)
+                    },
+                );
+                Ok(claim.cloned().unwrap_or(fallback))
+            });
+        match result {
+            Ok(machine) => {
+                routes.insert(id.clone(), machine);
+            }
+            Err(error) if warned.insert(error.clone()) => {
+                tracing::warn!(%id, %error, "cannot resolve Work route");
+            }
+            Err(_) => {}
+        }
+    }
+    routes
 }
 
 pub fn task_execution_route(store: &SqliteStore, task: &WorkId) -> StoreResult<TaskExecutionRoute> {

@@ -489,3 +489,190 @@ fn a_task_filed_or_moved_into_a_wave_is_in_its_project() {
     let listed = store.list_tasks(Some(&wave)).unwrap();
     assert_eq!(listed.len(), 2);
 }
+
+fn assert_work_routes(
+    store: &SqliteStore,
+    root: Option<&WorkId>,
+) -> std::collections::BTreeMap<WorkId, MachineId> {
+    let tree = store.planning_tree(root, None, false).unwrap();
+    let routes = crate::observe::reading(|| super::work_routes(&store.home_dir().unwrap(), &tree));
+    let local = store.saved_local_machine().unwrap().id;
+    for work in &tree.works {
+        let expected = if store.is_routable_task(&work.id).unwrap() {
+            task_execution_route(store, &work.id)
+                .ok()
+                .map(|route| route.machine_id)
+        } else {
+            Some(local.clone())
+        };
+        assert_eq!(routes.get(&work.id), expected.as_ref(), "{}", work.title);
+    }
+    routes
+}
+
+#[test]
+fn work_routes_follow_inherited_placements_even_above_the_list_root() {
+    use loopflow_model::plan::PlanField;
+    let (home, store) = store();
+    let repo = TestRepo::new();
+    let project =
+        crate::test_support::seed_wave_project(&store, repo.path().to_str().unwrap(), "work")
+            .unwrap();
+    let mut creation = input(&store, repo.path());
+    creation.project_id = Some(project.id);
+    let task = store.create_task(&creation).unwrap();
+    let personal = WorkId::new();
+    store
+        .save_work(
+            &personal,
+            &[
+                PlanField::Parent(Some(WorkId::personal_root())),
+                PlanField::ShortName(Some("personal".into())),
+                PlanField::Title(Some("Personal".into())),
+            ],
+            None,
+        )
+        .unwrap();
+    let local = store.saved_local_machine().unwrap().id;
+    let global = MachineId::new();
+    let repository = MachineId::new();
+    let wave = MachineId::new();
+    let work = MachineId::new();
+    assert_eq!(assert_work_routes(&store, None)[&task.id], local);
+    std::fs::write(
+        home.path().join("config.yaml"),
+        format!("machines: {{mini: {{id: {global}}}}}\nmachine: {{tasks: mini}}\n"),
+    )
+    .unwrap();
+    let routes = assert_work_routes(&store, None);
+    assert_eq!(routes[&task.id], global);
+    assert_eq!(routes[&personal], local);
+    assert_eq!(routes[&WorkId::personal_root()], local);
+    set_machine_default(
+        &store,
+        &DefaultScope::Repository(task.repository_id),
+        MachineSetting::Tasks,
+        &repository,
+    )
+    .unwrap();
+    assert_eq!(assert_work_routes(&store, None)[&task.id], repository);
+    set_machine_default(
+        &store,
+        &DefaultScope::Wave(project.wave_id),
+        MachineSetting::Tasks,
+        &wave,
+    )
+    .unwrap();
+    assert_eq!(assert_work_routes(&store, None)[&task.id], wave);
+    store
+        .edit_work_settings(&task.id, None, |settings| {
+            settings.insert("machine".into(), serde_json::json!({"tasks": work}));
+            Ok(())
+        })
+        .unwrap();
+    let mut child = input(&store, repo.path());
+    child.parent_task_id = Some(task.id.clone());
+    let child = store.create_task(&child).unwrap();
+    assert_eq!(assert_work_routes(&store, Some(&child.id))[&child.id], work);
+    assert_eq!(assert_work_routes(&store, None)[&task.id], work);
+}
+
+#[test]
+fn work_routes_distinguish_your_claims_from_teammates_and_hub_delegation() {
+    let (home, store) = store();
+    let repo = TestRepo::new();
+    git(repo.path(), &["config", "user.email", "Me@example.test"]);
+    let mini = MachineId::new();
+    let delegated = MachineId::new();
+    let hub = MachineId::new();
+    let fallback = MachineId::new();
+    std::fs::write(
+        home.path().join("config.yaml"),
+        format!("machines: {{mini: {{id: {mini}}}}}\nhub: {hub}\nmachine: {{tasks: {fallback}}}\n"),
+    )
+    .unwrap();
+    let create = |key: &str, machine: &MachineId, writer: &MachineId| {
+        let task = store.create_task(&input(&store, repo.path())).unwrap();
+        store.conn.lock().unwrap().execute(
+            "INSERT INTO task_ownership(id,task_id,kind,person_key,machine_id,at,ordered_at,writer_machine_id,written_here)
+             VALUES(?1,?2,'claim',?3,?4,1,1,?5,0)",
+            params![loopflow_model::durable::OwnershipEntryId::new().as_str(), task.id, key, machine.as_str(), writer.as_str()]
+        ).unwrap();
+        task.id
+    };
+    let mine = create("me@example.test", &mini, &mini);
+    let teammate = create("someone@example.test", &mini, &mini);
+    let from_hub = create("me@example.test", &delegated, &hub);
+    let unknown = create("me@example.test", &delegated, &delegated);
+    let routes = assert_work_routes(&store, None);
+    assert_eq!(routes[&mine], mini);
+    assert_eq!(routes[&teammate], fallback);
+    assert_eq!(routes[&from_hub], delegated);
+    assert_eq!(routes[&unknown], fallback);
+
+    for missing in [false, true] {
+        if missing {
+            std::fs::rename(repo.path(), home.path().join("moved")).unwrap();
+        }
+        let cache = std::sync::Arc::new(crate::observe::Cache::default());
+        let read = || {
+            let tree = store.planning_tree(None, None, false).unwrap();
+            super::work_routes(home.path(), &tree)
+        };
+        let before = crate::observe::thread_spawns();
+        let (first, _held) = cache.capture(read);
+        let cold = crate::observe::thread_spawns();
+        assert_eq!(cold - before, 1);
+        assert_eq!(cache.capture(read).0, first);
+        assert_eq!(crate::observe::thread_spawns(), cold);
+        assert_eq!(first, assert_work_routes(&store, None));
+    }
+}
+
+#[test]
+fn work_routes_keep_local_rows_when_preferences_cannot_be_read() {
+    let (home, store) = store();
+    let repo = TestRepo::new();
+    let task = store.create_task(&input(&store, repo.path())).unwrap();
+    std::fs::write(home.path().join("config.yaml"), [0xff]).unwrap();
+    let routes = assert_work_routes(&store, None);
+    assert!(!routes.contains_key(&task.id));
+    assert_eq!(
+        routes[&WorkId::personal_root()],
+        store.saved_local_machine().unwrap().id
+    );
+}
+
+#[test]
+fn work_routes_batch_sql_and_skip_git_for_unowned_work_and_matching_person_ids() {
+    use loopflow_storage::query_plans::{growing_scans, statements};
+    let (home, store) = store();
+    let repo = TestRepo::new();
+    let creation = input(&store, repo.path());
+    store.create_task(&creation).unwrap();
+    let read = || {
+        statements(&store, || {
+            let _snapshot = store.read_snapshot().unwrap();
+            let tree = store.planning_tree(None, None, false).unwrap();
+            let before = crate::observe::thread_spawns();
+            let routes = super::work_routes(home.path(), &tree);
+            assert_eq!(routes.len(), tree.works.len());
+            assert_eq!(crate::observe::thread_spawns(), before);
+        })
+    };
+    let one = read();
+    store.record_local_person("linear:claimant", None).unwrap();
+    claim_task(&store, &creation.id).unwrap().unwrap();
+    for _ in 0..20 {
+        store
+            .create_task(&NewTask {
+                id: WorkId::new(),
+                ..creation.clone()
+            })
+            .unwrap();
+    }
+    let many = read();
+    assert_eq!(one.len(), many.len());
+    let scans = growing_scans(&store, &many);
+    assert!(scans.is_empty(), "{}", scans.join("\n"));
+}

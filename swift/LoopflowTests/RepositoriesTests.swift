@@ -314,7 +314,7 @@ extension RepositoriesTests {
         #expect(window.checkpointTarget(for: stop.work)?.id == stop.id)
 
         snapshot.machines[machine]?.stateReach = .unreachable(lastSeenAt: nil, reason: "Offline")
-        let offline = WorkTreeProjection(works: try #require(snapshot.work).works, machines: snapshot.machines)
+        let offline = WorkTreeProjection(list: snapshot.work, machines: snapshot.machines)
         #expect(offline.attention(in: repository, expanded: nil).waiting.isEmpty)
         #expect(offline.attention(in: repository, expanded: stop.id).waiting.map(\.id) == [.stop(stop.id)])
     }
@@ -402,7 +402,7 @@ extension RepositoriesTests {
         let transport = try WorkFixtureTransport()
         let snapshot = await transport.snapshot()
         let machine = await transport.localMachine()
-        let tree = WorkTreeProjection(works: try #require(snapshot.work).works, machines: snapshot.machines)
+        let tree = WorkTreeProjection(list: snapshot.work, machines: snapshot.machines)
         let stage = RepositoryStage(usage: try PortfolioFixture.usage(), repositories: nil, projection: tree,
                                     attended: [], localMachine: machine)
         let seat = try #require(stage.seats.first)
@@ -467,7 +467,7 @@ extension PortfolioFixture {
         let archives = ["repo_101", "repo_102", "repo_one", "repo_two", "repo_offline"]
         let ids = Set(archives + [studio, "repo_test", "repo_temp1"])
         let works = sample.list.works.filter { $0.parentId == nil || ids.contains($0.id.rawValue) }
-        let list = WorkList(works: works, revisions: sample.list.revisions)
+        let list = WorkList(works: works, routes: [:], revisions: sample.list.revisions)
         func record(_ id: String, _ path: String, _ checkout: Checkout) -> Fields {
             var fields = checkout.fields(at: path, foundAt: id == studio ? foundAt : [])
             fields["repository_id"] = id
@@ -637,7 +637,7 @@ extension RepositoriesTests {
     @Test func discoveryLeavesLocalMovesOnTheirRecoveryRowAndIgnoresPeerMatches() throws {
         let snapshot = try PortfolioFixture.checkouts(local: .checkoutMissing, peer: .current,
                                                      foundAt: ["/src/copy", "/src/moved"])
-        let projection = WorkTreeProjection(works: try #require(snapshot.work).works, machines: snapshot.machines)
+        let projection = WorkTreeProjection(list: snapshot.work, machines: snapshot.machines)
         let repositories = try JSONDecoder().decode(Repositories.self, from: Data("""
         {"configured":true,"mode":"folder","root":"/src","error":null,"repos":[
           {"path":"/src/copy","explicitly_added":false,"error":null},
@@ -656,7 +656,7 @@ extension RepositoriesTests {
     @MainActor @Test func cachedMissingCheckoutShowsItsSentenceAndRejectsAStaleAction() async throws {
         var snapshot = try PortfolioFixture.checkouts(local: .current, peer: .checkoutMissing, foundAt: ["/work/moved"])
         let repository = try #require(snapshot.machines["away"]?.state?.repositories.first?.repositoryId)
-        let live = WorkTreeProjection(works: try #require(snapshot.work).works, machines: snapshot.machines)
+        let live = WorkTreeProjection(list: snapshot.work, machines: snapshot.machines)
         snapshot.machines["away"]?.stateReach = .unreachable(lastSeenAt: nil, reason: "Offline")
         snapshot.setAside = .unknown(sentence: "No reading from Away (unreachable: Offline)")
         let transport = try WorkFixtureTransport()

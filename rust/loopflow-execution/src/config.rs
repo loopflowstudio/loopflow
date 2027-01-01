@@ -122,15 +122,14 @@ pub fn participant_name_in(directory: &Path) -> Result<Option<String>, LoadError
 /// the checkout is absent here), lowercased. Names are display only; a
 /// committed file can name a person by this key.
 pub fn participant_email(repo: &Path) -> Option<String> {
-    let mut command = Command::new("git");
-    if repo.is_dir() {
-        command.arg("-C").arg(repo);
+    let args = &["config", "--get", "user.email"];
+    let output = if crate::observe::exists(&repo.join(".git")) {
+        crate::observe::git(repo, args)
+    } else {
+        crate::observe::git_global(args)
     }
-    let output = command
-        .args(["config", "--get", "user.email"])
-        .output()
-        .ok()
-        .filter(|output| output.status.success())?;
+    .ok()
+    .filter(|output| output.status.success())?;
     let email = std::str::from_utf8(&output.stdout).ok()?.trim();
     (!email.is_empty()).then(|| email.to_lowercase())
 }

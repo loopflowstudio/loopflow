@@ -6,7 +6,7 @@ public extension EnvironmentValues {
 }
 
 struct ChatTurnDiffCard: View {
-    typealias ReadPatch = (String, String) async throws -> WorkspaceDiffSnapshot
+    typealias ReadPatch = (String, String) async throws -> SessionTurnPatch
     typealias Fork = SessionChatActions.ForkTurn
 
     let interval: SessionTurnDiff
@@ -84,7 +84,7 @@ struct ChatTurnDiffCard: View {
                 Text(patch.binary ? "Binary changes" : "No text patch available")
             }
             ForEach(patch.files.prefix(fileLimit), id: \.path) { file in
-                ChatTurnDiffFile(file: file, before: patch.baseCommit, after: patch.headCommit,
+                ChatTurnDiffFile(file: file, before: patch.before, after: patch.after,
                                  comments: model.review, canNote: canNote)
             }
             if patch.files.count > fileLimit {
@@ -125,7 +125,7 @@ struct ChatTurnDiffCard: View {
         guard let read, let before = interval.beforeOID, let after = interval.afterOID else { return }
         do {
             let snapshot = try await read(before, after)
-            let patch = await Task.detached { SessionChatModel.TurnPatch(snapshot) }.value
+            let patch = await Task.detached { SessionChatModel.TurnPatch(snapshot, before: before, after: after) }.value
             try Task.checkCancellation()
             model.apply(.available(patch), for: interval.id)
         } catch is CancellationError {
@@ -139,7 +139,7 @@ struct ChatTurnDiffCard: View {
 struct ChatTurnDiffFile: View {
     let file: ReviewFile
     let before: String
-    let after: String?
+    let after: String
     let comments: ReviewComments?
     let canNote: Bool
 

@@ -40,6 +40,29 @@ public struct SessionTurnDiff: Codable, Hashable, Sendable {
     }
 }
 
+public struct SessionTurnPatch: Codable, Hashable, Sendable {
+    public let patch: String
+    public let binary: Bool
+    public let truncated: Bool
+
+    private enum CodingKeys: String, CodingKey, CaseIterable {
+        case patch, binary, truncated
+    }
+
+    public init(patch: String, binary: Bool, truncated: Bool) {
+        self.patch = patch
+        self.binary = binary
+        self.truncated = truncated
+    }
+
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.contractFields(CodingKeys.self)
+        patch = try fields.decode(String.self, forKey: .patch)
+        binary = try fields.decode(Bool.self, forKey: .binary)
+        truncated = try fields.decode(Bool.self, forKey: .truncated)
+    }
+}
+
 public struct SessionTurnFile: Codable, Hashable, Sendable {
     public let path: String
     public let oldPath: String?

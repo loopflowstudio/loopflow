@@ -30,7 +30,7 @@ use loopflow_execution::session::SessionFilter;
 use loopflow_execution::transport::registry::Registry;
 use loopflow_model::contract::{
     CheckpointOutcome, FleetState, MachineState, SessionContinuity, SessionLiveTail,
-    SessionTurnDiff, SessionTurnFile, TurnSide, WorkExecutionStatus,
+    SessionTurnDiff, SessionTurnFile, SessionTurnPatch, TurnSide, WorkExecutionStatus,
 };
 use loopflow_model::durable::{Machine, MachineId, RepositoryId};
 use loopflow_model::id::{LfSessionId, RunStepId, SteerId, WorkId, WorkspaceId};
@@ -153,7 +153,7 @@ pub enum Read {
     },
     /// The patch between one turn's two retained checkout captures.
     #[serde(rename = "session.turn_patch")]
-    #[schemars(extend("x-result" = generator.subschema_for::<files::WorkspaceDiffSnapshot>()))]
+    #[schemars(extend("x-result" = generator.subschema_for::<SessionTurnPatch>()))]
     SessionTurnPatch {
         session_id: LfSessionId,
         #[serde(deserialize_with = "Option::deserialize")]
@@ -1054,12 +1054,7 @@ impl Read {
                 ..
             } => {
                 let pair = retained_turn(session_id, before_oid, after_oid)?;
-                value(&files::WorkspaceDiffSnapshot::from_patch_bytes(
-                    before_oid.clone(),
-                    after_oid.clone(),
-                    path.clone(),
-                    &pair.patch(path.as_deref())?,
-                ))
+                value(&files::diff_turn(&pair, path.as_deref())?)
             }
             Self::SessionTurnFile {
                 session_id,

@@ -1374,7 +1374,7 @@ struct OffscreenSnapshotHarnessTests {
             }
             let request = item(0, .request(from: .person, body: ChatText("Review the waiting status on the Task row.")))
             func make(_ items: [ChatItem], checkpoint: Checkpoint? = nil, provenance: TranscriptTurnProvenance? = nil,
-                      page: WorkspaceFileSnapshot? = nil, interval: SessionTurnDiff? = nil, patch: WorkspaceDiffSnapshot? = nil,
+                      page: WorkspaceFileSnapshot? = nil, interval: SessionTurnDiff? = nil, patch: SessionTurnPatch? = nil,
                       press: String? = nil, visible: String, alsoVisible: String? = nil) -> CardFixture {
                 let turn = ChatTurn(key: request.key, conversation: conversation, state: .ended,
                                     items: items, provenance: provenance)
@@ -1482,8 +1482,7 @@ struct OffscreenSnapshotHarnessTests {
                     +let color = palette.textSecondary
                      Text(subtitle)
                     """
-                let patch = WorkspaceDiffSnapshot(baseCommit: "before", headCommit: "after", path: path,
-                                                  patch: rawPatch, binary: false, truncated: false)
+                let patch = SessionTurnPatch(patch: rawPatch, binary: false, truncated: false)
                 let interval = try turnDiff(for: request.key)
                 let file = try #require(ReviewDiff.parse(rawPatch).files.first)
                 comments.select(path: path, side: .old, revision: "before", line: 24, extend: false)
@@ -1893,7 +1892,8 @@ final class WorkWindowSnapshotFixture {
         let comments = deck.transcripts.reviewQueues[work]
         let files = try #require(projection.checkouts(for: window.canvas).first)
         let snapshot = try await deck.query.workspaceDiff(files, path: CompanionFixture.path)
-        let patch = CompanionPatch(snapshot)
+        let patch = CompanionPatch(patch: snapshot.patch, binary: snapshot.binary, truncated: snapshot.truncated,
+                                   before: snapshot.baseCommit, afterRevision: snapshot.headCommit, path: CompanionFixture.path)
         let file = try #require(patch.file)
         comments.selection = ReviewSelection(path: file.path, side: .new, revision: patch.after, first: 4, last: 5)
         comments.draft = "Keep the handshake on reconnect."

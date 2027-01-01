@@ -15,7 +15,7 @@ use std::path::{Component, Path, PathBuf};
 
 pub(in crate::ops) use diff::checkout_summary;
 pub use diff::{
-    changes, checkout_file_diff, diff, CheckoutDiff, WorkspaceChangedFile,
+    changes, checkout_file_diff, diff, diff_turn, CheckoutDiff, WorkspaceChangedFile,
     WorkspaceChangesSnapshot, WorkspaceCommit, WorkspaceDiffSnapshot,
 };
 pub use directory::{list, WorkspaceDirectory, WorkspaceFileEntry, WorkspaceFileKind};

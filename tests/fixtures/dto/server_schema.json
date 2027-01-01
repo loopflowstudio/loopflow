@@ -6843,7 +6843,12 @@
           "x-effect": "read",
           "x-replay": "body",
           "x-result": {
-            "$ref": "#/$defs/WorkspaceDiffSnapshot"
+            "$ref": "#/$defs/SessionTurnPatch"
+          },
+          "x-result-example": {
+            "binary": false,
+            "patch": "diff --git a/src/retry.rs b/src/retry.rs\n@@ -1 +1 @@\n-const CAP_SECS: u64 = 120;\n+const CAP_SECS: u64 = 60;\n",
+            "truncated": false
           },
           "x-runs": "on_machine_or_work",
           "x-subscribable": false
@@ -15285,6 +15290,26 @@
       ],
       "type": "object"
     },
+    "SessionTurnPatch": {
+      "additionalProperties": false,
+      "properties": {
+        "binary": {
+          "type": "boolean"
+        },
+        "patch": {
+          "type": "string"
+        },
+        "truncated": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "patch",
+        "binary",
+        "truncated"
+      ],
+      "type": "object"
+    },
     "SessionWorkspace": {
       "properties": {
         "id": {
@@ -23040,8 +23065,8 @@
     }
   ],
   "title": "Loopflow server protocol",
-  "x-min-revision": 73,
-  "x-revision": 74,
+  "x-min-revision": 75,
+  "x-revision": 75,
   "x-terminal-close": {
     "payload": {
       "$ref": "#/$defs/Close"

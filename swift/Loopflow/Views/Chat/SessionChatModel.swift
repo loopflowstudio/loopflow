@@ -81,15 +81,15 @@ public final class SessionChatModel {
     }
 
     struct TurnPatch: Equatable, Sendable {
-        let baseCommit: String
-        let headCommit: String?
+        let before: String
+        let after: String
         let binary: Bool
         let truncated: Bool
         let files: [ReviewFile]
 
-        init(_ snapshot: WorkspaceDiffSnapshot) {
-            baseCommit = snapshot.baseCommit
-            headCommit = snapshot.headCommit
+        init(_ snapshot: SessionTurnPatch, before: String, after: String) {
+            self.before = before
+            self.after = after
             binary = snapshot.binary
             truncated = snapshot.truncated
             files = ReviewDiff.parse(snapshot.patch).files

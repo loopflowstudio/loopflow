@@ -256,7 +256,7 @@ struct SessionChatViewTests {
         // Lay out the loaded patch before Find sets the reading position.
         model.apply(turnDiffs: .available([interval]))
         model.toggleExpanded(interval.id)
-        model.apply(.available(.init(checkoutPatch(lines: 80))), for: interval.id)
+        model.apply(.available(.init(checkoutPatch(lines: 80), before: "base", after: "head")), for: interval.id)
         var patchReads = 0
         let readPatch: ChatTurnDiffCard.ReadPatch = { _, _ in
             patchReads += 1
@@ -345,7 +345,7 @@ struct SessionChatViewTests {
         model.apply(turnDiffs: .available([interval]))
         model.toggleExpanded(interval.id)
         let snapshot = checkoutPatch(lines: 1)
-        model.apply(.available(.init(snapshot)), for: interval.id)
+        model.apply(.available(.init(snapshot, before: "base", after: "head")), for: interval.id)
         model.restoreReadingPlace(rows[25].key, savedAt: .now) { _ in }
         model.pendingRestore?.viewport = .init(target: .diff(interval.id), deltaY: 2000)
         if removed { model.apply(turnDiffs: .available([])) }

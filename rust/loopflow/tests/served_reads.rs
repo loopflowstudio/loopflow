@@ -1556,7 +1556,11 @@ fn turn_pair_matches_chat_for_a_bound_session_in_an_unbound_checkout() {
         before_oid: before.clone(),
         after_oid: after.clone(),
     });
-    assert_eq!(card["head_commit"], after);
+    for field in ["base_commit", "head_commit", "path"] {
+        assert!(card.get(field).is_none());
+    }
+    assert_eq!(card["binary"], false);
+    assert_eq!(card["truncated"], false);
     let body = card["patch"].as_str().unwrap();
     assert!(body.contains("-before\n+after\n"));
     assert!(!body.contains("later.txt"));
@@ -1630,10 +1634,10 @@ fn turn_patch_and_fork_survive_removing_the_last_workspace() {
     use loopflow_execution::machine::client::Connection;
     use loopflow_execution::ops::{
         turn_fork::TurnFork,
-        workspace::files::{WorkspaceDiffSnapshot, WorkspaceFileSnapshot, WorkspaceFileState},
+        workspace::files::{WorkspaceFileSnapshot, WorkspaceFileState},
     };
     use loopflow_model::contract::{
-        SessionTurnDiff, SessionTurnFile,
+        SessionTurnDiff, SessionTurnFile, SessionTurnPatch,
         TurnSide::{After, Before},
     };
     use serde_json::json;
@@ -1751,17 +1755,13 @@ fn turn_patch_and_fork_survive_removing_the_last_workspace() {
             after_oid: after.to_owned(),
         };
     let mut patch = |before, after, path| {
-        let patch: WorkspaceDiffSnapshot = serde_json::from_value(
+        serde_json::from_value::<SessionTurnPatch>(
             client
                 .query(request(session.clone(), before, after, path))
                 .unwrap()
                 .result,
         )
-        .unwrap();
-        assert_eq!(patch.base_commit, before);
-        assert_eq!(patch.head_commit.as_deref(), Some(after));
-        assert_eq!(patch.path.as_deref(), path);
-        patch
+        .unwrap()
     };
     let whole = patch(before, after, None);
     assert!(whole.patch.contains("-before\n+after\n"));

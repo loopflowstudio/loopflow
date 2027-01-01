@@ -961,15 +961,16 @@ lf machine state --json | jq '.machines[].reading.value.works[]? | {work_id, sta
 Every `WorkExecution` requires a `completion` key. It holds the Machine’s
 `QueuedCompletion` for open Work, or `null` when no request is pending.
 Rust uses the Work’s path name, tracker identifier, or shortest unique local
-ID as `<label>`, in that order. A blocking PR takes precedence over an
-earlier settlement error.
+ID as `<label>`, in that order. Only the PR wait sentence starts with
+`<label>` because it also appears as a standalone `lf work complete` reply
+and Notice. A blocking PR takes precedence over an earlier settlement error.
 
 | Recorded state | `status` | `word` | `sentence` |
 |---|---|---|---|
 | PR publishing or open | `waiting` | `"Completes on merge"` | `<label> will complete when PR #<n> merges` (or `when its pull request opens and merges`) |
 | PR closed without merging | `failed` | `"Completion failed"` | `PR #<n> was closed without merging; publish again or abandon the Task` |
-| No blocking PR, recorded error | `failed` | `"Completion failed"` | `<label> could not complete: <error>. Retry: lf work complete <label>` |
-| No blocking PR, no error | `waiting` | `"Ready to complete"` | `<label> is ready to complete; run lf work complete <label>` |
+| No blocking PR, recorded error | `failed` | `"Completion failed"` | `Could not complete: <error>. Retry: lf work complete <label>` |
+| No blocking PR, no error | `waiting` | `"Completion queued"` | `Completion is queued. Finish now: lf work complete <label>` |
 
 With an ended or absent primary Run, the queued sentence replaces the
 Run-end, checkout, or idle message. Holds, checkpoints, and blocked

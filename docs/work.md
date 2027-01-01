@@ -640,11 +640,12 @@ in `lf ready`, `lf work ls`, Loopflow Desktop, and Loopflow Mobile.
 $ lf ready
 Laptop
   LOO-12: PR #1979 was closed without merging; publish again or abandon the Task
+  LOO-14: Could not complete: tracker offline. Retry: lf work complete LOO-14
 ```
 
 Starting a Run keeps the **Completion failed** label but clears the wait.
 If completion still fails at Run end, the Task returns to **Waiting**.
-**Completes on merge** and **Ready to complete** leave Work status unchanged.
+**Completes on merge** and **Completion queued** leave Work status unchanged.
 
 If the PR is already closed without merging or GitHub is unreachable when
 you first request completion, `lf work complete` returns an error and queues

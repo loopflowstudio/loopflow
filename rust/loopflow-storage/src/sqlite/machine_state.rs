@@ -372,6 +372,7 @@ fn work_facts_in(
 
 #[cfg(test)]
 mod tests {
+    use loopflow_model::contract::QueuedCompletion;
     use loopflow_model::id::{LfProcessId, RunId, WorkId, WorkspaceId};
 
     use crate::process::Starter;
@@ -473,14 +474,6 @@ mod tests {
             }));
         });
         let facts = facts.unwrap();
-        let queued = facts.works.iter().find(|work| work.work == open).unwrap();
-        assert_eq!(
-            queued.completion.as_ref().unwrap().sentence,
-            format!(
-                "{0} is ready to complete; run lf work complete {0}",
-                store.work_label(&open).unwrap()
-            )
-        );
         let mut works = facts
             .works
             .iter()
@@ -496,6 +489,11 @@ mod tests {
         expected.sort();
         assert_eq!(works, expected, "an ended Workspace keeps no Work here");
         let watched = facts.works.iter().find(|work| work.work == open).unwrap();
+        let label = store.work_label(&open).unwrap();
+        assert_eq!(
+            watched.completion,
+            Some(QueuedCompletion::of(&label, None, None))
+        );
         assert_eq!(
             watched.primary.as_ref().unwrap().run_id.as_str(),
             "run_ended"

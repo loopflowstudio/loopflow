@@ -80,12 +80,12 @@ impl QueuedCompletion {
             (None, Some(reason)) => (
                 Failed,
                 "Completion failed",
-                format!("{label} could not complete: {reason}. Retry: lf work complete {label}"),
+                format!("Could not complete: {reason}. Retry: lf work complete {label}"),
             ),
             (None, None) => (
                 Waiting,
-                "Ready to complete",
-                format!("{label} is ready to complete; run lf work complete {label}"),
+                "Completion queued",
+                format!("Completion is queued. Finish now: lf work complete {label}"),
             ),
         };
         Self {
@@ -210,20 +210,20 @@ mod tests {
     }
 
     #[test]
-    fn queued_completion_distinguishes_ready_from_failed_settlement() {
-        let ready = QueuedCompletion::of("WORK-1", None, None);
-        assert_eq!(ready.status, Waiting);
-        assert_eq!(ready.word, "Ready to complete");
+    fn queued_completion_distinguishes_pending_from_failed_settlement() {
+        let pending = QueuedCompletion::of("WORK-1", None, None);
+        assert_eq!(pending.status, Waiting);
+        assert_eq!(pending.word, "Completion queued");
         assert_eq!(
-            ready.sentence,
-            "WORK-1 is ready to complete; run lf work complete WORK-1"
+            pending.sentence,
+            "Completion is queued. Finish now: lf work complete WORK-1"
         );
         let failed = QueuedCompletion::of("WORK-1", None, Some("blocked"));
         assert_eq!(failed.status, Failed);
         assert_eq!(failed.word, "Completion failed");
         assert_eq!(
             failed.sentence,
-            "WORK-1 could not complete: blocked. Retry: lf work complete WORK-1"
+            "Could not complete: blocked. Retry: lf work complete WORK-1"
         );
     }
 }

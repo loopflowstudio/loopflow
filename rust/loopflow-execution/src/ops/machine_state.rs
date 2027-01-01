@@ -1258,15 +1258,14 @@ mod tests {
         let read = || observed_execution(&store, &task).unwrap();
         assert!(read().is_none());
         let request = store.request_task_completion(&task, None).unwrap().unwrap();
-        let ready = read().unwrap();
-        assert_eq!(ready.status, WorkExecutionStatus::Idle);
-        assert_eq!(ready.completion.unwrap().word, "Ready to complete");
+        let queued = read().unwrap();
+        assert_eq!(queued.status, WorkExecutionStatus::Idle);
+        assert_eq!(queued.sentence, queued.completion.unwrap().sentence);
         store
             .set_completion_error(&task, request, Some("blocked"))
             .unwrap();
         let stuck = read().unwrap();
-        assert_eq!(stuck.completion.as_ref().unwrap().word, "Completion failed");
-        assert!(stuck.sentence.contains("could not complete: blocked"));
+        assert_eq!(stuck.sentence, stuck.completion.as_ref().unwrap().sentence);
         assert_eq!(stuck.status, WorkExecutionStatus::Waiting);
         assert_eq!(stuck.status_word.as_deref(), Some("Waiting"));
         assert!(!stuck.failed);

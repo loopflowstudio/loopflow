@@ -961,6 +961,7 @@ fn work_completed_requires_pending_even_when_done() {
 #[test]
 fn task_delivery_preserves_execution_and_due_unstarted_tasks() {
     use loopflow::lf::commands::waves::RoadmapTask;
+    use loopflow_model::delivery::QueuedCompletion;
     let json = include_str!("../../../tests/fixtures/dto/task_delivery_rows.json");
     let rows: std::collections::BTreeMap<String, RoadmapTask> = serde_json::from_str(json).unwrap();
     let pending = &rows["pending"];
@@ -972,10 +973,10 @@ fn task_delivery_preserves_execution_and_due_unstarted_tasks() {
         .as_ref()
         .unwrap();
     assert_eq!(
-        completion.status,
-        loopflow_model::delivery::QueuedCompletionStatus::Failed
+        completion,
+        &QueuedCompletion::of("W2-SOURCE", None, Some("follow-through needs resolution"))
     );
-    assert!(completion.sentence.contains("lf work complete"));
+    assert_eq!(pending.condition.reason, completion.sentence);
     assert_eq!(pending.actions.reason, completion.sentence);
     assert_eq!(pending.next_move.reason, completion.sentence);
     let mut missing = serde_json::to_value(&rows["completed_running"]).unwrap();

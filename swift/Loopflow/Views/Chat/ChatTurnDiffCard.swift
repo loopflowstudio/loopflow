@@ -34,7 +34,7 @@ struct ChatTurnDiffCard: View {
         let patch = model.openDiffs[interval.id]
         let expanded = patch != nil
         VStack(alignment: .leading, spacing: Spacing.sm) {
-            if interval.missedReason == nil, read != nil, interval.beforeOID != nil, interval.afterOID != nil {
+            if interval.missedReason == nil, let read, let before = interval.beforeOID, let after = interval.afterOID {
                 Button {
                     willToggleDisclosure(expanded)
                     model.toggleExpanded(interval.id)
@@ -53,12 +53,14 @@ struct ChatTurnDiffCard: View {
                 .buttonStyle(.plain)
                 .accessibilityValue(expanded ? "Expanded" : "Collapsed")
                 if let patch {
-                    VStack(alignment: .leading, spacing: Spacing.sm) { content(patch) }
-                        .padding(Spacing.sm)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .codeWell()
-                        .padding(.leading, density.textInset)
-                        .task { if patch.value == nil { await load() } }
+                    VStack(alignment: .leading, spacing: Spacing.sm) {
+                        content(patch, before: before, after: after, read: read)
+                    }
+                    .padding(Spacing.sm)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .codeWell()
+                    .padding(.leading, density.textInset)
+                    .task { if patch.value == nil { await load(read, before: before, after: after) } }
                 }
             } else {
                 heading.padding(.leading, density.textInset)
@@ -74,8 +76,9 @@ struct ChatTurnDiffCard: View {
             .fixedSize(horizontal: false, vertical: true)
     }
 
-    @ViewBuilder private func content(_ patch: Reading<SessionChatModel.TurnPatch>) -> some View {
-        if let openChanges, let before = interval.beforeOID, let after = interval.afterOID {
+    @ViewBuilder private func content(_ patch: Reading<SessionChatModel.TurnPatch>, before: String, after: String,
+                                      read: @escaping ReadPatch) -> some View {
+        if let openChanges {
             Button("Open in Changes") { openChanges(before, after) }.buttonStyle(LoopflowButtonStyle())
         }
         if let patch = patch.value {
@@ -84,7 +87,7 @@ struct ChatTurnDiffCard: View {
                 Text(patch.binary ? "Binary changes" : "No text patch available")
             }
             ForEach(patch.files.prefix(fileLimit), id: \.path) { file in
-                ChatTurnDiffFile(file: file, before: patch.before, after: patch.after,
+                ChatTurnDiffFile(file: file, before: before, after: after,
                                  comments: model.review, canNote: canNote)
             }
             if patch.files.count > fileLimit {
@@ -92,11 +95,12 @@ struct ChatTurnDiffCard: View {
             }
         } else if let reason = patch.failure {
             reason.inlineText
-            Button("Retry patch") { Task { await load() } }.buttonStyle(LoopflowButtonStyle())
+            Button("Retry patch") { Task { await load(read, before: before, after: after) } }
+                .buttonStyle(LoopflowButtonStyle())
         } else {
             ProgressView("Loading patch…").controlSize(.small)
         }
-        if let fork, let after = interval.afterOID {
+        if let fork {
             HStack(spacing: Spacing.sm) {
                 Button("Fork") { Task { await forkTurn(fork, after) } }
                     .buttonStyle(LoopflowButtonStyle())
@@ -121,11 +125,10 @@ struct ChatTurnDiffCard: View {
         }
     }
 
-    private func load() async {
-        guard let read, let before = interval.beforeOID, let after = interval.afterOID else { return }
+    private func load(_ read: ReadPatch, before: String, after: String) async {
         do {
             let snapshot = try await read(before, after)
-            let patch = await Task.detached { SessionChatModel.TurnPatch(snapshot, before: before, after: after) }.value
+            let patch = await Task.detached { SessionChatModel.TurnPatch(snapshot) }.value
             try Task.checkCancellation()
             model.apply(.available(patch), for: interval.id)
         } catch is CancellationError {

@@ -53,18 +53,16 @@ struct ChatTurnDiffTests {
     func expandedTurnFlagsOnlyTruncatedPatches(_ truncated: Bool) async throws {
         let interval = try turnDiffInterval(at: 10)
         let query = CompanionFixture.query(truncated: truncated)
-        let model = SessionChatModel()
-        let card = ChatTurnDiffCard(interval: interval, model: model, read: { before, after in
-            try await query.sessionTurnPatch(session: "chat", task: nil, machine: CompanionFixture.machine,
-                                             before: before, after: after, path: nil)
+        let card = ChatTurnDiffCard(interval: interval, model: SessionChatModel(), read: { before, after in
+            #expect(before == interval.beforeOID)
+            #expect(after == interval.afterOID)
+            return try await query.sessionTurnPatch(session: "chat", task: nil, machine: CompanionFixture.machine,
+                                                    before: before, after: after, path: nil)
         }, fork: nil, canNote: false, willToggleDisclosure: { _ in })
         let (window, host) = CompanionFixture.mount(card)
         defer { window.contentView = nil }
         try await host.pressAX(ChatTurnDiffCard.summary(interval))
         try await host.waitForAX(CompanionFixture.path)
-        let patch = try #require(model.openDiffs[interval.id]?.value)
-        #expect(patch.before == interval.beforeOID)
-        #expect(patch.after == interval.afterOID)
         #expect((host.axElement("The rest of this diff is too long to show.") != nil) == truncated)
     }
 
@@ -197,7 +195,7 @@ func turnDiffInterval(at time: Int, turn: ChatItemKey? = nil, files: Int = 1, re
     """.utf8))
 }
 
-func checkoutPatch(lines: Int) -> SessionTurnPatch {
+func turnPatch(lines: Int) -> SessionTurnPatch {
     let patch = "diff --git a/main.swift b/main.swift\n--- a/main.swift\n+++ b/main.swift\n@@ -0,0 +1,\(lines) @@\n"
         + (1...lines).map { "+let value\($0) = \($0)\n" }.joined()
     return SessionTurnPatch(patch: patch, binary: false, truncated: false)

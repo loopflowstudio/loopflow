@@ -48,7 +48,7 @@ struct SessionChatModelTests {
         let model = SessionChatModel()
         let older = try turnDiffInterval(at: 10, turn: key(1))
         let newer = try turnDiffInterval(at: 20, turn: key(2))
-        let patch = SessionChatModel.TurnPatch(checkoutPatch(lines: 1), before: "base", after: "head")
+        let patch = SessionChatModel.TurnPatch(turnPatch(lines: 1))
         model.apply(turnDiffs: .available([older, newer]))
         model.toggleExpanded(older.id)
         model.toggleExpanded(newer.id)
@@ -67,7 +67,7 @@ struct SessionChatModelTests {
     @Test func patchFailureKeepsTheLastReadAndALateReadCannotReopenTheCard() throws {
         let model = SessionChatModel()
         let id = try turnDiffInterval(at: 10).id
-        let patch = SessionChatModel.TurnPatch(checkoutPatch(lines: 1), before: "base", after: "head")
+        let patch = SessionChatModel.TurnPatch(turnPatch(lines: 1))
         model.toggleExpanded(id)
         model.apply(.available(patch), for: id)
         model.apply(.unavailable(lastGood: nil, reason: .machine("Disconnected")), for: id)

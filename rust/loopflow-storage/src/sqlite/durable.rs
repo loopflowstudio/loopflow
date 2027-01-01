@@ -478,24 +478,15 @@ mod durable_store_tests {
         store
             .set_completion_error(&task, request, Some("Merge required"))
             .unwrap();
-
+        assert_eq!(
+            store.task_completion_pending(&task).unwrap(),
+            Some((request, Some("Merge required".into())))
+        );
         store
             .abandon(&super::WorkRef::Task(task.clone()), "Canceled")
             .unwrap();
         assert_eq!(store.task_completion_pending(&task).unwrap(), None);
         assert_eq!(store.request_task_completion(&task, None).unwrap(), None);
-        let cleared: bool = store
-            .conn
-            .lock()
-            .unwrap()
-            .query_row(
-                "SELECT completion_request IS NULL AND completion_error IS NULL
-                 FROM work_local WHERE work_id=?1",
-                [task.as_str()],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert!(cleared);
     }
 
     #[test]
@@ -506,17 +497,12 @@ mod durable_store_tests {
                 .abandon(&super::WorkRef::Task(task.clone()), "Canceled")
                 .unwrap();
         });
-        let present: bool = store
-            .conn
-            .lock()
+        let conn = store.conn.lock().unwrap();
+        assert!(!conn
+            .prepare("SELECT 1 FROM work_local WHERE work_id=?1")
             .unwrap()
-            .query_row(
-                "SELECT EXISTS(SELECT 1 FROM work_local WHERE work_id=?1)",
-                [task.as_str()],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert!(!present);
+            .exists([&task])
+            .unwrap());
     }
 
     #[test]

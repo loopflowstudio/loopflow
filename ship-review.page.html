@@ -1,0 +1,243 @@
+<h1>Ship review: wake interactive Antigravity via <code>agy --server</code></h1>
+
+<p>Interactive Antigravity sessions now attach to the shared local CLI server (<code>agy --server</code>) so steers, Work direction, and child Task notices wake the open TUI in place without restarting it or discarding drafts and active timers. When the daemon is unavailable, launches fall back to standalone <code>agy</code> with the existing restart guards intact.</p>
+
+<h2>What changes for the person</h2>
+
+<p>Try it in two terminals with <code>lf server</code> running (type a partial draft or start a <code>schedule</code> timer in terminal 1 before steering from terminal 2):</p>
+
+<pre><code data-no-check># Terminal 1: start an interactive Antigravity chat
+lf -a agy -i : "Summarize open issues"
+
+# Terminal 2: steer while a draft or schedule timer is active
+lf steer &lt;session&gt; "Focus on timeout bugs"
+# Saved 0199a2f1 · "Summarize open issues" is set to wake in its terminal</code></pre>
+
+<p>The open TUI keeps its PID, renders the new turn live, preserves any unsent draft untouched, and keeps background schedule timers running. Live verification against real <code>agy 1.6.7</code> still requires an interactive signed-in PTY (deferred from headless QA; see open item 4 below).</p>
+
+<h3>Session launch: server requirement &amp; startup time</h3>
+
+<table>
+  <thead>
+    <tr><th>CLI invocation</th><th>Works with <code>lf server</code> stopped?</th><th>Where startup time is spent</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><code>lf -a agy</code> / <code>lf -a agy -i : "…"</code> (outside Git)</td>
+      <td>Yes (zero server or SQLite writes)</td>
+      <td><code>agy server start</code>: ~0.07s warm, ~1.5s cold, 5s timeout fallback to standalone</td>
+    </tr>
+    <tr>
+      <td><code>lf -a agy</code> / <code>lf -a agy -i : "…"</code> (direct chat in Git)</td>
+      <td>Launches and runs; idle wake needs <code>lf server</code></td>
+      <td>Same <code>agy server start</code> (~0.07s warm / ~1.5s cold / 5s cap) + private <code>0600</code> env file write</td>
+    </tr>
+    <tr>
+      <td><code>lf -b -a agy …</code> (batch &amp; headless Flow workers)</td>
+      <td>Yes (always standalone <code>--output-format stream-json</code>)</td>
+      <td>Zero server-attach overhead (<code>agy server start</code> is skipped)</td>
+    </tr>
+    <tr>
+      <td><code>lf resume &lt;WORK&gt;</code> / Desktop TUI (held Work session)</td>
+      <td>Needs <code>lf server</code> (holder + wake watcher)</td>
+      <td><code>agy server start</code> (~0.07s warm / ~1.5s cold / 5s cap) inside held launch</td>
+    </tr>
+    <tr>
+      <td><code>lf steer &lt;session|work&gt;</code> wake on idle server session</td>
+      <td>Needs <code>lf server</code> (otherwise steer stays queued for next turn)</td>
+      <td><code>agy server status</code> (~0.07s, 2s cap) + transient PTY <code>agy --server --conversation … -i</code> (~2.4s to <code>USER_INPUT</code> on <code>agy 1.6.7</code>, 15s cap), then immediate detach while the turn finishes on the daemon</td>
+    </tr>
+  </tbody>
+</table>
+
+<h3>Automatic restarts: trigger, frequency &amp; effect on unsent drafts</h3>
+
+<table>
+  <thead>
+    <tr><th>Mode</th><th>Restart trigger</th><th>Frequency</th><th>Effect on an unsent draft</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>Server-attached held Session</strong> (has <code>provider_thread</code>)</td>
+      <td>Only cold-cache rollover (last turn ≥ 150k peak tokens &amp; ≥ 30m idle) or explicit <code>lf restart</code>; ordinary steers never restart</td>
+      <td>At most once per cold rollover window (≥ 30m idle) or explicit switch</td>
+      <td><strong>Preserved untouched</strong> across repeated wakes; cold rollover waits until the viewer submits (<code>Enter</code> outside a bracketed paste)</td>
+    </tr>
+    <tr>
+      <td><strong>Server-attached direct chat</strong> (has <code>provider_thread</code>)</td>
+      <td>Never restarted for steers or notices</td>
+      <td>Zero automatic restarts</td>
+      <td><strong>Preserved untouched</strong> (open TUI never exits)</td>
+    </tr>
+    <tr>
+      <td><strong>Standalone fallback</strong> (or <code>--server</code> before first turn)</td>
+      <td>Any waking steer or child Task notice while idle with <code>open_tools = 0</code></td>
+      <td>Once per idle wake boundary</td>
+      <td>Held Session: delayed by <code>CycleReadiness::Draft</code> until submit (draft kept). Direct chat: restart discards unsent draft and toggles</td>
+    </tr>
+  </tbody>
+</table>
+
+<h2>How it works</h2>
+
+<div class="lf-split">
+  <div class="lf-sticky">
+    <lf-map group="node">
+      <lf-node key="attach" title="Launch &amp; attach" kicker="antigravity/server.rs · antigravity.rs · native_session.rs" delta="New attach() + per-Session --add-dir + 0600 env file" diff="added">
+        <p>Starts <code>agy server</code> (5s cap), writes the private launch env, and inserts <code>--server</code> at <code>argv[1]</code>.</p>
+      </lf-node>
+      <lf-node key="store" title="Store truth &amp; routing" kicker="sqlite/steers.rs · storage/steer.rs" delta="AGY_SERVER_ATTACHED · agent_command · widened ADDRESSES_SESSION" diff="changed">
+        <p>Zero schema changes. Derives attachment from <code>agent_sessions.agent_command</code> and aligns receipts with live holders.</p>
+      </lf-node>
+      <lf-node key="wake" title="Disposable PTY wake" kicker="antigravity/server.rs · server/wake.rs" delta="Reach::AntigravityServer + poll-driven PTY drain" diff="added">
+        <p>Replays recorded argv with <code>--conversation</code>, trust settings, and <code>-i &lt;steers&gt;</code>, then detaches on admission.</p>
+      </lf-node>
+      <lf-node key="draft" title="Shared-prompt drafts" kicker="transport/hosted.rs · input.rs · server/boundary.rs" delta="PromptEdit + DraftBoundary::SharedPrompt + NativeTurn.shared" diff="changed">
+        <p>Preserves held drafts across server wakes, timer turns, and <code>Stop</code> hooks until a viewer <code>Enter</code>.</p>
+      </lf-node>
+      <lf-node key="caller" title="Daemon tool identity" kicker="antigravity/server.rs · journal/mod.rs" delta="restore_tool_environment() before CLI admission" diff="added">
+        <p>Recovers caller Session and holder terminal for agent-run <code>lf</code> via <code>ANTIGRAVITY_ROOT_CONVERSATION_ID</code>.</p>
+      </lf-node>
+
+      <lf-tier label="Launch">attach</lf-tier>
+      <lf-tier label="Store">store</lf-tier>
+      <lf-tier label="Runtime">wake draft caller</lf-tier>
+
+      <lf-edge from="attach" to="store" diff="changed"></lf-edge>
+      <lf-edge from="store" to="wake" diff="added"></lf-edge>
+      <lf-edge from="store" to="draft" diff="changed"></lf-edge>
+      <lf-edge from="store" to="caller" diff="added"></lf-edge>
+    </lf-map>
+  </div>
+
+  <div>
+    <section data-panel="node:attach">
+      <h3>Launch &amp; attach</h3>
+      <p>Interactive launches run <code>agy server start</code> in a stripped shell environment (no <code>LF_*</code>, caller, or directive vars leak into the shared daemon). Only after both daemon startup and the owner-only <code>0600</code> env file succeed does <code>attach()</code> splice <code>--server</code> at <code>argv[1]</code>; either failure leaves the standalone launch intact.</p>
+      <lf-file path="rust/loopflow-execution/src/harness/antigravity/server.rs" lines="47-75" changes="inline">
+        <lf-note line="54">Strips LF_* and caller env before spawning the shared daemon.</lf-note>
+        <lf-note line="73">Pinned at argv[1] so AGY_SERVER_ATTACHED has one SQL check.</lf-note>
+      </lf-file>
+      <p>Interactive launches also switched from random per-launch prompt directories to a deterministic per-Session <code>.lf/prompts/session-&lt;id&gt;-agy/</code> folder so <code>agy server</code>'s persistent conversation <code>workspacePaths</code> never accumulate stale duplicate hooks across resumes. The per-AgentProcess env file (<code>LF_HOME/context-deliveries/agy-&lt;agent_process_id&gt;.env</code>) is removed on exit (<code>ExitSettlement::remove_launch_environment</code>) and pruned after crashes by <code>file_retention.rs</code>.</p>
+      <lf-diff path="rust/loopflow-execution/src/harness/antigravity.rs" lines="191-225"></lf-diff>
+    </section>
+
+    <section data-panel="node:store">
+      <h3>Store truth &amp; routing (zero migrations)</h3>
+      <p>No SQLite tables or columns changed. One SQL expression (<code>AGY_SERVER_ATTACHED</code>) checks <code>provider = 'agy'</code>, non-null <code>provider_thread</code>, and <code>json_extract(agent_command, '$[1]') IS '--server'</code>. It gates <code>idle_activity()</code> (lifting <code>open_tools = 0</code> when server-attached), <code>Endpoints.agy_server</code>, <code>NativeTurn.shared</code>, and tool caller lookup. <code>agent_command()</code> reads the stored argv directly from <code>agent_sessions</code> only when a wake actually fires.</p>
+      <lf-file path="rust/loopflow-storage/src/sqlite/steers.rs" lines="19-48" changes="inline">
+        <lf-note line="20">Single SQL definition shared by idle scans, candidate selection, and turn hooks.</lf-note>
+        <lf-note line="38">Reads agent_sessions directly (replaced test-only agent_process in ship-review).</lf-note>
+      </lf-file>
+      <p>Across all five harnesses, <code>ADDRESSES_SESSION</code> now includes a live Wave or Repository primary so Work broadcasts wake idle primary chats without changing stopped-Session start rules, and <code>LIVE_TERMINAL</code> joins the same open-holder predicate for receipts and delivery.</p>
+      <lf-file path="rust/loopflow-storage/src/sqlite/steers.rs" lines="777-785" changes="inline"></lf-file>
+      <lf-file path="rust/loopflow-storage/src/sqlite/steers.rs" lines="866-870" changes="inline"></lf-file>
+    </section>
+
+    <section data-panel="node:wake">
+      <h3>Disposable PTY wake client</h3>
+      <p><code>Antigravity::reach()</code> selects <code>Reach::AntigravityServer</code> ahead of <code>Reach::Terminal</code> and <code>Reach::AntigravityChat</code>. Before claiming steers, <code>antigravity::server::wake()</code> verifies <code>agy server status</code> reports <code>Status: running</code>. It then replays the recorded launch argv (preserving <code>--model</code>, <code>--add-dir</code>, permissions, and future flags), substitutes <code>--conversation</code>, session trust <code>--settings</code>, and <code>-i &lt;steers&gt;</code>, and runs the client in a throwaway PTY.</p>
+      <lf-file path="rust/loopflow-execution/src/harness/antigravity/server.rs" lines="185-235" changes="inline">
+        <lf-note line="203">Fails before claim if the daemon is stopped, keeping steers unread.</lf-note>
+        <lf-note line="221">Marks woken before spawn so an instant Stop is never overwritten; undo_wake restores yielded on pre-admission failure.</lf-note>
+      </lf-file>
+      <p><code>submit()</code> drains the throwaway PTY using <code>libc::poll</code> while watching <code>transcript_full.jsonl</code> for the submitted <code>USER_INPUT</code> row (or an early <code>Stop</code> when no unrelated input intervened), then closes the master FD before terminating the disposable client's process group so the turn continues to completion on <code>agy server</code>.</p>
+      <lf-file path="rust/loopflow-execution/src/harness/antigravity/server.rs" lines="285-350" changes="inline">
+        <lf-note line="334">Wakes immediately on POLLIN so heavy TUI startup output drains in milliseconds instead of sleeping 20ms per chunk.</lf-note>
+      </lf-file>
+    </section>
+
+    <section data-panel="node:draft">
+      <h3>Shared-prompt draft preservation</h3>
+      <p>Because a server-attached conversation can start turns from a wake client or a background timer without the viewer submitting, any turn boundary no longer proves the editor is empty. <code>Hosted.draft</code> now records whether the last prompt-editing byte was <code>PromptEdit::Enter</code> (outside a bracketed paste). For <code>NativeTurn { shared: true, .. }</code>, reserved wakes (<code>was_active</code>) and <code>Stop</code> hooks leave the held draft alone; unreserved prompts pass <code>DraftBoundary::SharedPrompt</code>, clearing the draft only after a viewer Enter.</p>
+      <lf-component name="before-after">
+        <div slot="before">
+          <h4>Base: any turn boundary cleared the draft</h4>
+          <lf-file path="rust/loopflow-execution/src/transport/hosted.rs" lines="261-263" rev="base"></lf-file>
+        </div>
+        <div slot="after">
+          <h4>HEAD: shared prompts require a viewer Enter</h4>
+          <lf-file path="rust/loopflow-execution/src/transport/hosted.rs" lines="261-266"></lf-file>
+        </div>
+      </lf-component>
+      <lf-diff path="rust/loopflow/src/server/boundary.rs" lines="143-172"></lf-diff>
+    </section>
+
+    <section data-panel="node:caller">
+      <h3>Daemon tool identity</h3>
+      <p>Because <code>agy server</code> runs both hooks and agent shell tools in the daemon's own environment, <code>journal::with_process()</code> calls <code>restore_tool_environment()</code> before CLI admission. When <code>LF_AGENT_CALLER</code> is absent and <code>ANTIGRAVITY_ROOT_CONVERSATION_ID</code> maps unambiguously to exactly one live server-attached Session, it loads that launch's <code>0600</code> env file with <code>shlex</code> (no shell execution). Two live launches on the same conversation resolve to nobody rather than guessing.</p>
+      <lf-file path="rust/loopflow-execution/src/harness/antigravity/server.rs" lines="131-174" changes="inline">
+        <lf-note line="134">Nested launches carrying their own caller always win.</lf-note>
+        <lf-note line="143">count(*) = 1 guard refuses to guess when two live launches share one thread.</lf-note>
+      </lf-file>
+    </section>
+  </div>
+</div>
+
+<h3>Key contracts &amp; types for future work</h3>
+
+<ul>
+  <li><code>Reach::AntigravityServer</code> (<code>loopflow-execution/src/steer.rs</code>) and <code>Endpoints.agy_server: bool</code> (<code>loopflow-storage/src/steer.rs</code>) — unit variant; wake argv is loaded lazily via <code>SqliteStore::agent_command</code>.</li>
+  <li><code>NativeTurn { shared: bool, was_active: bool }</code> (<code>loopflow-storage/src/steer.rs</code>) — returned by <code>record_native_turn</code> so <code>server/boundary.rs</code> knows whether external clients can start turns and whether lf reserved this one.</li>
+  <li><code>DraftBoundary::{Turn(Instant), SharedPrompt(Instant)}</code> (<code>loopflow-execution/src/transport/registry.rs</code>) and <code>PromptEdit::{Edit, Enter}</code> (<code>transport/input.rs</code>) — gates cold-thread rollover only; delete <code>PromptEdit</code> if <code>agy</code> ever reports who submitted a prompt.</li>
+  <li>Private env file <code>&lt;LF_HOME&gt;/context-deliveries/agy-&lt;agent_process_id&gt;.env</code> (mode <code>0600</code>) — single source of truth read by both <code>hook.sh</code> and <code>restore_tool_environment()</code>.</li>
+</ul>
+
+<h2>Trade-offs &amp; security</h2>
+
+<ul>
+  <li><strong>Default-on shared server vs. opt-in config (intentional behavior change):</strong> Under <code>agy --server</code>, agent tool commands inherit the daemon's environment rather than the launching terminal's exports (Doppler secrets, activated venvs, <code>direnv</code>). Loopflow restores only what <code>lf</code> itself binds; tool commands should wrap secrets/venvs with <code>doppler run</code> or <code>uv run</code>, and set <code>LF_HOME</code> explicitly when using a custom Machine home. Documented in <code>docs/sessions.md</code>, <code>docs/config.md</code>, and <code>release/unreleased/antigravity-server-wake.md</code>. Reversible via one launch argument.</li>
+  <li><strong>Passed over — private <code>agy server</code> per Session:</strong> Unlike Codex's per-Session app-server, <code>agy server run</code> accepts no isolation flags; relocating it via <code>ANTIGRAVITY_APP_DATA_DIR</code> would also relocate sign-in and conversations.</li>
+  <li><strong>Passed over — parsed <code>AntigravityServerWake</code> struct:</strong> Replaying the recorded launch argv automatically preserves <code>--model</code>, <code>--add-dir</code>, permissions, and any future flags without teaching a parser about each one.</li>
+  <li><strong>Passed over — hook-only turn admission:</strong> Watching <code>transcript_full.jsonl</code> for the submitted <code>USER_INPUT</code> row (with an early-<code>Stop</code> fallback) avoids racing with <code>record_woken</code> and still proves admission if a hook fails.</li>
+  <li><strong>Security boundary:</strong> Capabilities never enter the checkout's <code>.lf/prompts/</code> (only the <code>0600</code> file under <code>LF_HOME/context-deliveries/</code>, single-quote escaped, unused vars explicitly <code>unset</code>). <code>agy server start</code> runs with a clean allowlisted environment so no Session leaks credentials into the daemon. <code>--settings trustedWorkspaces</code> is passed on the wake client only when <code>provider_thread</code> already exists. No changes to Modal/Daytona credential forwarding, telemetry, mobile/Tailscale auth, or release publishing, so a dedicated <code>lf security-review</code> is not required. (No schema/wire contract migrations either; run <code>lf tech-review</code> only if you want a broader steer-routing/draft boundary discussion.)</li>
+</ul>
+
+<h2>Fixed here</h2>
+
+<ul>
+  <li><strong>Release binary compile break (<code>CI/task-installation</code>):</strong> Added <code>SqliteStore::agent_command</code> on <code>agent_sessions</code> in <code>rust/loopflow-storage/src/sqlite/steers.rs</code> and switched <code>antigravity::server::wake</code> off test-gated <code>agent_process</code>.</li>
+  <li><strong>Clippy lint break (<code>CI/rust-lint</code>):</strong> Moved <code>// SAFETY: signal zero only checks existence.</code> directly above <code>unsafe { libc::kill(pid, 0) }</code> inside <code>assert_eq!</code> in <code>rust/loopflow/src/server/wake.rs</code>.</li>
+  <li><strong>PTY drain stall &amp; parallel wake timeout (QA finding #1):</strong> Replaced the unconditional 20ms sleep in <code>antigravity::server::submit</code> with <code>libc::poll</code> on the throwaway PTY master FD so 128 KiB PTY output drains in milliseconds instead of ~10s per wake (cut multi-wake contract tests from ~62s to ~12s), and pinned the first-turn <code>--server</code> assertion in <code>antigravity_chat_wake</code>.</li>
+  <li><strong>Housekeeping:</strong> Removed already-landed <code>compress</code> items (<code>NativeTurn.shared</code>, <code>configure_context</code>) from <code>.lf/scratch/plan.md</code> and refreshed <code>.lf/scratch/tour.yaml</code> to current <code>HEAD</code>.</li>
+</ul>
+
+<h2>Outside findings</h2>
+
+<lf-component name="decision" id="f1" title="1. Keep agy --server default-on despite tool-shell env loss?" recommendation="Drop">
+  <p>Tool commands under <code>agy --server</code> no longer inherit exports from the launching shell (Doppler, venv, direnv), and stopping the daemon does not opt out because the next interactive launch restarts it. Release notes and docs call this out. File a Task only if we want an opt-out harness config key (e.g. <code>antigravity.server: false</code>).</p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2. Guard against a foreign daemon env and dead-daemon steer receipts" recommendation="File Task">
+  <p>Two small daemon-hygiene gaps share one seam: (a) if someone manually starts <code>agy server start</code> from inside an <code>lf</code> Session, that Session's <code>LF_AGENT_CALLER</code> stays in the daemon and overrides conversation lookup for every other Session's tools (<code>hook.sh</code> could warn via <code>lf __context-block</code>); (b) if the daemon stops under an open TUI, <code>server::wake</code> keeps steers unread without recording a wake failure, leaving <code>lf steer</code> printing "is set to wake". Bundle into one small hardening Task if desired, or drop until seen live.</p>
+  <button data-lf='{"kind":"work.create","title":"Harden agy --server daemon env and inactive-daemon wake receipts"}'>File bundled Task</button>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="3. Should Wave/Repository steers also start a stopped primary chat?" recommendation="Drop">
+  <p>A Wave or Repository steer now wakes a live idle primary chat on every harness, but still does not start a stopped one (while a Task steer does both). This is deliberate per #2155 so broadcasts do not launch agents nobody opened; file a Task only if <code>lf steer</code> receipts read inconsistently.</p>
+</lf-component>
+
+<lf-component name="decision" id="f4" title="4. Remaining live agy 1.6.7 check &amp; pre-existing wake test flake" recommendation="Drop">
+  <p>Headless QA could not exercise the real signed-in <code>agy 1.6.7</code> TUI (open TUI keeps PID/draft while woken; resume of a pre-change conversation with old <code>--add-dir</code> hooks; stopping the daemon under an open TUI). Also noted in QA: <code>a_closed_childs_run_wakes_its_parent_without_starting_the_child</code> (untouched by this branch) failed once under load and passed on rerun, and running all 10 <code>session_launch_contract antigravity_</code> tests concurrently can starve macOS's <code>python3</code> shim past the 5s <code>agy server start</code> cap on one test (10/10 pass with <code>--test-threads=4</code>).</p>
+</lf-component>
+
+<h3>Clear drops</h3>
+
+<ul>
+  <li><code>agy server start</code> succeeding while the subsequent <code>agy --server</code> exits 1 — rare; the terminal shows <code>agy</code>'s own error directly.</li>
+  <li>Moving <code>configure_context</code>'s Antigravity attach branch onto a <code>Launcher</code> method — small internal factoring alongside <code>ChatWake</code>, not worth churn now.</li>
+  <li>Passing explicit <code>--no-server</code> on standalone fallback — verified unnecessary on <code>agy 1.6.7</code>; revisit only if a future <code>agy</code> defaults to shared-server mode.</li>
+  <li>Collapsing <code>transcript_full.jsonl</code> admission onto <code>PreInvocation</code> hooks or replacing <code>PromptEdit</code> — wait until <code>agy</code> reports prompt submitters or changes transcript layout.</li>
+</ul>
+
+<h3>Open questions</h3>
+
+<div data-question="q1" data-label="Default-on server mode vs opt-out flag">
+  <p>1. Are you comfortable shipping <code>agy --server</code> default-on with the release note for Doppler/venv/direnv tool shells, or do you want an opt-out harness config key in a follow-up?</p>
+  <textarea></textarea>
+</div>
+
+<div data-question="q2" data-label="Live agy 1.6.7 check before merge">
+  <p>2. Want to run the 2-terminal live <code>agy 1.6.7</code> demo (plus stopping <code>agy server</code> under an open TUI and resuming an older conversation) before merging, or ship on CI + fixture coverage?</p>
+  <textarea></textarea>
+</div>

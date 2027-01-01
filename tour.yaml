@@ -1,16 +1,29 @@
-at: 4ac42256fdc1728a3389de6484fa2727d02fc2d1
+at: c94ab91272c9b73c3d98a079ce2f8f41d65e744f
 first:
+  - path: release/unreleased/antigravity-server-wake.md
+    why: Upgrade note and daemon-env caveat
   - path: docs/sessions.md
-    why: Behavior and fallback, in prose
+    why: Behavior, drafts, and standalone fallback
+  - path: docs/config.md
   - path: rust/loopflow-execution/src/harness/antigravity/server.rs
-    why: Shared-server attach and wake client
+    why: Shared-server attach, wake client, and tool env
   - path: rust/loopflow-execution/src/harness/antigravity.rs
-    why: Launch wiring and fallback
-  - path: rust/loopflow/src/server/wake.rs
-    why: Wake rules for live chats
+    why: Launch wiring, per-Session hooks, and reach
+  - path: rust/loopflow-execution/src/harness/native_session.rs
+    why: Interactive attach and non-holder ChatWake
   - path: rust/loopflow-storage/src/sqlite/steers.rs
-    why: Steer delivery receipts
+    why: Server-attached SQL predicate, command read, and routing
+  - path: rust/loopflow-storage/src/steer.rs
+  - path: rust/loopflow/src/server/wake.rs
+    why: Server wake dispatch and live chat notices
+  - path: rust/loopflow-execution/src/transport/hosted.rs
+    why: Shared-prompt draft preservation across server wakes
+  - path: rust/loopflow-execution/src/transport/input.rs
+  - path: rust/loopflow-execution/src/transport/registry.rs
+  - path: rust/loopflow/src/server/boundary.rs
+  - path: rust/loopflow-execution/src/journal/mod.rs
+    why: Tool caller recovery and env file cleanup
+  - path: rust/loopflow-execution/src/harness/exit.rs
+  - path: rust/loopflow-execution/src/store/file_retention.rs
   - path: rust/loopflow/tests/
-hide:
-  - path: tests/fixtures/dto/
-    why: Regenerated wire snapshots
+    why: Held draft, direct chat, and server wake contracts

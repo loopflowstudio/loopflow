@@ -110,9 +110,14 @@ fn present(target: &mut Resolved, args: &OpenArgs, focus_new: bool) -> Result<Op
     }
     let routed = target.execution_machine.is_some();
     if routed && mode == Mode::Here {
-        let opening = Opening::lock(target)?;
-        let routed = routed_terminal(target)?;
-        drop(opening);
+        let routed = loopflow_execution::transport::open_with_confirmation(
+            target.url.session.as_deref(),
+            false,
+            |take_over, progress| {
+                let _opening = Opening::lock(target)?;
+                routed_terminal(target, take_over, progress)
+            },
+        )?;
         let returns = loopflow_execution::transport::ReturnCommand::for_session(
             routed.session.as_str(),
             fallback_text(&target.fallback_argv()),
@@ -277,7 +282,11 @@ impl RoutedTerminal {
 /// Select the conversation on the owner. A missing running terminal, or an
 /// `--agent` on another harness than the Session's, calls for a continuation;
 /// a peer outage leaves the Session alone.
-fn routed_terminal(target: &Resolved) -> Result<RoutedTerminal> {
+fn routed_terminal(
+    target: &Resolved,
+    take_over: bool,
+    progress: &mut dyn FnMut(String),
+) -> Result<RoutedTerminal> {
     use loopflow_execution::machine::wire::{ServerOperation, SessionStarted};
 
     let socket = loopflow_execution::machine::socket_path()?;
@@ -296,21 +305,29 @@ fn routed_terminal(target: &Resolved) -> Result<RoutedTerminal> {
             None,
         ),
     };
-    let open = |client: &mut Connection| -> Result<_> {
+    let mut open = |client: &mut Connection| -> Result<_> {
         let (rows, cols) = loopflow_execution::transport::size();
         let started: SessionStarted = serde_json::from_value(
             client
-                .request(ServerOperation::SessionOpen {
-                    take_over: false,
-                    session_id: session.clone(),
-                    request: uuid::Uuid::new_v4().to_string(),
-                    rows,
-                    cols,
-                    work_id: work.clone(),
-                    machine: machine.cloned(),
-                    settings: loopflow_execution::config::settings::invocation_yaml()?,
-                    placement: None,
-                })?
+                .request_reporting(
+                    ServerOperation::SessionOpen {
+                        take_over,
+                        session_id: session.clone(),
+                        request: uuid::Uuid::new_v4().to_string(),
+                        rows,
+                        cols,
+                        work_id: work.clone(),
+                        machine: machine.cloned(),
+                        settings: loopflow_execution::config::settings::invocation_yaml()?,
+                        placement: None,
+                    },
+                    client::PeerScope::Resident,
+                    None,
+                    loopflow_execution::engine::ErrorCode::OutcomeUnknown,
+                    None,
+                    progress,
+                )
+                .map_err(client::RequestError::into_error)?
                 .result,
         )?;
         client.session_ticket(&session, Some(started.terminal_id), work.as_ref(), machine)

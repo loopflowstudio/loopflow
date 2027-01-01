@@ -69,7 +69,14 @@ actor HeldServer: ServerCarrier {
 
     private(set) var turnDiffReads: [JSONValue] = []
     private(set) var patchReads: [JSONValue] = []
-    private let terminalTicket: Bool
+    private var terminalTicket: Bool
+    private(set) var sessionOpens: [JSONValue] = []
+    private var openErrors: [String] = []
+
+    func refuseSessionOpens(_ errors: [String]) {
+        terminalTicket = false
+        openErrors = errors
+    }
     private var transcriptReaders: [String: String] = [:]
     private var deliveryReaders: [String: String] = [:]
     private var outgoing: [Data] = []
@@ -582,6 +589,20 @@ actor HeldServer: ServerCarrier {
             } else {
                 heldWrites.append(try XCTUnwrap(id))
             }
+        case "request" where kind == "session.open":
+            sessionOpens.append(try JSONDecoder().decode(JSONValue.self, from: message)["operation"])
+            if openErrors.isEmpty {
+                terminalTicket = true
+                answer(id, result: ["terminal_id": "fixture-terminal"])
+            } else {
+                var error = try fixtureMessage(openErrors.removeFirst())
+                error["id"] = id
+                if var data = error["data"] as? [String: Any] {
+                    data["session_id"] = operation?["session_id"]
+                    error["data"] = data
+                }
+                deliver(error)
+            }
         case "request" where terminalTicket && ["session.attach", "workspace.shell.attach"].contains(kind):
             answer(id, result: ["ticket": "fixture-attachment", "expires_in_ms": 60_000])
         case "request" where kind == "work.link.resolve":
@@ -784,11 +805,14 @@ actor HeldServer: ServerCarrier {
          "draft": NSNull(), "handoff": NSNull(), "machine_id": NSNull(), "claimed_draft_id": NSNull()]
     }
 
-    private func fixtureResult(_ name: String) throws -> Any {
+    private func fixtureMessage(_ name: String) throws -> [String: Any] {
         let url = try XCTUnwrap(Bundle(for: WorkFeedTests.self)
             .url(forResource: name, withExtension: "json", subdirectory: "server"))
-        let response = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
-        return try XCTUnwrap(response["result"])
+        return try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+    }
+
+    private func fixtureResult(_ name: String) throws -> Any {
+        try XCTUnwrap(fixtureMessage(name)["result"])
     }
 
     private func answer(_ id: String?, result: Any) {

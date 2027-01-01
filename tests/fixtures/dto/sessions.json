@@ -26,7 +26,7 @@
     "work_path": "product / LOO-291",
     "action": {
       "label": "Take over",
-      "help": "Use --take-over with lf resume to stop the other client and continue here. Unsent text there will be lost."
+      "help": "Taking over stops the client there. Unsent text there will be lost. From a terminal, run lf resume with --take-over."
     },
     "graph_membership": {
       "kind": "step",

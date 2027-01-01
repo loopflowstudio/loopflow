@@ -210,10 +210,13 @@ run `lf run LOO-12` to land, or jump back to a checkpoint
 `lf work complete LOO-12`.
 
 [Unassigning](#unassign-a-task) clears the pause and releases the checkout.
-Complete, abandon, and reopen also clear it. A move carries the pause to the
-destination, including a pause issued while the source is pushing the
-Workspace. A pause issued after the payload was sent can need a retry when the
-Workspace arrives.
+Finishing or deleting a Task clears the pause, even through sync. Reopening
+a Task with `lf work reopen` also clears it. If local completion or abandonment
+fails because Sessions are still stopping, retry once they stop.
+
+A move carries the pause to the destination, including a pause
+issued while the source is pushing the Workspace. A pause issued after the
+payload was sent can need a retry when the Workspace arrives.
 
 Use `lf run pause <run-id> --stop` to stop the current Run and allow another to start.
 
@@ -698,10 +701,12 @@ Loopflow Desktop and Loopflow Mobile
 PR allows completion, and always ask before abandoning Work—including parents
 whose PR is still open.
 
-Completing or abandoning a Task closes any waiting stop, ends its live primary
-Run, clears `attended` and any queued completion on its Machine, and removes
-its waiting checkpoints from `lf ready`. A Workspace or Session can still keep
-the Task in `lf machine state`. See [Execution reads and writes](server.md#execution-reads-and-writes).
+Completing, abandoning, or deleting a Task ends its live primary Run, closes
+any waiting stop, and removes its checkpoints from `lf ready`. Each Machine
+clears `attended`, any pause, and any queued completion and its error when it
+records the change locally or syncs it from the hub or a tracker. A Workspace
+or Session can still keep the Task in `lf machine state`.
+See [Execution reads and writes](server.md#execution-reads-and-writes).
 
 `lf work reopen` reopens done or abandoned Tasks and cancels queued completion
 requests. It turns auto off and restores owned Tasks to `started` and unowned

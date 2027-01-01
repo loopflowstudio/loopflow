@@ -1119,7 +1119,8 @@ mod tests {
              WHERE run_id='abandoned';
              INSERT INTO run_steps(run_id,started_at,stop_kind,stop_generation,stop_payload)
              VALUES('done',3,'checkpoint',1,'{}');
-             INSERT INTO work_local(work_id,open_at) SELECT task_id,4 FROM runs;",
+             INSERT INTO work_local(work_id,open_at,paused_at,paused_by,stopping_sessions,completion_request,completion_error)
+             SELECT task_id,4,5,'{}','[]',6,'merge required' FROM runs;",
         )
         .unwrap();
         upgrade_from_migration(
@@ -1147,13 +1148,21 @@ mod tests {
             ]
         );
         let open: Vec<String> = conn
-            .prepare("SELECT work_id FROM work_local WHERE open_at IS NOT NULL ORDER BY work_id")
+            .prepare("SELECT work_id FROM work_local ORDER BY work_id")
             .unwrap()
             .query_map([], |r| r.get(0))
             .unwrap()
             .collect::<rusqlite::Result<_>>()
             .unwrap();
         assert_eq!(open, ["open", "project", "upstream-canceled"]);
+        assert_eq!(
+            conn.query_row(
+                "SELECT count(*) FROM work_local WHERE open_at=4 AND paused_at=5 AND paused_by='{}'
+                 AND stopping_sessions='[]' AND completion_request=6 AND completion_error='merge required'",
+                [], |r| r.get::<_, usize>(0),
+            ).unwrap(),
+            open.len()
+        );
         assert_eq!(
             conn.query_row(
                 "SELECT
@@ -1167,6 +1176,60 @@ mod tests {
             .unwrap(),
             (1, 1, 1)
         );
+    }
+
+    #[test]
+    fn finished_work_edits_delete_local_state_by_key() {
+        use super::super::planning_write;
+        use crate::query_plans::{assert_no_empty_writes, growing_scans, statements};
+        use crate::work::edit::WorkEdit;
+        use loopflow_model::plan::{Disposition, WorkValue};
+
+        for write in [planning_write::local, planning_write::tracker] {
+            for value in [
+                WorkValue::TaskDeletedAt(Some(20)),
+                WorkValue::Disposition(Disposition {
+                    planning_state: Some("completed".into()),
+                    planning_completed: 1,
+                    planning_completed_at: Some("2026-12-06T12:00:00Z".into()),
+                }),
+            ] {
+                let (_home, store, task) = test_fixture::store_with_task();
+                let edits = WorkEdit::for_target(task.as_str(), &[value]);
+                let conn = store.conn.lock().unwrap();
+                conn.set_db_config(
+                    rusqlite::config::DbConfig::SQLITE_DBCONFIG_TRIGGER_EQP,
+                    true,
+                )
+                .unwrap();
+                conn.execute(
+                    "INSERT INTO work_local(work_id,open_at,paused_at,paused_by,stopping_sessions,
+                                            completion_request,completion_error)
+                     VALUES(?1,4,5,'{}','[]',6,'merge required')",
+                    [&task],
+                )
+                .unwrap();
+                drop(conn);
+                let mut traced = assert_no_empty_writes(&store, || {
+                    statements(&store, || {
+                        let mut conn = store.conn.lock().unwrap();
+                        let tx = conn.transaction().unwrap();
+                        assert!(write(&tx, &edits).unwrap());
+                        tx.commit().unwrap();
+                    })
+                });
+                traced.retain(|sql| sql.starts_with("UPDATE tasks"));
+                assert!(!traced.is_empty());
+                let scans = growing_scans(&store, &traced);
+                assert!(scans.is_empty(), "{scans:#?}");
+                let conn = store.conn.lock().unwrap();
+                assert!(!conn
+                    .prepare("SELECT 1 FROM work_local WHERE work_id=?1")
+                    .unwrap()
+                    .exists([&task])
+                    .unwrap());
+            }
+        }
     }
 
     #[test]

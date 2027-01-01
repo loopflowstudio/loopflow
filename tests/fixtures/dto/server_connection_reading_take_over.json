@@ -1,0 +1,8 @@
+{
+  "generation": 0,
+  "state": "unavailable",
+  "native_ready": false,
+  "message": "This Session is running in another terminal.",
+  "close": null,
+  "take_over_cost": "Taking over stops the client there. Unsent text there will be lost."
+}

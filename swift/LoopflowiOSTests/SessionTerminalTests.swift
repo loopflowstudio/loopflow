@@ -49,6 +49,78 @@ final class SessionTerminalTests: XCTestCase {
         return String(decoding: written, as: UTF8.self)
     }
 
+    func testTakeOverConfirmationAcrossThemes() async throws {
+        let terracotta = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
+        for theme in [ThemeDefinition.light, .dark, terracotta] {
+            let carrier = HeldTerminal()
+            let (server, client, work) = try await remoteWork(terminal: carrier)
+            await server.refuseSessionOpens(["error_take_over_required"])
+            let session = try XCTUnwrap(work.primarySession)
+            let link = TerminalLink(client: client, work: work, target: .session(session))
+            defer { link.close() }
+            let view = TerminalView(link: link, replyTitle: { _ in MetaText("Session") },
+                                    openLink: { _ in }, showChanges: {})
+            try await withWindow(view.scene(theme), width: 390) { window in
+                window.overrideUserInterfaceStyle = theme.colorScheme == .dark ? .dark : .light
+                try await Self.until { link.state == .notRunning }
+                await link.start()
+                guard case .takeOverRequired(let offer) = link.state else { return XCTFail("Expected an offer") }
+                XCTAssertEqual(offer.summary, "This Session is running in another terminal.")
+                try await capture(window, name: "terminal-take-over-\(theme.name)")
+
+                offer.isConfirming = true
+                try await Self.until {
+                    guard let sheet = window.rootViewController?.presentedViewController else { return false }
+                    return sheet.transitionCoordinator == nil
+                }
+                let dialog = try XCTUnwrap(window.rootViewController?.presentedViewController as? UIAlertController)
+                XCTAssertEqual(dialog.title, "Take over this Session?")
+                XCTAssertEqual(dialog.message, "Taking over stops the client there. Unsent text there will be lost.")
+                XCTAssertEqual(dialog.actions.first { $0.style == .destructive }?.title, "Take over")
+                XCTAssertEqual(dialog.actions.first { $0.style == .cancel }?.title, "Cancel")
+                try await capture(window, name: "terminal-confirm-take-over-\(theme.name)")
+                offer.isConfirming = false
+                try await Self.until { window.rootViewController?.presentedViewController == nil }
+                let before = await server.sessionOpens
+                XCTAssertEqual(before.map { $0["take_over"] }, [.bool(false)])
+
+                let confirmation = Task { await link.takeOver(offer) }
+                try await carrier.attach()
+                await confirmation.value
+                try await Self.until { link.state == .live }
+                let opens = await server.sessionOpens
+                XCTAssertEqual(opens.map { $0["take_over"] }, [.bool(false), .bool(true)])
+                XCTAssertTrue(opens.allSatisfy { $0["session_id"] == .string(session) && $0["work_id"] == .string(work.id.rawValue) })
+                XCTAssertNotEqual(opens.first?["request"], opens.last?["request"])
+            }
+        }
+    }
+
+    func testTakeOverIsConsumedEvenOnRefusalOrUnknownOutcome() async throws {
+        let (server, client, work) = try await remoteWork()
+        await server.refuseSessionOpens(["error_take_over_required", "error_take_over_required",
+                                        "error_outcome_unknown", "error_take_over_required"])
+        let link = TerminalLink(client: client, work: work, target: .session(try XCTUnwrap(work.primarySession)))
+        defer { link.close() }
+        link.fit(columns: 46, rows: 40)
+        try await Self.until { link.state == .notRunning }
+        await link.start()
+        guard case .takeOverRequired(let first) = link.state else { return XCTFail("Expected an offer") }
+        await link.takeOver(first)
+        guard case .takeOverRequired(let second) = link.state else { return XCTFail("Expected another offer") }
+        await link.takeOver(first)
+        XCTAssertEqual(link.state, .takeOverRequired(second))
+        await link.takeOver(second)
+        guard case .disconnected(let reason) = link.state else { return XCTFail("Expected Reconnect") }
+        XCTAssertTrue(reason.line.contains("Starting was not confirmed"))
+        await link.open()
+        XCTAssertEqual(link.state, .notRunning)
+        await link.start()
+        guard case .takeOverRequired = link.state else { return XCTFail("Expected a fresh offer") }
+        let opens = await server.sessionOpens
+        XCTAssertEqual(opens.map { $0["take_over"] }, [.bool(false), .bool(true), .bool(true), .bool(false)])
+    }
+
     func testClosingBeforeTheFirstGridAttachCancelsTheQueuedOpen() async throws {
         let (server, client, work) = try await remoteWork()
         let link = TerminalLink(client: client, work: work, target: .session(try XCTUnwrap(work.primarySession)))

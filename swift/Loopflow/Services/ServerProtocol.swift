@@ -140,6 +140,14 @@ extension ServerError {
         code == .conflict && data["reason"] == .string("open_children")
     }
 
+    public func takeOverRefusal(for session: String) -> (summary: String, cost: String)? {
+        guard code == .conflict, data["reason"] == .string("take_over_required"),
+              data["session_id"] == .string(session),
+              case .string(let summary) = data["summary"],
+              case .string(let cost) = data["cost"] else { return nil }
+        return (summary, cost)
+    }
+
     public var draftAlreadySent: Bool {
         code == .conflict && data["reason"] == .string("draft_sent")
     }

@@ -2351,8 +2351,7 @@ pub(super) fn request_completion_in(
 }
 
 fn record_task_completion(conn: &Connection, task: &WorkId, note: Option<&str>) -> StoreResult<()> {
-    super::task_pause::clear_in(conn, task)?;
-    super::work_local::clear_completion_in(conn, task)?;
+    super::task_pause::require_settled_in(conn, task)?;
     super::task_state::decide_in(conn, task, "completed")?;
     insert_task_event_in(
         conn,

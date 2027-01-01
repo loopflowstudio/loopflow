@@ -1428,10 +1428,25 @@ fn absolute(path: &Path) -> PathBuf {
 
 // A one-shot bulk read. Don't keep up to 8 MiB per opened page in the fact cache
 // or serve a cached copy after history expiry.
-pub(crate) fn retained_page(root: &Path, path: &Path) -> anyhow::Result<(String, SystemTime)> {
+pub(crate) fn review_page(
+    root: &Path,
+    path: &Path,
+) -> anyhow::Result<Option<(String, SystemTime)>> {
     use crate::git::scratch;
-    let directory = crate::machine::files::open_directory(root)?;
-    scratch::read_review_page(&directory, path, scratch::PAGE_BYTES)
+    let read = || {
+        let directory = crate::machine::files::open_directory(root)?;
+        scratch::read_review_page(&directory, path, scratch::PAGE_BYTES)
+    };
+    match read() {
+        Err(error)
+            if error
+                .downcast_ref::<io::Error>()
+                .is_some_and(|e| e.kind() == io::ErrorKind::NotFound) =>
+        {
+            Ok(None)
+        }
+        result => result.map(Some),
+    }
 }
 
 pub(crate) fn scratch_pages(path: &Path) -> io::Result<Vec<crate::git::scratch::ReviewPage>> {

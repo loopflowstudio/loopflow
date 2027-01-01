@@ -1169,8 +1169,24 @@ impl RunningGraph<'_> {
         }
     }
 
+    fn breakpoint_controls(&self, cursor: &ExecutionCursor) -> Option<String> {
+        let work = self.task.as_ref()?;
+        let page = self
+            .store
+            .sqlite
+            .step_page_path(cursor.producer.as_ref()?)
+            .inspect_err(
+                |error| tracing::warn!(%work, %error, "could not locate breakpoint Review page"),
+            )
+            .ok()??;
+        super::work::review_controls(work, work.as_str(), self.cwd, &page)
+    }
+
     fn breakpoint_handoff(&self, step: &str, cursor: ExecutionCursor) -> Result<(String, String)> {
         let mut text = self.breakpoint_review(step, &cursor)?;
+        if let Some(lines) = self.breakpoint_controls(&cursor) {
+            text.push_str(&format!("\n{lines}\nSend decided control lines in the steer first. Put the choice that continues the Flow in --reason."));
+        }
         let (body, leaf) = cursor.current_body(self.steps);
         let arrival_id = &self.process;
         text.push_str(&format!("\nPresent the result, links, proposed next action and questions in this conversation. Discuss questions here. When the person chooses, continue with `lf run --at-arrival {arrival_id} --reason <their-reply-and-selected-option>`."));

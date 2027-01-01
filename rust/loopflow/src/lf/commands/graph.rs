@@ -32,6 +32,7 @@ use loopflow_model::contract::RunAdmitRequest;
 use loopflow_model::durable::WorkRef;
 use loopflow_model::id::LfProcessId;
 use loopflow_storage::graph_process::RunOwner;
+use loopflow_storage::sqlite::task_work::BreakpointHandoff;
 use loopflow_storage::sqlite::{AutoState, SqliteStore};
 use loopflow_storage::work::task::Task;
 use std::path::{Path, PathBuf};
@@ -852,23 +853,12 @@ impl RunningGraph<'_> {
         let review = matches!(current, Some(ConcreteStep::Breakpoint(_)))
             .then(|| self.breakpoint_handoff(step, cursor))
             .transpose()?;
-        if let Some((record, render)) = review {
-            let mut handoff = None;
-            self.store.sqlite.arrive_task_graph(
-                &task.id,
-                &self.process,
-                step,
-                Some((&record, &mut |command| {
-                    handoff.insert(render(command)).clone()
-                })),
-            )?;
-            if let Some(text) = handoff {
-                eprintln!("{text}");
-            }
-        } else {
+        if let Some(steer) =
             self.store
                 .sqlite
-                .arrive_task_graph(&task.id, &self.process, step, None)?;
+                .arrive_task_graph(&task.id, &self.process, step, review)?
+        {
+            eprintln!("{}", steer.text);
         }
         let completed = matches!(outcome, GraphOutcome::Completed);
         report_outcome(outcome)?;
@@ -1206,11 +1196,7 @@ impl RunningGraph<'_> {
         super::work::review_controls(work, self.cwd, &page)
     }
 
-    fn breakpoint_handoff(
-        &self,
-        step: &str,
-        cursor: ExecutionCursor,
-    ) -> Result<(String, impl Fn(&str) -> String)> {
+    fn breakpoint_handoff(&self, step: &str, cursor: ExecutionCursor) -> Result<BreakpointHandoff> {
         let mut text = self.breakpoint_review(step, &cursor)?;
         text.push_str("\nPresent the result, links, proposed next action and questions in this conversation. Discuss questions here.");
         let mut suffix = if let Some(lines) = self.breakpoint_controls(&cursor) {
@@ -1231,9 +1217,11 @@ impl RunningGraph<'_> {
             graph_process: Some(self.process.clone()),
             position: Some(position),
         };
-        Ok((serde_json::to_string(&arrival)?, move |command: &str| {
-            format!("{text}{command}{suffix}")
-        }))
+        Ok(BreakpointHandoff {
+            record: serde_json::to_string(&arrival)?,
+            before_command: text,
+            after_command: suffix,
+        })
     }
 
     fn breakpoint_review(&self, name: &str, cursor: &ExecutionCursor) -> Result<String> {

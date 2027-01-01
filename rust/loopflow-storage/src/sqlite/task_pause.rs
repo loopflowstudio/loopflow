@@ -347,7 +347,7 @@ mod tests {
             .begin_task_pause(&id, &Starter::Person { name: None }, vec![])
             .unwrap();
 
-        assert!(store.arrive_task_graph(&id, &attempt, END, None).unwrap());
+        store.arrive_task_graph(&id, &attempt, END, None).unwrap();
         assert_eq!(store.task_state(&id).unwrap(), TaskState::Idle);
         assert!(store.task_pause(&id).unwrap().is_some());
         assert!(store.task_completion_pending(&id).unwrap().is_none());

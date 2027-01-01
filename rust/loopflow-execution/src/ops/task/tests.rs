@@ -2827,9 +2827,10 @@ fn park_task(
             task,
             &id,
             step,
-            Some((&serde_json::to_string(&arrival).unwrap(), &mut |_| {
-                "Review ready".into()
-            })),
+            Some(loopflow_storage::test_fixture::breakpoint_handoff(
+                serde_json::to_string(&arrival).unwrap(),
+                "Review ready",
+            )),
         )
         .unwrap();
     let reason = arrival

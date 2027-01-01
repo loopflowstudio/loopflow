@@ -4070,9 +4070,10 @@ mod tests {
                 &task.id,
                 &graph_proc,
                 "after-ship-review",
-                Some((&serde_json::to_string(&arrival).unwrap(), &mut |_| {
-                    "Review ready".into()
-                })),
+                Some(loopflow_storage::test_fixture::breakpoint_handoff(
+                    serde_json::to_string(&arrival).unwrap(),
+                    "Review ready",
+                )),
             )
             .unwrap();
         // Record the non-zero blocked GraphHeld exit that auto:on / -b leaves behind.

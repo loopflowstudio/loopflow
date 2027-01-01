@@ -21,18 +21,16 @@ pub(super) fn park_in(
     tx: &Transaction<'_>,
     task: &WorkId,
     payload: &str,
-) -> StoreResult<Option<(RunStepId, u64)>> {
-    Ok(tx
-        .query_row(
-            "INSERT INTO run_steps(run_id,started_at,stop_kind,stop_generation,stop_payload)
+) -> StoreResult<(RunStepId, u64)> {
+    Ok(tx.query_row(
+        "INSERT INTO run_steps(run_id,started_at,stop_kind,stop_generation,stop_payload)
          SELECT p.run_id,p.updated_at,'checkpoint',
                 (SELECT coalesce(max(stop_generation),0)+1 FROM work_stops
                  WHERE task_id=?1 AND stop_kind='checkpoint'),?2
          FROM primary_runs p WHERE p.task_id=?1 RETURNING id, stop_generation",
-            params![task.as_str(), payload],
-            |row| Ok((RunStepId::from_raw(row.get::<_, String>(0)?), row.get(1)?)),
-        )
-        .optional()?)
+        params![task.as_str(), payload],
+        |row| Ok((RunStepId::from_raw(row.get::<_, String>(0)?), row.get(1)?)),
+    )?)
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -1735,9 +1733,14 @@ mod tests {
         });
         let scans = crate::query_plans::growing_scans(&store, &sql);
         assert!(scans.is_empty(), "{scans:#?}");
-        assert!(!store
+        let late = test_fixture::breakpoint_handoff("{}".into(), "Late review");
+        assert!(store
+            .arrive_task_graph(&task, &process, "review", Some(late))
+            .unwrap()
+            .is_none());
+        store
             .arrive_task_graph(&task, &process, "end", None)
-            .unwrap());
+            .unwrap();
         assert!(store.task_completion_pending(&task).unwrap().is_none());
         assert_eq!(
             store

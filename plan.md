@@ -11,7 +11,7 @@ Interactive Antigravity (`agy`) sessions — both held (`WorkSession`) and non-h
    - `cargo test -p loopflow --test transport_tests antigravity_steer_`
    - `cargo test -p loopflow --test session_launch_contract antigravity_`
    - `cargo test -p loopflow --lib server::wake::tests::every_harness_` (the shared chat-wake rules Pass 3 changes)
-2. Live check against `agy 1.6.7` (manual/QA verification): with `lf server` running, open an interactive `agy` session (`lf -a agy -i : "Reply OK"`), type an unsent draft in the TUI (or start a `schedule` timer so `fullyIdle=false`), and from another terminal run `lf steer <session> "Reply with only PELICAN"`. The open TUI keeps its PID and unsent draft, live-renders `PELICAN`, and `lf session steers <session> --json` reports `pending: 0` with `delivered_at` populated. Then ask the agent in that TUI to run `lf session steers --json` with no Session argument: it answers for its own Session, which proves the tool shell recovered the Session's launch env from the shared server.
+2. Live check against `agy 1.6.7` (manual/QA verification): with `lf server` running, open an interactive `agy` session (`lf -a agy -i : "Reply OK"`), type an unsent draft in the TUI (or start a `schedule` timer so `fullyIdle=false`), and from another terminal run `lf steer <session> "Reply with only PELICAN"`. The open TUI keeps its PID and unsent draft, live-renders `PELICAN`, and `lf session steers <session> --json` reports `pending: 0` with `delivered_at` populated. The planned caller check, `lf session steers --json` without an ID, fails argument parsing (`lf session steers --help` requires `<ID>`). Verify caller identity in a disposable Task instead. Have the agent run `lf steer <task> FROM_TOOL` and verify the sender is the live Session and never receives its own direction. The direct WorkSession contract test exercises this in a temporary Machine.
 
 ---
 
@@ -133,16 +133,15 @@ Pass 2 built in 514a669b75. Server reach, timer eligibility, PTY submission and 
 
 Pass 3 built in 0b4f395ab0. Non-holder agy listeners, Work direction and child notice discovery passed 10 focused checks including all five harnesses and the standalone CLI. ADDRESSES_SESSION keeps Wave and repository receipts free of the Task label. Test a real pending WorkSession opening steer in Pass 4, since Antigravity::open claims it internally (questions.md).
 
-### Pass 4: Fixture & integration tests covering `--server` wake and standalone fallback
-- `rust/loopflow-execution/tests/support/agy_cli.py`:
-  - Support `server start` / `server status` / `--server` mode gated on an opt-in fixture marker (`agy-server-mode`) so all existing standalone fallback tests continue testing fallback unmodified, while `--server` tests exercise the shared-server protocol (running hooks from the session's `--add-dir` with server env stripped of client vars, keeping the open TUI alive while the transient `-i` client triggers a turn and detaches).
-- Add focused tests in:
-  - `rust/loopflow-execution/src/harness/antigravity.rs`: argv replay for the transient client. The fixture's `--server` mode runs tool commands, like hooks, with the server's env.
-  - `rust/loopflow/src/server/boundary.rs`: `--server` `agy` wakes with `fullyIdle=false` (`open_tools=1`) while standalone `agy` still waits for `fullyIdle=true`.
-  - `rust/loopflow/src/server/wake.rs`: `--server` `agy` wakes even under `CycleReadiness::Draft` and `open_tools=1`, reports `"is set to wake"`, releases claims on server-down/failure; non-holder `agy` wakes on Task steer, Wave steer, and child Task notice.
-  - `rust/loopflow/tests/transport_tests.rs`: held `--server` `agy` wakes in place without changing TUI PID even with an unsent draft and `fullyIdle=false`, while cold rollover still rolls over and standalone fallback still restarts.
-  - `rust/loopflow/tests/session_launch_contract.rs`: non-holder `--server` `agy` (`WorkSession` and opening-steer launches) wakes on Session steer, Work steer, and Task notice without restarting the TUI; standalone fallback keeps working.
-- Verify: run all focused test suites above plus `cargo fmt --check`.
+Pass 4 built in c8c1ce7578 and 0636353432. The fixture finishes turns after client exit. Held drafts and timers, cold rollover, direct Chat and WorkSession after opening steers, Task notices, and tool sender identity passed. A resumed Session can retain an ended holder ID, so receipts now join the same live terminal as delivery. 74 focused tests passed plus fmt. Live verification deferred. A separate second-cold-wake probe failed (Pass 5).
+
+### Pass 5: Keep a held draft protected across server turns
+
+The plan assumed bypassing cycle readiness for a server wake was enough. Reproduced against 0636353432 with `git apply .lf/scratch/repeat-wake.patch` then `cargo test -p loopflow --test transport_tests antigravity_steer_keeps_the_draft_and_timer`. Patch saved, not applied. After PELICAN completed with the original viewer draft, aging the same thread and sending HERON failed with “the second cold wake restarted a drafted terminal”. The test should submit the original draft unchanged after BOTH steers. Preserve the existing no-draft cold rollover and standalone cases.
+
+- `rust/loopflow/src/server/boundary.rs` resets the held draft for every UserPromptSubmit and also for agy Stop. A transient client issues both hooks without touching the open terminal. The reset unprotects both the existing draft and anything typed during the turn when the next cold wake or parking check runs. See `rust/loopflow-execution/src/transport/hosted.rs` and `rust/loopflow/src/server/session_runtime.rs`.
+- Distinguish the server's wake turn from actual viewer submission. One lead is that `harness/antigravity/server.rs::wake` already marks the activity busy via record_woken BEFORE starting the transient client. `rust/loopflow-storage/src/sqlite/steers.rs::record_native_turn` reads previous activity before updating it and the store already has AGY_SERVER_ATTACHED. Consider the timer case too. A Stop alone cannot prove a draft was submitted. Preserve protection for edits made while the turn is running. Verify a real viewer submission still allows rollover and leave standalone behavior intact.
+- Run the focused held Antigravity transport tests, the affected boundary/wake or draft tests, and fmt. Keep the live agy verification with QA.
 
 ---
 

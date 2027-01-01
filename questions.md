@@ -26,3 +26,7 @@ A timer can append a SYSTEM_MESSAGE while the wake client is still starting. Loo
 A Wave or repository receipt should keep the Session title. Widen ADDRESSES_SESSION because TASK_CONVERSATION prints “Task conversation” in engine/steer.rs. Match the live primary by its own repository or named Work key, including named Work stored in task_id as well as released Waves in wave_id. Keep the stopped-Session start rules unchanged.
 
 LaunchContext::current always starts with steers=None. Antigravity::open claims a WorkSession's pending opening steers itself. Only an in-terminal replacement sets next_context.steers, reusing the listener. Exercise an actual pending WorkSession steer in Pass 4 separately from a typed initial prompt.
+
+## 5. Pass 4 choices
+
+The proposed caller demo used `lf session steers --json` with no ID. Clap requires an ID. Keep the CLI intact and verify sender exclusion instead. A fixture tool runs `lf steer <task> FROM_TOOL` with just the custom Machine home and Antigravity root ID. The saved sender must be the calling Session, and this direction must not wake it. Use detached::spawn to reopen a Task directly because an ordinary resume asks the Machine for a holder.

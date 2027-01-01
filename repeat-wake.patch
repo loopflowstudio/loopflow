@@ -1,0 +1,68 @@
+diff --git a/rust/loopflow-execution/tests/support/agy_cli.py b/rust/loopflow-execution/tests/support/agy_cli.py
+index fb3aceafb3..802f886f31 100644
+--- a/rust/loopflow-execution/tests/support/agy_cli.py
++++ b/rust/loopflow-execution/tests/support/agy_cli.py
+@@ -167,7 +167,7 @@ def _terminal():
+     heard = []
+     server = "--server" in sys.argv
+     inbox = HOME / "agy-inbox"
+-    if server and (HOME / "agy-check-wake").exists() and (HOME / "tui-ready").exists():
++    if server and resumed and (HOME / "agy-check-wake").exists() and (HOME / "tui-ready").exists():
+         _write_atomic(inbox, json.dumps([os.getpid(), resumed, opening]))
+         _wait(lambda: False, "disposable client's detachment")
+ 
+@@ -264,7 +264,7 @@ def main():
+         for name in list(os.environ):
+             if name.startswith("LF_") or name == "LOOPFLOW_DIRECTIVE_FILE":
+                 del os.environ[name]
+-        if (HOME / "agy-check-wake").exists():
++        if _option("--conversation") and (HOME / "agy-check-wake").exists():
+             assert all(os.isatty(fd) for fd in range(3))
+             assert os.tcgetpgrp(0) == os.getpgrp() == os.getpid()
+             _write_atomic(HOME / "wake-pid", str(os.getpid()))
+diff --git a/rust/loopflow/tests/transport_tests.rs b/rust/loopflow/tests/transport_tests.rs
+index 9807c7bd46..9dd85bd4e4 100644
+--- a/rust/loopflow/tests/transport_tests.rs
++++ b/rust/loopflow/tests/transport_tests.rs
+@@ -4728,7 +4728,7 @@ exec python3 "$HOME/bin/agy_fixture.py" "$@"
+ 
+ fn age_antigravity_thread(home: &Path, session: &str, thread: &str) {
+     let history = rusqlite::Connection::open(home.join("history.db")).unwrap();
+-    assert_eq!(
++    assert!(
+         history
+             .execute(
+                 "UPDATE turns SET started_at=unixepoch()-4201,ended_at=unixepoch()-4200,
+@@ -4736,8 +4736,8 @@ fn age_antigravity_thread(home: &Path, session: &str, thread: &str) {
+              WHERE session_id=?1 AND provider_thread=?2",
+                 [session, thread],
+             )
+-            .unwrap(),
+-        1
++            .unwrap()
++            > 0
+     );
+ }
+ 
+@@ -4808,6 +4808,21 @@ fn antigravity_steer_keeps_the_draft_and_timer_on_a_cold_server_thread() {
+                 && item["delivered_at"].is_number())
+     );
+ 
++    // The first disposable client's hooks did not submit the viewer's draft.
++    // A later cold wake must still leave the same prompt editor alive.
++    age_antigravity_thread(home, &session, &thread);
++    let again = fixture
++        .command(&["steer", &session, "HERON"])
++        .output()
++        .unwrap();
++    assert!(again.status.success(), "{again:?}");
++    view.wait_text("HERON");
++    assert!(
++        alive(pid),
++        "the second cold wake restarted a drafted terminal"
++    );
++    assert_eq!(timer_thread(), thread);
++
+     view.keyboard
+         .as_mut()
+         .unwrap()

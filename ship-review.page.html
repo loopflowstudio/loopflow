@@ -1,0 +1,200 @@
+<h1>Ship review: Resolve Task IDs in <code>lf sync --plan</code> (LOO-1244)</h1>
+
+<p>
+  PR #2549 at <code>b4d7a22ba</code>. <code>lf sync &lt;ID&gt; --plan</code>,
+  <code>lf ws sync &lt;ID&gt; --plan</code> (plain and <code>--json</code>), and the
+  <code>workspace.sync</code> RPC with <code>preview: true</code> now resolve another open Task
+  through the same lookup, parent validation, and fork-point rules as a live stacked sync, without
+  mutating Git, SQLite, or GitHub.
+</p>
+
+<section data-region="what-changes">
+  <h2>What changes for the person</h2>
+  <p>
+    From any Task Workspace, previewing a stack or restack onto another open Task now works by
+    tracker ID, Work ID, or branch name instead of passing the identifier to Git as a raw revision:
+  </p>
+  <pre><code>lf sync &lt;open-task-id&gt; --plan</code></pre>
+
+  <lf-component name="before-after">
+    <div slot="before">
+      <h4>Before (main)</h4>
+      <pre><code>$ lf sync LOO-653 --plan
+Error: The request may have gone through. Inspect the affected work before retrying. git rev-list --count LOO-653..HEAD: fatal: ambiguous argument 'LOO-653..HEAD': unknown revision or path not in the working tree.</code></pre>
+    </div>
+    <div slot="after">
+      <h4>After (this branch)</h4>
+      <pre><code>$ lf sync LOO-653 --plan
+branch: jack/loo-1244-resolve-task-ids-in-lf-sync-plan
+base: origin/jack/loo-653-lf-ship-can-move-a-task-past-a-stage-with-more
+fork_base: e313f594e6df2d83309ec3a4e5a43a67a875739e
+class: clean_authored
+strategy: merge_target
+unique_commits: 3
+changed_files: 4
+protected: false</code></pre>
+    </div>
+  </lf-component>
+
+  <p>
+    <code>--json</code> emits the unchanged <code>Sync::Planned</code> payload (same fields:
+    <code>branch</code>, <code>head</code>, <code>base_ref</code>, <code>fork_base</code>,
+    <code>class</code>, <code>strategy</code>, <code>unique_commits</code>,
+    <code>changed_files</code>). When the named parent has no placed branch, the preview fails
+    with the same error as a live sync:
+    <code>stack parent &lt;ID&gt; has no placed branch; run `lf checkout &lt;ID&gt;` first</code>.
+    When an unpublished parent has never been pushed or has local commits ahead of
+    <code>origin</code>, the preview uses its local branch tip without pushing.
+  </p>
+</section>
+
+<section data-region="how-it-works">
+  <h2>How it works</h2>
+  <p>
+    <code>run_sync_in</code> previously gated <code>open_task_named</code> behind
+    <code>!plan_only</code> so previews would skip <code>stack_task</code>. Moving the
+    <code>plan_only</code> check inside the matched-parent branch lets previews reuse the exact
+    same Task lookup and return before any mutation.
+  </p>
+
+  <lf-diff path="rust/loopflow-execution/src/ops/sync_execution.rs" lines="73-91">
+    <lf-note line="76">Task lookup now runs for both live sync and <code>--plan</code>; self, Done, Abandoned, merged Tasks, and non-Task checkouts still return <code>Ok(None)</code> and fall through.</lf-note>
+    <lf-note line="79">Returns <code>Sync::Planned</code> locally without fetching, pushing, recording a parent, or touching GitHub.</lf-note>
+  </lf-diff>
+
+  <p>
+    <code>preview_stack_sync</code> is the read-only counterpart to <code>stack_task</code>,
+    reusing the existing parent selector, branch classifier, and a shared restack predicate so
+    preview and live sync cannot drift on target ref or fork point:
+  </p>
+
+  <lf-diff path="rust/loopflow-execution/src/ops/task.rs" lines="1252-1325">
+    <lf-note line="1264">Reuses <code>select_stack_parent</code> for identical non-self, unmerged, and placed-branch refusals.</lf-note>
+    <lf-note line="1267"><code>StackParentBranch::Behind</code> selects the local branch tip that live sync would push first; <code>Current</code> and <code>LeftOut</code> select <code>origin/&lt;branch&gt;</code>.</lf-note>
+    <lf-note line="1272">Matches <code>task_stack_for</code>'s read-side recovery when the recorded <code>base_commit</code> is missing locally.</lf-note>
+    <lf-note line="1285">Single restack predicate shared by <code>preview_stack_sync</code> and <code>stack_existing_task</code> so restacking onto a different parent computes <code>merge_base(HEAD, target)</code> in both paths.</lf-note>
+  </lf-diff>
+
+  <table>
+    <thead>
+      <tr><th>Shared surface</th><th>Role</th><th>Change</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><code>ops::task::open_task_named</code></td>
+        <td>Matches another open, unmerged Task by tracker ID, Work ID, or branch</td>
+        <td>Unchanged; now called on <code>--plan</code> too</td>
+      </tr>
+      <tr>
+        <td><code>ops::task::select_stack_parent</code></td>
+        <td>Read-only parent selector and placement validator</td>
+        <td>Unchanged; reused by <code>preview_stack_sync</code></td>
+      </tr>
+      <tr>
+        <td><code>ops::task::stack_parent_branch</code></td>
+        <td>Classifies parent branch against <code>origin</code> (<code>Behind</code> / <code>Current</code> / <code>LeftOut</code>)</td>
+        <td>Unchanged; selects local vs <code>origin/</code> target ref</td>
+      </tr>
+      <tr>
+        <td><code>ops::task::changes_stack_parent</code></td>
+        <td>Decides whether restacking resets <code>fork_base</code> to <code>merge_base</code></td>
+        <td>New private helper shared by preview and <code>stack_existing_task</code></td>
+      </tr>
+      <tr>
+        <td><code>SyncPlan</code> / <code>Sync::Planned</code></td>
+        <td>Wire DTO for CLI <code>--json</code> and <code>workspace.sync</code> RPC</td>
+        <td>Unchanged; no schema or migration changes</td>
+      </tr>
+    </tbody>
+  </table>
+</section>
+
+<section data-region="tradeoffs-security">
+  <h2>Trade-offs &amp; security</h2>
+  <ul>
+    <li>
+      <strong>Why compute <code>fork_base</code> instead of only mapping ID → branch:</strong>
+      <code>plan_sync</code> relies on <code>fork_base</code> to calculate
+      <code>unique_commits</code>, <code>changed_files</code>, <code>class</code>, and stacked
+      <code>strategy</code> (<code>merge_target</code>/<code>noop</code>, never
+      <code>reset_to_base</code>), and restacking onto a different parent needs
+      <code>merge_base(HEAD, target)</code> to match what a live sync records.
+    </li>
+    <li>
+      <strong>Strictly offline &amp; read-only (intentional difference from live sync):</strong>
+      <code>--plan</code> runs zero <code>git fetch</code>, <code>git push</code>, or
+      <code>gh</code> calls. If local <code>origin/&lt;branch&gt;</code> is stale, the preview
+      uses that local tracking ref rather than fetching; if an open parent PR's origin branch was
+      deleted after merge, live sync reconciles with GitHub and refuses while <code>--plan</code>
+      plans against the local branch.
+    </li>
+    <li>
+      <strong>Stack side effects omitted from <code>SyncPlan</code>:</strong>
+      Keeping <code>Sync::Planned</code> unchanged avoids a wire schema bump in this Task;
+      surfacing side effects outside this Task (PR retargeting, parent branch push, Auto/merge
+      request withdrawal) is proposed as a separate follow-up below.
+    </li>
+    <li>
+      <strong>Security &amp; architecture review:</strong>
+      Purely local read-only SQLite and Git reads with no auth, credential, outbound network, or
+      wire/schema changes. Neither <code>lf security-review</code> nor <code>lf tech-review</code>
+      is needed.
+    </li>
+  </ul>
+</section>
+
+<section data-region="fixed-here">
+  <h2>Fixed here</h2>
+  <ul>
+    <li>
+      No code fixes needed; updated stale <code>.lf/scratch/tour.yaml</code> to name
+      <code>changes_stack_parent</code> (after the <code>compress</code> rename from
+      <code>stacked_base_commit</code>).
+    </li>
+  </ul>
+</section>
+
+<section data-region="outside-findings">
+  <h2>Outside findings</h2>
+
+  <lf-component name="decision" id="f1" title="1. Show stack side effects in lf sync &lt;ID&gt; --plan" recommendation="File Task">
+    <p>
+      <code>lf sync &lt;ID&gt; --plan</code> reports only the merge plan (<code>SyncPlan</code>),
+      so it prints the same lines whether or not the sync will record a new parent, push an
+      unpublished/behind parent branch, retarget this Task's open PR, or turn off Auto / withdraw
+      a merge request on the parent's PR. It also stays silent when an open parent PR's
+      <code>origin</code> branch is missing (where live sync reconciles with GitHub first).
+      <code>checkout_explain::push_stack_effects</code> already composes these sentences; exposing
+      them takes a required field on <code>Sync::Planned</code>, an updated
+      <code>tests/fixtures/dto/server_schema.json</code>, and CLI rendering (~half a day,
+      additive).
+    </p>
+    <p>
+      <button data-lf='{"kind":"work.create","title":"Show stack side effects in lf sync <ID> --plan","request":"Follow-up from LOO-1244 ship-review f1: lf sync <ID> --plan reports only the merge plan (SyncPlan) and omits side effects outside the current Task (recording a stack parent, pushing an unpublished or behind parent branch, retargeting this Task PR, withdrawing Auto or merge request on the parent PR, and noting offline behavior when an open parent PR origin branch is missing). Reuse checkout_explain::push_stack_effects, add the required field to Sync::Planned, update tests/fixtures/dto/server_schema.json, and render the effects in CLI output."}'>File Task</button>
+    </p>
+  </lf-component>
+
+  <h3>Dropped (no action)</h3>
+  <ul>
+    <li>
+      <strong>Settled recorded parent guard in <code>preview_stack_sync</code></strong> — Dropped:
+      <code>open_task_named</code> already filters out merged parents and a Task has zero or one
+      PR, so no real case reaches a settled parent PR here.
+    </li>
+    <li>
+      <strong>Redundant second fetch in <code>stack_existing_task</code>
+      (<code>resolve_upstream_base</code> after <code>fetch_task_refs</code>)</strong> — Dropped:
+      <code>compress</code> already removed the closure (<code>changes_stack_parent</code>), and
+      changing write-path fetch behavior is outside this Task.
+    </li>
+    <li>
+      <strong>Origin-less repositories</strong> — Dropped: recorded Task stacks always sync
+      <code>origin/&lt;parent&gt;</code>, so no Task stack reaches an origin-less repo.
+    </li>
+    <li>
+      <strong>Named struct for <code>preview_stack_sync</code>'s <code>(String, String)</code>
+      return</strong> — Dropped: single caller in the same module; earns a struct only if finding 1
+      adds stack effects to the return value.
+    </li>
+  </ul>
+</section>

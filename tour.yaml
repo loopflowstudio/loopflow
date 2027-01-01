@@ -1,10 +1,10 @@
 at: b4d7a22ba322b3ac3cff0e37bd7df99c32f17c87
 first:
   - path: docs/ops.md
-    why: documented behavior
-  - path: rust/loopflow-execution/src/ops/task.rs
-    why: preview_stack_sync, shared stacked_base_commit
+    why: documented preview behavior
   - path: rust/loopflow-execution/src/ops/sync_execution.rs
-    why: plan path now resolves Task IDs
+    why: --plan now resolves open Task IDs
+  - path: rust/loopflow-execution/src/ops/task.rs
+    why: preview_stack_sync and shared changes_stack_parent
   - path: rust/loopflow/tests/sync_tests.rs
-    why: non-mutating preview test
+    why: non-mutating Task ID preview tests

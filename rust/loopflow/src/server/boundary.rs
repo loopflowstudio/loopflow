@@ -221,17 +221,11 @@ pub(super) fn answer_with(
         });
         return Ok((nothing, Some(after)));
     }
-    // A provider start declares the conversation it now runs; every other
-    // boundary must name the selected one.
-    let thread = thread.ok_or_else(no_thread)?;
-    let selects = match event {
-        "SessionStart" => NativeBoundary::Select {
-            source: callback["source"].as_str().unwrap_or("startup"),
-        },
-        "OpenCodeMessagesTransform" | "PiContext" => NativeBoundary::Activate { source: event },
-        _ => NativeBoundary::Turn,
-    };
-    store.with_provider_context(adapter, thread, selects, || Ok(()))?;
+    if yielded.is_none() {
+        let thread = thread.ok_or_else(no_thread)?;
+        let boundary = NativeBoundary::of_hook(event, callback["source"].as_str());
+        store.with_provider_context(adapter, thread, boundary, || Ok(()))?;
+    }
     Ok((nothing, reachable))
 }
 
@@ -698,13 +692,33 @@ mod tests {
     }
 
     #[test]
-    fn a_foreign_conversation_is_refused() {
+    fn turns_follow_the_live_conversation_but_request_transforms_cannot_move_it() {
         let (_home, store, adapter, delivery) = fixture();
+        for (moment, event, thread) in [
+            (BoundaryMoment::Tool, "PostToolUse", "compacted"),
+            (BoundaryMoment::Tool, "UserPromptSubmit", "resumed"),
+            (BoundaryMoment::Stop, "Stop", "forked"),
+        ] {
+            let request = boundary(
+                moment,
+                &adapter,
+                &delivery,
+                serde_json::json!({"session_id":thread,"hook_event_name":event}),
+            );
+            answer(&store, &request).unwrap();
+            assert_eq!(
+                store.session_thread("session").unwrap().unwrap().as_str(),
+                thread
+            );
+            if event != "PostToolUse" {
+                assert_eq!(activity(&store).0, event == "Stop");
+            }
+        }
         let foreign = boundary(
             BoundaryMoment::Tool,
             &adapter,
             &delivery,
-            serde_json::json!({"session_id":"child","hook_event_name":"PostToolUse","tool_use_id":"t"}),
+            serde_json::json!({"session_id":"child","hook_event_name":"OpenCodeMessagesTransform"}),
         );
         assert!(answer(&store, &foreign).is_err());
     }

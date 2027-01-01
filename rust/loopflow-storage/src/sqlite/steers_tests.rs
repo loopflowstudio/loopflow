@@ -837,10 +837,6 @@ fn a_cleared_conversation_becomes_the_selection_and_receives_steers() {
         selections(&store).last().unwrap(),
         &(Some("native".into()), "cleared".into(), "clear".into())
     );
-    let stale = store.with_provider_context(&adapter, "native", NativeBoundary::Turn, || Ok(()));
-    assert!(
-        matches!(stale, Err(StoreError::InvalidAuthority(message)) if message.contains("native") && message.contains("cleared"))
-    );
     assert_eq!(read(&store, &adapter, "cleared").len(), 1);
     assert!(store.session_steers("session", 0, 32).unwrap().items[0]
         .delivered_at
@@ -882,6 +878,38 @@ fn a_cleared_conversation_replaces_saved_history_on_its_first_turn() {
     let resumed = store.input_provider_session(&input).unwrap().unwrap();
     assert_eq!(resumed.agent_session.as_str(), "cleared");
     assert_eq!(resumed.account_id, Some(account));
+}
+
+#[test]
+fn turns_follow_conversation_changes_without_a_provider_start() {
+    let (_home, store, adapter) = fixture();
+    let input = store
+        .session("session")
+        .unwrap()
+        .unwrap()
+        .artifact_key
+        .unwrap();
+    for (boundary, from, to) in [
+        (NativeBoundary::Turn, "native", "compacted"),
+        (NativeBoundary::SavedTurn, "compacted", "resumed"),
+    ] {
+        store
+            .with_provider_context(&adapter, to, boundary, || Ok(()))
+            .unwrap();
+        assert_eq!(
+            store.session_thread("session").unwrap().unwrap().as_str(),
+            to
+        );
+        assert_eq!(
+            selections(&store).last().unwrap(),
+            &(Some(from.into()), to.into(), "observed".into())
+        );
+        let saved = store.input_provider_session(&input).unwrap();
+        assert_eq!(
+            saved.as_ref().map(|s| s.agent_session.as_str()),
+            (boundary == NativeBoundary::SavedTurn).then_some(to)
+        );
+    }
 }
 
 #[test]

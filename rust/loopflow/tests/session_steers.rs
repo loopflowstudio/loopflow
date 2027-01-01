@@ -549,7 +549,7 @@ fn a_task_pane_reopened_by_session_id_fails_naming_a_missing_server() {
 }
 
 #[test]
-fn public_context_capability_rejects_children_and_replacement() {
+fn claude_steers_follow_the_main_conversation_across_native_id_changes() {
     use std::io::Write;
     use std::time::{Duration, Instant};
 
@@ -662,8 +662,8 @@ while not (home / 'finish').exists() and time.monotonic() < deadline:
         std::thread::sleep(Duration::from_millis(10));
     }
     let first = store.session_attachment(session).unwrap().unwrap();
-    // The Machine server records each boundary; the hook claims its own steers.
-    let hook = |payload: serde_json::Value| {
+    // Tool hooks read steers directly. Prompts and stops also report to the server.
+    let hook = |moment: &str, payload: serde_json::Value| {
         let mut hook = Command::new(env!("CARGO_BIN_EXE_lf"))
             .env_clear()
             .env("HOME", home.path())
@@ -681,7 +681,7 @@ while not (home / 'finish').exists() and time.monotonic() < deadline:
             )
             .env("PATH", "/usr/bin:/bin")
             .current_dir(repo.path())
-            .args(["__context-block", "--moment", "start"])
+            .args(["__context-block", "--moment", moment])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -703,7 +703,7 @@ while not (home / 'finish').exists() and time.monotonic() < deadline:
         )
         .unwrap();
     let payload = serde_json::json!({"session_id":"handoff-native", "hook_event_name":"PostToolUse", "tool_use_id":"handoff-tool", "turn_id":"native-turn"});
-    let received = hook(payload.clone());
+    let received = hook("steer", payload.clone());
     assert!(
         received.status.success(),
         "{}",
@@ -716,7 +716,7 @@ while not (home / 'finish').exists() and time.monotonic() < deadline:
     assert!(read.delivered_at.is_some());
     let mut next_tool = payload.clone();
     next_tool["tool_use_id"] = serde_json::json!("handoff-tool-next");
-    let next = hook(next_tool);
+    let next = hook("steer", next_tool);
     assert!(next.status.success());
     assert!(!String::from_utf8_lossy(&next.stdout).contains("HANDOFF_DIRECTION"));
     let pending = store
@@ -728,17 +728,14 @@ while not (home / 'finish').exists() and time.monotonic() < deadline:
         )
         .unwrap();
     let mut nested = payload.clone();
+    nested["session_id"] = serde_json::json!("child-native");
     nested["agent_id"] = serde_json::json!("child");
-    let rejected = hook(nested);
+    let rejected = hook("steer", nested);
     assert!(rejected.stdout.is_empty());
-    let mut foreign = payload.clone();
-    foreign["session_id"] = serde_json::json!("child-native");
-    // A foreign conversation's refused authority is a recording gap: its tool
-    // completes with the launch's plain context and no steer reaches it.
-    let rejected = hook(foreign);
-    assert!(rejected.status.success());
-    let rejected = String::from_utf8_lossy(&rejected.stdout);
-    assert!(!rejected.contains("NEXT_DIRECTION") && !rejected.contains("HANDOFF_DIRECTION"));
+    assert_eq!(
+        store.session_thread(session).unwrap().unwrap().as_str(),
+        "handoff-native"
+    );
     assert_eq!(store.session_steers(session, 0, 32).unwrap().pending, 1);
     // Exercise the shipped OpenCode plugin against the real Machine server.
     // Later requests retain the steer in the model context without claiming it again.
@@ -818,8 +815,11 @@ clearInterval(alive);
             loopflow_storage::steer::SteerDeliveryMode::Immediate,
         )
         .unwrap();
-    let failed = hook(serde_json::json!({"session_id":"handoff-native",
-        "hook_event_name":"PostToolUseFailure","tool_use_id":"failed-tool"}));
+    let failed = hook(
+        "steer",
+        serde_json::json!({"session_id":"handoff-native",
+        "hook_event_name":"PostToolUseFailure","tool_use_id":"failed-tool"}),
+    );
     assert!(
         failed.status.success(),
         "{}",
@@ -835,8 +835,11 @@ clearInterval(alive);
             loopflow_storage::steer::SteerDeliveryMode::Immediate,
         )
         .unwrap();
-    let cleared = hook(serde_json::json!({"session_id":"cleared-native",
-        "hook_event_name":"SessionStart","source":"clear"}));
+    let cleared = hook(
+        "start",
+        serde_json::json!({"session_id":"cleared-native",
+        "hook_event_name":"SessionStart","source":"clear"}),
+    );
     assert!(
         cleared.status.success(),
         "{}",
@@ -845,10 +848,6 @@ clearInterval(alive);
     let cleared = String::from_utf8_lossy(&cleared.stdout).into_owned();
     assert!(cleared.contains("CLEARED_DIRECTION"));
     assert!(cleared.contains("additionalContext"));
-    // The replaced conversation keeps working without steers.
-    let old_conversation = hook(payload.clone());
-    assert!(old_conversation.status.success());
-    assert!(!String::from_utf8_lossy(&old_conversation.stdout).contains("_DIRECTION"));
     store
         .save_session_steer(
             session,
@@ -857,14 +856,45 @@ clearInterval(alive);
             loopflow_storage::steer::SteerDeliveryMode::Immediate,
         )
         .unwrap();
-    let after_clear = hook(serde_json::json!({"session_id":"cleared-native",
-        "hook_event_name":"PostToolUse","tool_use_id":"cleared-tool"}));
+    let after_clear = hook(
+        "steer",
+        serde_json::json!({"session_id":"compacted-native",
+        "hook_event_name":"PostToolUse","tool_use_id":"compacted-tool"}),
+    );
     assert!(
         after_clear.status.success(),
         "{}",
         String::from_utf8_lossy(&after_clear.stderr)
     );
     assert!(String::from_utf8_lossy(&after_clear.stdout).contains("AFTER_CLEAR_DIRECTION"));
+    assert_eq!(
+        store.session_thread(session).unwrap().unwrap().as_str(),
+        "compacted-native"
+    );
+    store
+        .save_session_steer(
+            session,
+            "Fixture author",
+            "PROMPT_DIRECTION",
+            loopflow_storage::steer::SteerDeliveryMode::Immediate,
+        )
+        .unwrap();
+    let prompt = hook(
+        "tool",
+        serde_json::json!({"session_id":"resumed-native",
+        "hook_event_name":"UserPromptSubmit","prompt":"Continue"}),
+    );
+    assert!(prompt.status.success());
+    assert!(String::from_utf8_lossy(&prompt.stdout).contains("PROMPT_DIRECTION"));
+    let saved: (String, String) = db
+        .query_row(
+            "SELECT s.provider_thread, i.provider_thread FROM agent_sessions s
+             JOIN session_inputs i ON i.seq=s.current_capture WHERE s.id=?1",
+            [session],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(saved, ("resumed-native".into(), "resumed-native".into()));
     // With the server stopped the hook still reads its steer from the store,
     // and the conversation keeps one recording gap until the server answers.
     drop(server.take());
@@ -876,10 +906,10 @@ clearInterval(alive);
             loopflow_storage::steer::SteerDeliveryMode::Immediate,
         )
         .unwrap();
-    let unanswered = serde_json::json!({"session_id":"cleared-native",
-        "hook_event_name":"PostToolUse","tool_use_id":"unanswered-tool"});
+    let unanswered = serde_json::json!({"session_id":"offline-native",
+        "hook_event_name":"UserPromptSubmit","prompt":"Continue"});
     let read = [true, false].map(|_| {
-        let missed = hook(unanswered.clone());
+        let missed = hook("tool", unanswered.clone());
         assert!(
             missed.status.success(),
             "{}",
@@ -892,8 +922,11 @@ clearInterval(alive);
     let down = "recording gap: session boundary: Loopflow server unavailable";
     assert_eq!(log.matches(down).count(), 1, "{log}");
     let _server = MachineServer::start(env!("CARGO_BIN_EXE_lf"), home.path());
-    let answered = hook(serde_json::json!({"session_id":"cleared-native",
-        "hook_event_name":"PostToolUse","tool_use_id":"answered-tool"}));
+    let answered = hook(
+        "tool",
+        serde_json::json!({"session_id":"offline-native",
+        "hook_event_name":"UserPromptSubmit","prompt":"Continue"}),
+    );
     assert!(answered.status.success());
     let gaps: i64 = db
         .query_row(
@@ -908,7 +941,7 @@ clearInterval(alive);
         use sha2::Digest;
         home.path().join("context-deliveries").join(format!(
             "{:x}.store-gap",
-            sha2::Sha256::digest(b"cleared-native")
+            sha2::Sha256::digest(b"offline-native")
         ))
     };
     assert!(!marker.exists(), "the answered hook closes its gap");

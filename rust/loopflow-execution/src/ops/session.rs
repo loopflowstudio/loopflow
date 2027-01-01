@@ -342,7 +342,7 @@ pub(crate) fn opening(
         ),
         SessionResumeIntent::TakeOver => (
             "Take over",
-            "Use --take-over with lf resume to stop the other client and continue here. Unsent text there will be lost.".into(),
+            format!("{TAKE_OVER_COST} From a terminal, run lf resume with --take-over."),
         ),
         SessionResumeIntent::Resume => ("Open here", "Open this Session in a terminal".into()),
         SessionResumeIntent::Start if launch_consumed(session) => (

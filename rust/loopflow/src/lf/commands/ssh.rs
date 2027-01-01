@@ -657,6 +657,23 @@ mod tests {
     }
 
     #[test]
+    fn remote_take_over_help_keeps_the_resume_flag_on_resume() {
+        let machine = mini();
+        let route = route_on(&machine);
+        let page: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../../tests/fixtures/dto/session_page.json"
+        ))
+        .unwrap();
+        let session = &page["entries"][0];
+        assert_eq!(session["action"]["label"], "Take over");
+        for target in [None, Some(&route)] {
+            let mut record = session.clone();
+            localize_remote_session(&mut record, &machine, target).unwrap();
+            assert_eq!(record["action"], session["action"]);
+        }
+    }
+
+    #[test]
     fn a_routed_record_keeps_other_work_and_an_unowned_workspace() {
         let machine = mini();
         let route = route_on(&machine);

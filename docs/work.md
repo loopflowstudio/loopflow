@@ -1531,8 +1531,8 @@ branch, or PR skips Git and GitHub and prints the same `<label>: canceled` line.
 can be removed even if its commits were never pushed.
 
 If cleanup is blocked, cancellation still takes effect. The CLI writes the
-reason to stderr and prints the retained-cleanup sentence on stdout. For
-example, with uncommitted changes:
+reason to stderr and the warning to stdout. For example, with uncommitted
+changes:
 
 ```text
 $ lf abandon LOO-19
@@ -1569,9 +1569,7 @@ click **Abandon…** in the triage bar.
 In Loopflow Mobile, choose **Abandon Work…** in `···`. Both apps always ask
 for confirmation and offer the same choices for open children.
 
-When cleanup doesn’t finish for the selected Work, both apps post the same
-Notice sentence:
-`LOO-19 is canceled, but cleanup didn’t finish. Its checkout, branch or PR may remain.`
+If cleanup fails for one selected Work, both apps show the CLI warning in a Notice.
 
 ## Memory
 

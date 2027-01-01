@@ -19,9 +19,9 @@ pub use loopflow_storage::sqlite::Revisions;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// Revision 79 returns a nullable cleanup sentence from work.abandon.
-pub const REVISION: u32 = 79;
-pub const MIN_REVISION: u32 = 79;
+/// Revision 80 returns a nullable cleanup sentence from work.abandon.
+pub const REVISION: u32 = 80;
+pub const MIN_REVISION: u32 = 80;
 
 pub fn compatible_revision(revision: u32, min_revision: u32) -> Option<u32> {
     let selected = REVISION.min(revision);

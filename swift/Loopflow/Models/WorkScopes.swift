@@ -10,10 +10,6 @@ public extension Work {
 }
 
 public extension WorkEnding {
-    static func retained(count: Int) -> String {
-        "Canceled, but cleanup didn’t finish for \(count) Work. Checkouts, branches or PRs may remain."
-    }
-
     var consequence: String? {
         switch self {
         case .complete: nil

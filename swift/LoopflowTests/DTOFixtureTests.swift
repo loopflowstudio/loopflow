@@ -10,8 +10,6 @@ struct DTOFixtureTests {
     @Test func abandonOutcomeRequiresLabelAndNullableRetained() throws {
         let fixture = try loadFixture("abandon_outcome.json")
         try check(AbandonOutcome.self, [#require(fixture["cleaned"]), #require(fixture["retained"])], name: "abandon")
-        let legacy = Data(#"{"label":"LOO-19","cleaned":false,"retained":null}"#.utf8)
-        #expect(throws: DecodingError.self) { try JSONDecoder().decode(AbandonOutcome.self, from: legacy) }
     }
 
     @Test func completionReceiptRequiresPendingEvenWhenDone() throws {

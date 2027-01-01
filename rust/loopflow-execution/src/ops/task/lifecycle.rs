@@ -76,12 +76,6 @@ pub struct AbandonOutcome {
     pub retained: Option<String>,
 }
 
-impl AbandonOutcome {
-    fn retained_sentence(label: &str) -> String {
-        format!("{label} is canceled, but cleanup didn’t finish. Its checkout, branch or PR may remain.")
-    }
-}
-
 pub fn task_abandon(
     repo: &Path,
     selector: &str,
@@ -133,15 +127,17 @@ async fn abandon(
         tracing::warn!(%error, "could not sync abandoned Task");
     }
     // Failed cleanup cannot undo the decision or grant control over live work.
-    let retained = finish_abandon(&store, &task, force)
-        .await
-        .err()
-        .map(|error| {
+    let retained = match finish_abandon(&store, &task, force).await {
+        Ok(()) => None,
+        Err(error) => {
             crate::journal::request::diagnostic(format_args!(
                 "{label} is canceled; retained checkout/PR: {error}"
             ));
-            AbandonOutcome::retained_sentence(&label)
-        });
+            Some(format!(
+                "{label} is canceled, but cleanup didn’t finish. Its checkout, branch or PR may remain."
+            ))
+        }
+    };
     Ok(AbandonOutcome { label, retained })
 }
 

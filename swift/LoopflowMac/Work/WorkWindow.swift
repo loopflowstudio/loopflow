@@ -234,7 +234,9 @@ final class WorkWindow {
         }
         // Failed rows stay selected. A canceled row can already be gone from the open list.
         if let first = retained.first {
-            let sentence = retained.count == 1 ? first : WorkEnding.retained(count: retained.count)
+            let sentence = retained.count == 1
+                ? first
+                : "Canceled, but cleanup didn’t finish for \(retained.count) Work. Checkouts, branches or PRs may remain."
             notices.post(Notice(sentence, key: "abandon-retained"))
         }
     }

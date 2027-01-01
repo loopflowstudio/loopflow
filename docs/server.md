@@ -16,8 +16,8 @@ running build (`executable_sha256`) and [Work readiness](#server-readiness-and-s
 Older servers that answer only the legacy probe report `unknown`.
 
 Update Loopflow Desktop, Loopflow Mobile, the CLI, and all connected Machine
-servers together. Protocol revision 79 requires an exact match
-(`x-revision: 79`, `x-min-revision: 79`). Older clients receive `incompatible`.
+servers together. Protocol revision 80 requires an exact match
+(`x-revision: 80`, `x-min-revision: 80`). Older clients receive `incompatible`.
 
 Run `lf server describe --json` to see the request and response schemas.
 Each operation lists its permitted callers (`x-callers`), visibility
@@ -769,20 +769,10 @@ Once completed, `pending` is `null`. The standing queued state on live reads
 lives on [`WorkExecution.completion`](#work-and-agent-fields).
 
 `work.abandon` returns an [`AbandonOutcome`](../tests/fixtures/dto/abandon_outcome.json)
-after cancellation, for example:
-
-```json
-{
-  "label": "LOO-19",
-  "retained": "LOO-19 is canceled, but cleanup didn’t finish. Its checkout, branch or PR may remain."
-}
-```
-
-Both fields are required (including `"retained": null`) and extra fields are
-rejected. `retained` is `null` when [cleanup](work.md#end-work) finished or
-there was nothing to retire; otherwise it holds the retained-cleanup sentence
-rendered by the CLI, Desktop, and Mobile. It covers only the named Work, even
-when the choice abandons descendants.
+for the named Work, excluding descendants. Both keys are required and extra
+keys are rejected. For example, `{ "label": "LOO-18", "retained": null }`
+means [cleanup](work.md#end-work) finished or there was nothing to retire.
+Otherwise `retained` holds the sentence shown by the CLI, Desktop, and Mobile.
 
 The Machine checks the choice inside the transaction that settles the
 parent and its children. Completion also rechecks the PR. A missing choice

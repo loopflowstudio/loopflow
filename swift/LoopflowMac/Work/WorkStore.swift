@@ -309,35 +309,44 @@ final class WorkStore {
         if let remaining { pendingEnded = remaining }
     }
 
-    enum TriageAvailability: Equatable { case ineligible, offline(String), available }
+    /// An offline route names one blocking Machine when it can.
+    enum WriteRoute: Equatable { case live, offline(String?) }
 
-    func triageAvailability(for id: WorkId) -> TriageAvailability {
+    func triageRoute(for id: WorkId) -> WriteRoute? {
         guard let work = projection.work(id), ended(id) == false, !work.isRepository,
-              projection.ancestors(of: id).contains(where: \.isRepository) else { return .ineligible }
-        if let owner = work.owner?.machineId {
-            if isLive(owner) { return .available }
-            return .offline("\(offlineMachineLabel(owner) ?? "The owning Machine") is offline.")
-        }
-        let reports = projection.states[id] ?? []
-        if reports.isEmpty, let localMachineId {
-            return isLive(localMachineId) ? .available : .offline("This Mac is offline.")
-        }
-        if reports.contains(where: { $0.cachedAt == nil }) { return .available }
-        if let machine = reports.first?.machine, reports.allSatisfy({ $0.machine == machine }),
-           let label = offlineMachineLabel(machine) {
-            return .offline("\(label) is offline.")
-        }
-        return .offline("No live Machine reports this Work.")
+              projection.ancestors(of: id).contains(where: \.isRepository) else { return nil }
+        let owner = work.owner?.machineId
+        return writeRoute(for: id, through: owner.map { [$0] } ?? [])
     }
 
-    private func offlineMachineLabel(_ id: String) -> String? {
-        id == localMachineId ? "This Mac" : machines[id]?.name
+    private func writeRoute(for id: WorkId, through pinned: Set<String>) -> WriteRoute {
+        if !pinned.isEmpty {
+            let offline = pinned.lazy.filter { !self.isLive($0) }.min()
+            return offline.map(WriteRoute.offline) ?? .live
+        }
+        let reports = projection.states[id] ?? []
+        guard let first = reports.first else {
+            if let localMachineId, isLive(localMachineId) { return .live }
+            return .offline(localMachineId)
+        }
+        if reports.contains(where: { $0.cachedAt == nil }) { return .live }
+        return .offline(reports.allSatisfy { $0.machine == first.machine } ? first.machine : nil)
+    }
+
+    func offlineReason(_ machine: String?, for id: WorkId) -> String {
+        if let machine {
+            if machine == localMachineId { return "This Mac is offline." }
+            if let name = machines[machine]?.name { return "\(name) is offline." }
+            if machine == projection.work(id)?.owner?.machineId { return "The owning Machine is offline." }
+            if projection.execution(for: id) != nil { return "Another Machine is offline." }
+        }
+        return "No live Machine reports this Work."
     }
 
     func canApply(_ action: WorkTriageAction, to id: WorkId) -> Bool {
         if action == .unattend { return isAttended(id) && canSetAttended(id) }
         if action == .pause && currentRun(of: id) == nil { return false }
-        return triageAvailability(for: id) == .available
+        return triageRoute(for: id) == .live
     }
 
     /// The Run a live Machine reports as the Work's current one.
@@ -443,9 +452,13 @@ final class WorkStore {
     }
 
     func attendanceHelp(_ id: WorkId) -> String {
-        // work.attend runs on the owning Machine. Only conversations there can answer.
         let owners = attendedOwners(for: id)
-        let machine = owners.isEmpty ? localMachineId : owners.count == 1 ? owners.first : nil
+        if case .offline(let machine) = writeRoute(for: id, through: owners) {
+            let verb = isAttended(id) ? "Unattend" : "Attend"
+            return "\(verb) · \(offlineReason(machine, for: id))"
+        }
+        // Only conversations on the Machine handling attendance can answer.
+        let machine = owners.count > 1 ? nil : owners.first ?? localMachineId
         let place = machine.map(machineLocation) ?? "the owning Machine"
         if !isAttended(id) {
             return "Attend · Its checkpoints come to you on \(place). Its conversation can answer for unattended Work beneath it."
@@ -473,14 +486,8 @@ final class WorkStore {
     }
 
     func canSetAttended(_ work: WorkId) -> Bool {
-        if pendingAttendance[work]?.isSending == true { return false }
-        let owners = attendedOwners(for: work)
-        if !owners.isEmpty {
-            return owners.allSatisfy(isLive)
-        }
-        let reports = projection.states[work] ?? []
-        if reports.isEmpty { return machines.values.contains { $0.stateReach.isLive } }
-        return reports.contains { $0.cachedAt == nil }
+        pendingAttendance[work]?.isSending != true &&
+            writeRoute(for: work, through: attendedOwners(for: work)) == .live
     }
 
     private func attendedOwners(for work: WorkId) -> Set<String> {

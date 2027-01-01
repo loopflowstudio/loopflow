@@ -239,7 +239,9 @@ struct WorkDesktopNavigationTests {
             try await host.pressAX("Open full page")
             #expect(window.canvas == .work(owner))
             #expect(window.restoringVisit.target == .page(machineId: machine, workspace: checkout.id, path: path))
-            try await expectViewersInReview(window)
+            let destination = try #require(window.reviewComments(for: window.canvas))
+            let pageState = try #require(destination.savedPageState(path: path, buildID: "design"))
+            #expect(pageState["choices"]["test"]["value"] == .string("viewers"))
         }
     }
 
@@ -1120,6 +1122,7 @@ struct WorkDesktopNavigationTests {
             for place in places {
                 let menu = window.rowMenu(for: place)
                 if place == offline {
+                    #expect(menu.first?.first?.help == "Attend · Away is offline.")
                     let abandon = try #require(menu.last?.first)
                     #expect(abandon.title == "Abandon Work…" && !abandon.enabled)
                     #expect(abandon.help == "Away is offline.")
@@ -1144,8 +1147,8 @@ struct WorkDesktopNavigationTests {
         }
     }
 
-    @Test func abandonNamesTheOfflineOwnerEvenWhenAnotherMachineReportsTheWork() async throws {
-        let sample = try PortfolioFixture(largeCatalog: false) { records in
+    @Test func attendAndAbandonExplainTheSameOfflineRoute() async throws {
+        let sample = try PortfolioFixture(conductor: true, largeCatalog: false) { records in
             for (work, owner) in [("working", "away"), ("failed", "unknown")] {
                 let index = try #require(records.firstIndex { $0["id"] as? String == work })
                 records[index]["owner"] = ["person": "Maya", "machine_id": owner,
@@ -1155,9 +1158,16 @@ struct WorkDesktopNavigationTests {
         var snapshot = sample.snapshot
         snapshot.machines["second"] = snapshot.machines["away"]
         try await withPalette(snapshot) { window, _ in
-            #expect(window.abandonAction(for: WorkId("working"))?.help == "Away is offline.")
-            #expect(window.abandonAction(for: WorkId("failed"))?.help == "The owning Machine is offline.")
-            #expect(window.abandonAction(for: WorkId("stale"))?.help == "No live Machine reports this Work.")
+            for (work, verb, reason) in [
+                ("working", "Unattend", "Away is offline."),
+                ("failed", "Unattend", "The owning Machine is offline."),
+                ("stale", "Attend", "No live Machine reports this Work."),
+            ] {
+                let id = WorkId(work)
+                #expect(!window.canChangeAttendance(id))
+                #expect(window.store.attendanceHelp(id) == "\(verb) · \(reason)")
+                #expect(window.abandonAction(for: id)?.help == reason)
+            }
         }
     }
 

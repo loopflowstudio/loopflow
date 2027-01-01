@@ -53,6 +53,7 @@ pub struct ArrivalAnswer<'a> {
     pub value: &'a str,
     pub from: &'a MachineId,
     pub by: Option<&'a LfSessionId>,
+    pub comment: Option<&'a loopflow_model::comment::TaskComment>,
 }
 
 #[derive(Debug)]
@@ -284,7 +285,7 @@ impl SqliteStore {
             }
         }
         if let Some((step, generation, answer)) = checkpoint {
-            super::runs::record_answer_in(&tx, &step, generation, answer)?;
+            super::runs::record_answer_in(&tx, task, &step, generation, answer)?;
         }
         if let Some((mark, unset_only)) = auto {
             task_work::set_task_auto_in(&tx, task, mark, unset_only)?;
@@ -731,6 +732,7 @@ mod tests {
                             value: "advance",
                             from: &from,
                             by: None,
+                            comment: None,
                         }),
                     },
                     ownership: &ownership,

@@ -2006,7 +2006,7 @@ pub struct TaskRunArgs {
     pub stack_on: Option<String>,
     #[arg(long)]
     pub directive: Option<String>,
-    /// Direction for this run, published to the Work
+    /// Direction or checkpoint reply for this Work (use - to read stdin)
     #[arg(long)]
     pub reason: Option<String>,
     /// Run on a free machine you own in this pool

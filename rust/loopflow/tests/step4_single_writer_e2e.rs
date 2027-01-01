@@ -175,6 +175,7 @@ fn two_replies_to_one_checkpoint_advance_the_run_once() {
             reply: CheckpointReplyRequest {
                 run_step_id: stop.clone(),
                 generation,
+                reason: None,
                 value: value.into(),
             },
             session_id: session,
@@ -978,6 +979,7 @@ fn a_closed_childs_checkpoint_is_its_open_parent_sessions_until_opened() {
             reply: CheckpointReplyRequest {
                 run_step_id: stop.clone(),
                 generation: Some(*generation),
+                reason: None,
                 value: "continue".into(),
             },
             session_id: session.cloned(),
@@ -1544,6 +1546,7 @@ exec {lf} server connect
     let reply = CheckpointReplyRequest {
         run_step_id: serde_json::from_value(checkpoint["run_step_id"].clone()).unwrap(),
         generation: Some(checkpoint["generation"].as_u64().unwrap()),
+        reason: None,
         value: "continue".into(),
     };
     let work_id = WorkId::parse(work).unwrap();
@@ -1943,7 +1946,16 @@ fn machines_state() -> Read {
 }
 
 #[test]
-fn checkpoint_page_is_served_on_the_run_and_its_workspace() {
+fn review_page_retains_arrival_reply_after_pruning() {
+    review_page_reply(false);
+}
+
+#[test]
+fn review_page_retains_generation_reply_after_pruning() {
+    review_page_reply(true);
+}
+
+fn review_page_reply(fenced: bool) {
     let home = tempfile::tempdir().unwrap();
     let _env = support::EnvGuard::with_home(&[], Some(home.path()));
     let home = home.path().canonicalize().unwrap();
@@ -2023,10 +2035,7 @@ fn checkpoint_page_is_served_on_the_run_and_its_workspace() {
             |row| row.get(0),
         )
         .unwrap();
-    assert!(
-        handoff.contains(&format!("lf steer {work} - <<'EOF'")),
-        "{handoff}"
-    );
+    assert!(handoff.contains("--reason - <<'EOF'"), "{handoff}");
     assert!(handoff.contains("lf run --at-arrival"));
     let click = format!("`{page}` § f1: File Task");
     assert!(handoff.contains(&click), "{handoff}");
@@ -2053,28 +2062,52 @@ fn checkpoint_page_is_served_on_the_run_and_its_workspace() {
     for expected in [
         "Waiting checkpoint · review",
         &format!("page: {page}"),
-        &format!("lf steer {label} - <<'EOF'"),
+        "`--reason - <<'EOF'` on `lf run`",
         &format!("{areas}, CLI"),
         &format!("{why}<answer on this line>"),
         &format!("lf run {label} --generation 1"),
     ] {
         assert!(open.contains(expected), "missing {expected} in {open}");
     }
+    assert!(!open.contains("lf steer"), "{open}");
     assert!(!open.contains("§ f1:"), "{open}");
+    let command: &[&str] = if fenced {
+        &["run", label, "--generation", "1", "--reason", "-", "--json"]
+    } else {
+        let arrival = handoff
+            .split_once("lf run --at-arrival ")
+            .unwrap()
+            .1
+            .split_whitespace()
+            .next()
+            .unwrap();
+        &["run", label, "--at-arrival", arrival, "--reason", "-"]
+    };
     let empty = rejected(
-        isolated_lf(path, &home, &["steer", label, "-"])
+        isolated_lf(path, &home, command)
             .wait_with_output()
             .unwrap(),
     );
     assert!(empty.contains("cannot be empty"), "{empty}");
+    assert!(show().contains("--generation 1"));
     let answers =
         format!("{areas}\n{why}Keep retained answers complete.\nRationale on its own line.\n");
-    read(path, &home, &["steer", label, "-"], Some(&answers));
-    let after = show();
-    assert!(!after.contains("Open review controls"), "{after}");
-    assert!(after.contains("--generation 1"));
-    let receipt = json_cli(path, &home, &["run", label, "--generation", "1", "--json"]);
-    assert_eq!(receipt["kind"], "accepted");
+    let reply = read(path, &home, command, Some(&answers));
+    if fenced {
+        assert_eq!(
+            serde_json::from_str::<Value>(&reply).unwrap()["kind"],
+            "accepted"
+        );
+    }
+    let db = rusqlite::Connection::open(home.join("loopflow.db")).unwrap();
+    let steers: i64 = db
+        .query_row(
+            "SELECT count(*) FROM steers WHERE instr(text,?1)>0",
+            [answers.trim()],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(steers, 0);
 
     read(path, &home, &["work", "complete", work], None);
     let pruned =

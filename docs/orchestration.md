@@ -300,15 +300,19 @@ lists checkpoints waiting for you across this Machine and every live registered
 Machine, with a compact copyable answer command and `lf work show` hint:
 
 ```bash
-lf run <ID>                                  # continue whatever stop waits now
-lf run <ID> --generation <n>                 # only the stop you reviewed, as `lf ready` prints it
-lf run <run-id>@<n> --decision iterate       # a loop's next move: advance, iterate or blocked
+lf run <ID>                                                # continue whatever stop waits now
+lf run <ID> --generation <n>                               # only the stop you reviewed, as `lf ready` prints it
+lf run <run-id>@<n> --decision iterate --reason "Try B"    # choose a loop's next move with direction
 ```
 
 Plain `lf run <ID>` continues the current stop. To answer only the checkpoint
 you reviewed, use `<ID> --generation <n>` for a Work or `<run-id>@<n>` for
-one Run. These replies route to the Machine running the Work. To give direction
-on a primary Run, use `--reason` with the unfenced form or `lf steer <ID>`.
+one Run. These replies route to the Machine running the Work. Pass
+`--reason <TEXT|->` on any of those forms (or with `--at-arrival <arrival>`)
+to send direction or Review page control lines in the same command. `--reason -`
+reads from stdin and rejects empty or whitespace-only input before advancing
+the checkpoint. Use `lf steer <ID>` when you want to direct running or paused
+Work without answering a checkpoint.
 
 An answer's `value` (`continue`, or a loop decision: `advance`, `iterate`,
 `blocked`) is recorded on the step. It does not select an `xor:` branch.
@@ -429,7 +433,7 @@ Waiting for your reply at ship-review.
   Workspace you/api-12 · /Users/you/.lf/workspaces/repo/api-12
   Waiting checkpoint · ship-review
     page: .lf/scratch/ship-review.html
-    Open review controls — send chosen lines with: lf steer API-12 - <<'EOF'
+    Open review controls — pass chosen lines with `--reason - <<'EOF'` on `lf run`:
       `.lf/scratch/ship-review.html` § f1: Fix here
       `.lf/scratch/ship-review.html` § f1: File Task
       `.lf/scratch/ship-review.html` § areas: UI, Store, CLI
@@ -439,22 +443,27 @@ Waiting for your reply at ship-review.
 
 Copy one line per choice, trim each multiselect to your picks, and replace
 each question placeholder with a one-line answer. Put any rationale on a
-separate line. Quoting `'EOF'` preserves the backticks. Send the replies
-before continuing the checkpoint.
+separate line. Append `--reason -` to the printed command to answer and
+continue. Quoting `'EOF'` preserves the backticks.
 
-```bash
-lf steer API-12 - <<'EOF'
+```console
+$ lf run API-12 --generation 1 --reason - <<'EOF'
 `.lf/scratch/ship-review.html` § f1: File Task
 `.lf/scratch/ship-review.html` § areas: UI, Store
 `.lf/scratch/ship-review.html` § why: Keep retained answers complete.
 EOF
-lf run API-12 --generation 1
+Answered continue.
 ```
 
-The [retained page](work.md#review-pages-and-landed-work) shows these answers
-alongside direct clicks. A Task conversation’s handoff lists controls as of
-arrival. Check `lf work show` for later answers. Send the page replies with
-`lf steer`, then use `lf run --at-arrival … --reason` for the Flow decision.
+The next step receives the reply once in its handoff. The
+[retained page](work.md#review-pages-and-landed-work) shows answers alongside
+direct clicks and `lf steer` replies. If another reply wins the race,
+`--generation <n>` and `<run-id>@<n>` return `already_answered` without
+saving your reply.
+
+A Task conversation’s handoff lists controls as of arrival. Check
+`lf work show` for later answers and pass the remaining choices to
+`lf run API-12 --at-arrival <arrival> --reason -`.
 
 ### Ephemeral Flows and primary Runs
 
@@ -987,9 +996,9 @@ A superseded ID reports the latest Run ID. Retry keeps the same Run history,
 Workspace, PR, and Sessions. It resumes the frozen Flow at the same step,
 `xor:` branch, loop pass, and direction even if you edit `.lf/flows/`.
 
-Use `--reason "…"` to steer the next attempt or `lf run <WORK> --from <step>`
-to jump elsewhere. Only waiting checkpoints accept `@N`, `--generation`, or
-`--decision`.
+Use `--reason "…"` (or `--reason -` from stdin) to steer the next attempt or
+`lf run <WORK> --from <step>` to jump elsewhere. Only waiting checkpoints
+accept `@N`, `--generation`, or `--decision`.
 
 Standalone Flows print the retry command and wait for you. A primary Run gets
 up to three attempts per launch, including the first. Automatic retries stop

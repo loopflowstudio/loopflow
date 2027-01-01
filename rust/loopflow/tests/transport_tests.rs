@@ -6136,6 +6136,26 @@ fn ticks(screen: &[u8]) -> Vec<u32> {
         .collect()
 }
 
+fn last_tick_and_clear(view: &Terminal) -> u32 {
+    let mut screen = view.screen.lock().unwrap();
+    let last = *ticks(&screen).last().unwrap();
+    screen.clear();
+    last
+}
+
+fn wait_for_live_ticks(view: &mut Terminal, before: u32) -> Vec<u32> {
+    // Let the view catch up, then wait for output beyond the buffered ticks.
+    view.wait_text(&format!("tick:{}", before + 1));
+    let replayed = *ticks(&view.screen.lock().unwrap()).last().unwrap();
+    view.wait_text(&format!("tick:{}", replayed + 5));
+    let after = ticks(&view.screen.lock().unwrap());
+    assert!(
+        after.len() >= 2 && after.windows(2).all(|pair| pair[1] == pair[0] + 1),
+        "live output skipped or repeated: {after:?}"
+    );
+    after
+}
+
 // Stand in for a server of another build while the real server is down.
 fn take_held_entrance(service: &mut ServerProof<'_>) -> UnixListener {
     service.stop();
@@ -6200,33 +6220,14 @@ fn a_held_view_survives_consecutive_revision_bumps() {
         // The installed build's server is up by the time the other build answers.
         service.restart();
         service.ready();
-        let (switched, last) = {
-            let screen = view.screen.lock().unwrap();
-            (screen.len(), ticks(&screen).into_iter().max().unwrap())
-        };
+        let before = last_tick_and_clear(&view);
         answer_other_revision(reconnect, revision);
 
-        // Wait for the repaint, then for output beyond the buffered ticks.
-        view.wait_text(&format!("tick:{}", last + 1));
-        let replayed = *ticks(&view.screen.lock().unwrap()[switched..])
-            .last()
-            .unwrap();
-        view.wait_text(&format!("tick:{}", replayed + 5));
+        view.wait_text("\x1b[?1047l\x1b[?47l");
+        wait_for_live_ticks(&mut view, before);
         view.assert_viewing("the replaced view");
         assert_eq!(view.child.id(), relay, "the view became a new process");
         assert!(alive(agent.0), "the agent ended across the switch");
-        let screen = view.screen.lock().unwrap();
-        let after = &screen[switched..];
-        let text = String::from_utf8_lossy(after);
-        assert!(
-            text.contains("\x1b[?1047l\x1b[?47l"),
-            "the replacement did not repaint: {text:?}"
-        );
-        let ticks = ticks(after);
-        assert!(
-            ticks.len() >= 2 && ticks.windows(2).all(|pair| pair[1] == pair[0] + 1),
-            "live output skipped or repeated: {ticks:?}"
-        );
     }
 }
 
@@ -6272,12 +6273,8 @@ fn a_held_view_waits_for_a_holder_stopped_at_server_startup() {
     // The holder is stopped while a new server starts.
     service.stop();
     signal(libc::SIGSTOP);
-    let stopped = view.screen.lock().unwrap().len();
-    let before = ticks(&view.screen.lock().unwrap())
-        .into_iter()
-        .max()
-        .unwrap();
-    service.child = Some(service.launch());
+    let before = last_tick_and_clear(&view);
+    service.restart();
     service.ready();
     assert_eq!(fixture.held_entrance(&terminal).1, "waiting");
     std::thread::sleep(Duration::from_millis(800));
@@ -6285,18 +6282,13 @@ fn a_held_view_waits_for_a_holder_stopped_at_server_startup() {
 
     // It answers: the view continues from its position.
     signal(libc::SIGCONT);
-    view.wait_text(&format!("tick:{}", before + 5));
-    let after = ticks(&view.screen.lock().unwrap()[stopped..]);
+    let after = wait_for_live_ticks(&mut view, before);
     assert_eq!(after.first(), Some(&(before + 1)), "{after:?}");
-    assert!(
-        after.windows(2).all(|pair| pair[1] == pair[0] + 1),
-        "the stream skipped or repeated output: {after:?}"
-    );
 
     // Stopped again at the next server's startup, then killed: gone.
     service.stop();
     signal(libc::SIGSTOP);
-    service.child = Some(service.launch());
+    service.restart();
     service.ready();
     assert_eq!(fixture.held_entrance(&terminal).1, "waiting");
     signal(libc::SIGKILL);

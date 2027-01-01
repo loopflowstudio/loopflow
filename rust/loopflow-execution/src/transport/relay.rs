@@ -51,7 +51,7 @@ pub fn relay(id: &TerminalId, session: Option<&LfSessionId>, json: bool) -> Resu
     };
     let mut input = RelayInput::new(initial_focus(false));
     std::env::remove_var(RELAY_FOCUSED_ENV);
-    input.replaced = std::env::var_os(REPLACED_ENV).is_some();
+    input.tried_installed_lf = std::env::var_os(REPLACED_ENV).is_some();
     std::env::remove_var(REPLACED_ENV);
     if attach_with_terminal(id, session, terminal, &mut input)? != Some(CloseReason::Replaced) {
         return Ok(());
@@ -181,8 +181,7 @@ impl Replay {
 
 pub(super) struct RelayInput {
     focused: bool,
-    /// The installed lf has already been tried since the last successful attach.
-    replaced: bool,
+    tried_installed_lf: bool,
     paste: Paste,
 }
 
@@ -190,7 +189,7 @@ impl RelayInput {
     pub(super) fn new(focused: bool) -> Self {
         Self {
             focused,
-            replaced: false,
+            tried_installed_lf: false,
             paste: Paste::default(),
         }
     }
@@ -613,7 +612,7 @@ fn view(
                             } => {
                                 acknowledgement_deadline = None;
                                 attached = true;
-                                input.replaced = false;
+                                input.tried_installed_lf = false;
                                 let recovered = std::mem::take(&mut recovering);
                                 let continued = output.acknowledged(&nonce);
                                 replay = if continued {
@@ -933,17 +932,14 @@ fn reconnect_held(terminal: &TerminalId, input: &mut RelayInput) -> Result<Optio
 /// Carry the replacement attempt across exec until the new view attaches.
 const REPLACED_ENV: &str = "LF_VIEW_REPLACED";
 
-/// A server of another build hosts `terminal`: become the installed lf as a fresh
-/// view of the same terminal. A fresh view repaints from that server's screen,
-/// so no position crosses builds. The agent keeps running either way; a view
-/// that cannot be replaced ends with one line.
+/// The installed lf repaints from the server's screen so no position crosses builds.
 fn replace_view(
     terminal: &TerminalId,
     session: Option<&LfSessionId>,
     input: &RelayInput,
     skew: &registry::OtherRevision,
 ) -> Result<()> {
-    let failure = if input.replaced {
+    let failure = if input.tried_installed_lf {
         "the installed lf is this build".to_owned()
     } else {
         match crate::os_process::resolve_lf_binary() {

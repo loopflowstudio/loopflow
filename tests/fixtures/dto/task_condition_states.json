@@ -423,8 +423,8 @@
       "status": "moving",
       "completion": {
         "status": "waiting",
-        "word": "Ready to complete",
-        "sentence": "W2-A7 is ready to complete; run lf work complete W2-A7"
+        "word": "Completion queued",
+        "sentence": "Completion is queued. Finish now: lf work complete W2-A7"
       },
       "reason": "ready",
       "updated_at": "2026-07-14T18:00:00Z",

@@ -60,23 +60,26 @@ pub(in crate::ops) async fn continue_run(
         .map_err(OpsError::Refused)?;
     let graph = serde_json::to_string(selection.graph.graph()).map_err(task::task_error)?;
     // Continuing a parked checkpoint answers it; `--from` jumps instead.
-    let answerer = if arrival.is_some() && opts.from.is_none() {
-        Some((
-            crate::store::machines::local_machine(sqlite)
-                .map_err(task::task_error)?
-                .id,
-            by,
-        ))
+    let (from, comment);
+    let answer = if let Some(stop) = arrival.as_ref().filter(|_| opts.from.is_none()) {
+        from = crate::store::machines::local_machine(sqlite)
+            .map_err(task::task_error)?
+            .id;
+        comment = opts
+            .reason()
+            .map(|text| task::breakpoint_reply_comment(text, stop, by.as_ref()))
+            .transpose()?;
+        Some(ArrivalAnswer {
+            value: opts
+                .decision
+                .map_or(super::checkpoint::CONTINUE, |decision| decision.as_str()),
+            from: &from,
+            by: by.as_ref(),
+            comment: comment.as_ref(),
+        })
     } else {
         None
     };
-    let answer = answerer.as_ref().map(|(from, by)| ArrivalAnswer {
-        value: opts
-            .decision
-            .map_or(super::checkpoint::CONTINUE, |decision| decision.as_str()),
-        from,
-        by: by.as_ref(),
-    });
     sqlite
         .admit_workspace_and_run(PreparedRunAdmission {
             task: &task.id,

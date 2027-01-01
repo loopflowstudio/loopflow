@@ -5,7 +5,7 @@
 use loopflow_model::contract::{CheckpointReplyRequest, CheckpointReplyResult};
 use loopflow_model::durable::MachineId;
 use loopflow_model::id::{LfSessionId, WorkId};
-use loopflow_storage::sqlite::run_admission::InitialRun;
+use loopflow_storage::sqlite::run_admission::{ArrivalAnswer, InitialRun};
 use loopflow_storage::sqlite::runs::CheckpointReading;
 use loopflow_storage::work::task::Task;
 
@@ -40,13 +40,11 @@ pub fn decision(value: &str) -> Result<Option<GraphDecision>, Error> {
 }
 
 pub fn validate_reason(reason: Option<&str>) -> Result<(), Error> {
-    if let Some(text) = reason {
-        if text.trim().is_empty() || text.contains('\0') {
-            return Err(Error::new(
-                ErrorCode::Invalid,
-                "Checkpoint reason cannot be empty or contain NUL",
-            ));
-        }
+    if reason.is_some_and(|text| text.trim().is_empty() || text.contains('\0')) {
+        return Err(Error::new(
+            ErrorCode::Invalid,
+            "Checkpoint reason cannot be empty or contain NUL",
+        ));
     }
     Ok(())
 }
@@ -90,16 +88,9 @@ pub(in crate::ops) async fn reply(
             ..
         } => (task, arrival, generation),
     };
-    // The cursor prepared below belongs to the stop just read, so the answer
-    // is fenced to it even when the caller named none.
-    let request = &CheckpointReplyRequest {
-        generation: Some(generation),
-        ..request.clone()
-    };
     // A concurrent winner may already be carrying the Run this reply would
     // start, which refuses preparation: its answer is then the reply.
-    let (task, selection, next) = match prepare(store, &task, arrival.clone(), request, by, merges)
-    {
+    let (task, selection, next) = match prepare(store, &task, &arrival, request, by, merges) {
         Ok(prepared) => prepared,
         Err(error) => match read(Some(generation))? {
             CheckpointReading::Answered(answer) => return Ok(answered(answer)),
@@ -115,8 +106,15 @@ pub(in crate::ops) async fn reply(
         .as_deref()
         .map(|text| task::breakpoint_reply_comment(text, &arrival, by))
         .transpose()?;
+    let answer = ArrivalAnswer {
+        value: &request.value,
+        from: &from,
+        by,
+        comment: comment.as_ref(),
+    };
+    // Fence the prepared cursor to the stop we read, even for an unfenced request.
     let result = sqlite
-        .answer_checkpoint(request, &from, by, comment.as_ref(), &next)
+        .answer_checkpoint(&request.run_step_id, Some(generation), answer, &next)
         .map_err(written)?;
     let start = match (&result, &next) {
         (CheckpointReplyResult::Accepted { .. }, InitialRun::Attempt { .. }) => {
@@ -143,7 +141,7 @@ fn written(error: crate::store::StoreError) -> Error {
 fn prepare(
     store: &SharedStore,
     task: &WorkId,
-    arrival: loopflow_model::id::LfProcessId,
+    arrival: &loopflow_model::id::LfProcessId,
     request: &CheckpointReplyRequest,
     by: Option<&LfSessionId>,
     merges: fn(&[String]) -> bool,
@@ -155,7 +153,7 @@ fn prepare(
     let repo = crate::repository::location::require_checkout(sqlite, &task.repository_id)?;
     let _admission = task::pause::admit_run(sqlite, &task)?;
     let options = TaskProcessOptions {
-        at_arrival: Some(arrival),
+        at_arrival: Some(arrival.clone()),
         reason: request.reason.clone(),
         decision: decision(&request.value)?,
         ..TaskProcessOptions::default()

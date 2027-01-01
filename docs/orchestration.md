@@ -309,7 +309,7 @@ Plain `lf run <ID>` continues the current stop. To answer only the checkpoint
 you reviewed, use `<ID> --generation <n>` for a Work or `<run-id>@<n>` for
 one Run. These replies route to the Machine running the Work. Pass
 `--reason <TEXT|->` on any of those forms (or with `--at-arrival <arrival>`)
-to send direction or Review page control lines in the same command; `--reason -`
+to send direction or Review page control lines in the same command. `--reason -`
 reads from stdin and rejects empty or whitespace-only input before advancing
 the checkpoint. Use `lf steer <ID>` when you want to direct running or paused
 Work without answering a checkpoint.
@@ -443,9 +443,8 @@ Waiting for your reply at ship-review.
 
 Copy one line per choice, trim each multiselect to your picks, and replace
 each question placeholder with a one-line answer. Put any rationale on a
-separate line. Quoting `'EOF'` preserves the backticks. Pass the replies
-directly to `lf run` with `--reason -` to record the answers and advance the
-checkpoint in one command:
+separate line. Append `--reason -` to the printed command to answer and
+continue. Quoting `'EOF'` preserves the backticks.
 
 ```console
 $ lf run API-12 --generation 1 --reason - <<'EOF'
@@ -456,19 +455,15 @@ EOF
 Answered continue.
 ```
 
-Empty or whitespace-only `--reason` input fails before advancing the
-checkpoint, so a broken heredoc or empty pipe cannot continue without your
-answers. With `--generation <n>` or `<run-id>@<n>`, a reply that loses a race
-returns `already_answered` and records no comment or steer.
+The next step receives the reply once in its handoff. The
+[retained page](work.md#review-pages-and-landed-work) shows answers alongside
+direct clicks and `lf steer` replies. If another reply wins the race,
+`--generation <n>` and `<run-id>@<n>` return `already_answered` without
+saving your reply.
 
-The next step receives the reply once in its handoff without creating a
-duplicate steer, and the [retained page](work.md#review-pages-and-landed-work)
-shows these answers alongside browser, Desktop, Mobile, and `lf steer` replies.
-If you already answered some controls earlier (for example with `lf steer`),
-`lf work show` lists only the remaining open controls. A Task conversation’s
-handoff lists controls as of arrival; check `lf work show` for later answers,
-then include the decided control lines and any rationale directly in
-`lf run API-12 --at-arrival <arrival> --reason - <<'EOF'`.
+A Task conversation’s handoff lists controls as of arrival. Check
+`lf work show` for later answers and pass the remaining choices to
+`lf run API-12 --at-arrival <arrival> --reason -`.
 
 ### Ephemeral Flows and primary Runs
 

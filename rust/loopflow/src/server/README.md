@@ -376,6 +376,6 @@ to the terminal. Preview text stays in memory.
   require `listed.machine && local_authority.is_some()`. Ticketed uploads accept
   `Request`, `PeerRequest`, and `PeerRead` up to `MAX_BULK` (32 MiB) and use the
   issuing connection's authority.
-- `run.answer` accepts required-nullable `generation` (`Some(g)` fences that exact generation; `None` applies atomic `(run_step_id, generation)` CAS to the current waiting stop) and required-nullable `reason` (`Some(text)` rejects empty/whitespace and NUL bytes and commits the breakpoint comment atomically with the answer and cursor advance only on `Accepted`, writing nothing on `AlreadyAnswered`). `addressee` is routing-only and `answered_by` is provenance-only.
+- [`run.answer`](../../../../docs/server.md#answering-a-checkpoint) fences the displayed generation or resolves the current stop for `generation: null`. Only the winning answer commits its reply and cursor advance. `addressee` controls routing and `answered_by` records provenance.
 - Loopback HTTP enforces `Host`/`Origin`/CSP/`no-store` and constant-time token comparison.
 - iOS Simulator same-device pairing requires opt-in (`touch ~/.lf/mobile-same-device`).

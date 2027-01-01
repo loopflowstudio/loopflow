@@ -3,8 +3,8 @@
 
 use crate::graph_process::Execution;
 use loopflow_model::contract::{
-    Checkpoint, CheckpointAnswer, CheckpointOption, CheckpointParty, CheckpointReplyRequest,
-    CheckpointReplyResult, UnixSeconds,
+    Checkpoint, CheckpointAnswer, CheckpointOption, CheckpointParty, CheckpointReplyResult,
+    UnixSeconds,
 };
 use loopflow_model::durable::MachineId;
 use loopflow_model::id::{LfProcessId, LfSessionId, RunId, RunStepId, StopId, WorkId, WorkspaceId};
@@ -153,21 +153,18 @@ impl SqliteStore {
     /// on Accepted. A concurrent caller sees the exact winning answer.
     pub fn answer_checkpoint(
         &self,
-        reply: &CheckpointReplyRequest,
-        from: &MachineId,
-        by: Option<&LfSessionId>,
-        comment: Option<&loopflow_model::comment::TaskComment>,
+        step: &RunStepId,
+        generation: Option<u64>,
+        answer: ArrivalAnswer<'_>,
         next: &InitialRun,
     ) -> StoreResult<CheckpointReplyResult> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         // A loser reads the winning answer without taking the write lock.
-        if let CheckpointReading::Answered(answer) =
-            checkpoint_in(&conn, &reply.run_step_id, reply.generation, None)?
-        {
+        if let CheckpointReading::Answered(answer) = checkpoint_in(&conn, step, generation, None)? {
             return Ok(CheckpointReplyResult::AlreadyAnswered { answer });
         }
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let result = answer_in(&tx, reply, from, by, comment, next)?;
+        let result = answer_in(&tx, step, generation, answer, next)?;
         if matches!(result, CheckpointReplyResult::Accepted { .. }) {
             tx.commit()?;
         }
@@ -883,27 +880,25 @@ fn checkpoint_in(
 
 fn answer_in(
     tx: &Transaction<'_>,
-    reply: &CheckpointReplyRequest,
-    from: &MachineId,
-    by: Option<&LfSessionId>,
-    comment: Option<&loopflow_model::comment::TaskComment>,
+    step: &RunStepId,
+    generation: Option<u64>,
+    answer: ArrivalAnswer<'_>,
     next: &InitialRun,
 ) -> StoreResult<CheckpointReplyResult> {
-    let (task, run_id, arrival, generation) =
-        match checkpoint_in(tx, &reply.run_step_id, reply.generation, None)? {
-            CheckpointReading::Answered(answer) => {
-                return Ok(CheckpointReplyResult::AlreadyAnswered { answer });
-            }
-            CheckpointReading::Waiting {
-                task,
-                run_id,
-                arrival,
-                generation,
-            } => (task, run_id, arrival, generation),
-        };
+    let (task, run_id, arrival, generation) = match checkpoint_in(tx, step, generation, None)? {
+        CheckpointReading::Answered(answer) => {
+            return Ok(CheckpointReplyResult::AlreadyAnswered { answer });
+        }
+        CheckpointReading::Waiting {
+            task,
+            run_id,
+            arrival,
+            generation,
+        } => (task, run_id, arrival, generation),
+    };
     let saved = task_work::task_graph_row(tx, &task)?
         .filter(|saved| saved.run_id.as_str() == run_id && saved.run.is_none())
-        .ok_or_else(|| stale(&reply.run_step_id))?;
+        .ok_or_else(|| stale(step))?;
     // A checkpoint reply continues the Run. Release the hold in the same
     // transaction that records the answer and advances the cursor.
     super::task_pause::clear_in(tx, &task)?;
@@ -929,29 +924,23 @@ fn answer_in(
         }
     };
     if !advanced {
-        return Err(stale(&reply.run_step_id));
+        return Err(stale(step));
     }
-    let answer = record_answer_in(
-        tx,
-        &reply.run_step_id,
-        generation,
-        ArrivalAnswer {
-            value: &reply.value,
-            from,
-            by,
-        },
-    )?;
-    if let Some(comment) = comment {
-        super::task_comments::insert_authored_comment(tx, &task, comment)?;
-    }
+    let answer = record_answer_in(tx, &task, step, generation, answer)?;
     Ok(CheckpointReplyResult::Accepted { answer })
 }
 
 pub(super) fn record_answer_in(
     tx: &Transaction<'_>,
+    task: &WorkId,
     step: &RunStepId,
     generation: u64,
-    ArrivalAnswer { value, from, by }: ArrivalAnswer<'_>,
+    ArrivalAnswer {
+        value,
+        from,
+        by,
+        comment,
+    }: ArrivalAnswer<'_>,
 ) -> StoreResult<CheckpointAnswer> {
     let answered_at = crate::rows::now_unix();
     let written = tx.execute(
@@ -969,6 +958,9 @@ pub(super) fn record_answer_in(
     )?;
     if written != 1 {
         return Err(stale(step));
+    }
+    if let Some(comment) = comment {
+        super::task_comments::insert_authored_comment(tx, task, comment)?;
     }
     Ok(CheckpointAnswer {
         run_step_id: step.clone(),
@@ -1205,28 +1197,25 @@ mod tests {
                     .find(|checkpoint| checkpoint.work_id.as_ref() == Some(&task))
             };
             let checkpoint = waiting().unwrap();
-            let reply_to = |checkpoint: Checkpoint| CheckpointReplyRequest {
-                run_step_id: checkpoint.run_step_id,
-                generation: Some(checkpoint.generation),
-                reason: None,
-                value: CONTINUE.into(),
+            let answer = |stop: &Checkpoint| {
+                store.answer_checkpoint(
+                    &stop.run_step_id,
+                    Some(stop.generation),
+                    ArrivalAnswer {
+                        value: CONTINUE,
+                        from: &machine,
+                        by: None,
+                        comment: None,
+                    },
+                    &InitialRun::At("next".into()),
+                )
             };
-            let stale = |reply: &CheckpointReplyRequest| {
+            let stale = || {
                 assert!(
-                    matches!(
-                        store.answer_checkpoint(
-                            reply,
-                            &machine,
-                            None,
-                            None,
-                            &InitialRun::At("next".into())
-                        ),
-                        Err(StoreError::Stale(_))
-                    ),
+                    matches!(answer(&checkpoint), Err(StoreError::Stale(_))),
                     "{how}"
-                );
+                )
             };
-            let reply = reply_to(checkpoint);
             assert!(store.require_new_run(&task).is_err());
 
             match how {
@@ -1266,16 +1255,16 @@ mod tests {
             let ended = store.run(&run).unwrap().unwrap();
             assert!(matches!(ended.header.position, RunPosition::Ended), "{how}");
             assert!(ended.steps[0].ended_at.is_some(), "{how}");
-            assert_eq!(ended.steps[0].id, reply.run_step_id, "{how}");
+            assert_eq!(ended.steps[0].id, checkpoint.run_step_id, "{how}");
 
-            stale(&reply);
+            stale();
             if how != "delete" {
                 let reopened = store.reopen_task(&task, None).unwrap();
                 assert_eq!(reopened.state.as_deref(), Some("started"));
-                let restored = reply_to(waiting().expect("the reopened Run should wait"));
-                assert_ne!(restored.run_step_id, reply.run_step_id, "{how}");
-                assert_eq!(restored.generation, Some(2), "{how}");
-                stale(&reply);
+                let restored = waiting().expect("the reopened Run should wait");
+                assert_ne!(restored.run_step_id, checkpoint.run_step_id, "{how}");
+                assert_eq!(restored.generation, 2, "{how}");
+                stale();
                 assert!(store.require_new_run(&task).is_err());
                 let RunPosition::Primary(primary) =
                     store.run(&run).unwrap().unwrap().header.position
@@ -1286,15 +1275,7 @@ mod tests {
                 assert!(store.task_open_at(&task).unwrap().is_none());
                 assert!(
                     matches!(
-                        store
-                            .answer_checkpoint(
-                                &restored,
-                                &machine,
-                                None,
-                                None,
-                                &InitialRun::At("next".into())
-                            )
-                            .unwrap(),
+                        answer(&restored).unwrap(),
                         CheckpointReplyResult::Accepted { .. }
                     ),
                     "{how}"
@@ -1544,24 +1525,21 @@ mod tests {
         for historical in [false, true] {
             let (home, store, task) = test_fixture::unowned_task();
             let first = park_review(&store, &task, false);
-            let reply = |stop: &Checkpoint, generation| CheckpointReplyRequest {
-                run_step_id: stop.run_step_id.clone(),
-                generation: Some(generation),
-                reason: None,
-                value: CONTINUE.into(),
-            };
-            let answer = |store: &SqliteStore, request: &CheckpointReplyRequest| {
+            let answer = |store: &SqliteStore, stop: &Checkpoint| {
                 store.answer_checkpoint(
-                    request,
-                    &MachineId::new(),
-                    None,
-                    None,
+                    &stop.run_step_id,
+                    Some(stop.generation),
+                    ArrivalAnswer {
+                        value: CONTINUE,
+                        from: &MachineId::new(),
+                        by: None,
+                        comment: None,
+                    },
                     &InitialRun::At("next".into()),
                 )
             };
-            let original = reply(&first, 1);
             let CheckpointReplyResult::Accepted { answer: receipt } =
-                answer(&store, &original).unwrap()
+                answer(&store, &first).unwrap()
             else {
                 panic!("first answer must advance");
             };
@@ -1579,23 +1557,24 @@ mod tests {
             } else {
                 reopen_review(&store, &task)
             };
-            let valid = reply(&current, current.generation);
-            let wrong_generation = reply(&current, 2);
-            let interrupted = reply(&closed, 2);
+            let wrong_generation = Checkpoint {
+                generation: 2,
+                ..current.clone()
+            };
             let peers = std::array::from_fn::<_, 4, _>(|_| {
                 test_fixture::open(&home.path().join("db")).unwrap()
             });
             let barrier = std::sync::Barrier::new(5);
-            let race = |db: &SqliteStore, request: &CheckpointReplyRequest| {
+            let race = |db: &SqliteStore, request: &Checkpoint| {
                 barrier.wait();
                 answer(db, request)
             };
             std::thread::scope(|threads| {
-                let replay = threads.spawn(|| race(&peers[0], &original));
-                let stale = threads.spawn(|| race(&peers[1], &interrupted));
+                let replay = threads.spawn(|| race(&peers[0], &first));
+                let stale = threads.spawn(|| race(&peers[1], &closed));
                 let wrong = threads.spawn(|| race(&peers[2], &wrong_generation));
-                let other = threads.spawn(|| race(&peers[3], &valid));
-                let result = race(&store, &valid).unwrap();
+                let other = threads.spawn(|| race(&peers[3], &current));
+                let result = race(&store, &current).unwrap();
                 let second = other.join().unwrap().unwrap();
                 assert_eq!(
                     replay.join().unwrap().unwrap(),
@@ -1614,7 +1593,7 @@ mod tests {
                 };
                 assert_eq!(winner.run_step_id, current.run_step_id);
                 assert_eq!(
-                    answer(&store, &valid).unwrap(),
+                    answer(&store, &current).unwrap(),
                     AlreadyAnswered { answer: winner }
                 );
             });
@@ -2013,18 +1992,8 @@ mod tests {
         )
         .unwrap();
         let store = test_fixture::open(&path).unwrap();
-        let reply_to_unbound = CheckpointReplyRequest {
-            run_step_id: unbound,
-            generation: Some(1),
-            reason: None,
-            value: CONTINUE.into(),
-        };
         assert!(matches!(
-            store.checkpoint(
-                &reply_to_unbound.run_step_id,
-                reply_to_unbound.generation,
-                None
-            ),
+            store.checkpoint(&unbound, Some(1), None),
             Err(StoreError::Stale(_))
         ));
         assert!(
@@ -2062,24 +2031,35 @@ mod tests {
             author: loopflow_model::comment::TaskCommentAuthor::Person { name: None },
             created_at: Some("2026-12-31T00:00:00Z".into()),
         };
-        let reply = |generation, value: &str| CheckpointReplyRequest {
-            run_step_id: stop.clone(),
-            generation,
-            reason: Some(value.into()),
-            value: value.into(),
-        };
         let start = ExecutionStart::reserved(4);
         let prepare = |id: &LfProcessId| InitialRun::Attempt {
             cursor: r#"{"index":2}"#.into(),
             launch: Box::new(test_fixture::graph_launch(id, "proof")),
         };
-        assert!(matches!(
+        let reply = |store: &SqliteStore,
+                     generation,
+                     value: &str,
+                     from: &MachineId,
+                     process: &LfProcessId| {
             store.answer_checkpoint(
-                &reply(Some(2), "stale"),
+                &stop,
+                generation,
+                ArrivalAnswer {
+                    value,
+                    from,
+                    by: None,
+                    comment: Some(&comment(value)),
+                },
+                &prepare(process),
+            )
+        };
+        assert!(matches!(
+            reply(
+                &store,
+                Some(2),
+                "stale",
                 &MachineId::new(),
-                None,
-                Some(&comment("stale")),
-                &prepare(&LfProcessId::new())
+                &LfProcessId::new()
             ),
             Err(StoreError::Stale(_))
         ));
@@ -2096,17 +2076,7 @@ mod tests {
             barrier.wait();
             let mut result = None;
             let statements = crate::query_plans::statements(store, || {
-                result = Some(
-                    store
-                        .answer_checkpoint(
-                            &reply(generation, value),
-                            from,
-                            None,
-                            Some(&comment(value)),
-                            &prepare(process),
-                        )
-                        .unwrap(),
-                );
+                result = Some(reply(store, generation, value, from, process).unwrap());
             });
             (result.unwrap(), statements)
         };
@@ -2157,15 +2127,7 @@ mod tests {
         assert_eq!((cursor.as_str(), &process), (r#"{"index":2}"#, &winner));
         crate::query_plans::assert_no_empty_writes(&store, || {
             assert_eq!(
-                store
-                    .answer_checkpoint(
-                        &reply(Some(1), "replayed"),
-                        &MachineId::new(),
-                        None,
-                        Some(&comment("replayed")),
-                        &prepare(&loser)
-                    )
-                    .unwrap(),
+                reply(&store, Some(1), "replayed", &MachineId::new(), &loser).unwrap(),
                 CheckpointReplyResult::AlreadyAnswered { answer }
             );
         });

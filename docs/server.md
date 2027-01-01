@@ -301,7 +301,7 @@ before touching storage:
 | `machines.state` | Returns [`FleetState`](#machine-routing). The `status` filter (`waiting`, `working`, `stopped`, `idle`) applies to execution in `machines` and leaves `set_aside` intact. `lf machine state --json` passes `status: null` and `lf ready --json` passes `status: ["waiting"]`. |
 | `machine.{state,ls,doctor}` | `machine.state` returns local `MachineState` with `observed_at`, `read_at` (the `planning` revision read in the snapshot), `works`, `unbound_workspaces`, `unbound_sessions`, `provider_limits`, `disk` (`null` when healthy, or `{ condition: "warning" | "unknown", sentence }`), and `repositories` (each registered checkout's `repository_id`, `path`, `standing` — `current`, `earlier_id`, `not_selected`, `checkout_missing`, or `temporary` — `launchable`, `found_at`, and verbatim `sentence`). See [Session ownership](#session-ownership). A `status` filter retains matching `works`, clears both unbound lists, and passes active provider waits, `disk`, and `repositories` through. `machine.ls` lists registered Machines; `machine.doctor` runs the ledger self-audit. |
 | `machine.file_access` | Returns [file access for a new holder](security.md#macos-file-access-tcc) on this Mac (`{ subject, full_disk, sentence, warning, settings_url }`) or `null` off macOS. |
-| `run.{admit,continue,ls,show,pause,answer}` | `run.continue` (`{ work_id, flow, from, agent, machine }`, what `lf run <ID> --from` does) continues the Work's primary Run or starts one; `run.admit` refuses while a primary Run stands. `run.admit` admits a primary Run (`{ creation_id, work_id, machine, flow, from, agent, approve }`) without client `directory`. Both check [ownership](#task-held-by-a-teammate), the [checkout](#missing-or-removed-checkout), and [agent selection](#missing-default-agent) before admission. `run.ls` lists Runs (for a `work_id`, an explicit `machine`, or this Machine); `run.show` (`{ run_id, work_id, machine }`) returns a Run with `status`, its named or frozen ephemeral Flow, and steps carrying `session_id`, `exit_code`, `error`, and typed `stop` (`checkpoint` or `external_wait`); `run.pause` holds or stops a Work's Run (`work_id`); `run.answer` atomically answers a waiting checkpoint (`{ work_id, machine, run_step_id, generation, value, reason, session_id }`, where `generation` is required-nullable (`u64` or `null`; Desktop and Mobile always send the observed `UInt64`) and `reason` is required-nullable (`string` or `null`, non-empty and NUL-free when set; committed atomically with the answer as the checkpoint's handoff and breakpoint comment on `accepted` only)) and checks for a live checkout before committing an answer to a waiting checkpoint. |
+| `run.{admit,continue,ls,show,pause,answer}` | `run.continue` (`{ work_id, flow, from, agent, machine }`, what `lf run <ID> --from` does) continues the Work's primary Run or starts one; `run.admit` refuses while a primary Run stands. `run.admit` admits a primary Run (`{ creation_id, work_id, machine, flow, from, agent, approve }`) without client `directory`. Both check [ownership](#task-held-by-a-teammate), the [checkout](#missing-or-removed-checkout), and [agent selection](#missing-default-agent) before admission. `run.ls` lists Runs (for a `work_id`, an explicit `machine`, or this Machine); `run.show` (`{ run_id, work_id, machine }`) returns a Run with `status`, its named or frozen ephemeral Flow, and steps carrying `session_id`, `exit_code`, `error`, and typed `stop` (`checkpoint` or `external_wait`); `run.pause` holds or stops a Work's Run (`work_id`); [`run.answer`](#answering-a-checkpoint) checks for a live checkout and commits a reply to a waiting checkpoint. |
 | `checkpoint.get` | Read-only check for an exact `(run_step_id, generation)` with `work_id` and pinned `machine`. Returns `waiting`, `answered` (with the winning `CheckpointAnswer`), `stale`, or `not_found`. |
 | `steer.{send,preview,get,retract}` | `steer.send` sends an `immediate` or `after_turn` steer to a Work or Session. Include required-nullable `sender_session_id` (`LfSessionId` or `null`): on a Task steer, a non-null ID omits that Session from delivery, wakes, and receipts; empty or whitespace-only values return `invalid`; non-Task targets ignore it. Set `work_id` to the Session's Work for routing, or `null` for a Work target. A `machine` pin on either `steer.preview` or `steer.send` selects that Machine, including the gateway itself. On the first attempt, an unpinned remote Task can fall back locally if the connection fails to open (`reached: "shared" \| "here"`, `runs_on`). An unreachable pinned Machine returns `unavailable` before dispatch. [Retry a steer after a lost reply](#retry-a-steer-after-a-lost-reply). `steer.get` (`{ steer_id, work_id, machine }`) reads or subscribes to delivery status. `steer.retract` takes the same fields and retracts before any Session claims it. |
 | `session.*` | Every Session-addressed operation carries `{ session_id, work_id, machine }` inline (`work_id` and `machine` required-nullable). Includes `session.ls` (bounded, optional `work_id`, `headless`, `finished`), `session.show` (subscribable), `session.open`, `session.attach`, `session.restart` (`{ session_id, work_id, machine, agent, fresh_thread, confirm_restart, creation_id }`), `session.{rename,bind}` (typed IDs, no `directory`), and `session.{transcript,transcript.chunk,live_tail,turn_diffs,turn_changes,turn_patch,turn_file,turn_fork,continuity,draft.set,draft.claim,reading.handoff,image.save,steers}`. [Turn reads and forks](#reading-turn-changes-patches-and-files) work after checkout removal. `session.turn_fork` returns `work` as a `WorkId`. |
@@ -921,6 +921,8 @@ Both `Stopped` and `Failed` match the `stopped` filter.
 lf machine state --json | jq '.machines[].reading.value.works[]? | {work_id, status, failed, status_word}'
 ```
 
+#### Answering a checkpoint
+
 Send `work_id` with every `run.answer`, and set `machine` to the reporting
 Machine when pinning the reply to a specific owner (or `null` to follow `work_id`
 without pinning). A pinned `machine` that no longer owns the Work returns
@@ -934,12 +936,13 @@ current waiting generation and applies the same atomic
 `(run_step_id, generation)` compare-and-swap.
 Send `continue` to take the step's proposal. A checkpoint that closes a loop
 also accepts `advance`, `iterate`, or `blocked`. Other values return `invalid`.
-`reason` is required and nullable (`string | null`; omitting the key fails
-deserialization). Pass `null` when continuing without reply text (as Desktop
-and Mobile Continue buttons do), or a non-empty, NUL-free string carrying
-direction or Review page control lines; the server commits it atomically with
-the answer and cursor advance only when the reply wins (`accepted`), writing
-nothing on `already_answered`.
+
+Always include `reason`. Send `null` to continue without a message, as Desktop
+and Mobile do, or pass direction and Review control lines as a string.
+Blank strings and NUL bytes are invalid. On `accepted`, the server saves the
+reply as a breakpoint comment and handoff in the same transaction as the
+answer and cursor advance. An `already_answered` reply writes nothing.
+
 Leave the envelope `idempotency_key` `null` (`run.answer` deduplicates by
 `(run_step_id, generation)`).
 

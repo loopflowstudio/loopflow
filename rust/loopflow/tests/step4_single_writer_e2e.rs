@@ -2071,20 +2071,20 @@ fn review_page_reply(fenced: bool) {
     }
     assert!(!open.contains("lf steer"), "{open}");
     assert!(!open.contains("§ f1:"), "{open}");
-    let arrival = handoff
-        .split_once("lf run --at-arrival ")
-        .unwrap()
-        .1
-        .split_whitespace()
-        .next()
-        .unwrap();
-    let command = if fenced {
-        ["run", label, "--generation", "1", "--reason", "-"]
+    let command: &[&str] = if fenced {
+        &["run", label, "--generation", "1", "--reason", "-", "--json"]
     } else {
-        ["run", label, "--at-arrival", arrival, "--reason", "-"]
+        let arrival = handoff
+            .split_once("lf run --at-arrival ")
+            .unwrap()
+            .1
+            .split_whitespace()
+            .next()
+            .unwrap();
+        &["run", label, "--at-arrival", arrival, "--reason", "-"]
     };
     let empty = rejected(
-        isolated_lf(path, &home, &command)
+        isolated_lf(path, &home, command)
             .wait_with_output()
             .unwrap(),
     );
@@ -2092,16 +2092,12 @@ fn review_page_reply(fenced: bool) {
     assert!(show().contains("--generation 1"));
     let answers =
         format!("{areas}\n{why}Keep retained answers complete.\nRationale on its own line.\n");
+    let reply = read(path, &home, command, Some(&answers));
     if fenced {
-        let mut command = command.to_vec();
-        command.push("--json");
-        let reply = read(path, &home, &command, Some(&answers));
         assert_eq!(
             serde_json::from_str::<Value>(&reply).unwrap()["kind"],
             "accepted"
         );
-    } else {
-        read(path, &home, &command, Some(&answers));
     }
     let db = rusqlite::Connection::open(home.join("loopflow.db")).unwrap();
     let steers: i64 = db

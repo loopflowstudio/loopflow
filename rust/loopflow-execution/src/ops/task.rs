@@ -111,6 +111,12 @@ pub struct TaskProcessOptions {
 }
 
 impl TaskProcessOptions {
+    pub(super) fn reason(&self) -> Option<&str> {
+        self.reason
+            .as_deref()
+            .filter(|text| !text.trim().is_empty())
+    }
+
     pub(super) fn checkout_branch(
         &self,
         repo: &Path,
@@ -621,7 +627,7 @@ pub fn reply_checkpoint(
     })
 }
 
-/// Place the Task, record `reason` as a steer, and select where the run begins.
+/// Place the Task, record direction, and select where the run begins.
 /// Agent selection belongs to this execution only. A Task keeps the
 /// graph it took up; naming another takes that one up, and a Task with none
 /// takes up its Wave's, its repository's, or `code`.
@@ -705,16 +711,15 @@ pub fn task_place(
             source.require_checkout(&task)?;
             remote::install_launch_scratch(task.worktree()?, had_checkout)?;
         }
-        if let Some(reason) = options
-            .reason
-            .as_deref()
-            .map(str::trim)
-            .filter(|reason| !reason.is_empty())
-        {
-            if let Some(arrival) = arrival {
-                append_breakpoint_reply_comment(&store, &task, reason, &arrival)?;
-            } else {
-                append_task_comment(&store, &task, reason, true)?;
+        if let Some(reason) = options.reason() {
+            match arrival {
+                None => {
+                    append_task_comment(&store, &task, reason, true)?;
+                }
+                Some(id) if options.from.is_some() => {
+                    append_task_comment_inner(&store, &task, reason, CommentKind::Breakpoint(&id))?;
+                }
+                Some(_) => {} // The answer transaction saved the reply.
             }
         }
         if start == TaskRunStart::Ended {
@@ -907,10 +912,7 @@ pub(super) fn select_task_run_at<'a>(
     {
         return Err(task_error(execution.reason));
     }
-    let reason = options
-        .reason
-        .as_deref()
-        .filter(|text| !text.trim().is_empty());
+    let reason = options.reason();
     let start = match (from, row.and_then(|row| row.run.as_ref()), parked) {
         (Some(name), _, _) => {
             let place = graph.find(name).ok_or_else(|| task_error(format!(
@@ -3042,15 +3044,6 @@ enum CommentKind<'a> {
     Progress,
     Steer(loopflow_storage::steer::SteerDeliveryMode),
     Breakpoint(&'a loopflow_model::id::LfProcessId),
-}
-
-fn append_breakpoint_reply_comment(
-    store: &Store,
-    task: &Task,
-    message: &str,
-    arrival: &loopflow_model::id::LfProcessId,
-) -> OpsResult<String> {
-    append_task_comment_inner(store, task, message, CommentKind::Breakpoint(arrival))
 }
 
 fn append_task_comment_inner(

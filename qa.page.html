@@ -1,0 +1,15 @@
+<h1>QA: wake interactive Antigravity via agy --server</h1>
+<h2>Ran (headless, real lf binary, fixture agy)</h2>
+<ul>
+<li>loopflow-execution harness::antigravity:: — 8 pass, 1 ignored (needs real agy sign-in)</li>
+<li>server::boundary:: + server::wake:: — 47 pass on rerun; one run had a_closed_childs_run_wakes_its_parent_without_starting_the_child fail under load, passes alone and on rerun</li>
+<li>transport_tests antigravity_steer_ — 4 pass</li>
+<li>session_launch_contract antigravity_ — 10 pass with --test-threads=1; with default parallelism antigravity_server_keeps_the_chat_open_after_a_typed_initial_prompt fails every time ("missing turn 2 with Wake with PELICAN"), passes alone</li>
+</ul>
+<h2>Still broken (worst first)</h2>
+<ol>
+<li>The typed-initial-prompt test's 20s <code>wait_for_agy_turn</code> deadline is missed when the whole antigravity_ group runs in parallel. Not fixed: unclear whether it is contention or a real slow wake, so widening the deadline would hide it.</li>
+<li>a_closed_childs_run_wakes_its_parent_without_starting_the_child failed once under load: flaky, cause not found.</li>
+</ol>
+<h2>Not reached</h2>
+<p>Live check against real agy 1.6.7 (open TUI keeps PID and draft while a steer wakes it) needs an interactive PTY and sign-in; not run.</p>

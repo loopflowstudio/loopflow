@@ -240,37 +240,40 @@ struct WorkSearchIndex: Sendable {
 enum WaitingItem: Identifiable, Sendable {
     case stop(WaitingStop)
     case landing(work: WorkId, machine: String, workspace: WorkspaceId, sentence: String)
+    case completion(work: WorkId, machine: String, sentence: String)
 
     enum ID: Hashable, Sendable {
         case stop(WaitingStop.ID)
         case landing(machine: String, workspace: WorkspaceId)
+        case completion(machine: String, work: WorkId)
     }
 
     var id: ID {
         switch self {
         case .stop(let stop): .stop(stop.id)
         case .landing(_, let machine, let workspace, _): .landing(machine: machine, workspace: workspace)
+        case .completion(let work, let machine, _): .completion(machine: machine, work: work)
         }
     }
 
     var work: WorkId {
         switch self {
         case .stop(let stop): stop.work
-        case .landing(let work, _, _, _): work
+        case .landing(let work, _, _, _), .completion(let work, _, _): work
         }
     }
 
     var machine: String {
         switch self {
         case .stop(let stop): stop.machine
-        case .landing(_, let machine, _, _): machine
+        case .landing(_, let machine, _, _), .completion(_, let machine, _): machine
         }
     }
 
     var sentence: String {
         switch self {
         case .stop(let stop): stop.checkpoint.question
-        case .landing(_, _, _, let sentence): sentence
+        case .landing(_, _, _, let sentence), .completion(_, _, let sentence): sentence
         }
     }
 }
@@ -742,6 +745,10 @@ struct WorkTreeProjection: Sendable {
                     guard let landing = workspace.landing, landing.state == .blocked else { continue }
                     let item = WaitingItem.landing(work: id, machine: report.machine, workspace: workspace.id,
                                                   sentence: landing.sentence)
+                    if seen.insert(item.id).inserted { waiting.append(item) }
+                }
+                if let completion = report.value.failedCompletion {
+                    let item = WaitingItem.completion(work: id, machine: report.machine, sentence: completion.sentence)
                     if seen.insert(item.id).inserted { waiting.append(item) }
                 }
             }

@@ -58,6 +58,34 @@ struct WorkAttentionTests {
         #expect(changes(failed, held).isEmpty)
     }
 
+    @Test func failedCompletionNotifiesOnceWhenItAppearsOrReturnsAfterRepair() throws {
+        let fixture = try PortfolioFixture(largeCatalog: false, queued: true)
+        let waiting = fixture.tree
+        let work = WorkId("cli")
+        let sentence = try #require(waiting.status(for: work)?.completion?.sentence)
+        var machines = fixture.machines
+        machines["desk"]?.stateReach = .cached
+        let cached = WorkTreeProjection(works: fixture.list.works, machines: machines)
+        #expect(cached.waitingItems(for: work).isEmpty)
+        #expect(AttentionNotificationService.changes(from: cached, to: waiting, focused: nil).isEmpty)
+
+        let state = try #require(machines["desk"]?.state)
+        var frame = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(state)) as? [String: Any])
+        var rows = try #require(frame["works"] as? [[String: Any]])
+        let index = try #require(rows.firstIndex { $0["work_id"] as? String == "cli" })
+        rows[index].setExecutionStatus(.working)
+        rows[index]["primary_run"] = ["id": "run_repair", "state": "running", "current_step_id": NSNull()] as [String: Any]
+        frame["works"] = rows
+        machines["desk"]?.stateReach = .live
+        machines["desk"]?.state = try JSONDecoder().decode(MachineState.self, from: JSONSerialization.data(withJSONObject: frame))
+        let repair = WorkTreeProjection(works: fixture.list.works, machines: machines)
+        #expect(repair.waitingItems(for: work).isEmpty)
+        #expect(AttentionNotificationService.changes(from: waiting, to: repair, focused: nil).isEmpty)
+        #expect(AttentionNotificationService.changes(from: repair, to: waiting, focused: nil).map(\.sentence) == [sentence])
+        #expect(AttentionNotificationService.changes(from: waiting, to: waiting, focused: nil).isEmpty)
+        #expect(AttentionNotificationService.changes(from: repair, to: waiting, focused: work).isEmpty)
+    }
+
     @Test func waitingUsesMachineStepAndGenerationEvenWhenQuestionsMatch() async throws {
         let snapshot = await (try WorkFixtureTransport()).snapshot()
         let works = try #require(snapshot.work?.works)

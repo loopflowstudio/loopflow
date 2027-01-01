@@ -648,7 +648,7 @@ extension WorkStore {
         let focus: PaneFocus
         switch item {
         case .stop: focus = .checkpoint
-        case .landing: focus = .companion
+        case .landing, .completion: focus = .companion
         }
         let target = route(.init(place: .work(item.work)), from: origin, focus: focus)
         target.waitingSelection = item

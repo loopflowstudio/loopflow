@@ -237,6 +237,7 @@ impl SqliteStore {
              UNION SELECT work_id FROM workspaces WHERE ended_at IS NULL AND work_id IS NOT NULL
              UNION SELECT work_id FROM work_local INDEXED BY work_local_open WHERE open_at IS NOT NULL
              UNION SELECT work_id FROM work_local INDEXED BY work_local_paused WHERE paused_at IS NOT NULL
+             UNION SELECT work_id FROM work_local INDEXED BY work_local_completion WHERE completion_request IS NOT NULL
              UNION SELECT value FROM json_each(?1)",
             [serde_json::to_string(also)?],
         )?;

@@ -885,6 +885,21 @@ struct WorkDesktopNavigationTests {
         #expect(workWindow.canvas == first)
     }
 
+    @Test func nextWaitingOpensFailedCompletionInCompanion() async throws {
+        let fixture = try PortfolioFixture(largeCatalog: false, queued: true)
+        try await withPalette(fixture.snapshot) { window, _ in
+            let work = WorkId("cli")
+            let target = WaitingItem.ID.completion(machine: "desk", work: work)
+            for _ in window.store.projection.waiting {
+                #expect(WorkAction.nextWaiting.perform(window))
+                if window.selectedWaitingItem == target { break }
+            }
+            #expect(window.selectedWaitingItem == target)
+            #expect(window.canvas == .work(work))
+            #expect(window.restoringVisit.focus == .companion)
+        }
+    }
+
     @Test(.timeLimit(.minutes(1)))
     func waitingShortcutVisitsCheckpointAndLandingOnSeparateMachines() async throws {
         let fixture = try WorkFixtureTransport()

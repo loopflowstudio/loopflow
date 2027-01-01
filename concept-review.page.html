@@ -1,0 +1,111 @@
+<h1>Concept review: waking interactive Antigravity through <code>agy --server</code></h1>
+
+<p>Area: how the Machine server reaches an idle interactive conversation, for one person on one Mac with an open <code>agy</code> TUI and <code>lf server</code> running. This is a plan review. No code exists on the branch yet, so the excerpts below are the code the plan will change, and the fixes are already written into <code>.lf/scratch/plan.md</code>.</p>
+
+<p>The plan has no <code>## Review targets</code> section, so there were none to mark.</p>
+
+<h2>Where the plan matches the domain</h2>
+
+<ul>
+  <li><strong>Reach.</strong> One enum already says how the server delivers a turn to each harness. A new variant for the shared server is the right home, and it sits beside Codex's, which is the same idea: a server that takes a turn while the TUI stays open.</li>
+  <li><strong>No schema.</strong> Whether a launch is server-attached is read from the recorded <code>agent_command</code>. Nothing is stored twice.</li>
+  <li><strong>The restart guards stay with the restart.</strong> <code>open_tools=0</code> and <code>CycleReadiness::Draft</code> exist because a restart kills timers and drafts. The plan keeps them only on the path that restarts.</li>
+  <li><strong>Delivery evidence.</strong> The wake claims, waits for the turn to be admitted, and only then stamps delivered. A failed start releases the claim.</li>
+</ul>
+
+<h2>Biggest mismatch: a Session owns its shells' environment, and the shared server does not know that</h2>
+
+<p>Loopflow's rule, written in the code, is that a conversation sets its own environment and never borrows another's:</p>
+
+<lf-file path="rust/loopflow-execution/src/agent/mod.rs" lines="118-130"></lf-file>
+
+<p>Each interactive launch puts its identity into that environment. Tool shells inherit it, which is how an <code>lf</code> command the agent runs knows which Session called it, which terminal holds the checkout, and where its capture goes:</p>
+
+<lf-file path="rust/loopflow-execution/src/harness/native_session.rs" lines="278-290"></lf-file>
+
+<p>The kickoff probe found that <em>hooks</em> run in the shared server's environment, and the plan answered with a private env file that <code>hook.sh</code> sources. I ran the same probe for <em>tool commands</em> on <code>agy 1.6.7</code>. Server started with one marker variable, client attached with another plus <code>LF_CALLER_SESSION</code>, agent asked to list the variable names its command saw:</p>
+
+<pre>server env:  PROBE_SERVER_ONLY
+client env:  PROBE_CLIENT_ONLY, LF_CALLER_SESSION
+
+tool command saw:  PROBE_SERVER_ONLY
+                   ANTIGRAVITY_CONVERSATION_ID, ANTIGRAVITY_ROOT_CONVERSATION_ID, …
+tool command did not see:  PROBE_CLIENT_ONLY, LF_CALLER_SESSION
+cwd:  the client's directory</pre>
+
+<p>So the plan as written would have shipped a server-attached Session whose agent runs <code>lf</code> as nobody: no caller Session on a steer it sends or a Task it creates, no holder terminal, no capture key. It would also inherit whatever the shell that first started the daemon happened to carry.</p>
+
+<lf-component name="before-after">
+  <div slot="before">
+    <h4>Plan before this review</h4>
+    <ul>
+      <li>Env file holds eight hook variables.</li>
+      <li>One reader: <code>hook.sh</code>.</li>
+      <li>Tool shells: not considered. Agent-run <code>lf</code> loses <code>LF_AGENT_CALLER</code>, the holder terminal, the capture key.</li>
+    </ul>
+  </div>
+  <div slot="after">
+    <h4>Plan now</h4>
+    <ul>
+      <li>Env file holds everything lf sets on the launch. It is the Session's launch env for whatever the shared server runs on its behalf.</li>
+      <li>Two readers: <code>hook.sh</code>, and any <code>lf</code> process that starts with <code>ANTIGRAVITY_ROOT_CONVERSATION_ID</code> and no <code>LF_AGENT_CALLER</code>. That process finds the live <code>agy</code> Session whose <code>provider_thread</code> is the conversation and loads its file before reading its identity.</li>
+      <li>An inherited <code>LF_AGENT_CALLER</code> still wins, so a conversation an <code>agy</code> agent starts through <code>lf</code> keeps its own identity.</li>
+    </ul>
+  </div>
+</lf-component>
+
+<p>The read site that gains the fallback:</p>
+
+<lf-file path="rust/loopflow-execution/src/journal/mod.rs" lines="815-825"></lf-file>
+
+<p>The conversation ID is an exact recorded key, not a guess from the working directory or the process tree. The root ID is used so a subagent's commands resolve to the conversation the person is in.</p>
+
+<p>What this cannot restore is the launching terminal's own environment. That is question 1 below.</p>
+
+<p>A second probe settled a worry about the fallback: with a shared server running, plain <code>agy -i …</code> still gave its tool the client's environment. Standalone stays standalone on 1.6.7 without <code>--no-server</code>.</p>
+
+<h2>Findings</h2>
+
+<lf-component name="decision" id="f1" title="Tool shells lose the Session's environment under --server" recommendation="Fix here">
+  <p><em>This work.</em> Described above. Applied to the plan: outcome sentence, probe findings 4 and 5, the env file row in the noun inventory, a new item in Pass 1 with three tests, and a step in the live check where the agent runs <code>lf session steers --json</code> with no argument and gets its own Session.</p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="Pass 3 changes what wakes an idle chat in every harness, under an Antigravity heading" recommendation="Fix here">
+  <p><em>This work, reframed.</em> The brief says non-holder <code>agy</code> sessions "only claim session-named steers (ignoring Work steers and Task notices)". The claim they use is the one every chat uses, and it already names a Task primary's Task steers and a conductor's notices:</p>
+  <lf-file path="rust/loopflow-storage/src/sqlite/steers.rs" lines="707-714"></lf-file>
+  <p>The Antigravity gap is only that the wake listener is not created for a WorkSession or a launch with opening steers:</p>
+  <lf-file path="rust/loopflow-execution/src/harness/native_session.rs" lines="689-693"></lf-file>
+  <p>The other two changes in Pass 3 are shared rules. Writing task updates for chats in <code>wake()</code> means an idle Claude or Codex chat that conducts children starts waking on their notices, which is what #2155 said should happen and today does not for a live idle chat:</p>
+  <lf-file path="rust/loopflow/src/server/wake.rs" lines="317-323"></lf-file>
+  <p>Widening <code>TASK_CONVERSATION</code> is a new rule: a steer to a Wave or Repository names that Work's primary conversation, in every harness. Both are reasonable and the outcome asks for them. The plan now says so, and puts their tests in <code>every_harness_wakes_its_idle_chat_on_named_steers</code> across <code>HarnessKind::ALL</code> instead of Antigravity-only tests.</p>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="AntigravityServerWake parses four flags back out of argv" recommendation="Fix here">
+  <p><em>This work.</em> The struct carried <code>program</code>, <code>model</code>, <code>add_dirs</code> and <code>skips_permissions</code> so the transient client could be rebuilt. The recorded argv already is that launch. The transient client now replays it without its <code>-i</code>, <code>--conversation</code> and <code>--settings</code> pairs and appends its own three. A flag the launch gains later follows without a parser change. The struct is deleted in the noun inventory; <code>Reach::AntigravityServer</code> carries the argv.</p>
+</lf-component>
+
+<lf-component name="decision" id="f4" title="The server-attached test would live in SQL and again in Rust" recommendation="Fix here">
+  <p><em>This work.</em> The idle predicate is the one place that must know, because it decides whether timers block a wake:</p>
+  <lf-file path="rust/loopflow-storage/src/sqlite/steers.rs" lines="784-786"></lf-file>
+  <p>The plan now defines <code>AGY_SERVER_ATTACHED</code> once in SQL. <code>IDLE_ACTIVITY</code> uses it, and the candidate query returns the argv only when it holds, so Rust never re-tests. <code>agy</code> has no title args, so <code>--server</code> at <code>argv[1]</code> is stable; a launch test pins it.</p>
+</lf-component>
+
+<h2>Notes, recorded under Deferred findings in the plan</h2>
+
+<ul>
+  <li><em>Separate outcome if it bites.</em> A daemon someone started from inside an lf Session carries that Session's <code>LF_AGENT_CALLER</code> into every conversation's tool shells. lf strips its own <code>agy server start</code> but cannot vouch for a daemon it found running.</li>
+  <li><em>Separate outcome, small.</em> A Wave or Repository steer wakes a live idle primary chat but does not start a stopped one, while a Task steer does both. Left that way so a broadcast does not start agents nobody opened.</li>
+  <li><em>QA check.</em> Resume one conversation that began before this change and confirm its old per-launch hook folder stays quiet.</li>
+  <li><em>Note.</em> Turn admission reads the transcript file; the hook's own boundary is the evidence lf records for every other turn. Two sources for one fact.</li>
+  <li><em>Note.</em> A private server per Session, the shape Codex has, would need no env file. <code>agy server run</code> takes no flags, and relocating it also relocates sign-in. Not probed.</li>
+</ul>
+
+<h2>Open question</h2>
+
+<div data-choice="q1" data-label="1. agy shared server by default">
+  <p>1. Under <code>--server</code>, commands the agent runs do not see the environment of the terminal that launched the Session: secrets from <code>doppler run</code>, an activated venv, direnv. The plan restores only what lf itself sets. Should interactive <code>agy</code> attach to the shared server by default?</p>
+  <button data-value="a">a. Default on. Steers land at once; a command that needs a shell variable fails as if unset. Assumed.</button>
+  <button data-value="b">b. Opt in through harness config. Nothing changes until asked; steers keep waiting behind drafts and timers.</button>
+</div>
+
+<p>Reversible either way: the mode is one launch argument. The plan proceeds on (a), as the brief asks, and states the loss in <code>release/unreleased/</code> and <code>docs/sessions.md</code>.</p>

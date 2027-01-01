@@ -1,0 +1,232 @@
+<h1>Ship review: QueuedCompletion wire sentences (e4fdfa)</h1>
+
+<p>PR <a href="https://github.com/loopflowstudio/loopflow/pull/2552">#2552</a>
+(<code>478843a547</code>, 3 commits over <code>main</code>, 13 files, +53 &minus;54).
+Copy and CLI simplification only: zero wire schema changes, zero SQLite migrations,
+and zero Swift production code edits. Concept review passed with no review targets;
+no fixes were required in this step.</p>
+
+<h2>What changes for the person</h2>
+
+<p>Every surface renders a <code>QueuedCompletion</code> sentence beside the Work it
+belongs to (after <code>LABEL:</code> in <code>lf ready</code>, under <code>completion:</code>
+in <code>lf work show</code>, and beneath the Work title in Desktop and Mobile). Two
+non-PR states change:</p>
+
+<ul>
+  <li><strong>Settlement error:</strong> drops the leading <code>&lt;label&gt;</code> prefix
+    so the Work label appears only in the retry command, matching closed-PR sentences and
+    removing the <code>strip_prefix</code> workaround from <code>lf ready</code>.</li>
+  <li><strong>Queued with no blocking PR or error:</strong> renames both the short word
+    (<code>Ready to complete</code> &rarr; <strong>Completion queued</strong>) and the
+    sentence so a pending request states the recorded fact instead of telling someone to ask
+    for what is already queued.</li>
+</ul>
+
+<lf-component name="before-after">
+  <div slot="before">
+    <p><strong>Before</strong></p>
+    <pre>$ lf ready
+Laptop
+  LOO-12 could not complete: tracker offline. Retry: lf work complete LOO-12
+  LOO-14: PR #1979 was closed without merging; publish again or abandon the Task</pre>
+    <p>Sidebar / State column: <code>Ready to complete</code></p>
+    <pre>guide is ready to complete; run lf work complete guide</pre>
+  </div>
+  <div slot="after">
+    <p><strong>After</strong></p>
+    <pre>$ lf ready
+Laptop
+  LOO-12: Could not complete: tracker offline. Retry: lf work complete LOO-12
+  LOO-14: PR #1979 was closed without merging; publish again or abandon the Task</pre>
+    <p>Sidebar / State column: <strong>Completion queued</strong></p>
+    <pre>Completion is queued. Finish now: lf work complete guide</pre>
+  </div>
+</lf-component>
+
+<p>Try the end-to-end wire + <code>lf ready</code> slice locally:</p>
+<pre><code>cargo test -p loopflow --test integration task_list_cli::failed_queued_completion</code></pre>
+
+<h3>Visual verification across Desktop and Mobile</h3>
+
+<p>Verified rendered QA captures in <strong>Loopflow Dark</strong>, <strong>Loopflow Light</strong>,
+and <strong>Terracotta</strong> (non-default bundled theme):</p>
+
+<ul>
+  <li><strong>Pane alignment &amp; fit:</strong> All Work <strong>State</strong> and Brief &rarr;
+    <strong>Children</strong> columns align cleanly across all three themes. In the narrow
+    sidebar, <strong>Completion queued</strong> (17 chars, matching the previous label width)
+    renders in full beside <em>Guide</em> and hides beside long titles as designed.</li>
+  <li><strong>Control styling &amp; hierarchy:</strong> <strong>Completion failed</strong>
+    keeps warning ink and the leading attention dot; <strong>Completion queued</strong> and
+    <strong>Completes on merge</strong> stay neutral secondary ink using existing
+    <code>Design/</code> controls with no badge or border clutter.</li>
+  <li><strong>Copy &amp; clean IDs:</strong> Mobile Waiting list and detail display
+    <code>Could not complete: tracker offline. Retry: lf work complete LOO-2</code> beneath
+    the Work title without repeating the label up front, and no internal UUIDs or raw paths
+    leak into any view.</li>
+</ul>
+
+<lf-component name="capture-grid">
+  <figure>
+    <img src="screenshots/short-guide/desktop-queued-table-narrow-loopflow-dark.png" alt="Desktop sidebar and All Work table in Loopflow Dark showing Completion queued, Completes on merge, and Completion failed">
+    <figcaption>Desktop sidebar &amp; All Work — Loopflow Dark</figcaption>
+  </figure>
+  <figure>
+    <img src="screenshots/short-guide/desktop-queued-table-narrow-loopflow-light.png" alt="Desktop sidebar and All Work table in Loopflow Light">
+    <figcaption>Desktop sidebar &amp; All Work — Loopflow Light</figcaption>
+  </figure>
+  <figure>
+    <img src="screenshots/short-guide/desktop-queued-table-narrow-terracotta.png" alt="Desktop sidebar and All Work table in Terracotta theme">
+    <figcaption>Desktop sidebar &amp; All Work — Terracotta</figcaption>
+  </figure>
+  <figure>
+    <img src="screenshots/queued/desktop-queued-children-wide-loopflow-dark.png" alt="Desktop Brief Children list in Loopflow Dark showing Completion queued">
+    <figcaption>Desktop Brief &rarr; Children — Loopflow Dark</figcaption>
+  </figure>
+  <figure>
+    <img src="screenshots/ios/completion-list-Loopflow-Dark.png" alt="Mobile Waiting list in Loopflow Dark showing settlement error without repeated Work label">
+    <figcaption>Mobile Waiting list — Loopflow Dark</figcaption>
+  </figure>
+  <figure>
+    <img src="screenshots/ios/completion-detail-Loopflow-Light.png" alt="Mobile Waiting detail in Loopflow Light">
+    <figcaption>Mobile Waiting detail — Loopflow Light</figcaption>
+  </figure>
+  <figure>
+    <img src="screenshots/ios/completion-detail-Terracotta.png" alt="Mobile Waiting detail in Terracotta theme">
+    <figcaption>Mobile Waiting detail — Terracotta</figcaption>
+  </figure>
+</lf-component>
+
+<h2>How it works</h2>
+
+<p><code>QueuedCompletion</code> (<code>{ status, word, sentence }</code>) is constructed in
+one place from <code>work_local.completion_request</code>, <code>completion_error</code>, and
+the Task's current <code>CompletionHold</code>, then forwarded verbatim to
+<code>WorkExecution</code>, <code>CompletionReason::Queued</code>, CLI output, Desktop, and
+Mobile. Wire shape and <code>status</code> enum values (<code>waiting</code>,
+<code>failed</code>) are unchanged (<code>tests/fixtures/dto/server_schema.json</code> has
+zero diff).</p>
+
+<table>
+  <thead>
+    <tr><th>Recorded state</th><th><code>status</code></th><th><code>word</code></th><th><code>sentence</code></th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>PR publishing or open</td>
+      <td><code>waiting</code></td>
+      <td><code>"Completes on merge"</code></td>
+      <td><code>&lt;label&gt; will complete when PR #&lt;n&gt; merges</code> (unchanged)</td>
+    </tr>
+    <tr>
+      <td>PR closed without merging</td>
+      <td><code>failed</code></td>
+      <td><code>"Completion failed"</code></td>
+      <td><code>PR #&lt;n&gt; was closed without merging; publish again or abandon the Task</code> (unchanged)</td>
+    </tr>
+    <tr>
+      <td>No blocking PR, recorded error</td>
+      <td><code>failed</code></td>
+      <td><code>"Completion failed"</code></td>
+      <td><code>Could not complete: &lt;error&gt;. Retry: lf work complete &lt;label&gt;</code></td>
+    </tr>
+    <tr>
+      <td>No blocking PR, no error</td>
+      <td><code>waiting</code></td>
+      <td><code>"Completion queued"</code></td>
+      <td><code>Completion is queued. Finish now: lf work complete &lt;label&gt;</code></td>
+    </tr>
+  </tbody>
+</table>
+
+<lf-diff path="rust/loopflow-model/src/delivery.rs" lines="75-95">
+  <lf-note line="83">Drops the leading <code>{label}</code> so every surface prints the Work label once while keeping the copy-pasteable retry command.</lf-note>
+  <lf-note line="87">Replaces <code>"Ready to complete"</code> (same 17-character width) and states the pending fact while offering a direct finish command.</lf-note>
+</lf-diff>
+
+<lf-diff path="rust/loopflow/src/lf/commands/machine.rs">
+  <lf-note line="213">With the leading label gone from settlement errors, every failed completion prints through one uniform <code>{label}: {sentence}</code> line.</lf-note>
+</lf-diff>
+
+<lf-diff path="rust/loopflow/tests/task_list_cli.rs" lines="454-466">
+  <lf-note line="461">Pins both the JSON wire sentence and the exact <code>lf ready</code> line against the stored label so a returning prefix or strip branch fails immediately.</lf-note>
+</lf-diff>
+
+<h2>Trade-offs &amp; security</h2>
+
+<ul>
+  <li><strong>PR-wait sentence left untouched for now:</strong> <code>CompletionHold::wait</code>
+    still returns <code>&lt;label&gt; will complete when PR #&lt;n&gt; merges</code> because
+    the same string doubles as the standalone <code>lf work complete</code> reply and
+    Desktop/Mobile Notice (where no title precedes it). Splitting the two roles changes CLI
+    reply text and ~27 pinned strings across tests and docs, so it is held as Finding 1 below.</li>
+  <li><strong>Word and sentence changed together:</strong> keeping <code>"Ready to complete"</code>
+    on sidebar rows would keep making the false claim that an already-queued completion still
+    needs to be requested. Both strings are reversible wire copy with no client fallback.</li>
+  <li><strong>Command kept in the queued sentence:</strong> keeping
+    <code>Finish now: lf work complete &lt;label&gt;</code> gives a visible way to push through
+    a request left behind by an interrupted settlement (or trigger the <code>--children</code>
+    prompt if a child was added after queueing).</li>
+  <li><strong>Security &amp; contract reviews:</strong> neither <code>lf security-review</code>
+    nor <code>lf tech-review</code> is needed — no schema, protocol, auth, credential
+    forwarding, telemetry, or outbound data paths changed.</li>
+</ul>
+
+<h2>Outside findings</h2>
+
+<lf-component name="decision" id="f1" title="PR-wait sentence still repeats the Work label under its own title" recommendation="File Task">
+  <p><strong>Completes on merge</strong> is the commonest queued state — every landing Task
+    passes through it — and Desktop <strong>Brief &rarr; Workflow</strong> and tooltips still
+    repeat the Work label beneath the title because <code>CompletionHold::wait</code> serves
+    both the wire sentence and the standalone <code>lf work complete</code> reply / Notice
+    (<code>mutation.rs:174</code>, <code>waves.rs:1219</code>).</p>
+  <lf-file path="rust/loopflow-model/src/delivery.rs" lines="24-34"></lf-file>
+  <p>Splitting <code>wait()</code> to return <code>Completes when PR #&lt;n&gt; merges</code>
+    and having the reply sites prepend <code>{label}: </code> removes the last exception to the
+    wire-sentence rule (touching ~27 pinned strings and the CLI reply wording).</p>
+  <p><button data-lf='{"kind":"work.create","title":"Drop Work label prefix from PR-wait QueuedCompletion sentence"}'>File follow-up Task</button></p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="Parent with open children silently clears a queued completion at merge" recommendation="Drop">
+  <p>In <code>rust/loopflow-storage/src/sqlite/children.rs</code> (<code>complete_task</code>),
+    if a child Task was added after completion was queued, settlement clears
+    <code>completion_request</code> and returns <code>CompletionSettlement::WaitingForChildren</code>
+    with no recorded error or visible wait state. Behavior rather than copy; rare in practice
+    because <code>request_completion_in</code> already refuses to queue while children are
+    open.</p>
+  <p><button data-lf='{"kind":"work.create","title":"Surface a wait or error when queued parent completion meets open children"}'>File follow-up Task</button></p>
+</lf-component>
+
+<h3>Dropped notes</h3>
+
+<ul>
+  <li><strong><code>"Completion queued"</code> names one state of <code>QueuedCompletion</code>:</strong>
+    <em>Completes on merge</em> is also queued, so the word marks the unblocked base case.
+    Accurate wherever shown and better than <em>Completing</em> or <em>Completion pending</em>.
+    Drop.</li>
+  <li><strong>Unedited error splicing (<code>..</code> before <code>Retry:</code>):</strong>
+    possible only if a stored error ends with a period; none written by Loopflow does. Drop.</li>
+  <li><strong>Docs vs plan demo label (<code>LOO-14</code> vs <code>LOO-12</code>):</strong>
+    independent self-consistent illustrations. Drop.</li>
+  <li><strong>Two colons in <code>lf ready</code> (<code>LOO-12: Could not complete: …</code>):</strong>
+    accepted to keep one uniform print path without hurting standalone notifications. Drop.</li>
+</ul>
+
+<h2>Open questions</h2>
+
+<p>Both choices taken in this branch are reversible wire strings:</p>
+
+<div data-choice="q1" data-label="1. Short word for unblocked queued completion">
+  <p><strong>1.</strong> Keep changing the short word from <code>Ready to complete</code> to
+    <strong>Completion queued</strong> on sidebar, State, and Children rows?</p>
+  <button data-value="1a">1a. Keep "Completion queued" (current)</button>
+  <button data-value="1b">1b. Revert word to "Ready to complete" and change only the sentence</button>
+</div>
+
+<div data-choice="q2" data-label="2. Command offer in the queued sentence">
+  <p><strong>2.</strong> Keep <code>Finish now: lf work complete &lt;label&gt;</code> in the
+    unblocked queued sentence?</p>
+  <button data-value="2a">2a. Keep "Finish now: lf work complete &lt;label&gt;" (current)</button>
+  <button data-value="2b">2b. Shorten to "Completion is queued."</button>
+</div>

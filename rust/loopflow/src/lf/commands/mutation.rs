@@ -283,7 +283,7 @@ fn task(repo: &Path, command: &TaskCommand, io: &mut CommandIo<'_>, json: bool) 
             } else {
                 notes
                     .as_deref()
-                    .map(|text| super::work::description(text, io.input))
+                    .map(|text| super::work::text_or_stdin(text, io.input))
                     .transpose()?
             };
             let id = match selected {

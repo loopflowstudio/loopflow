@@ -252,7 +252,8 @@ pub fn steer(
     json: bool,
 ) -> anyhow::Result<()> {
     use loopflow_execution::engine::session::SteerScope;
-    let direction = loopflow_storage::steer::SteerMessage::unkeyed(message, delivery);
+    let message = super::work::text_or_stdin(message, &mut std::io::stdin())?;
+    let direction = loopflow_storage::steer::SteerMessage::unkeyed(&message, delivery);
     let directory = super::work_route::selected_directory(cli)?;
     let (store, session) = loopflow_execution::runtime::block_on(async {
         let store = open_shared_store().await?;
@@ -263,7 +264,7 @@ pub fn steer(
         anyhow::Ok((store, session))
     })?;
     if let (Some(session), true) = (&session, cli.batch) {
-        if steer_turn(cli, &store, session, &directory, message)? {
+        if steer_turn(cli, &store, session, &directory, &message)? {
             return Ok(());
         }
     }

@@ -1020,6 +1020,10 @@ fn a_closed_childs_checkpoint_is_its_open_parent_sessions_until_opened() {
         ready().is_empty(),
         "a checkpoint for a Session is not the person's"
     );
+    let show = read(path, &home, &["work", "show", &child], None);
+    assert!(show.contains("Waiting checkpoint · review"), "{show}");
+    assert!(show.contains("--generation 1"), "{show}");
+    assert!(!show.contains("    page: "), "{show}");
     let working = json_cli(path, &home, &["work", "ls", "--state", "working", "--json"]);
     let row = working
         .as_array()
@@ -1948,14 +1952,20 @@ fn checkpoint_page_is_served_on_the_run_and_its_workspace() {
     let repo = TestRepo::new();
     let path = repo.path();
     let page = ".lf/scratch/review.html";
-    repo.create_file(page, "<!doctype html><h1>Review</h1>");
+    let source = ".lf/scratch/review.page.html";
+    repo.create_file(source, r#"<h1>Review</h1>
+        <div data-choice="f1"><button>Fix here</button><button data-value="File  Task">File Task</button></div>
+        <div data-multiselect="areas"><button>UI</button><button>Store</button><button>CLI</button></div>
+        <div data-question="why"></div>"#);
     repo.stage_all();
     repo.commit("Review page");
     repo.push();
     let created = json_cli(path, &home, &["work", "create", "Review page", "--json"]);
     let work = created["task"]["id"].as_str().unwrap();
     let _server = Server::start(path, &home);
-    let flow = format!("- cmd: page show {page} --print\n- checkpoint: review\n");
+    let flow = format!(
+        "- cmd: page build {source}\n- cmd: page show {page} --print\n- checkpoint: review\n"
+    );
     let admitted: RunAdmitResult = serde_json::from_value(json_cli(
         path,
         &home,
@@ -1963,7 +1973,6 @@ fn checkpoint_page_is_served_on_the_run_and_its_workspace() {
     ))
     .unwrap();
     let run = admitted.run_id.as_str();
-    assert!(Path::new(&admitted.workspace.path).join(page).is_file());
     let detail = wait_for(|| {
         let detail: Run =
             serde_json::from_value(json_cli(path, &home, &["run", "show", run, "--json"])).unwrap();
@@ -1996,4 +2005,91 @@ fn checkpoint_page_is_served_on_the_run_and_its_workspace() {
         .map(|ws| &ws.id)
         .collect();
     assert_eq!(hosts, [&admitted.workspace.id]);
+
+    let ready = read(path, &home, &["ready"], None);
+    assert!(ready.contains(&format!("    page: {page}")), "{ready}");
+    assert!(!ready.contains("Open review controls"));
+    let label = ready
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("inspect: lf work show "))
+        .unwrap();
+    let show = || read(path, &home, &["work", "show", label], None);
+    let before = show();
+    let handoff: String = rusqlite::Connection::open(home.join("loopflow.db"))
+        .unwrap()
+        .query_row(
+            "SELECT text FROM steers WHERE source=?1",
+            [format!("breakpoint:{work}")],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert!(
+        handoff.contains(&format!("lf steer {work} - <<'EOF'")),
+        "{handoff}"
+    );
+    assert!(handoff.contains("lf run --at-arrival"));
+    let click = format!("`{page}` § f1: File Task");
+    assert!(handoff.contains(&click), "{handoff}");
+    assert!(before.contains(&click), "{before}");
+    assert!(before.contains(&format!("`{page}` § f1: Fix here")));
+
+    // A direct page reply uses steer.send. The stand-in should only see what remains.
+    Connection::open()
+        .unwrap()
+        .request(Operation::Write(Write::SteerSend {
+            target: loopflow_model::contract::SteerTarget::Work {
+                work_id: admitted.work_id.clone(),
+            },
+            body: click,
+            delivery: loopflow_storage::steer::SteerDeliveryMode::Immediate,
+            sender_session_id: None,
+            work_id: None,
+            machine: None,
+        }))
+        .unwrap();
+    let open = show();
+    let areas = format!("`{page}` § areas: UI, Store");
+    let why = format!("`{page}` § why: ");
+    for expected in [
+        "Waiting checkpoint · review",
+        &format!("page: {page}"),
+        &format!("lf steer {label} - <<'EOF'"),
+        &format!("{areas}, CLI"),
+        &format!("{why}<answer on this line>"),
+        &format!("lf run {label} --generation 1"),
+    ] {
+        assert!(open.contains(expected), "missing {expected} in {open}");
+    }
+    assert!(!open.contains("§ f1:"), "{open}");
+    let empty = rejected(
+        isolated_lf(path, &home, &["steer", label, "-"])
+            .wait_with_output()
+            .unwrap(),
+    );
+    assert!(empty.contains("cannot be empty"), "{empty}");
+    let answers =
+        format!("{areas}\n{why}Keep retained answers complete.\nRationale on its own line.\n");
+    read(path, &home, &["steer", label, "-"], Some(&answers));
+    let after = show();
+    assert!(!after.contains("Open review controls"), "{after}");
+    assert!(after.contains("--generation 1"));
+    let receipt = json_cli(path, &home, &["run", label, "--generation", "1", "--json"]);
+    assert_eq!(receipt["kind"], "accepted");
+
+    read(path, &home, &["work", "complete", work], None);
+    let pruned =
+        loopflow_execution::ops::workspace::prune(path, path, &Default::default(), true, false)
+            .unwrap();
+    assert_eq!(pruned.removed.len(), 1, "{pruned:?}");
+    let retained = read(path, &home, &["work", "review", work, "--page", page], None);
+    let (_, tail) = retained.rsplit_once(r#"id="lf-page">"#).unwrap();
+    let stamp: Value = serde_json::from_str(tail.split_once("</script>").unwrap().0).unwrap();
+    assert_eq!(
+        stamp["retained"]["answers"],
+        serde_json::json!([
+            {"kind":"choice","id":"f1","values":["File  Task"]},
+            {"kind":"multiselect","id":"areas","values":["UI","Store"]},
+            {"kind":"question","id":"why","values":["Keep retained answers complete."]}
+        ])
+    );
 }

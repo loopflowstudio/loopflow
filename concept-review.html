@@ -1160,46 +1160,114 @@ button.lf-mark-number {
 .lf-mark-tags button { flex: auto; }
 .lf-card-actions button:disabled { opacity: 0.5; cursor: default; }
 
+main.lf-page:has(.capture-grid) { max-width: 100rem; }
+
+.capture-grid {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 25rem), 1fr));
+}
+
+.capture-grid figure { margin: 0; }
+.capture-grid figcaption { margin-block-start: .4rem; }
+
 </style>
 </head>
 <body>
 <main class="lf-page">
 <h1>Concept review: the design catalog as a Review page</h1>
 
-<p>Area: <code data-no-check>screenshots --catalog</code> in <code data-no-check>scripts/loopflow-dev.py</code>, the page it emits, and what <code data-no-check>lf page build</code>, Review and merge retention do with it. Setup: one laptop running the capture, opened in Desktop Companion, on iPhone, or in a browser, sometimes across a Tailscale link. This is a plan review. The branch has no code yet, so the fixes below are already applied to <code data-no-check>.lf/scratch/plan.md</code>.</p>
+<p>Area: <code data-no-check>screenshots --catalog</code> in <code data-no-check>scripts/loopflow-dev.py</code>, the page it emits, and what <code data-no-check>lf page build</code>, Review and merge retention do with it. Setup: one laptop running the capture, opened in Desktop Companion, on iPhone, or in a browser, sometimes across a Tailscale link. This is the built review, against <code>b94b20d017</code>.</p>
 
-<p><strong>Verdict:</strong> the switch is right and the measurements support it. The plan carried one concept it did not need, a new built-in page class. It is removed, and the change is now Python plus two small component files, with no Rust.</p>
+<p><strong>Verdict: advance.</strong> The code now has one producer of Review pages, and the catalog is an ordinary one. The plan has no <code data-no-check>## Review targets</code>; the outcome's own acceptance check passes on the live catalog. Nothing found meets the bar for another implement pass.</p>
 
-<h2>Domain vs code concepts</h2>
-
+<h2>What was checked here</h2>
 <table>
-  <thead><tr><th>Domain concept</th><th>In code today</th><th>After the plan</th></tr></thead>
+  <thead><tr><th>Check</th><th>Result</th></tr></thead>
   <tbody>
-    <tr><td>A page of captures that every host can render</td><td><code data-no-check>_catalog_index</code> writes its own document with unstamped <code data-no-check>&lt;img&gt;</code>. Review cannot load siblings; 37 retained copies point at 2,992 missing PNGs.</td><td>Matches. One producer of Review pages: <code data-no-check>lf page build</code>.</td></tr>
-    <tr><td>Repo-specific page layout</td><td>Inline <code data-no-check>&lt;style&gt;</code> in the script.</td><td>Plan said a new builtin <code data-no-check>.lf-captures</code> in <code data-no-check>base.css</code>. <strong>Mismatch</strong>: that is product surface for a dev script. Now <code data-no-check>.lf/components/capture-grid/</code>.</td></tr>
-    <tr><td>Which <code data-no-check>lf</code> compiles the page</td><td>None.</td><td>Plan said a <code data-no-check>_find_lf</code> helper with a <code data-no-check>target/debug/lf</code> fallback. Now <code data-no-check>LF_BIN</code> or <code data-no-check>PATH</code>, inline, as <code data-no-check>scripts/resource_envelope.py</code> does.</td></tr>
-    <tr><td>Evidence kept at merge</td><td>Whole page copied, images lost.</td><td>Partly matches. About 24 of 86 captures are kept, chosen by file name. See finding 2.</td></tr>
-    <tr><td>Looking closely at one capture</td><td>Thumbnail links to the PNG.</td><td>Gone in Review. See finding 1.</td></tr>
+    <tr><td>Plan's acceptance script on <code data-no-check>.lf/scratch/screenshots/catalog/</code></td><td>86 stamped PNGs, 154.8 KiB compiled. <code data-no-check>stamp.path</code> and every <code data-no-check>images[].path</code> are the final scratch paths, not a <code data-no-check>.capture-*</code> temp path.</td></tr>
+    <tr><td>SHA-256 of each PNG on disk against its stamp</td><td>0 of 86 differ.</td></tr>
+    <tr><td>Stamp's Work target</td><td><code data-no-check>work: 619f06</code>, steer to this Work. The inherited <code data-no-check>LF_*</code> environment reached the build.</td></tr>
+    <tr><td><code data-no-check>uv run pytest python/tests/test_loopflow_dev.py</code></td><td>13 passed.</td></tr>
+    <tr><td><code data-no-check>lf page show … --print</code></td><td>Prints a loopback URL.</td></tr>
+    <tr><td>Rendered layout</td><td>Read from the implement pass's two captures, below. Not re-rendered in this pass.</td></tr>
+    <tr><td>Desktop Companion, iPhone, retained copy after merge</td><td>Not opened here. Deferred to review; the probe measured both hosts on the same stamped shape.</td></tr>
   </tbody>
 </table>
 
-<h2>Biggest mismatch: the grid was becoming a product noun</h2>
+<div class="capture-grid">
+  <figure><img width="1500" height="960" data-lf-src="catalog-1500.png"  alt="Catalog in a browser at 1500 px: three columns"><figcaption>Browser, 1500 px: three columns, Mark and Comments present</figcaption></figure>
+  <figure><img width="420" height="960" data-lf-src="catalog-420.png"  alt="Catalog at 420 px: one column"><figcaption>420 px, Companion or phone width: one column</figcaption></figure>
+</div>
 
-<p>The plan's first pass added <code data-no-check>.lf-captures</code> to the built-in stylesheet, documented it in <code data-no-check>docs/orchestration.md</code> and <code data-no-check>lf help page</code>, and tested it in <code data-no-check>page_tests.rs</code>. Three things were wrong with that:</p>
-<ul>
-  <li>The catalog's layout would depend on the installed <code data-no-check>lf</code>. On this branch, and on any Machine until the next release, the demo renders as one column. The plan already carried a caveat for it.</li>
-  <li>The name sits one letter from <code data-no-check>.lf-capture</code>, the wrapper the runtime puts around every stamped image.</li>
-  <li><code data-no-check>lf page build</code> already has the extension point: a repo-local component with its own <code data-no-check>style.css</code>, read from the checkout at build time.</li>
-</ul>
 
+<h2>Domain vs code concepts</h2>
+<table>
+  <thead><tr><th>Domain concept</th><th>In code at HEAD</th><th>Aligned</th></tr></thead>
+  <tbody>
+    <tr><td>A page of captures that every host can render</td><td><code data-no-check>_catalog_page_source</code> returns body HTML; <code data-no-check>lf page build</code> makes the document and the stamp.</td><td>Yes</td></tr>
+    <tr><td>Repo-specific page layout</td><td><code data-no-check>.lf/components/capture-grid/</code>, eleven lines, read from the checkout at build time.</td><td>Yes</td></tr>
+    <tr><td>Which <code data-no-check>lf</code> compiles the page</td><td><code data-no-check>shutil.which(LF_BIN or "lf")</code>, checked before Swift starts.</td><td>Yes</td></tr>
+    <tr><td>A catalog is one consistent set of files</td><td>Old index is deleted before fresh PNGs land; a failed build leaves no index. PNGs from an earlier run that this run did not produce stay in the directory.</td><td>Mostly. Finding 5.</td></tr>
+    <tr><td>Evidence kept at merge</td><td>About 24 of 86 captures kept, chosen by file name.</td><td>Partly. Finding 2.</td></tr>
+    <tr><td>Looking closely at one capture</td><td>Click marks; no zoom. PNG opens from Files.</td><td>Lost. Finding 1.</td></tr>
+  </tbody>
+</table>
+
+<h2>Biggest mismatch, now closed: the script was a second page compiler</h2>
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-    <p>Hand-written document and styles, today:</p>
-    <div class="lf-codeblock" data-path="scripts/loopflow-dev.py"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">scripts/loopflow-dev.py</span><span class="lf-codeblock-range">:616-646</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+    <p>The script wrote its own document, styles and unstamped images:</p>
+    <div class="lf-codeblock" data-path="scripts/loopflow-dev.py"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">scripts/loopflow-dev.py</span><span class="lf-codeblock-range">:616-652 at base</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="616"><td class="lf-ln lf-ln-single">616</td><td>        cards.append(</td></tr>
+<tr class="lf-code-row" data-old-line="617"><td class="lf-ln lf-ln-single">617</td><td>            f&#39;&lt;figure&gt;&lt;a href=&quot;{file}&quot;&gt;&lt;img src=&quot;{file}&quot; alt=&quot;{label}&quot; loading=&quot;lazy&quot;&gt;&lt;/a&gt;&#39;</td></tr>
+<tr class="lf-code-row" data-old-line="618"><td class="lf-ln lf-ln-single">618</td><td>            f&quot;&lt;figcaption&gt;{label} · {viewport}&lt;/figcaption&gt;&lt;/figure&gt;&quot;</td></tr>
+<tr class="lf-code-row" data-old-line="619"><td class="lf-ln lf-ln-single">619</td><td>        )</td></tr>
+<tr class="lf-code-row" data-old-line="620"><td class="lf-ln lf-ln-single">620</td><td></td></tr>
+<tr class="lf-code-row" data-old-line="621"><td class="lf-ln lf-ln-single">621</td><td>    sections = []</td></tr>
+<tr class="lf-code-row" data-old-line="622"><td class="lf-ln lf-ln-single">622</td><td>    for group, surfaces in groups.items():</td></tr>
+<tr class="lf-code-row" data-old-line="623"><td class="lf-ln lf-ln-single">623</td><td>        rows = [</td></tr>
+<tr class="lf-code-row" data-old-line="624"><td class="lf-ln lf-ln-single">624</td><td>            f&quot;&lt;h3&gt;{html.escape(surface.replace(&#39;-&#39;, &#39; &#39;).capitalize())}&lt;/h3&gt;&quot;</td></tr>
+<tr class="lf-code-row" data-old-line="625"><td class="lf-ln lf-ln-single">625</td><td>            f&#39;&lt;div class=&quot;captures&quot;&gt;{&quot;&quot;.join(cards)}&lt;/div&gt;&#39;</td></tr>
+<tr class="lf-code-row" data-old-line="626"><td class="lf-ln lf-ln-single">626</td><td>            for surface, cards in surfaces.items()</td></tr>
+<tr class="lf-code-row" data-old-line="627"><td class="lf-ln lf-ln-single">627</td><td>        ]</td></tr>
+<tr class="lf-code-row" data-old-line="628"><td class="lf-ln lf-ln-single">628</td><td>        sections.append(f&quot;&lt;section&gt;&lt;h2&gt;{html.escape(group)}&lt;/h2&gt;{&#39;&#39;.join(rows)}&lt;/section&gt;&quot;)</td></tr>
+<tr class="lf-code-row" data-old-line="629"><td class="lf-ln lf-ln-single">629</td><td></td></tr>
+<tr class="lf-code-row" data-old-line="630"><td class="lf-ln lf-ln-single">630</td><td>    index = staging / &quot;index.html&quot;</td></tr>
+<tr class="lf-code-row" data-old-line="631"><td class="lf-ln lf-ln-single">631</td><td>    index.write_text(</td></tr>
+<tr class="lf-code-row" data-old-line="632"><td class="lf-ln lf-ln-single">632</td><td>        &quot;&quot;&quot;&lt;!doctype html&gt;</td></tr>
+<tr class="lf-code-row" data-old-line="633"><td class="lf-ln lf-ln-single">633</td><td>&lt;html lang=&quot;en&quot;&gt;</td></tr>
+<tr class="lf-code-row" data-old-line="634"><td class="lf-ln lf-ln-single">634</td><td>&lt;meta charset=&quot;utf-8&quot;&gt;</td></tr>
+<tr class="lf-code-row" data-old-line="635"><td class="lf-ln lf-ln-single">635</td><td>&lt;meta name=&quot;viewport&quot; content=&quot;width=device-width, initial-scale=1&quot;&gt;</td></tr>
+<tr class="lf-code-row" data-old-line="636"><td class="lf-ln lf-ln-single">636</td><td>&lt;title&gt;Loopflow Design Catalog&lt;/title&gt;</td></tr>
+<tr class="lf-code-row" data-old-line="637"><td class="lf-ln lf-ln-single">637</td><td>&lt;style&gt;</td></tr>
+<tr class="lf-code-row" data-old-line="638"><td class="lf-ln lf-ln-single">638</td><td>  :root { color-scheme: light dark; font-family: system-ui, sans-serif; }</td></tr>
+<tr class="lf-code-row" data-old-line="639"><td class="lf-ln lf-ln-single">639</td><td>  body { margin: 2rem auto; max-width: 100rem; padding: 0 1rem; }</td></tr>
+<tr class="lf-code-row" data-old-line="640"><td class="lf-ln lf-ln-single">640</td><td>  section { margin-block: 2.5rem; }</td></tr>
+<tr class="lf-code-row" data-old-line="641"><td class="lf-ln lf-ln-single">641</td><td>  .captures { display: grid; gap: 1rem;</td></tr>
+<tr class="lf-code-row" data-old-line="642"><td class="lf-ln lf-ln-single">642</td><td>              grid-template-columns: repeat(auto-fit, minmax(min(100%, 25rem), 1fr)); }</td></tr>
+<tr class="lf-code-row" data-old-line="643"><td class="lf-ln lf-ln-single">643</td><td>  figure { margin: 0; }</td></tr>
+<tr class="lf-code-row" data-old-line="644"><td class="lf-ln lf-ln-single">644</td><td>  img { display: block; width: 100%; }</td></tr>
+<tr class="lf-code-row" data-old-line="645"><td class="lf-ln lf-ln-single">645</td><td>  figcaption { margin-block-start: .4rem; }</td></tr>
+<tr class="lf-code-row" data-old-line="646"><td class="lf-ln lf-ln-single">646</td><td>&lt;/style&gt;</td></tr>
+<tr class="lf-code-row" data-old-line="647"><td class="lf-ln lf-ln-single">647</td><td>&lt;h1&gt;Loopflow Design Catalog&lt;/h1&gt;</td></tr>
+<tr class="lf-code-row" data-old-line="648"><td class="lf-ln lf-ln-single">648</td><td>&quot;&quot;&quot;</td></tr>
+<tr class="lf-code-row" data-old-line="649"><td class="lf-ln lf-ln-single">649</td><td>        + &quot;\n&quot;.join(sections),</td></tr>
+<tr class="lf-code-row" data-old-line="650"><td class="lf-ln lf-ln-single">650</td><td>        encoding=&quot;utf-8&quot;,</td></tr>
+<tr class="lf-code-row" data-old-line="651"><td class="lf-ln lf-ln-single">651</td><td>    )</td></tr>
+<tr class="lf-code-row" data-old-line="652"><td class="lf-ln lf-ln-single">652</td><td>    return index</td></tr>
+</tbody></table></div></div>
+  
+  </div>
+  <div class="lf-before-after-pane">
+    <div class="lf-before-after-label">After</div>
+    
+    <p>It returns a fragment, and the layout is a component:</p>
+    <div class="lf-codeblock" data-path="scripts/loopflow-dev.py"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">scripts/loopflow-dev.py</span><span class="lf-codeblock-range">:616-630</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-code-row" data-line="616"><td class="lf-ln lf-ln-single">616</td><td>        cards.append(</td></tr>
-<tr class="lf-code-row" data-line="617"><td class="lf-ln lf-ln-single">617</td><td>            f&#39;&lt;figure&gt;&lt;a href=&quot;{file}&quot;&gt;&lt;img src=&quot;{file}&quot; alt=&quot;{label}&quot; loading=&quot;lazy&quot;&gt;&lt;/a&gt;&#39;</td></tr>
+<tr class="lf-code-row" data-line="617"><td class="lf-ln lf-ln-single">617</td><td>            f&#39;&lt;figure&gt;&lt;img src=&quot;{file}&quot; alt=&quot;{label}&quot;&gt;&#39;</td></tr>
 <tr class="lf-code-row" data-line="618"><td class="lf-ln lf-ln-single">618</td><td>            f&quot;&lt;figcaption&gt;{label} · {viewport}&lt;/figcaption&gt;&lt;/figure&gt;&quot;</td></tr>
 <tr class="lf-code-row" data-line="619"><td class="lf-ln lf-ln-single">619</td><td>        )</td></tr>
 <tr class="lf-code-row" data-line="620"><td class="lf-ln lf-ln-single">620</td><td></td></tr>
@@ -1207,77 +1275,65 @@ button.lf-mark-number {
 <tr class="lf-code-row" data-line="622"><td class="lf-ln lf-ln-single">622</td><td>    for group, surfaces in groups.items():</td></tr>
 <tr class="lf-code-row" data-line="623"><td class="lf-ln lf-ln-single">623</td><td>        rows = [</td></tr>
 <tr class="lf-code-row" data-line="624"><td class="lf-ln lf-ln-single">624</td><td>            f&quot;&lt;h3&gt;{html.escape(surface.replace(&#39;-&#39;, &#39; &#39;).capitalize())}&lt;/h3&gt;&quot;</td></tr>
-<tr class="lf-code-row" data-line="625"><td class="lf-ln lf-ln-single">625</td><td>            f&#39;&lt;div class=&quot;captures&quot;&gt;{&quot;&quot;.join(cards)}&lt;/div&gt;&#39;</td></tr>
+<tr class="lf-code-row" data-line="625"><td class="lf-ln lf-ln-single">625</td><td>            f&#39;&lt;lf-component name=&quot;capture-grid&quot;&gt;{&quot;&quot;.join(cards)}&lt;/lf-component&gt;&#39;</td></tr>
 <tr class="lf-code-row" data-line="626"><td class="lf-ln lf-ln-single">626</td><td>            for surface, cards in surfaces.items()</td></tr>
 <tr class="lf-code-row" data-line="627"><td class="lf-ln lf-ln-single">627</td><td>        ]</td></tr>
 <tr class="lf-code-row" data-line="628"><td class="lf-ln lf-ln-single">628</td><td>        sections.append(f&quot;&lt;section&gt;&lt;h2&gt;{html.escape(group)}&lt;/h2&gt;{&#39;&#39;.join(rows)}&lt;/section&gt;&quot;)</td></tr>
 <tr class="lf-code-row" data-line="629"><td class="lf-ln lf-ln-single">629</td><td></td></tr>
-<tr class="lf-code-row" data-line="630"><td class="lf-ln lf-ln-single">630</td><td>    index = staging / &quot;index.html&quot;</td></tr>
-<tr class="lf-code-row" data-line="631"><td class="lf-ln lf-ln-single">631</td><td>    index.write_text(</td></tr>
-<tr class="lf-code-row" data-line="632"><td class="lf-ln lf-ln-single">632</td><td>        &quot;&quot;&quot;&lt;!doctype html&gt;</td></tr>
-<tr class="lf-code-row" data-line="633"><td class="lf-ln lf-ln-single">633</td><td>&lt;html lang=&quot;en&quot;&gt;</td></tr>
-<tr class="lf-code-row" data-line="634"><td class="lf-ln lf-ln-single">634</td><td>&lt;meta charset=&quot;utf-8&quot;&gt;</td></tr>
-<tr class="lf-code-row" data-line="635"><td class="lf-ln lf-ln-single">635</td><td>&lt;meta name=&quot;viewport&quot; content=&quot;width=device-width, initial-scale=1&quot;&gt;</td></tr>
-<tr class="lf-code-row" data-line="636"><td class="lf-ln lf-ln-single">636</td><td>&lt;title&gt;Loopflow Design Catalog&lt;/title&gt;</td></tr>
-<tr class="lf-code-row" data-line="637"><td class="lf-ln lf-ln-single">637</td><td>&lt;style&gt;</td></tr>
-<tr class="lf-code-row" data-line="638"><td class="lf-ln lf-ln-single">638</td><td>  :root { color-scheme: light dark; font-family: system-ui, sans-serif; }</td></tr>
-<tr class="lf-code-row" data-line="639"><td class="lf-ln lf-ln-single">639</td><td>  body { margin: 2rem auto; max-width: 100rem; padding: 0 1rem; }</td></tr>
-<tr class="lf-code-row" data-line="640"><td class="lf-ln lf-ln-single">640</td><td>  section { margin-block: 2.5rem; }</td></tr>
-<tr class="lf-code-row" data-line="641"><td class="lf-ln lf-ln-single">641</td><td>  .captures { display: grid; gap: 1rem;</td></tr>
-<tr class="lf-code-row" data-line="642"><td class="lf-ln lf-ln-single">642</td><td>              grid-template-columns: repeat(auto-fit, minmax(min(100%, 25rem), 1fr)); }</td></tr>
-<tr class="lf-code-row" data-line="643"><td class="lf-ln lf-ln-single">643</td><td>  figure { margin: 0; }</td></tr>
-<tr class="lf-code-row" data-line="644"><td class="lf-ln lf-ln-single">644</td><td>  img { display: block; width: 100%; }</td></tr>
-<tr class="lf-code-row" data-line="645"><td class="lf-ln lf-ln-single">645</td><td>  figcaption { margin-block-start: .4rem; }</td></tr>
-<tr class="lf-code-row" data-line="646"><td class="lf-ln lf-ln-single">646</td><td>&lt;/style&gt;</td></tr>
+<tr class="lf-code-row" data-line="630"><td class="lf-ln lf-ln-single">630</td><td>    return &quot;&lt;h1&gt;Loopflow Design Catalog&lt;/h1&gt;\n&quot; + &quot;\n&quot;.join(sections)</td></tr>
 </tbody></table></div></div>
-  
-  </div>
-  <div class="lf-before-after-pane">
-    <div class="lf-before-after-label">After</div>
-    
-    <p><em>Proposed.</em> The script emits body HTML only:</p>
-<pre>&lt;h1&gt;Loopflow Design Catalog&lt;/h1&gt;
-&lt;section&gt;&lt;h2&gt;Work windows&lt;/h2&gt;
-&lt;h3&gt;Work healthy expanded narrow&lt;/h3&gt;
-&lt;lf-component name="capture-grid"&gt;
-  &lt;figure&gt;&lt;img src="work-….png" alt="Loopflow Dark · Compact"&gt;
-    &lt;figcaption&gt;Loopflow Dark · Compact · 900×720&lt;/figcaption&gt;&lt;/figure&gt;
-  …
-&lt;/lf-component&gt;
-&lt;/section&gt;</pre>
-    <p><em>Proposed.</em> <code data-no-check>.lf/components/capture-grid/template.html</code>:</p>
-<pre>&lt;div class="capture-grid"&gt;&lt;slot&gt;&lt;/slot&gt;&lt;/div&gt;</pre>
-    <p><em>Proposed.</em> <code data-no-check>.lf/components/capture-grid/style.css</code>:</p>
-<pre>main.lf-page:has(.capture-grid) { max-width: 100rem; }
-.capture-grid { display: grid; gap: 1rem;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 25rem), 1fr)); }
-.capture-grid figure { margin: 0; }</pre>
+    <div class="lf-codeblock" data-path=".lf/components/capture-grid/style.css"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">.lf/components/capture-grid/style.css</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="1"><td class="lf-ln lf-ln-single">1</td><td>main.lf-page:has(.capture-grid) { max-width: 100rem; }</td></tr>
+<tr class="lf-code-row" data-line="2"><td class="lf-ln lf-ln-single">2</td><td></td></tr>
+<tr class="lf-code-row" data-line="3"><td class="lf-ln lf-ln-single">3</td><td>.capture-grid {</td></tr>
+<tr class="lf-code-row" data-line="4"><td class="lf-ln lf-ln-single">4</td><td>  display: grid;</td></tr>
+<tr class="lf-code-row" data-line="5"><td class="lf-ln lf-ln-single">5</td><td>  gap: 1rem;</td></tr>
+<tr class="lf-code-row" data-line="6"><td class="lf-ln lf-ln-single">6</td><td>  grid-template-columns: repeat(auto-fit, minmax(min(100%, 25rem), 1fr));</td></tr>
+<tr class="lf-code-row" data-line="7"><td class="lf-ln lf-ln-single">7</td><td>}</td></tr>
+<tr class="lf-code-row" data-line="8"><td class="lf-ln lf-ln-single">8</td><td></td></tr>
+<tr class="lf-code-row" data-line="9"><td class="lf-ln lf-ln-single">9</td><td>.capture-grid figure { margin: 0; }</td></tr>
+<tr class="lf-code-row" data-line="10"><td class="lf-ln lf-ln-single">10</td><td>.capture-grid figcaption { margin-block-start: .4rem; }</td></tr>
+</tbody></table></div></div>
   
   </div>
 </div>
 
 
-<p>Checked against the real thing: the live 86-PNG catalog, copied into a throwaway repository with exactly those two component files, built by the installed <code data-no-check>lf</code>.</p>
-<pre>$ lf page build .lf/scratch/screenshots/catalog/index.page.html
-.lf/scratch/screenshots/catalog/index.html          # exit 0
-86 images stamped · 153.7 KiB compiled · stamp 22.9 KiB
-stamp.path   .lf/scratch/screenshots/catalog/index.html
-images[0]    {src: companion-loopflow-dark-comfortable.png,
-              path: .lf/scratch/screenshots/catalog/companion-…png,
-              width: 1960, height: 1280, mime: image/png}
-.capture-grid CSS present in the page: yes</pre>
-<p>That also confirms the stamp fields the plan's acceptance check reads. The rendered layout was not looked at; the implement pass now ends by opening the page at full and Companion widths.</p>
-
-<h2>Other fixes applied to the plan</h2>
-<ul>
-  <li><strong><code data-no-check>_find_lf</code> is gone.</strong> One expression replaces it. The debug-build fallback existed to find an <code data-no-check>lf</code> whose <code data-no-check>base.css</code> had the new class, which no longer matters.</li>
-  <li><strong>A failed build leaves no index.</strong> The plan moved fresh PNGs into place and then built. On failure the previous <code data-no-check>index.html</code> would sit over new PNGs, every stamp reporting "Its file changed after this page was built" (or, the first time, the old unstamped page). The script now deletes the old index before building.</li>
-  <li><strong>Retention numbers corrected.</strong> The plan said the first 18–20 captures are kept. Computed against the real files it is about 24, and "first" means file-name order, because that is the order of <code data-no-check>stamp.images</code>.</li>
-</ul>
-<p>Kept as planned: the fail-fast check that <code data-no-check>--output</code> is under <code data-no-check>.lf/scratch/</code>. <code data-no-check>lf page build</code> would refuse anyway, but only after a Swift build and 86 captures.</p>
+<p>The order that makes the stamp true, with the old index gone before anything new lands:</p>
+<div class="lf-codeblock" data-path="scripts/loopflow-dev.py"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">scripts/loopflow-dev.py</span><span class="lf-codeblock-range">:710-732</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -717,16 +710,25 @@ def cmd_screenshots(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="717" data-line="710"><td class="lf-ln lf-ln-old">717</td><td class="lf-ln lf-ln-new">710</td><td class="lf-sign"> </td><td>        if not pngs or any(not path.is_file() or path.stat().st_size == 0 for path in files):</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="718" data-line="711"><td class="lf-ln lf-ln-old">718</td><td class="lf-ln lf-ln-new">711</td><td class="lf-sign"> </td><td>            print(&quot;Screenshot capture did not produce PNGs and a manifest.&quot;, file=sys.stderr)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="719" data-line="712"><td class="lf-ln lf-ln-old">719</td><td class="lf-ln lf-ln-new">712</td><td class="lf-sign"> </td><td>            return 1</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="720"><td class="lf-ln lf-ln-old">720</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        if catalog:</td></tr>
+<tr class="lf-add lf-code-row" data-line="713"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">713</td><td class="lf-sign">+</td><td>        if lf:</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="721" data-line="714"><td class="lf-ln lf-ln-old">721</td><td class="lf-ln lf-ln-new">714</td><td class="lf-sign"> </td><td>            try:</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="722"><td class="lf-ln lf-ln-old">722</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                files.append(_catalog_index(staging, pngs))</td></tr>
+<tr class="lf-add lf-code-row" data-line="715"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">715</td><td class="lf-sign">+</td><td>                source = _catalog_page_source(staging, pngs)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="723" data-line="716"><td class="lf-ln lf-ln-old">723</td><td class="lf-ln lf-ln-new">716</td><td class="lf-sign"> </td><td>            except (KeyError, TypeError, ValueError) as error:</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="724" data-line="717"><td class="lf-ln lf-ln-old">724</td><td class="lf-ln lf-ln-new">717</td><td class="lf-sign"> </td><td>                print(f&quot;Invalid screenshot catalog manifest: {error}&quot;, file=sys.stderr)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="725" data-line="718"><td class="lf-ln lf-ln-old">725</td><td class="lf-ln lf-ln-new">718</td><td class="lf-sign"> </td><td>                return 1</td></tr>
+<tr class="lf-add lf-code-row" data-line="719"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">719</td><td class="lf-sign">+</td><td>            page = staging / &quot;index.page.html&quot;</td></tr>
+<tr class="lf-add lf-code-row" data-line="720"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">720</td><td class="lf-sign">+</td><td>            page.write_text(source, encoding=&quot;utf-8&quot;)</td></tr>
+<tr class="lf-add lf-code-row" data-line="721"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">721</td><td class="lf-sign">+</td><td>            files.append(page)</td></tr>
+<tr class="lf-add lf-code-row" data-line="722"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">722</td><td class="lf-sign">+</td><td>            (output / &quot;index.html&quot;).unlink(missing_ok=True)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="726" data-line="723"><td class="lf-ln lf-ln-old">726</td><td class="lf-ln lf-ln-new">723</td><td class="lf-sign"> </td><td>        for path in files:</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="727" data-line="724"><td class="lf-ln lf-ln-old">727</td><td class="lf-ln lf-ln-new">724</td><td class="lf-sign"> </td><td>            destination = output / path.name</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="728" data-line="725"><td class="lf-ln lf-ln-old">728</td><td class="lf-ln lf-ln-new">725</td><td class="lf-sign"> </td><td>            path.replace(destination)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="729"><td class="lf-ln lf-ln-old">729</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            print(destination)</td></tr>
+<tr class="lf-add lf-code-row" data-line="726"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">726</td><td class="lf-sign">+</td><td>            print(destination, flush=True)</td></tr>
+<tr class="lf-add lf-code-row" data-line="727"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">727</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="728"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">728</td><td class="lf-sign">+</td><td>    if lf:</td></tr>
+<tr class="lf-add lf-code-row" data-line="729"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">729</td><td class="lf-sign">+</td><td>        # The stamp records the final paths of the page and every capture.</td></tr>
+<tr class="lf-add lf-code-row" data-line="730"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">730</td><td class="lf-sign">+</td><td>        command = [os.path.abspath(lf), &quot;page&quot;, &quot;build&quot;, str(output / &quot;index.page.html&quot;)]</td></tr>
+<tr class="lf-add lf-code-row" data-line="731"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">731</td><td class="lf-sign">+</td><td>        return subprocess.run(command, cwd=REPO_ROOT).returncode</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="730" data-line="732"><td class="lf-ln lf-ln-old">730</td><td class="lf-ln lf-ln-new">732</td><td class="lf-sign"> </td><td>    return 0</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="731" data-line="733"><td class="lf-ln lf-ln-old">731</td><td class="lf-ln lf-ln-new">733</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="732" data-line="734"><td class="lf-ln lf-ln-old">732</td><td class="lf-ln lf-ln-new">734</td><td class="lf-sign"> </td><td></td></tr>
+</tbody></table></div></div>
 
 <h2>Findings and open questions</h2>
-<p>None blocks the switch and none is irreversible. All are recorded under <code data-no-check>## Deferred findings</code> for <code data-no-check>ship-review</code>.</p>
+<p>None blocks and none is irreversible. All sit under <code data-no-check>## Deferred findings</code> for <code data-no-check>ship-review</code>.</p>
 
 <div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
@@ -1285,7 +1341,7 @@ images[0]    {src: companion-loopflow-dark-comfortable.png,
     <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-  <p><em>Separate outcome, small: image zoom in <code data-no-check>runtime.js</code>.</em> Today a click on a thumbnail opens the PNG. In Review a click on a stamped image starts a mark, and there is no zoom. In a three-column grid a 980 pt-wide window shows at roughly 40% scale, which is enough to spot a broken layout and not enough to judge a hairline or a label. Companion and iPhone show one column at pane width. The PNG is still one click away in Files.</p>
+  <p><em>Separate outcome, small: image zoom in <code data-no-check>runtime.js</code>.</em> The old thumbnail linked to its PNG. In Review a click starts a mark and there is no zoom. At three columns a 980 pt window shows at roughly 40% scale: enough to spot a broken layout, not a hairline. The capture above shows it. The PNG is one click away in Files.</p>
 </div>
   <div data-choice="f1" data-label="1. Full-size view is gone">
     <button type="button" data-value="Fix here">Fix here</button>
@@ -1301,7 +1357,7 @@ images[0]    {src: companion-loopflow-dark-comfortable.png,
     <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-  <p><em>Separate outcome: let a page opt out of retention, or spend the budget in document order.</em> After merge, a retained catalog shows about 24 captures and 62 lines reading "It was too large to keep with this page." The 24 are <code data-no-check>companion-*</code>, <code data-no-check>foundations-*</code>, <code data-no-check>frame-and-chrome-*</code> and so on: mostly Design library specimens, almost none of the 48 Work window captures. Each merged UI Task keeps 8 MiB of this. It is honest and bounded, and better than broken images. It is also a regenerable gallery of the whole design system, not evidence about one Task. This challenges the retention budget the plan lists as settled, so it stays out of this work.</p>
+  <p><em>Separate outcome: let a page opt out of retention, or spend the budget in document order.</em> After merge a retained catalog shows about 24 captures and 62 lines reading "It was too large to keep with this page." The 24 are chosen by file name: mostly Design library specimens, almost none of the 48 Work window captures. Each merged UI Task keeps 8 MiB of it. This challenges the retention budget the plan lists as settled, so it stays out of this work.</p>
 </div>
   <div data-choice="f2" data-label="2. A retained catalog keeps an arbitrary quarter">
     <button type="button" data-value="Fix here">Fix here</button>
@@ -1317,7 +1373,7 @@ images[0]    {src: companion-loopflow-dark-comfortable.png,
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-  <p><em>Note.</em> <code data-no-check>.lf/qa/desktop.md</code> suggests one run per theme into its own directory when a capture times out. With <code data-no-check>--catalog</code> that gives three Review pages all titled "Loopflow Design Catalog". No real case of this was found; worth a title suffix only if someone hits it.</p>
+  <p><em>Note.</em> One run per theme into its own directory gives three pages titled "Loopflow Design Catalog". No real case found.</p>
 </div>
   <div data-choice="f3" data-label="3. Per-theme runs make three same-titled pages">
     <button type="button" data-value="Fix here">Fix here</button>
@@ -1333,7 +1389,7 @@ images[0]    {src: companion-loopflow-dark-comfortable.png,
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-  <p><em>Note.</em> QA pages for UI Tasks embed captures across three themes and could use the same grid. When a second page wants it, the component moves into the builtins unchanged. Until then it stays in this repository.</p>
+  <p><em>Note.</em> This page uses the component for its two captures, which is the first second use. Still one repository; move it into the builtins unchanged when another repository wants it.</p>
 </div>
   <div data-choice="f4" data-label="4. capture-grid as a builtin">
     <button type="button" data-value="Fix here">Fix here</button>
@@ -1343,9 +1399,25 @@ images[0]    {src: companion-loopflow-dark-comfortable.png,
 </div>
 
 
-<p><strong>Not re-measured:</strong> the latency table. The probe's stamped catalog is no longer on disk (the <code data-no-check>index.html</code> in scratch is the old unstamped one), so those numbers stand as recorded. The compile size reproduced within 2.4 KiB.</p>
+<div class="lf-decision" data-decision-id="f5">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">5. Captures from an earlier run stay beside the page</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
+  </div>
+  <div class="lf-decision-body">
+  <p><em>Note; behavior predates this work.</em> Publishing moves this run's files over the directory and removes nothing else. Rename a capture, or rerun with <code data-no-check>--themes</code>, and the old PNGs remain on disk, absent from the page and its stamp. The page stays correct. The plan's acceptance check, which compares the stamp to every PNG in the directory, would then fail for a reason that is not a bug. Clearing the directory's PNGs on publish is three lines if it ever bites.</p>
+</div>
+  <div data-choice="f5" data-label="5. Captures from an earlier run stay beside the page">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+
+<p><strong>For <code data-no-check>compress</code>:</strong> in <code data-no-check>cmd_screenshots</code> the variable <code data-no-check>lf</code> doubles as the catalog flag (<code data-no-check>if lf:</code>). It works because the function returns early when the lookup fails; <code data-no-check>if catalog:</code> would say it.</p>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"619f06"},"steer":{"kind":"work","work_id":"619f06be-a348-8c20-ad37-04f86c667700"},"operations":[],"images":[],"base":"39c7e7746321a3cc8b4a4690b60332fcfa338875","head":"39c7e77463","path":".lf/scratch/concept-review.html","build_id":"3d320b996d4cf946","controls":[{"kind":"choice","id":"f1","label":"1. Full-size view is gone","reference":"`.lf/scratch/concept-review.html` § 1. Full-size view is gone: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"2. A retained catalog keeps an arbitrary quarter","reference":"`.lf/scratch/concept-review.html` § 2. A retained catalog keeps an arbitrary quarter: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"3. Per-theme runs make three same-titled pages","reference":"`.lf/scratch/concept-review.html` § 3. Per-theme runs make three same-titled pages: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"4. capture-grid as a builtin","reference":"`.lf/scratch/concept-review.html` § 4. capture-grid as a builtin: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":75,"min_revision":75}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"619f06"},"steer":{"kind":"work","work_id":"619f06be-a348-8c20-ad37-04f86c667700"},"operations":[],"images":[{"src":"catalog-1500.png","path":".lf/scratch/catalog-1500.png","sha256":"50842602be402844c7e9478051a372998683702fa0f82c5a9db64e9a3d3f585f","width":1500,"height":960,"mime":"image/png"},{"src":"catalog-420.png","path":".lf/scratch/catalog-420.png","sha256":"10838e99a23c5048d50d7751e18d7136d3e85bcb70b500d4036f1d67e781a55d","width":420,"height":960,"mime":"image/png"}],"base":"bd6597cd414cfa3f4ca5f1fc41aa5bd1b9cf1c43","head":"b94b20d017","path":".lf/scratch/concept-review.html","build_id":"73e11b15e4e6faf9","controls":[{"kind":"choice","id":"f1","label":"1. Full-size view is gone","reference":"`.lf/scratch/concept-review.html` § 1. Full-size view is gone: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"2. A retained catalog keeps an arbitrary quarter","reference":"`.lf/scratch/concept-review.html` § 2. A retained catalog keeps an arbitrary quarter: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"3. Per-theme runs make three same-titled pages","reference":"`.lf/scratch/concept-review.html` § 3. Per-theme runs make three same-titled pages: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"4. capture-grid as a builtin","reference":"`.lf/scratch/concept-review.html` § 4. capture-grid as a builtin: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f5","label":"5. Captures from an earlier run stay beside the page","reference":"`.lf/scratch/concept-review.html` § 5. Captures from an earlier run stay beside the page: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":75,"min_revision":75}}</script>
 <script>
 (function () {
   "use strict";

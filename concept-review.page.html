@@ -1,93 +1,78 @@
 <h1>Concept review: the design catalog as a Review page</h1>
 
-<p>Area: <code data-no-check>screenshots --catalog</code> in <code data-no-check>scripts/loopflow-dev.py</code>, the page it emits, and what <code data-no-check>lf page build</code>, Review and merge retention do with it. Setup: one laptop running the capture, opened in Desktop Companion, on iPhone, or in a browser, sometimes across a Tailscale link. This is a plan review. The branch has no code yet, so the fixes below are already applied to <code data-no-check>.lf/scratch/plan.md</code>.</p>
+<p>Area: <code data-no-check>screenshots --catalog</code> in <code data-no-check>scripts/loopflow-dev.py</code>, the page it emits, and what <code data-no-check>lf page build</code>, Review and merge retention do with it. Setup: one laptop running the capture, opened in Desktop Companion, on iPhone, or in a browser, sometimes across a Tailscale link. This is the built review, against <code>b94b20d017</code>.</p>
 
-<p><strong>Verdict:</strong> the switch is right and the measurements support it. The plan carried one concept it did not need, a new built-in page class. It is removed, and the change is now Python plus two small component files, with no Rust.</p>
+<p><strong>Verdict: advance.</strong> The code now has one producer of Review pages, and the catalog is an ordinary one. The plan has no <code data-no-check>## Review targets</code>; the outcome's own acceptance check passes on the live catalog. Nothing found meets the bar for another implement pass.</p>
 
-<h2>Domain vs code concepts</h2>
-
+<h2>What was checked here</h2>
 <table>
-  <thead><tr><th>Domain concept</th><th>In code today</th><th>After the plan</th></tr></thead>
+  <thead><tr><th>Check</th><th>Result</th></tr></thead>
   <tbody>
-    <tr><td>A page of captures that every host can render</td><td><code data-no-check>_catalog_index</code> writes its own document with unstamped <code data-no-check>&lt;img&gt;</code>. Review cannot load siblings; 37 retained copies point at 2,992 missing PNGs.</td><td>Matches. One producer of Review pages: <code data-no-check>lf page build</code>.</td></tr>
-    <tr><td>Repo-specific page layout</td><td>Inline <code data-no-check>&lt;style&gt;</code> in the script.</td><td>Plan said a new builtin <code data-no-check>.lf-captures</code> in <code data-no-check>base.css</code>. <strong>Mismatch</strong>: that is product surface for a dev script. Now <code data-no-check>.lf/components/capture-grid/</code>.</td></tr>
-    <tr><td>Which <code data-no-check>lf</code> compiles the page</td><td>None.</td><td>Plan said a <code data-no-check>_find_lf</code> helper with a <code data-no-check>target/debug/lf</code> fallback. Now <code data-no-check>LF_BIN</code> or <code data-no-check>PATH</code>, inline, as <code data-no-check>scripts/resource_envelope.py</code> does.</td></tr>
-    <tr><td>Evidence kept at merge</td><td>Whole page copied, images lost.</td><td>Partly matches. About 24 of 86 captures are kept, chosen by file name. See finding 2.</td></tr>
-    <tr><td>Looking closely at one capture</td><td>Thumbnail links to the PNG.</td><td>Gone in Review. See finding 1.</td></tr>
+    <tr><td>Plan's acceptance script on <code data-no-check>.lf/scratch/screenshots/catalog/</code></td><td>86 stamped PNGs, 154.8 KiB compiled. <code data-no-check>stamp.path</code> and every <code data-no-check>images[].path</code> are the final scratch paths, not a <code data-no-check>.capture-*</code> temp path.</td></tr>
+    <tr><td>SHA-256 of each PNG on disk against its stamp</td><td>0 of 86 differ.</td></tr>
+    <tr><td>Stamp's Work target</td><td><code data-no-check>work: 619f06</code>, steer to this Work. The inherited <code data-no-check>LF_*</code> environment reached the build.</td></tr>
+    <tr><td><code data-no-check>uv run pytest python/tests/test_loopflow_dev.py</code></td><td>13 passed.</td></tr>
+    <tr><td><code data-no-check>lf page show … --print</code></td><td>Prints a loopback URL.</td></tr>
+    <tr><td>Rendered layout</td><td>Read from the implement pass's two captures, below. Not re-rendered in this pass.</td></tr>
+    <tr><td>Desktop Companion, iPhone, retained copy after merge</td><td>Not opened here. Deferred to review; the probe measured both hosts on the same stamped shape.</td></tr>
   </tbody>
 </table>
 
-<h2>Biggest mismatch: the grid was becoming a product noun</h2>
+<lf-component name="capture-grid">
+  <figure><img src="catalog-1500.png" alt="Catalog in a browser at 1500 px: three columns"><figcaption>Browser, 1500 px: three columns, Mark and Comments present</figcaption></figure>
+  <figure><img src="catalog-420.png" alt="Catalog at 420 px: one column"><figcaption>420 px, Companion or phone width: one column</figcaption></figure>
+</lf-component>
 
-<p>The plan's first pass added <code data-no-check>.lf-captures</code> to the built-in stylesheet, documented it in <code data-no-check>docs/orchestration.md</code> and <code data-no-check>lf help page</code>, and tested it in <code data-no-check>page_tests.rs</code>. Three things were wrong with that:</p>
-<ul>
-  <li>The catalog's layout would depend on the installed <code data-no-check>lf</code>. On this branch, and on any Machine until the next release, the demo renders as one column. The plan already carried a caveat for it.</li>
-  <li>The name sits one letter from <code data-no-check>.lf-capture</code>, the wrapper the runtime puts around every stamped image.</li>
-  <li><code data-no-check>lf page build</code> already has the extension point: a repo-local component with its own <code data-no-check>style.css</code>, read from the checkout at build time.</li>
-</ul>
+<h2>Domain vs code concepts</h2>
+<table>
+  <thead><tr><th>Domain concept</th><th>In code at HEAD</th><th>Aligned</th></tr></thead>
+  <tbody>
+    <tr><td>A page of captures that every host can render</td><td><code data-no-check>_catalog_page_source</code> returns body HTML; <code data-no-check>lf page build</code> makes the document and the stamp.</td><td>Yes</td></tr>
+    <tr><td>Repo-specific page layout</td><td><code data-no-check>.lf/components/capture-grid/</code>, eleven lines, read from the checkout at build time.</td><td>Yes</td></tr>
+    <tr><td>Which <code data-no-check>lf</code> compiles the page</td><td><code data-no-check>shutil.which(LF_BIN or "lf")</code>, checked before Swift starts.</td><td>Yes</td></tr>
+    <tr><td>A catalog is one consistent set of files</td><td>Old index is deleted before fresh PNGs land; a failed build leaves no index. PNGs from an earlier run that this run did not produce stay in the directory.</td><td>Mostly. Finding 5.</td></tr>
+    <tr><td>Evidence kept at merge</td><td>About 24 of 86 captures kept, chosen by file name.</td><td>Partly. Finding 2.</td></tr>
+    <tr><td>Looking closely at one capture</td><td>Click marks; no zoom. PNG opens from Files.</td><td>Lost. Finding 1.</td></tr>
+  </tbody>
+</table>
 
+<h2>Biggest mismatch, now closed: the script was a second page compiler</h2>
 <lf-component name="before-after">
   <div slot="before">
-    <p>Hand-written document and styles, today:</p>
-    <lf-file path="scripts/loopflow-dev.py" lines="616-646"></lf-file>
+    <p>The script wrote its own document, styles and unstamped images:</p>
+    <lf-file path="scripts/loopflow-dev.py" rev="base" lines="616-652"></lf-file>
   </div>
   <div slot="after">
-    <p><em>Proposed.</em> The script emits body HTML only:</p>
-<pre>&lt;h1&gt;Loopflow Design Catalog&lt;/h1&gt;
-&lt;section&gt;&lt;h2&gt;Work windows&lt;/h2&gt;
-&lt;h3&gt;Work healthy expanded narrow&lt;/h3&gt;
-&lt;lf-component name="capture-grid"&gt;
-  &lt;figure&gt;&lt;img src="work-….png" alt="Loopflow Dark · Compact"&gt;
-    &lt;figcaption&gt;Loopflow Dark · Compact · 900×720&lt;/figcaption&gt;&lt;/figure&gt;
-  …
-&lt;/lf-component&gt;
-&lt;/section&gt;</pre>
-    <p><em>Proposed.</em> <code data-no-check>.lf/components/capture-grid/template.html</code>:</p>
-<pre>&lt;div class="capture-grid"&gt;&lt;slot&gt;&lt;/slot&gt;&lt;/div&gt;</pre>
-    <p><em>Proposed.</em> <code data-no-check>.lf/components/capture-grid/style.css</code>:</p>
-<pre>main.lf-page:has(.capture-grid) { max-width: 100rem; }
-.capture-grid { display: grid; gap: 1rem;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 25rem), 1fr)); }
-.capture-grid figure { margin: 0; }</pre>
+    <p>It returns a fragment, and the layout is a component:</p>
+    <lf-file path="scripts/loopflow-dev.py" lines="616-630"></lf-file>
+    <lf-file path=".lf/components/capture-grid/style.css"></lf-file>
   </div>
 </lf-component>
 
-<p>Checked against the real thing: the live 86-PNG catalog, copied into a throwaway repository with exactly those two component files, built by the installed <code data-no-check>lf</code>.</p>
-<pre>$ lf page build .lf/scratch/screenshots/catalog/index.page.html
-.lf/scratch/screenshots/catalog/index.html          # exit 0
-86 images stamped · 153.7 KiB compiled · stamp 22.9 KiB
-stamp.path   .lf/scratch/screenshots/catalog/index.html
-images[0]    {src: companion-loopflow-dark-comfortable.png,
-              path: .lf/scratch/screenshots/catalog/companion-…png,
-              width: 1960, height: 1280, mime: image/png}
-.capture-grid CSS present in the page: yes</pre>
-<p>That also confirms the stamp fields the plan's acceptance check reads. The rendered layout was not looked at; the implement pass now ends by opening the page at full and Companion widths.</p>
-
-<h2>Other fixes applied to the plan</h2>
-<ul>
-  <li><strong><code data-no-check>_find_lf</code> is gone.</strong> One expression replaces it. The debug-build fallback existed to find an <code data-no-check>lf</code> whose <code data-no-check>base.css</code> had the new class, which no longer matters.</li>
-  <li><strong>A failed build leaves no index.</strong> The plan moved fresh PNGs into place and then built. On failure the previous <code data-no-check>index.html</code> would sit over new PNGs, every stamp reporting "Its file changed after this page was built" (or, the first time, the old unstamped page). The script now deletes the old index before building.</li>
-  <li><strong>Retention numbers corrected.</strong> The plan said the first 18–20 captures are kept. Computed against the real files it is about 24, and "first" means file-name order, because that is the order of <code data-no-check>stamp.images</code>.</li>
-</ul>
-<p>Kept as planned: the fail-fast check that <code data-no-check>--output</code> is under <code data-no-check>.lf/scratch/</code>. <code data-no-check>lf page build</code> would refuse anyway, but only after a Swift build and 86 captures.</p>
+<p>The order that makes the stamp true, with the old index gone before anything new lands:</p>
+<lf-diff path="scripts/loopflow-dev.py" lines="710-732"></lf-diff>
 
 <h2>Findings and open questions</h2>
-<p>None blocks the switch and none is irreversible. All are recorded under <code data-no-check>## Deferred findings</code> for <code data-no-check>ship-review</code>.</p>
+<p>None blocks and none is irreversible. All sit under <code data-no-check>## Deferred findings</code> for <code data-no-check>ship-review</code>.</p>
 
 <lf-component name="decision" id="f1" title="1. Full-size view is gone" recommendation="File Task">
-  <p><em>Separate outcome, small: image zoom in <code data-no-check>runtime.js</code>.</em> Today a click on a thumbnail opens the PNG. In Review a click on a stamped image starts a mark, and there is no zoom. In a three-column grid a 980 pt-wide window shows at roughly 40% scale, which is enough to spot a broken layout and not enough to judge a hairline or a label. Companion and iPhone show one column at pane width. The PNG is still one click away in Files.</p>
+  <p><em>Separate outcome, small: image zoom in <code data-no-check>runtime.js</code>.</em> The old thumbnail linked to its PNG. In Review a click starts a mark and there is no zoom. At three columns a 980 pt window shows at roughly 40% scale: enough to spot a broken layout, not a hairline. The capture above shows it. The PNG is one click away in Files.</p>
 </lf-component>
 
 <lf-component name="decision" id="f2" title="2. A retained catalog keeps an arbitrary quarter" recommendation="File Task">
-  <p><em>Separate outcome: let a page opt out of retention, or spend the budget in document order.</em> After merge, a retained catalog shows about 24 captures and 62 lines reading "It was too large to keep with this page." The 24 are <code data-no-check>companion-*</code>, <code data-no-check>foundations-*</code>, <code data-no-check>frame-and-chrome-*</code> and so on: mostly Design library specimens, almost none of the 48 Work window captures. Each merged UI Task keeps 8 MiB of this. It is honest and bounded, and better than broken images. It is also a regenerable gallery of the whole design system, not evidence about one Task. This challenges the retention budget the plan lists as settled, so it stays out of this work.</p>
+  <p><em>Separate outcome: let a page opt out of retention, or spend the budget in document order.</em> After merge a retained catalog shows about 24 captures and 62 lines reading "It was too large to keep with this page." The 24 are chosen by file name: mostly Design library specimens, almost none of the 48 Work window captures. Each merged UI Task keeps 8 MiB of it. This challenges the retention budget the plan lists as settled, so it stays out of this work.</p>
 </lf-component>
 
 <lf-component name="decision" id="f3" title="3. Per-theme runs make three same-titled pages" recommendation="Drop">
-  <p><em>Note.</em> <code data-no-check>.lf/qa/desktop.md</code> suggests one run per theme into its own directory when a capture times out. With <code data-no-check>--catalog</code> that gives three Review pages all titled "Loopflow Design Catalog". No real case of this was found; worth a title suffix only if someone hits it.</p>
+  <p><em>Note.</em> One run per theme into its own directory gives three pages titled "Loopflow Design Catalog". No real case found.</p>
 </lf-component>
 
 <lf-component name="decision" id="f4" title="4. capture-grid as a builtin" recommendation="Drop">
-  <p><em>Note.</em> QA pages for UI Tasks embed captures across three themes and could use the same grid. When a second page wants it, the component moves into the builtins unchanged. Until then it stays in this repository.</p>
+  <p><em>Note.</em> This page uses the component for its two captures, which is the first second use. Still one repository; move it into the builtins unchanged when another repository wants it.</p>
 </lf-component>
 
-<p><strong>Not re-measured:</strong> the latency table. The probe's stamped catalog is no longer on disk (the <code data-no-check>index.html</code> in scratch is the old unstamped one), so those numbers stand as recorded. The compile size reproduced within 2.4 KiB.</p>
+<lf-component name="decision" id="f5" title="5. Captures from an earlier run stay beside the page" recommendation="Drop">
+  <p><em>Note; behavior predates this work.</em> Publishing moves this run's files over the directory and removes nothing else. Rename a capture, or rerun with <code data-no-check>--themes</code>, and the old PNGs remain on disk, absent from the page and its stamp. The page stays correct. The plan's acceptance check, which compares the stamp to every PNG in the directory, would then fail for a reason that is not a bug. Clearing the directory's PNGs on publish is three lines if it ever bites.</p>
+</lf-component>
+
+<p><strong>For <code data-no-check>compress</code>:</strong> in <code data-no-check>cmd_screenshots</code> the variable <code data-no-check>lf</code> doubles as the catalog flag (<code data-no-check>if lf:</code>). It works because the function returns early when the lookup fails; <code data-no-check>if catalog:</code> would say it.</p>

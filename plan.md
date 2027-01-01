@@ -55,7 +55,7 @@ Two probe findings shape the generated markup:
 | Noun | Disposition | Role / target |
 |---|---|---|
 | `_catalog_index` (hand-written HTML + `<style>`) | `deleted` | Replaced by body-only `.page.html` generation + `lf page build` |
-| `_catalog_page_source` (helper in `scripts/loopflow-dev.py`) | `survives` | Validates `manifest.json` against staged PNGs and formats the body-only `.page.html` fragment |
+| `_stage_catalog_page` (helper in `scripts/loopflow-dev.py`) | `survives` | Validates `manifest.json` against staged PNGs and writes the body-only `index.page.html` beside them |
 | `_find_lf` (helper in `scripts/loopflow-dev.py`) | `deleted` | One expression, `os.environ.get("LF_BIN") or shutil.which("lf")`, the same lookup `scripts/resource_envelope.py` uses. No `target/debug/lf` fallback: a stale debug build is a surprise, and with the grid in the repo any stamping `lf` gives the same page |
 | `index.page.html` (in catalog output dir) | `survives` | Body-only source compiled by `lf page build` into `index.html`; skipped by `scratch::is_review_page` and merge retention |
 | `index.html` (in catalog output dir) | `collapsed` | Now a standard `lf page build` Review page with `#lf-page` stamp instead of a one-off hand-written page |
@@ -68,7 +68,7 @@ Two probe findings shape the generated markup:
 
 - **Canonical catalog source:** `manifest.json` + `*.png` written by `DesignCatalogSnapshotTests/captureRequestedCatalog`, compiled from `index.page.html` → `index.html` via `lf page build` after files land in their final `output` directory under `.lf/scratch/`.
   - **Staging invariant:** `lf page build` must run on `output / "index.page.html"` **after** moving staged PNGs into `output`, never inside the `.capture-*` temp directory—otherwise `stamp.path` and `stamp.images[].path` permanently record the deleted temp path and every image fails verification.
-  - Validate `manifest.json` against staged PNGs and render the `.page.html` string in memory **before** moving any files into `output`, so an invalid manifest leaves `output` untouched.
+  - Validate `manifest.json` against staged PNGs and stage `index.page.html` **before** moving any files into `output`, so an invalid manifest leaves `output` untouched.
 - **Affected surfaces & consumers:**
   - `.lf/components/capture-grid/template.html` (`<div class="capture-grid"><slot></slot></div>`) and `style.css` (grid, `figure`/`figcaption` spacing, and `main.lf-page:has(.capture-grid) { max-width: 100rem; }` to keep the old page's width). `lf page build` reads both from the repo at build time. Verified on the live 86-PNG catalog with the installed `lf`: exit 0, 153.7 KiB compiled, 86 stamped images, grid CSS present.
   - `scripts/loopflow-dev.py`: update `cmd_screenshots` (`--catalog`) to enforce `.lf/scratch/` destination and an `lf` on `LF_BIN` or `PATH` before running Swift, publish verified PNGs + `manifest.json` + `index.page.html`, delete any previous `index.html`, run `lf page build` with `cwd=REPO_ROOT` and inherited `LF_*` env (so `#lf-page` stamps the active Work/steer target), and print published paths including `index.html`.
@@ -98,6 +98,9 @@ Two probe findings shape the generated markup:
 ## Passes
 
 1. Built in `b94b20d017` — `screenshots --catalog` now compiles the repo-local grid at its final path. All 13 focused tests passed, including the five catalog cases rechecked after resolving relative `LF_BIN` paths. The live 154.8 KiB page verified all 86 PNG paths and hashes. Chrome decoded all 86 via `lf page show`, showed three columns at 1500 px and one at 420 px, and opened the mark composer on click.
+2. Built concept review of `b94b20d017`: advance. Acceptance script passed on the live catalog (86 stamped PNGs, 154.8 KiB, final scratch paths, 0 hash mismatches, stamp targets Work `619f06`); 13 focused tests passed. Not opened here: Desktop Companion, iPhone, and a retained copy after merge.
+
+3. Compressed catalog staging and split manifest rejection from page build tests. All 10 focused screenshot tests passed. Regenerating the source from the existing 86-PNG manifest produced byte-identical HTML.
 
 ## Deferred findings
 
@@ -108,3 +111,4 @@ For `ship-review`. None blocks the switch.
 - **Per-theme runs make same-titled pages** *(note)*. `.lf/qa/desktop.md` suggests `--themes "$theme" --output ".lf/scratch/screenshots/$theme"` when a capture times out. With `--catalog` that yields three Review pages all titled "Loopflow Design Catalog" and three 8 MiB retained copies.
 - **Remote open moves ~40 MiB of base64 every time** *(note; constraint recorded in the probe verdict)*. Serial eager fetch over `workspace.file.read`; 4.1–4.7 s at 25 ms RTT, unmeasured on cellular.
 - **`capture-grid` as a builtin** *(note)*. `.lf/skills/qa.md` has every UI Task embed captures across three themes in `qa.page.html`. If those pages start wanting the grid, move the component into `rust/loopflow-definitions/src/builtins/page/components/` unchanged.
+- **Captures from an earlier run stay beside the page** *(note; predates this work)*. Publishing moves this run's files into the directory and removes nothing else, so a renamed capture or a `--themes` rerun leaves old PNGs on disk, absent from the page and its stamp. The page stays correct, but the headless acceptance check above compares the stamp to every PNG in the directory and would then fail without a bug. Clear the directory's PNGs on publish if it bites.

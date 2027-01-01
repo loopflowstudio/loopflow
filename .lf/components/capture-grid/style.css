@@ -1,0 +1,10 @@
+main.lf-page:has(.capture-grid) { max-width: 100rem; }
+
+.capture-grid {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 25rem), 1fr));
+}
+
+.capture-grid figure { margin: 0; }
+.capture-grid figcaption { margin-block-start: .4rem; }

@@ -1836,6 +1836,33 @@ fn antigravity_chat_wake(exit: ChatWakeExit) {
     if exit == ChatWakeExit::Server {
         assert_eq!(args(&fixture.received())[0], "--server");
         fs::write(home.join("agy-check-wake"), "").unwrap();
+        fs::remove_file(home.join("agy-server-mode")).unwrap();
+        let saved = fixture
+            .command()
+            .args(["steer", &session, "Queued while offline"])
+            .output()
+            .unwrap();
+        success(&saved);
+        // The Machine watcher can attempt the wake after lf steer returns.
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            let page = fixture
+                .command()
+                .args(["session", "steers", &session])
+                .output()
+                .unwrap();
+            success(&page);
+            let text = String::from_utf8(page.stdout).unwrap();
+            if text.contains(
+                "1 pending (could not start for the steer (Antigravity server unavailable))",
+            ) {
+                break;
+            }
+            assert!(Instant::now() < deadline, "{text}");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        // The next steer prompts an immediate retry of both messages.
+        fs::write(home.join("agy-server-mode"), "").unwrap();
     }
     if exit == ChatWakeExit::Wedged {
         assert!(OsProcess::group(pid).unwrap().iter().any(|p| p.ppid == pid));
@@ -1910,6 +1937,9 @@ fn antigravity_chat_wake(exit: ChatWakeExit) {
     let receipt = fixture.received();
     let opening = receipt["input"].as_str().unwrap();
     assert!(opening.contains("Wake with PELICAN"), "{opening}");
+    if exit == ChatWakeExit::Server {
+        assert!(opening.contains("Queued while offline"), "{opening}");
+    }
     assert!(!opening.contains("Read the waiting steers"));
     let log = loopflow_harness::transcript::antigravity::file(
         &home.join(".gemini/antigravity-cli"),

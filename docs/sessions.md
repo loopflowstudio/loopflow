@@ -547,8 +547,10 @@ pending until delivery is recorded.
   steers appear in the open terminal and leave drafts, toggles and timers
   intact. A [cold, large thread](#long-conversations-start-a-fresh-thread-when-the-cache-is-cold)
   can still roll over after you submit your draft. If the server becomes
-  unreachable, steers stay queued and receipts (`lf steer`, `lf session steers`,
-  Desktop, and Mobile) report the wake failure:
+  unreachable, steers stay queued. The first `lf steer` receipt can appear
+  before the Machine server tries to wake the conversation. After a failed
+  attempt, you can see the reason in `lf session steers`, Desktop, Mobile,
+  and subsequent `lf steer` receipts.
 
   ```console
   $ lf session steers session_b129…
@@ -556,8 +558,8 @@ pending until delivery is recorded.
   0199a304 pending
   ```
 
-  The Machine server retries periodically; once `agy server` runs again and a
-  wake or manual turn succeeds, the failure clears. To upgrade an existing
+  The Machine server retries periodically. A successful wake or completed
+  manual turn clears the failure. To upgrade an existing
   terminal, quit `agy` and run `lf resume`. Attaching another viewer keeps the
   existing client.
 

@@ -7,169 +7,172 @@
   <code>lf work complete LOO-12</code> and then merges on GitHub by hand.
 </p>
 <p>
-  <strong>State:</strong> plan review. <code>HEAD</code> is the base commit; nothing is built.
-  <code>plan.md</code> has no <code>## Review targets</code>, so there is nothing to mark met or unmet.
-  Three fixes went straight into the plan; five findings wait in <code>## Deferred findings</code>.
-  Nothing here is irreversible: no schema, no migration, no wire shape.
+  <strong>State:</strong> built review, pass 1, at <code>203770ead</code> (code) and
+  <code>876ab30e3</code> (docs). <code>plan.md</code> has no <code>## Review targets</code>, so
+  there is nothing to mark met or unmet. The built code matches the planned model; no finding
+  reaches the bar for another implement pass. Seven findings wait in
+  <code>## Deferred findings</code> for <code>ship-review</code>. Nothing is irreversible: no
+  schema, no migration, no wire shape.
 </p>
 
 <h2>Domain vs code concepts</h2>
 
 <table>
   <thead>
-    <tr><th>Domain concept</th><th>Code today</th><th>Verdict</th></tr>
+    <tr><th>Domain concept</th><th>Code at HEAD</th><th>Verdict</th></tr>
   </thead>
   <tbody>
     <tr>
       <td>A reading of one PR from GitHub</td>
-      <td><code>PrInfo</code>, produced by two transports: REST (<code>observe_pr_by_number</code>) and
-        GraphQL (<code>observe_pr_merge</code>, which adds the merge request)</td>
+      <td><code>PrInfo</code>, fetched by REST (<code>observe_pr_by_number</code>) or GraphQL
+        (<code>observe_pr_merge</code>)</td>
       <td>Matches. One type, two ways to fetch it.</td>
     </tr>
     <tr>
       <td>Applying a reading to the Task PR</td>
-      <td>The tail of <code>delivery::observe_task_pr</code>, reachable only after its own REST fetch</td>
-      <td><strong>Mismatch.</strong> The writer is welded to one transport, so a GraphQL reader cannot use it.</td>
+      <td><code>delivery::apply_task_pr_observation</code>, called by <code>observe_task_pr</code>
+        (REST) and <code>reconcile_task_pr_from</code> (a reading someone else fetched)</td>
+      <td><strong>Now matches.</strong> One writer; it owns the freshness stamp, the phase, review
+        evidence and the <code>PrMerged</code> event.</td>
     </tr>
     <tr>
       <td>A merge finishes a queued completion</td>
-      <td><code>reconcile_task_pr_observation</code> → <code>settle_request(Merged)</code> (#2522)</td>
-      <td>Matches for every caller that goes through it.</td>
+      <td><code>settle_merged_task_pr</code>, called by both reconcile entries after the mutation
+        lock is released</td>
+      <td>Matches.</td>
     </tr>
     <tr>
       <td>Background upkeep of an open PR</td>
-      <td><code>pr_resync::observe</code> reduces the reading to <code>Option&lt;String&gt;</code> and
-        returns <code>None</code> for merged and closed</td>
-      <td><strong>Mismatch.</strong> The one loop that reads idle unarmed PRs throws the terminal fact away.</td>
+      <td><code>pr_resync::attempt</code> keeps the whole reading; merged and closed go to the
+        writer, open goes to <code>open_unarmed_merge_state</code></td>
+      <td><strong>Now matches.</strong> No Task PR reader in <code>rust/</code> discards a terminal
+        state.</td>
+    </tr>
+    <tr>
+      <td>“This checkout still belongs to this Task”</td>
+      <td>Two spellings: <code>task.worktree == repo</code> in <code>reconcile_task_pr_from</code>,
+        and <code>WorkspaceDelivery::resolve</code> + Workspace ID in <code>attempt</code></td>
+      <td>Small split. Both read <code>workspaces.path</code>, so they agree. Finding 6.</td>
     </tr>
     <tr>
       <td>“LOO-12 will complete when PR #1979 merges”</td>
-      <td>Kept by <code>lf land</code>, auto, Run end, any status read past the 60s TTL, and
-        <code>lf work complete</code>. Not kept by any timer.</td>
-      <td>Split owner. This Task adds a timer for part of the population; see finding 4.</td>
+      <td>Kept by <code>lf land</code>, auto, Run end, status reads, <code>lf work complete</code>,
+        and now the timer for idle Tasks with a clean checkout</td>
+      <td>Still a split owner for paused, checkout-less, dirty and handed-back Tasks. Findings 4
+        and 7. Docs state the limit.</td>
     </tr>
   </tbody>
 </table>
 
-<h2>Biggest mismatch</h2>
+<h2>Biggest mismatch, and what closed it</h2>
 
 <p>
-  The resync pass asks GitHub for the whole PR and keeps one string. When the answer is
-  “merged”, the Task stays <code>Open</code> in SQLite with its completion still queued until somebody
-  runs a status command.
+  The resync pass asked GitHub for the whole PR and kept one string. A hand merge came back as
+  <code>skipped / not_actionable</code> and the Task stayed open with its completion queued.
 </p>
 
 <lf-component name="before-after">
   <div slot="before">
-    <lf-file path="rust/loopflow-execution/src/ops/pr_resync.rs" lines="134-146"></lf-file>
-    <p>Merged and closed fall into <code>return Ok(None)</code>, which <code>attempt</code> reports as
-      <code>skipped / not_actionable</code>.</p>
+    <lf-file path="rust/loopflow-execution/src/ops/pr_resync.rs" lines="134-146" rev="base"></lf-file>
+    <p>Merged and closed fall into <code>return Ok(None)</code>.</p>
   </div>
   <div slot="after">
-    <p><em>Proposed, not built:</em></p>
-    <pre><code>let mutation = lock_task_pr_mutation(repo)?;
-let observation = observe_pr_merge(repo, number.into())?;
-if observation.pr.number == u64::from(number)
-    &amp;&amp; matches!(observation.pr.state.as_str(), "merged" | "closed")
-{
-    let reason = observation.pr.state.clone();
-    // one writer: apply the reading, drop the lock, settle a queued completion
-    return match reconcile_task_pr_from(store, &amp;mut task, observation.pr, mutation)? {
-        Some(_) =&gt; Ok(skip(&amp;reason)),
-        None =&gt; Ok(skip("not_actionable")),
-    };
-}
-drop(mutation);
-match open_unarmed_merge_state(&amp;observation, number, &amp;pr.branch, &amp;head) { … }</code></pre>
-    <p>Same single GraphQL call. The writer is the code already at the end of
-      <code>observe_task_pr</code>, lifted so both transports reach it.</p>
+    <lf-file path="rust/loopflow-execution/src/ops/pr_resync.rs" lines="214-232"></lf-file>
+    <p>Same single GraphQL call, made under the mutation lock, handed to the one writer.</p>
   </div>
 </lf-component>
 
-<p>The writer being lifted, as it stands. Everything from line 1090 down takes only a <code>PrInfo</code>:</p>
-<lf-file path="rust/loopflow-execution/src/ops/task/delivery.rs" lines="1084-1106"></lf-file>
+<p>The entry that takes a reading someone else fetched:</p>
+<lf-file path="rust/loopflow-execution/src/ops/task/delivery.rs" lines="1044-1087"></lf-file>
+
+<p>The writer’s extraction from <code>observe_task_pr</code>:</p>
+<lf-diff path="rust/loopflow-execution/src/ops/task/delivery.rs"></lf-diff>
 
 <p>
-  <strong>Recommendation:</strong> build the plan’s shape. Reusing the GraphQL reading is the right
-  call on domain grounds, not only on call count: the reading is already a <code>PrInfo</code>, and
-  holding the mutation lock across the read is the rule <code>observe_task_pr</code> states for itself.
-  Calling the REST path a second time would mean two readings of one fact that can disagree.
+  <strong>Recommendation:</strong> advance. Traced one real example end to end — queue
+  <code>lf work complete</code>, merge on GitHub, run <code>lf machine resync &lt;id&gt; --json</code>:
+  one <code>gh</code> call, PR <code>Merged</code> with a fresh stamp, Task <code>Done</code>,
+  pending completion cleared, retirement scheduled, one <code>PrMerged</code> and one
+  <code>Completed</code> event, second run <code>ineligible</code> with zero calls.
+  <code>sync_tests::dirty_unarmed_task_pr::hand_merge_settles_queued_completion_once</code> asserts
+  each of those, including a merge whose head moved on GitHub with a lagging auto-merge field.
 </p>
 
-<h2>Applied to the plan</h2>
+<h2>Checked in the built code</h2>
 
-<ol>
-  <li>
-    <strong>Deleted <code>try_lock_task_pr_mutation</code>.</strong> It existed to turn lock contention
-    into <code>skipped / busy</code>. The existing <code>lock_task_pr_mutation</code> error already says
-    “another PR or branch-head mutation is already running for this worktree”; it surfaces as
-    <code>failed</code>, the server logs it and retries next tick exactly as it does for <code>busy</code>.
-    One function and one test fewer.
-  </li>
-  <li>
-    <strong>Renamed the new entry to <code>reconcile_task_pr_from</code>.</strong> The plan had
-    <code>reconcile_observed_task_pr</code> beside the existing <code>reconcile_task_pr_observation</code>:
-    the same three words reordered, for two functions that differ in who fetched the reading.
-  </li>
-  <li>
-    <strong>The freshness stamp moves into the writer.</strong> Today <code>github_observation = Fresh</code>
-    and <code>task.observation</code> are set in the REST <code>match</code> above line 1084, outside the
-    region the plan extracts. Left there, a PR reconciled by the tick would carry a stale stamp and the
-    next status read would spend a REST call re-learning it. <code>apply_task_pr_observation</code> owns
-    the stamp; the merged test asserts it.
-  </li>
-</ol>
+<ul>
+  <li><strong>Path guard is sound.</strong> <code>Task.worktree</code> is
+    <code>workspaces.path</code> via <code>TASK_JOINS</code>, the same column as
+    <code>row.workspace.path</code>, so the equality in <code>reconcile_task_pr_from</code> cannot
+    fail on spelling.</li>
+  <li><strong>GraphQL <code>PrInfo</code> carries everything the writer reads:</strong>
+    <code>url</code>, <code>number</code>, <code>state</code>, <code>merge_commit</code>,
+    <code>merged_at</code>, <code>head_sha</code>. <code>invalidate_stale_merge_request</code> only
+    calls GitHub for an open PR, so the merged and closed paths stay at one call.</li>
+  <li><strong>Lock order holds.</strong> Landing lock, then mutation lock; the guard is moved
+    into the entry and dropped before <code>settle_request</code> and before
+    <code>start_owned_sync</code> takes its own.</li>
+  <li><strong>Server needs no change.</strong> <code>Skipped</code> is unsettled in
+    <code>Revision::check</code>; the next tick drops the PR at <code>unarmed</code>
+    (<code>phase != Open</code>) before any child command is spawned.</li>
+  <li><strong>Docs name the reach</strong> in <code>docs/ops.md</code> and
+    <code>docs/work.md</code>: which Tasks the timer covers, and that an unmerged close waits for
+    the base tip or checkout head to move.</li>
+</ul>
 
 <h2>Findings</h2>
 
 <lf-component name="decision" id="f1" title="1. A pass that completes a Task reports “skipped”" recommendation="Drop">
-  <p><em>This work · note.</em> <code>lf machine resync LOO-12 --json</code> will print
-    <code>{"status":"skipped","reason":"merged"}</code> for a pass that marked the PR merged, completed
-    the Task and scheduled its checkout for retirement. It reads correctly only as “the <em>sync</em> was
-    skipped because the PR merged”. Every existing reason (<code>ineligible</code>, <code>busy</code>,
-    <code>checkout_changed</code>…) means nothing happened, so this is the first one that doesn’t.
-    The alternative is one new <code>Outcome::Reconciled</code> variant; the server’s
-    <code>_ =&gt; Ok(None)</code> arm already handles it. Kept as planned: no reader needs to tell them
-    apart, and the enum is <code>#[non_exhaustive]</code> if one appears.</p>
+  <p><em>This work · note.</em> <code>{"status":"skipped","reason":"merged"}</code> is the only
+    <code>skipped</code> that changed state. The alternative is one
+    <code>Outcome::Reconciled</code> variant, already handled by the server’s
+    <code>_ =&gt; Ok(None)</code> arm. Kept per recorded assumption 2: no reader tells them apart and
+    the enum is <code>#[non_exhaustive]</code>. Now documented in <code>docs/ops.md</code>, so a
+    later rename is a wire change.</p>
 </lf-component>
 
 <lf-component name="decision" id="f2" title="2. A handed-back conflict resolved on GitHub never reconciles by timer" recommendation="Drop">
   <p><em>This work · note, speculative.</em> <code>attempt</code> returns
-    <code>already_handed_back</code> before it reads GitHub, keyed on the local <code>HEAD</code>. If a
-    person resolves the conflict in GitHub’s web editor and merges there, local <code>HEAD</code> never
-    moves and the tick skips forever. Reading GitHub before the steer check would fix it at one GraphQL
-    call per handed-back PR per tick once the target moves. No recorded case; any status read still
-    settles it.</p>
+    <code>already_handed_back</code> before it reads GitHub. No recorded case; a status read
+    settles it, and the docs say so.</p>
 </lf-component>
 
 <lf-component name="decision" id="f3" title="3. Landing reads GitHub twice for the same fact" recommendation="File Task">
-  <p><em>Separate outcome · small.</em> <code>pr_landing</code> reads the PR by GraphQL at
-    <code>pr_landing.rs:90</code>, then <code>settle_task_landing</code> calls <code>observe_task_pr(Fresh)</code>
-    to read it again by REST. Once this Task lifts the writer, landing can hand its reading to the same
-    entry and drop the second call along with the “GraphQL says merged, REST failed” state.</p>
+  <p><em>Separate outcome · small.</em> <code>pr_landing.rs:90</code> reads by GraphQL, then
+    <code>settle_task_landing</code> → <code>observe_task_pr(Fresh)</code> reads by REST.
+    <code>reconcile_task_pr_from</code> now exists and takes exactly what landing holds.</p>
 </lf-component>
 
 <lf-component name="decision" id="f4" title="4. Who watches a queued completion?" recommendation="File Task">
-  <p><em>Separate outcome · medium. Challenges the recorded direction (ship-review 1a of #2522).</em>
-    After this Task the timer keeps the “will complete when PR merges” promise only where the
-    <em>checkout</em> is safe to rewrite: Task idle, claimed here, checkout present and clean, no
-    handed-back steer. Those gates protect a merge into the working tree. Recording a merge needs none of
-    them. Paused Tasks, Tasks without a checkout, and dirty checkouts still wait for someone to run a
-    status command.</p>
-  <p>The simpler model has the pending completion own its watch: the server walks
-    <code>task_completion_pending</code> rows whose PR is open, with the same
-    one-<code>ls-remote</code>-per-repo change detector, and reconciles without touching a checkout. This
-    Task’s writer is the piece that would make that a short loop. Until then the docs must name the
-    limit; the plan’s docs step does.</p>
+  <p><em>Separate outcome · medium. Challenges recorded direction 1a.</em> The timer keeps the
+    promise only where the checkout is safe to rewrite. Recording a merge needs none of those
+    gates. The simpler model has the server walk <code>task_completion_pending</code> rows with an
+    open PR, using the same per-repo <code>ls-remote</code> detector and no checkout gates.</p>
 </lf-component>
 
-<lf-component name="decision" id="f5" title="5. The origin-URL argument is a fixture fact" recommendation="Drop">
-  <p><em>This work · note.</em> The plan lists “<code>github_repo_nwo</code> fails on non-github.com
-    origins” as a reason to avoid the REST path. In production <code>gh api graphql</code> with
-    <code>{owner}</code>/<code>{repo}</code> needs a GitHub origin just as much; the difference only shows
-    on the bare-remote test fixture. The decision stands on the other two reasons. Reworded in the plan
-    so the test setup is not read as a design driver.</p>
+<lf-component name="decision" id="f6" title="5. Every tick now holds the mutation lock across a GitHub call" recommendation="Drop">
+  <p><em>This work · note, speculative.</em> The lock is taken before the read for open PRs too,
+    so a person running <code>lf publish</code> in an idle checkout during that second sees
+    “another PR or branch-head mutation is already running”. Status reads already hold the same
+    lock across REST, so the class is not new. Taking the lock only after a non-open reading would
+    need a second read to keep the invariant.</p>
+</lf-component>
+
+<lf-component name="decision" id="f7" title="6. Two spellings of “this checkout still belongs to this Task”" recommendation="Drop">
+  <p><em>This work · note.</em> <code>reconcile_task_pr_from</code> compares
+    <code>task.worktree</code> to the locked path; the sync branch of <code>attempt</code> compares
+    Task and Workspace IDs through <code>WorkspaceDelivery::resolve</code>. Same column underneath.
+    Collapsing them means resolving delivery before the GitHub read on every tick; not worth it
+    for one comparison.</p>
+</lf-component>
+
+<lf-component name="decision" id="f8" title="7. A failed settlement after a recorded merge has no timer retry" recommendation="File Task">
+  <p><em>Separate outcome · folds into 4.</em> If the PR is recorded <code>Merged</code> and
+    <code>settle_request</code> then fails (tracker or hub down), the PR leaves
+    <code>unarmed</code> and the timer never looks again. <code>completion_error</code> is saved
+    and <code>lf work show</code> prints the retry command — the same contract as #2522 for every
+    other caller. A watcher keyed on pending completions (finding 4) would retry it for free.</p>
 </lf-component>
 
 <h2>Open questions</h2>
-<p>None that block. Finding 4 is the one worth a person’s opinion, and it does not gate this Task.</p>
+<p>None that block. Finding 4 is the one worth a person’s opinion at <code>ship-review</code>.</p>

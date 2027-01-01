@@ -1173,163 +1173,336 @@ button.lf-mark-number {
   <code>lf work complete LOO-12</code> and then merges on GitHub by hand.
 </p>
 <p>
-  <strong>State:</strong> plan review. <code>HEAD</code> is the base commit; nothing is built.
-  <code>plan.md</code> has no <code>## Review targets</code>, so there is nothing to mark met or unmet.
-  Three fixes went straight into the plan; five findings wait in <code>## Deferred findings</code>.
-  Nothing here is irreversible: no schema, no migration, no wire shape.
+  <strong>State:</strong> built review, pass 1, at <code>203770ead</code> (code) and
+  <code>876ab30e3</code> (docs). <code>plan.md</code> has no <code>## Review targets</code>, so
+  there is nothing to mark met or unmet. The built code matches the planned model; no finding
+  reaches the bar for another implement pass. Seven findings wait in
+  <code>## Deferred findings</code> for <code>ship-review</code>. Nothing is irreversible: no
+  schema, no migration, no wire shape.
 </p>
 
 <h2>Domain vs code concepts</h2>
 
 <table>
   <thead>
-    <tr><th>Domain concept</th><th>Code today</th><th>Verdict</th></tr>
+    <tr><th>Domain concept</th><th>Code at HEAD</th><th>Verdict</th></tr>
   </thead>
   <tbody>
     <tr>
       <td>A reading of one PR from GitHub</td>
-      <td><code>PrInfo</code>, produced by two transports: REST (<code>observe_pr_by_number</code>) and
-        GraphQL (<code>observe_pr_merge</code>, which adds the merge request)</td>
+      <td><code>PrInfo</code>, fetched by REST (<code>observe_pr_by_number</code>) or GraphQL
+        (<code>observe_pr_merge</code>)</td>
       <td>Matches. One type, two ways to fetch it.</td>
     </tr>
     <tr>
       <td>Applying a reading to the Task PR</td>
-      <td>The tail of <code>delivery::observe_task_pr</code>, reachable only after its own REST fetch</td>
-      <td><strong>Mismatch.</strong> The writer is welded to one transport, so a GraphQL reader cannot use it.</td>
+      <td><code>delivery::apply_task_pr_observation</code>, called by <code>observe_task_pr</code>
+        (REST) and <code>reconcile_task_pr_from</code> (a reading someone else fetched)</td>
+      <td><strong>Now matches.</strong> One writer; it owns the freshness stamp, the phase, review
+        evidence and the <code>PrMerged</code> event.</td>
     </tr>
     <tr>
       <td>A merge finishes a queued completion</td>
-      <td><code>reconcile_task_pr_observation</code> → <code>settle_request(Merged)</code> (#2522)</td>
-      <td>Matches for every caller that goes through it.</td>
+      <td><code>settle_merged_task_pr</code>, called by both reconcile entries after the mutation
+        lock is released</td>
+      <td>Matches.</td>
     </tr>
     <tr>
       <td>Background upkeep of an open PR</td>
-      <td><code>pr_resync::observe</code> reduces the reading to <code>Option&lt;String&gt;</code> and
-        returns <code>None</code> for merged and closed</td>
-      <td><strong>Mismatch.</strong> The one loop that reads idle unarmed PRs throws the terminal fact away.</td>
+      <td><code>pr_resync::attempt</code> keeps the whole reading; merged and closed go to the
+        writer, open goes to <code>open_unarmed_merge_state</code></td>
+      <td><strong>Now matches.</strong> No Task PR reader in <code>rust/</code> discards a terminal
+        state.</td>
+    </tr>
+    <tr>
+      <td>“This checkout still belongs to this Task”</td>
+      <td>Two spellings: <code>task.worktree == repo</code> in <code>reconcile_task_pr_from</code>,
+        and <code>WorkspaceDelivery::resolve</code> + Workspace ID in <code>attempt</code></td>
+      <td>Small split. Both read <code>workspaces.path</code>, so they agree. Finding 6.</td>
     </tr>
     <tr>
       <td>“LOO-12 will complete when PR #1979 merges”</td>
-      <td>Kept by <code>lf land</code>, auto, Run end, any status read past the 60s TTL, and
-        <code>lf work complete</code>. Not kept by any timer.</td>
-      <td>Split owner. This Task adds a timer for part of the population; see finding 4.</td>
+      <td>Kept by <code>lf land</code>, auto, Run end, status reads, <code>lf work complete</code>,
+        and now the timer for idle Tasks with a clean checkout</td>
+      <td>Still a split owner for paused, checkout-less, dirty and handed-back Tasks. Findings 4
+        and 7. Docs state the limit.</td>
     </tr>
   </tbody>
 </table>
 
-<h2>Biggest mismatch</h2>
+<h2>Biggest mismatch, and what closed it</h2>
 
 <p>
-  The resync pass asks GitHub for the whole PR and keeps one string. When the answer is
-  “merged”, the Task stays <code>Open</code> in SQLite with its completion still queued until somebody
-  runs a status command.
+  The resync pass asked GitHub for the whole PR and kept one string. A hand merge came back as
+  <code>skipped / not_actionable</code> and the Task stayed open with its completion queued.
 </p>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-    <div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/pr_resync.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/pr_resync.rs</span><span class="lf-codeblock-range">:134-146</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="134"><td class="lf-ln lf-ln-single">134</td><td>fn observe(repo: &amp;Path, number: u32, branch: &amp;str, head: &amp;str) -&gt; OpsResult&lt;Option&lt;String&gt;&gt; {</td></tr>
-<tr class="lf-code-row" data-line="135"><td class="lf-ln lf-ln-single">135</td><td>    let observation = super::pr::observe_pr_merge(repo, number.into())?;</td></tr>
-<tr class="lf-code-row" data-line="136"><td class="lf-ln lf-ln-single">136</td><td>    let pr = observation.pr;</td></tr>
-<tr class="lf-code-row" data-line="137"><td class="lf-ln lf-ln-single">137</td><td>    if pr.state != &quot;open&quot;</td></tr>
-<tr class="lf-code-row" data-line="138"><td class="lf-ln lf-ln-single">138</td><td>        || pr.number != u64::from(number)</td></tr>
-<tr class="lf-code-row" data-line="139"><td class="lf-ln lf-ln-single">139</td><td>        || pr.branch != branch</td></tr>
-<tr class="lf-code-row" data-line="140"><td class="lf-ln lf-ln-single">140</td><td>        || pr.head_sha.as_deref() != Some(head)</td></tr>
-<tr class="lf-code-row" data-line="141"><td class="lf-ln lf-ln-single">141</td><td>        || observation.request.is_some()</td></tr>
-<tr class="lf-code-row" data-line="142"><td class="lf-ln lf-ln-single">142</td><td>    {</td></tr>
-<tr class="lf-code-row" data-line="143"><td class="lf-ln lf-ln-single">143</td><td>        return Ok(None);</td></tr>
-<tr class="lf-code-row" data-line="144"><td class="lf-ln lf-ln-single">144</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="145"><td class="lf-ln lf-ln-single">145</td><td>    Ok(pr.merge_state)</td></tr>
-<tr class="lf-code-row" data-line="146"><td class="lf-ln lf-ln-single">146</td><td>}</td></tr>
+    <div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/pr_resync.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/pr_resync.rs</span><span class="lf-codeblock-range">:134-146 at base</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="134"><td class="lf-ln lf-ln-single">134</td><td>fn observe(repo: &amp;Path, number: u32, branch: &amp;str, head: &amp;str) -&gt; OpsResult&lt;Option&lt;String&gt;&gt; {</td></tr>
+<tr class="lf-code-row" data-old-line="135"><td class="lf-ln lf-ln-single">135</td><td>    let observation = super::pr::observe_pr_merge(repo, number.into())?;</td></tr>
+<tr class="lf-code-row" data-old-line="136"><td class="lf-ln lf-ln-single">136</td><td>    let pr = observation.pr;</td></tr>
+<tr class="lf-code-row" data-old-line="137"><td class="lf-ln lf-ln-single">137</td><td>    if pr.state != &quot;open&quot;</td></tr>
+<tr class="lf-code-row" data-old-line="138"><td class="lf-ln lf-ln-single">138</td><td>        || pr.number != u64::from(number)</td></tr>
+<tr class="lf-code-row" data-old-line="139"><td class="lf-ln lf-ln-single">139</td><td>        || pr.branch != branch</td></tr>
+<tr class="lf-code-row" data-old-line="140"><td class="lf-ln lf-ln-single">140</td><td>        || pr.head_sha.as_deref() != Some(head)</td></tr>
+<tr class="lf-code-row" data-old-line="141"><td class="lf-ln lf-ln-single">141</td><td>        || observation.request.is_some()</td></tr>
+<tr class="lf-code-row" data-old-line="142"><td class="lf-ln lf-ln-single">142</td><td>    {</td></tr>
+<tr class="lf-code-row" data-old-line="143"><td class="lf-ln lf-ln-single">143</td><td>        return Ok(None);</td></tr>
+<tr class="lf-code-row" data-old-line="144"><td class="lf-ln lf-ln-single">144</td><td>    }</td></tr>
+<tr class="lf-code-row" data-old-line="145"><td class="lf-ln lf-ln-single">145</td><td>    Ok(pr.merge_state)</td></tr>
+<tr class="lf-code-row" data-old-line="146"><td class="lf-ln lf-ln-single">146</td><td>}</td></tr>
 </tbody></table></div></div>
-    <p>Merged and closed fall into <code>return Ok(None)</code>, which <code>attempt</code> reports as
-      <code>skipped / not_actionable</code>.</p>
+    <p>Merged and closed fall into <code>return Ok(None)</code>.</p>
   
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-    <p><em>Proposed, not built:</em></p>
-    <pre><code>let mutation = lock_task_pr_mutation(repo)?;
-let observation = observe_pr_merge(repo, number.into())?;
-if observation.pr.number == u64::from(number)
-    &amp;&amp; matches!(observation.pr.state.as_str(), "merged" | "closed")
-{
-    let reason = observation.pr.state.clone();
-    // one writer: apply the reading, drop the lock, settle a queued completion
-    return match reconcile_task_pr_from(store, &amp;mut task, observation.pr, mutation)? {
-        Some(_) =&gt; Ok(skip(&amp;reason)),
-        None =&gt; Ok(skip("not_actionable")),
-    };
-}
-drop(mutation);
-match open_unarmed_merge_state(&amp;observation, number, &amp;pr.branch, &amp;head) { … }</code></pre>
-    <p>Same single GraphQL call. The writer is the code already at the end of
-      <code>observe_task_pr</code>, lifted so both transports reach it.</p>
+    <div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/pr_resync.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/pr_resync.rs</span><span class="lf-codeblock-range">:214-232</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="214"><td class="lf-ln lf-ln-single">214</td><td>    let mutation = lock_task_pr_mutation(repo)?;</td></tr>
+<tr class="lf-code-row" data-line="215"><td class="lf-ln lf-ln-single">215</td><td>    let observation = observe_pr_merge(repo, number.into())?;</td></tr>
+<tr class="lf-code-row" data-line="216"><td class="lf-ln lf-ln-single">216</td><td>    if observation.pr.number == u64::from(number)</td></tr>
+<tr class="lf-code-row" data-line="217"><td class="lf-ln lf-ln-single">217</td><td>        &amp;&amp; matches!(observation.pr.state.as_str(), &quot;merged&quot; | &quot;closed&quot;)</td></tr>
+<tr class="lf-code-row" data-line="218"><td class="lf-ln lf-ln-single">218</td><td>    {</td></tr>
+<tr class="lf-code-row" data-line="219"><td class="lf-ln lf-ln-single">219</td><td>        let reconciled = block_on_task(reconcile_task_pr_from(</td></tr>
+<tr class="lf-code-row" data-line="220"><td class="lf-ln lf-ln-single">220</td><td>            store,</td></tr>
+<tr class="lf-code-row" data-line="221"><td class="lf-ln lf-ln-single">221</td><td>            work,</td></tr>
+<tr class="lf-code-row" data-line="222"><td class="lf-ln lf-ln-single">222</td><td>            repo,</td></tr>
+<tr class="lf-code-row" data-line="223"><td class="lf-ln lf-ln-single">223</td><td>            observation.pr,</td></tr>
+<tr class="lf-code-row" data-line="224"><td class="lf-ln lf-ln-single">224</td><td>            mutation,</td></tr>
+<tr class="lf-code-row" data-line="225"><td class="lf-ln lf-ln-single">225</td><td>        ))?;</td></tr>
+<tr class="lf-code-row" data-line="226"><td class="lf-ln lf-ln-single">226</td><td>        return Ok(match reconciled.map(|pr| pr.phase()) {</td></tr>
+<tr class="lf-code-row" data-line="227"><td class="lf-ln lf-ln-single">227</td><td>            Some(PrPhase::Merged) =&gt; skip(&quot;merged&quot;),</td></tr>
+<tr class="lf-code-row" data-line="228"><td class="lf-ln lf-ln-single">228</td><td>            Some(PrPhase::Abandoned) =&gt; skip(&quot;closed&quot;),</td></tr>
+<tr class="lf-code-row" data-line="229"><td class="lf-ln lf-ln-single">229</td><td>            _ =&gt; skip(&quot;not_actionable&quot;),</td></tr>
+<tr class="lf-code-row" data-line="230"><td class="lf-ln lf-ln-single">230</td><td>        });</td></tr>
+<tr class="lf-code-row" data-line="231"><td class="lf-ln lf-ln-single">231</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="232"><td class="lf-ln lf-ln-single">232</td><td>    drop(mutation);</td></tr>
+</tbody></table></div></div>
+    <p>Same single GraphQL call, made under the mutation lock, handed to the one writer.</p>
   
   </div>
 </div>
 
 
-<p>The writer being lifted, as it stands. Everything from line 1090 down takes only a <code>PrInfo</code>:</p>
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/task/delivery.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/task/delivery.rs</span><span class="lf-codeblock-range">:1084-1106</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="1084"><td class="lf-ln lf-ln-single">1084</td><td>        None =&gt; repository_for_task(store, task)?,</td></tr>
-<tr class="lf-code-row" data-line="1085"><td class="lf-ln lf-ln-single">1085</td><td>    };</td></tr>
-<tr class="lf-code-row" data-line="1086"><td class="lf-ln lf-ln-single">1086</td><td>    let observation = match number {</td></tr>
-<tr class="lf-code-row" data-line="1087"><td class="lf-ln lf-ln-single">1087</td><td>        Some(number) =&gt; crate::ops::pr::observe_pr_by_number(&amp;repo, number, &amp;pr.branch, freshness),</td></tr>
-<tr class="lf-code-row" data-line="1088"><td class="lf-ln lf-ln-single">1088</td><td>        None =&gt; crate::ops::pr::observe_pr_by_branch(&amp;repo, &amp;pr.branch),</td></tr>
-<tr class="lf-code-row" data-line="1089"><td class="lf-ln lf-ln-single">1089</td><td>    };</td></tr>
-<tr class="lf-code-row" data-line="1090"><td class="lf-ln lf-ln-single">1090</td><td>    let github_pr = match observation {</td></tr>
-<tr class="lf-code-row" data-line="1091"><td class="lf-ln lf-ln-single">1091</td><td>        crate::ops::pr::PrObservation::Fresh(info) =&gt; {</td></tr>
-<tr class="lf-code-row" data-line="1092"><td class="lf-ln lf-ln-single">1092</td><td>            pr.github_observation = Some(GithubObservation {</td></tr>
-<tr class="lf-code-row" data-line="1093"><td class="lf-ln lf-ln-single">1093</td><td>                checked_at: now,</td></tr>
-<tr class="lf-code-row" data-line="1094"><td class="lf-ln lf-ln-single">1094</td><td>                result: GithubObservationResult::Fresh,</td></tr>
-<tr class="lf-code-row" data-line="1095"><td class="lf-ln lf-ln-single">1095</td><td>            });</td></tr>
-<tr class="lf-code-row" data-line="1096"><td class="lf-ln lf-ln-single">1096</td><td>            task.observation = Observation::Fresh { observed_at: now };</td></tr>
-<tr class="lf-code-row" data-line="1097"><td class="lf-ln lf-ln-single">1097</td><td>            info</td></tr>
-<tr class="lf-code-row" data-line="1098"><td class="lf-ln lf-ln-single">1098</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="1099"><td class="lf-ln lf-ln-single">1099</td><td>        crate::ops::pr::PrObservation::NotFound =&gt; {</td></tr>
-<tr class="lf-code-row" data-line="1100"><td class="lf-ln lf-ln-single">1100</td><td>            // The PR ref was deleted remotely; a merge (if any) is already</td></tr>
-<tr class="lf-code-row" data-line="1101"><td class="lf-ln lf-ln-single">1101</td><td>            // persisted. Cache the successful absence briefly and keep the</td></tr>
-<tr class="lf-code-row" data-line="1102"><td class="lf-ln lf-ln-single">1102</td><td>            // settled/working state.</td></tr>
-<tr class="lf-code-row" data-line="1103"><td class="lf-ln lf-ln-single">1103</td><td>            pr.github_observation = Some(GithubObservation {</td></tr>
-<tr class="lf-code-row" data-line="1104"><td class="lf-ln lf-ln-single">1104</td><td>                checked_at: now,</td></tr>
-<tr class="lf-code-row" data-line="1105"><td class="lf-ln lf-ln-single">1105</td><td>                result: GithubObservationResult::Fresh,</td></tr>
-<tr class="lf-code-row" data-line="1106"><td class="lf-ln lf-ln-single">1106</td><td>            });</td></tr>
+<p>The entry that takes a reading someone else fetched:</p>
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/task/delivery.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/task/delivery.rs</span><span class="lf-codeblock-range">:1044-1087</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="1044"><td class="lf-ln lf-ln-single">1044</td><td>/// Apply a GitHub read made under the same lock as publication and head changes.</td></tr>
+<tr class="lf-code-row" data-line="1045"><td class="lf-ln lf-ln-single">1045</td><td>pub(in crate::ops) async fn reconcile_task_pr_from(</td></tr>
+<tr class="lf-code-row" data-line="1046"><td class="lf-ln lf-ln-single">1046</td><td>    store: &amp;SharedStore,</td></tr>
+<tr class="lf-code-row" data-line="1047"><td class="lf-ln lf-ln-single">1047</td><td>    work: &amp;WorkId,</td></tr>
+<tr class="lf-code-row" data-line="1048"><td class="lf-ln lf-ln-single">1048</td><td>    repo: &amp;Path,</td></tr>
+<tr class="lf-code-row" data-line="1049"><td class="lf-ln lf-ln-single">1049</td><td>    github_pr: crate::ops::pr::PrInfo,</td></tr>
+<tr class="lf-code-row" data-line="1050"><td class="lf-ln lf-ln-single">1050</td><td>    mutation: TaskPrMutationGuard,</td></tr>
+<tr class="lf-code-row" data-line="1051"><td class="lf-ln lf-ln-single">1051</td><td>) -&gt; OpsResult&lt;Option&lt;TaskPr&gt;&gt; {</td></tr>
+<tr class="lf-code-row" data-line="1052"><td class="lf-ln lf-ln-single">1052</td><td>    let Some(mut task) = store.get_task(work).await.map_err(task_error)? else {</td></tr>
+<tr class="lf-code-row" data-line="1053"><td class="lf-ln lf-ln-single">1053</td><td>        return Ok(None);</td></tr>
+<tr class="lf-code-row" data-line="1054"><td class="lf-ln lf-ln-single">1054</td><td>    };</td></tr>
+<tr class="lf-code-row" data-line="1055"><td class="lf-ln lf-ln-single">1055</td><td>    let Some(pr) = store.active_task_pr(work).await.map_err(task_error)? else {</td></tr>
+<tr class="lf-code-row" data-line="1056"><td class="lf-ln lf-ln-single">1056</td><td>        return Ok(None);</td></tr>
+<tr class="lf-code-row" data-line="1057"><td class="lf-ln lf-ln-single">1057</td><td>    };</td></tr>
+<tr class="lf-code-row" data-line="1058"><td class="lf-ln lf-ln-single">1058</td><td>    if task.worktree.as_deref() != Some(repo)</td></tr>
+<tr class="lf-code-row" data-line="1059"><td class="lf-ln lf-ln-single">1059</td><td>        || pr.github().map(|pr| u64::from(pr.number)) != Some(github_pr.number)</td></tr>
+<tr class="lf-code-row" data-line="1060"><td class="lf-ln lf-ln-single">1060</td><td>    {</td></tr>
+<tr class="lf-code-row" data-line="1061"><td class="lf-ln lf-ln-single">1061</td><td>        return Ok(None);</td></tr>
+<tr class="lf-code-row" data-line="1062"><td class="lf-ln lf-ln-single">1062</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="1063"><td class="lf-ln lf-ln-single">1063</td><td>    let pr = if pr.phase() == PrPhase::Merged {</td></tr>
+<tr class="lf-code-row" data-line="1064"><td class="lf-ln lf-ln-single">1064</td><td>        pr</td></tr>
+<tr class="lf-code-row" data-line="1065"><td class="lf-ln lf-ln-single">1065</td><td>    } else {</td></tr>
+<tr class="lf-code-row" data-line="1066"><td class="lf-ln lf-ln-single">1066</td><td>        apply_task_pr_observation(</td></tr>
+<tr class="lf-code-row" data-line="1067"><td class="lf-ln lf-ln-single">1067</td><td>            store,</td></tr>
+<tr class="lf-code-row" data-line="1068"><td class="lf-ln lf-ln-single">1068</td><td>            &amp;mut task,</td></tr>
+<tr class="lf-code-row" data-line="1069"><td class="lf-ln lf-ln-single">1069</td><td>            repo,</td></tr>
+<tr class="lf-code-row" data-line="1070"><td class="lf-ln lf-ln-single">1070</td><td>            pr,</td></tr>
+<tr class="lf-code-row" data-line="1071"><td class="lf-ln lf-ln-single">1071</td><td>            github_pr,</td></tr>
+<tr class="lf-code-row" data-line="1072"><td class="lf-ln lf-ln-single">1072</td><td>            time::OffsetDateTime::now_utc(),</td></tr>
+<tr class="lf-code-row" data-line="1073"><td class="lf-ln lf-ln-single">1073</td><td>        )</td></tr>
+<tr class="lf-code-row" data-line="1074"><td class="lf-ln lf-ln-single">1074</td><td>        .await?</td></tr>
+<tr class="lf-code-row" data-line="1075"><td class="lf-ln lf-ln-single">1075</td><td>    };</td></tr>
+<tr class="lf-code-row" data-line="1076"><td class="lf-ln lf-ln-single">1076</td><td>    drop(mutation);</td></tr>
+<tr class="lf-code-row" data-line="1077"><td class="lf-ln lf-ln-single">1077</td><td>    settle_merged_task_pr(store, &amp;mut task, Some(&amp;pr)).await;</td></tr>
+<tr class="lf-code-row" data-line="1078"><td class="lf-ln lf-ln-single">1078</td><td>    Ok(Some(pr))</td></tr>
+<tr class="lf-code-row" data-line="1079"><td class="lf-ln lf-ln-single">1079</td><td>}</td></tr>
+<tr class="lf-code-row" data-line="1080"><td class="lf-ln lf-ln-single">1080</td><td></td></tr>
+<tr class="lf-code-row" data-line="1081"><td class="lf-ln lf-ln-single">1081</td><td>async fn settle_merged_task_pr(store: &amp;SharedStore, task: &amp;mut Task, pr: Option&lt;&amp;TaskPr&gt;) {</td></tr>
+<tr class="lf-code-row" data-line="1082"><td class="lf-ln lf-ln-single">1082</td><td>    if pr.is_some_and(|pr| pr.phase() == PrPhase::Merged) {</td></tr>
+<tr class="lf-code-row" data-line="1083"><td class="lf-ln lf-ln-single">1083</td><td>        if let Err(error) = settle_request(store, task, CompletionTrigger::Merged).await {</td></tr>
+<tr class="lf-code-row" data-line="1084"><td class="lf-ln lf-ln-single">1084</td><td>            tracing::warn!(task = %task.id, %error, &quot;could not settle queued completion after merge&quot;);</td></tr>
+<tr class="lf-code-row" data-line="1085"><td class="lf-ln lf-ln-single">1085</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="1086"><td class="lf-ln lf-ln-single">1086</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="1087"><td class="lf-ln lf-ln-single">1087</td><td>}</td></tr>
+</tbody></table></div></div>
+
+<p>The writer’s extraction from <code>observe_task_pr</code>:</p>
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/task/delivery.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/task/delivery.rs</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -1037,12 +1037,53 @@ pub(super) async fn reconcile_task_pr_observation(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1037" data-line="1037"><td class="lf-ln lf-ln-old">1037</td><td class="lf-ln lf-ln-new">1037</td><td class="lf-sign"> </td><td>    freshness: crate::ops::pr::PrReadFreshness,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1038" data-line="1038"><td class="lf-ln lf-ln-old">1038</td><td class="lf-ln lf-ln-new">1038</td><td class="lf-sign"> </td><td>) -&gt; OpsResult&lt;Option&lt;TaskPr&gt;&gt; {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1039" data-line="1039"><td class="lf-ln lf-ln-old">1039</td><td class="lf-ln lf-ln-new">1039</td><td class="lf-sign"> </td><td>    let pr = observe_task_pr(store, task, freshness).await?;</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1040"><td class="lf-ln lf-ln-old">1040</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    if pr.as_ref().is_some_and(|pr| pr.phase() == PrPhase::Merged) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1040"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1040</td><td class="lf-sign">+</td><td>    settle_merged_task_pr(store, task, pr.as_ref()).await;</td></tr>
+<tr class="lf-add lf-code-row" data-line="1041"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1041</td><td class="lf-sign">+</td><td>    Ok(pr)</td></tr>
+<tr class="lf-add lf-code-row" data-line="1042"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1042</td><td class="lf-sign">+</td><td>}</td></tr>
+<tr class="lf-add lf-code-row" data-line="1043"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1043</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="1044"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1044</td><td class="lf-sign">+</td><td>/// Apply a GitHub read made under the same lock as publication and head changes.</td></tr>
+<tr class="lf-add lf-code-row" data-line="1045"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1045</td><td class="lf-sign">+</td><td>pub(in crate::ops) async fn reconcile_task_pr_from(</td></tr>
+<tr class="lf-add lf-code-row" data-line="1046"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1046</td><td class="lf-sign">+</td><td>    store: &amp;SharedStore,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1047"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1047</td><td class="lf-sign">+</td><td>    work: &amp;WorkId,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1048"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1048</td><td class="lf-sign">+</td><td>    repo: &amp;Path,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1049"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1049</td><td class="lf-sign">+</td><td>    github_pr: crate::ops::pr::PrInfo,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1050"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1050</td><td class="lf-sign">+</td><td>    mutation: TaskPrMutationGuard,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1051"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1051</td><td class="lf-sign">+</td><td>) -&gt; OpsResult&lt;Option&lt;TaskPr&gt;&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1052"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1052</td><td class="lf-sign">+</td><td>    let Some(mut task) = store.get_task(work).await.map_err(task_error)? else {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1053"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1053</td><td class="lf-sign">+</td><td>        return Ok(None);</td></tr>
+<tr class="lf-add lf-code-row" data-line="1054"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1054</td><td class="lf-sign">+</td><td>    };</td></tr>
+<tr class="lf-add lf-code-row" data-line="1055"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1055</td><td class="lf-sign">+</td><td>    let Some(pr) = store.active_task_pr(work).await.map_err(task_error)? else {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1056"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1056</td><td class="lf-sign">+</td><td>        return Ok(None);</td></tr>
+<tr class="lf-add lf-code-row" data-line="1057"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1057</td><td class="lf-sign">+</td><td>    };</td></tr>
+<tr class="lf-add lf-code-row" data-line="1058"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1058</td><td class="lf-sign">+</td><td>    if task.worktree.as_deref() != Some(repo)</td></tr>
+<tr class="lf-add lf-code-row" data-line="1059"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1059</td><td class="lf-sign">+</td><td>        || pr.github().map(|pr| u64::from(pr.number)) != Some(github_pr.number)</td></tr>
+<tr class="lf-add lf-code-row" data-line="1060"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1060</td><td class="lf-sign">+</td><td>    {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1061"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1061</td><td class="lf-sign">+</td><td>        return Ok(None);</td></tr>
+<tr class="lf-add lf-code-row" data-line="1062"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1062</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="1063"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1063</td><td class="lf-sign">+</td><td>    let pr = if pr.phase() == PrPhase::Merged {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1064"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1064</td><td class="lf-sign">+</td><td>        pr</td></tr>
+<tr class="lf-add lf-code-row" data-line="1065"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1065</td><td class="lf-sign">+</td><td>    } else {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1066"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1066</td><td class="lf-sign">+</td><td>        apply_task_pr_observation(</td></tr>
+<tr class="lf-add lf-code-row" data-line="1067"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1067</td><td class="lf-sign">+</td><td>            store,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1068"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1068</td><td class="lf-sign">+</td><td>            &amp;mut task,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1069"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1069</td><td class="lf-sign">+</td><td>            repo,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1070"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1070</td><td class="lf-sign">+</td><td>            pr,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1071"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1071</td><td class="lf-sign">+</td><td>            github_pr,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1072"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1072</td><td class="lf-sign">+</td><td>            time::OffsetDateTime::now_utc(),</td></tr>
+<tr class="lf-add lf-code-row" data-line="1073"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1073</td><td class="lf-sign">+</td><td>        )</td></tr>
+<tr class="lf-add lf-code-row" data-line="1074"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1074</td><td class="lf-sign">+</td><td>        .await?</td></tr>
+<tr class="lf-add lf-code-row" data-line="1075"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1075</td><td class="lf-sign">+</td><td>    };</td></tr>
+<tr class="lf-add lf-code-row" data-line="1076"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1076</td><td class="lf-sign">+</td><td>    drop(mutation);</td></tr>
+<tr class="lf-add lf-code-row" data-line="1077"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1077</td><td class="lf-sign">+</td><td>    settle_merged_task_pr(store, &amp;mut task, Some(&amp;pr)).await;</td></tr>
+<tr class="lf-add lf-code-row" data-line="1078"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1078</td><td class="lf-sign">+</td><td>    Ok(Some(pr))</td></tr>
+<tr class="lf-add lf-code-row" data-line="1079"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1079</td><td class="lf-sign">+</td><td>}</td></tr>
+<tr class="lf-add lf-code-row" data-line="1080"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1080</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="1081"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1081</td><td class="lf-sign">+</td><td>async fn settle_merged_task_pr(store: &amp;SharedStore, task: &amp;mut Task, pr: Option&lt;&amp;TaskPr&gt;) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1082"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1082</td><td class="lf-sign">+</td><td>    if pr.is_some_and(|pr| pr.phase() == PrPhase::Merged) {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1041" data-line="1083"><td class="lf-ln lf-ln-old">1041</td><td class="lf-ln lf-ln-new">1083</td><td class="lf-sign"> </td><td>        if let Err(error) = settle_request(store, task, CompletionTrigger::Merged).await {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1042" data-line="1084"><td class="lf-ln lf-ln-old">1042</td><td class="lf-ln lf-ln-new">1084</td><td class="lf-sign"> </td><td>            tracing::warn!(task = %task.id, %error, &quot;could not settle queued completion after merge&quot;);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1043" data-line="1085"><td class="lf-ln lf-ln-old">1043</td><td class="lf-ln lf-ln-new">1085</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1044" data-line="1086"><td class="lf-ln lf-ln-old">1044</td><td class="lf-ln lf-ln-new">1086</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1045"><td class="lf-ln lf-ln-old">1045</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    Ok(pr)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1046" data-line="1087"><td class="lf-ln lf-ln-old">1046</td><td class="lf-ln lf-ln-new">1087</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1047" data-line="1088"><td class="lf-ln lf-ln-old">1047</td><td class="lf-ln lf-ln-new">1088</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1048" data-line="1089"><td class="lf-ln lf-ln-old">1048</td><td class="lf-ln lf-ln-new">1089</td><td class="lf-sign"> </td><td>pub(super) async fn observe_task_pr(</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -1078,7 +1119,6 @@ pub(super) async fn observe_task_pr(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1078" data-line="1119"><td class="lf-ln lf-ln-old">1078</td><td class="lf-ln lf-ln-new">1119</td><td class="lf-sign"> </td><td>            return Ok(Some(pr));</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1079" data-line="1120"><td class="lf-ln lf-ln-old">1079</td><td class="lf-ln lf-ln-new">1120</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1080" data-line="1121"><td class="lf-ln lf-ln-old">1080</td><td class="lf-ln lf-ln-new">1121</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1081"><td class="lf-ln lf-ln-old">1081</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    let previous = pr.clone();</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1082" data-line="1122"><td class="lf-ln lf-ln-old">1082</td><td class="lf-ln lf-ln-new">1122</td><td class="lf-sign"> </td><td>    let repo = match checkout {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1083" data-line="1123"><td class="lf-ln lf-ln-old">1083</td><td class="lf-ln lf-ln-new">1123</td><td class="lf-sign"> </td><td>        Some(path) =&gt; path,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1084" data-line="1124"><td class="lf-ln lf-ln-old">1084</td><td class="lf-ln lf-ln-new">1124</td><td class="lf-sign"> </td><td>        None =&gt; repository_for_task(store, task)?,</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -1088,14 +1128,7 @@ pub(super) async fn observe_task_pr(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1088" data-line="1128"><td class="lf-ln lf-ln-old">1088</td><td class="lf-ln lf-ln-new">1128</td><td class="lf-sign"> </td><td>        None =&gt; crate::ops::pr::observe_pr_by_branch(&amp;repo, &amp;pr.branch),</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1089" data-line="1129"><td class="lf-ln lf-ln-old">1089</td><td class="lf-ln lf-ln-new">1129</td><td class="lf-sign"> </td><td>    };</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1090" data-line="1130"><td class="lf-ln lf-ln-old">1090</td><td class="lf-ln lf-ln-new">1130</td><td class="lf-sign"> </td><td>    let github_pr = match observation {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1091"><td class="lf-ln lf-ln-old">1091</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        crate::ops::pr::PrObservation::Fresh(info) =&gt; {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1092"><td class="lf-ln lf-ln-old">1092</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            pr.github_observation = Some(GithubObservation {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1093"><td class="lf-ln lf-ln-old">1093</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                checked_at: now,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1094"><td class="lf-ln lf-ln-old">1094</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                result: GithubObservationResult::Fresh,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1095"><td class="lf-ln lf-ln-old">1095</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            });</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1096"><td class="lf-ln lf-ln-old">1096</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            task.observation = Observation::Fresh { observed_at: now };</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1097"><td class="lf-ln lf-ln-old">1097</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            info</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1098"><td class="lf-ln lf-ln-old">1098</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="1131"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1131</td><td class="lf-sign">+</td><td>        crate::ops::pr::PrObservation::Fresh(info) =&gt; info,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1099" data-line="1132"><td class="lf-ln lf-ln-old">1099</td><td class="lf-ln lf-ln-new">1132</td><td class="lf-sign"> </td><td>        crate::ops::pr::PrObservation::NotFound =&gt; {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1100" data-line="1133"><td class="lf-ln lf-ln-old">1100</td><td class="lf-ln lf-ln-new">1133</td><td class="lf-sign"> </td><td>            // The PR ref was deleted remotely; a merge (if any) is already</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1101" data-line="1134"><td class="lf-ln lf-ln-old">1101</td><td class="lf-ln lf-ln-new">1134</td><td class="lf-sign"> </td><td>            // persisted. Cache the successful absence briefly and keep the</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -1128,6 +1161,25 @@ pub(super) async fn observe_task_pr(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1128" data-line="1161"><td class="lf-ln lf-ln-old">1128</td><td class="lf-ln lf-ln-new">1161</td><td class="lf-sign"> </td><td>            return Ok(Some(pr));</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1129" data-line="1162"><td class="lf-ln lf-ln-old">1129</td><td class="lf-ln lf-ln-new">1162</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1130" data-line="1163"><td class="lf-ln lf-ln-old">1130</td><td class="lf-ln lf-ln-new">1163</td><td class="lf-sign"> </td><td>    };</td></tr>
+<tr class="lf-add lf-code-row" data-line="1164"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1164</td><td class="lf-sign">+</td><td>    apply_task_pr_observation(store, task, &amp;repo, pr, github_pr, now)</td></tr>
+<tr class="lf-add lf-code-row" data-line="1165"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1165</td><td class="lf-sign">+</td><td>        .await</td></tr>
+<tr class="lf-add lf-code-row" data-line="1166"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1166</td><td class="lf-sign">+</td><td>        .map(Some)</td></tr>
+<tr class="lf-add lf-code-row" data-line="1167"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1167</td><td class="lf-sign">+</td><td>}</td></tr>
+<tr class="lf-add lf-code-row" data-line="1168"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1168</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="1169"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1169</td><td class="lf-sign">+</td><td>async fn apply_task_pr_observation(</td></tr>
+<tr class="lf-add lf-code-row" data-line="1170"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1170</td><td class="lf-sign">+</td><td>    store: &amp;SharedStore,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1171"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1171</td><td class="lf-sign">+</td><td>    task: &amp;mut Task,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1172"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1172</td><td class="lf-sign">+</td><td>    repo: &amp;Path,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1173"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1173</td><td class="lf-sign">+</td><td>    mut pr: TaskPr,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1174"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1174</td><td class="lf-sign">+</td><td>    github_pr: crate::ops::pr::PrInfo,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1175"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1175</td><td class="lf-sign">+</td><td>    now: time::OffsetDateTime,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1176"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1176</td><td class="lf-sign">+</td><td>) -&gt; OpsResult&lt;TaskPr&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1177"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1177</td><td class="lf-sign">+</td><td>    let previous = pr.clone();</td></tr>
+<tr class="lf-add lf-code-row" data-line="1178"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1178</td><td class="lf-sign">+</td><td>    pr.github_observation = Some(GithubObservation {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1179"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1179</td><td class="lf-sign">+</td><td>        checked_at: now,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1180"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1180</td><td class="lf-sign">+</td><td>        result: GithubObservationResult::Fresh,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1181"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1181</td><td class="lf-sign">+</td><td>    });</td></tr>
+<tr class="lf-add lf-code-row" data-line="1182"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1182</td><td class="lf-sign">+</td><td>    task.observation = Observation::Fresh { observed_at: now };</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1131" data-line="1183"><td class="lf-ln lf-ln-old">1131</td><td class="lf-ln lf-ln-new">1183</td><td class="lf-sign"> </td><td>    let number = u32::try_from(github_pr.number).map_err(|_| {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1132" data-line="1184"><td class="lf-ln lf-ln-old">1132</td><td class="lf-ln lf-ln-new">1184</td><td class="lf-sign"> </td><td>        task_error(format!(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1133" data-line="1185"><td class="lf-ln lf-ln-old">1133</td><td class="lf-ln lf-ln-new">1185</td><td class="lf-sign"> </td><td>            &quot;pull request #{} exceeds supported range&quot;,</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -1143,7 +1195,7 @@ pub(super) async fn observe_task_pr(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1143" data-line="1195"><td class="lf-ln lf-ln-old">1143</td><td class="lf-ln lf-ln-new">1195</td><td class="lf-sign"> </td><td>        github: None,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1144" data-line="1196"><td class="lf-ln lf-ln-old">1144</td><td class="lf-ln lf-ln-new">1196</td><td class="lf-sign"> </td><td>        merge: None,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1145" data-line="1197"><td class="lf-ln lf-ln-old">1145</td><td class="lf-ln lf-ln-new">1197</td><td class="lf-sign"> </td><td>    });</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1146"><td class="lf-ln lf-ln-old">1146</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    if invalidate_stale_merge_request(&amp;repo, publication.merge.as_ref(), &amp;github_pr)? {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1198"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1198</td><td class="lf-sign">+</td><td>    if invalidate_stale_merge_request(repo, publication.merge.as_ref(), &amp;github_pr)? {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1147" data-line="1199"><td class="lf-ln lf-ln-old">1147</td><td class="lf-ln lf-ln-new">1199</td><td class="lf-sign"> </td><td>        publication.merge = None;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1148" data-line="1200"><td class="lf-ln lf-ln-old">1148</td><td class="lf-ln lf-ln-new">1200</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1149" data-line="1201"><td class="lf-ln lf-ln-old">1149</td><td class="lf-ln lf-ln-new">1201</td><td class="lf-sign"> </td><td>    publication.github = Some(GithubPr {</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -1211,7 +1263,7 @@ pub(super) async fn observe_task_pr(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1211" data-line="1263"><td class="lf-ln lf-ln-old">1211</td><td class="lf-ln lf-ln-new">1263</td><td class="lf-sign"> </td><td>            // it was closed. Clearing it returns the same row to `Open`.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1212" data-line="1264"><td class="lf-ln lf-ln-old">1212</td><td class="lf-ln lf-ln-new">1264</td><td class="lf-sign"> </td><td>            pr.abandoned_at = None;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1213" data-line="1265"><td class="lf-ln lf-ln-old">1213</td><td class="lf-ln lf-ln-new">1265</td><td class="lf-sign"> </td><td>            if let Some(ci_observation) =</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1214"><td class="lf-ln lf-ln-old">1214</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                observe_required_checks(&amp;repo, github_pr.number, github_pr.head_sha.as_deref(), now)</td></tr>
+<tr class="lf-add lf-code-row" data-line="1266"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1266</td><td class="lf-sign">+</td><td>                observe_required_checks(repo, github_pr.number, github_pr.head_sha.as_deref(), now)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1215" data-line="1267"><td class="lf-ln lf-ln-old">1215</td><td class="lf-ln lf-ln-new">1267</td><td class="lf-sign"> </td><td>            {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1216" data-line="1268"><td class="lf-ln lf-ln-old">1216</td><td class="lf-ln lf-ln-new">1268</td><td class="lf-sign"> </td><td>                pr.ci_observation = Some(ci_observation);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1217" data-line="1269"><td class="lf-ln lf-ln-old">1217</td><td class="lf-ln lf-ln-new">1269</td><td class="lf-sign"> </td><td>            }</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -1264,5 +1316,5 @@ pub(super) async fn observe_task_pr(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1264" data-line="1316"><td class="lf-ln lf-ln-old">1264</td><td class="lf-ln lf-ln-new">1316</td><td class="lf-sign"> </td><td>            }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1265" data-line="1317"><td class="lf-ln lf-ln-old">1265</td><td class="lf-ln lf-ln-new">1317</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1266" data-line="1318"><td class="lf-ln lf-ln-old">1266</td><td class="lf-ln lf-ln-new">1318</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1267"><td class="lf-ln lf-ln-old">1267</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    Ok(Some(pr))</td></tr>
+<tr class="lf-add lf-code-row" data-line="1319"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1319</td><td class="lf-sign">+</td><td>    Ok(pr)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1268" data-line="1320"><td class="lf-ln lf-ln-old">1268</td><td class="lf-ln lf-ln-new">1320</td><td class="lf-sign"> </td><td>}</td></tr>
 </tbody></table></div></div>
 
 <p>
-  <strong>Recommendation:</strong> build the plan’s shape. Reusing the GraphQL reading is the right
-  call on domain grounds, not only on call count: the reading is already a <code>PrInfo</code>, and
-  holding the mutation lock across the read is the rule <code>observe_task_pr</code> states for itself.
-  Calling the REST path a second time would mean two readings of one fact that can disagree.
+  <strong>Recommendation:</strong> advance. Traced one real example end to end — queue
+  <code>lf work complete</code>, merge on GitHub, run <code>lf machine resync &lt;id&gt; --json</code>:
+  one <code>gh</code> call, PR <code>Merged</code> with a fresh stamp, Task <code>Done</code>,
+  pending completion cleared, retirement scheduled, one <code>PrMerged</code> and one
+  <code>Completed</code> event, second run <code>ineligible</code> with zero calls.
+  <code>sync_tests::dirty_unarmed_task_pr::hand_merge_settles_queued_completion_once</code> asserts
+  each of those, including a merge whose head moved on GitHub with a lagging auto-merge field.
 </p>
 
-<h2>Applied to the plan</h2>
+<h2>Checked in the built code</h2>
 
-<ol>
-  <li>
-    <strong>Deleted <code>try_lock_task_pr_mutation</code>.</strong> It existed to turn lock contention
-    into <code>skipped / busy</code>. The existing <code>lock_task_pr_mutation</code> error already says
-    “another PR or branch-head mutation is already running for this worktree”; it surfaces as
-    <code>failed</code>, the server logs it and retries next tick exactly as it does for <code>busy</code>.
-    One function and one test fewer.
-  </li>
-  <li>
-    <strong>Renamed the new entry to <code>reconcile_task_pr_from</code>.</strong> The plan had
-    <code>reconcile_observed_task_pr</code> beside the existing <code>reconcile_task_pr_observation</code>:
-    the same three words reordered, for two functions that differ in who fetched the reading.
-  </li>
-  <li>
-    <strong>The freshness stamp moves into the writer.</strong> Today <code>github_observation = Fresh</code>
-    and <code>task.observation</code> are set in the REST <code>match</code> above line 1084, outside the
-    region the plan extracts. Left there, a PR reconciled by the tick would carry a stale stamp and the
-    next status read would spend a REST call re-learning it. <code>apply_task_pr_observation</code> owns
-    the stamp; the merged test asserts it.
-  </li>
-</ol>
+<ul>
+  <li><strong>Path guard is sound.</strong> <code>Task.worktree</code> is
+    <code>workspaces.path</code> via <code>TASK_JOINS</code>, the same column as
+    <code>row.workspace.path</code>, so the equality in <code>reconcile_task_pr_from</code> cannot
+    fail on spelling.</li>
+  <li><strong>GraphQL <code>PrInfo</code> carries everything the writer reads:</strong>
+    <code>url</code>, <code>number</code>, <code>state</code>, <code>merge_commit</code>,
+    <code>merged_at</code>, <code>head_sha</code>. <code>invalidate_stale_merge_request</code> only
+    calls GitHub for an open PR, so the merged and closed paths stay at one call.</li>
+  <li><strong>Lock order holds.</strong> Landing lock, then mutation lock; the guard is moved
+    into the entry and dropped before <code>settle_request</code> and before
+    <code>start_owned_sync</code> takes its own.</li>
+  <li><strong>Server needs no change.</strong> <code>Skipped</code> is unsettled in
+    <code>Revision::check</code>; the next tick drops the PR at <code>unarmed</code>
+    (<code>phase != Open</code>) before any child command is spawned.</li>
+  <li><strong>Docs name the reach</strong> in <code>docs/ops.md</code> and
+    <code>docs/work.md</code>: which Tasks the timer covers, and that an unmerged close waits for
+    the base tip or checkout head to move.</li>
+</ul>
 
 <h2>Findings</h2>
 
@@ -1339,14 +1512,12 @@ match open_unarmed_merge_state(&amp;observation, number, &amp;pr.branch, &amp;he
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-  <p><em>This work · note.</em> <code>lf machine resync LOO-12 --json</code> will print
-    <code>{"status":"skipped","reason":"merged"}</code> for a pass that marked the PR merged, completed
-    the Task and scheduled its checkout for retirement. It reads correctly only as “the <em>sync</em> was
-    skipped because the PR merged”. Every existing reason (<code>ineligible</code>, <code>busy</code>,
-    <code>checkout_changed</code>…) means nothing happened, so this is the first one that doesn’t.
-    The alternative is one new <code>Outcome::Reconciled</code> variant; the server’s
-    <code>_ =&gt; Ok(None)</code> arm already handles it. Kept as planned: no reader needs to tell them
-    apart, and the enum is <code>#[non_exhaustive]</code> if one appears.</p>
+  <p><em>This work · note.</em> <code>{"status":"skipped","reason":"merged"}</code> is the only
+    <code>skipped</code> that changed state. The alternative is one
+    <code>Outcome::Reconciled</code> variant, already handled by the server’s
+    <code>_ =&gt; Ok(None)</code> arm. Kept per recorded assumption 2: no reader tells them apart and
+    the enum is <code>#[non_exhaustive]</code>. Now documented in <code>docs/ops.md</code>, so a
+    later rename is a wire change.</p>
 </div>
   <div data-choice="f1" data-label="1. A pass that completes a Task reports “skipped”">
     <button type="button" data-value="Fix here">Fix here</button>
@@ -1363,11 +1534,8 @@ match open_unarmed_merge_state(&amp;observation, number, &amp;pr.branch, &amp;he
   </div>
   <div class="lf-decision-body">
   <p><em>This work · note, speculative.</em> <code>attempt</code> returns
-    <code>already_handed_back</code> before it reads GitHub, keyed on the local <code>HEAD</code>. If a
-    person resolves the conflict in GitHub’s web editor and merges there, local <code>HEAD</code> never
-    moves and the tick skips forever. Reading GitHub before the steer check would fix it at one GraphQL
-    call per handed-back PR per tick once the target moves. No recorded case; any status read still
-    settles it.</p>
+    <code>already_handed_back</code> before it reads GitHub. No recorded case; a status read
+    settles it, and the docs say so.</p>
 </div>
   <div data-choice="f2" data-label="2. A handed-back conflict resolved on GitHub never reconciles by timer">
     <button type="button" data-value="Fix here">Fix here</button>
@@ -1383,10 +1551,9 @@ match open_unarmed_merge_state(&amp;observation, number, &amp;pr.branch, &amp;he
     <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-  <p><em>Separate outcome · small.</em> <code>pr_landing</code> reads the PR by GraphQL at
-    <code>pr_landing.rs:90</code>, then <code>settle_task_landing</code> calls <code>observe_task_pr(Fresh)</code>
-    to read it again by REST. Once this Task lifts the writer, landing can hand its reading to the same
-    entry and drop the second call along with the “GraphQL says merged, REST failed” state.</p>
+  <p><em>Separate outcome · small.</em> <code>pr_landing.rs:90</code> reads by GraphQL, then
+    <code>settle_task_landing</code> → <code>observe_task_pr(Fresh)</code> reads by REST.
+    <code>reconcile_task_pr_from</code> now exists and takes exactly what landing holds.</p>
 </div>
   <div data-choice="f3" data-label="3. Landing reads GitHub twice for the same fact">
     <button type="button" data-value="Fix here">Fix here</button>
@@ -1402,17 +1569,10 @@ match open_unarmed_merge_state(&amp;observation, number, &amp;pr.branch, &amp;he
     <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-  <p><em>Separate outcome · medium. Challenges the recorded direction (ship-review 1a of #2522).</em>
-    After this Task the timer keeps the “will complete when PR merges” promise only where the
-    <em>checkout</em> is safe to rewrite: Task idle, claimed here, checkout present and clean, no
-    handed-back steer. Those gates protect a merge into the working tree. Recording a merge needs none of
-    them. Paused Tasks, Tasks without a checkout, and dirty checkouts still wait for someone to run a
-    status command.</p>
-  <p>The simpler model has the pending completion own its watch: the server walks
-    <code>task_completion_pending</code> rows whose PR is open, with the same
-    one-<code>ls-remote</code>-per-repo change detector, and reconciles without touching a checkout. This
-    Task’s writer is the piece that would make that a short loop. Until then the docs must name the
-    limit; the plan’s docs step does.</p>
+  <p><em>Separate outcome · medium. Challenges recorded direction 1a.</em> The timer keeps the
+    promise only where the checkout is safe to rewrite. Recording a merge needs none of those
+    gates. The simpler model has the server walk <code>task_completion_pending</code> rows with an
+    open PR, using the same per-repo <code>ls-remote</code> detector and no checkout gates.</p>
 </div>
   <div data-choice="f4" data-label="4. Who watches a queued completion?">
     <button type="button" data-value="Fix here">Fix here</button>
@@ -1422,19 +1582,59 @@ match open_unarmed_merge_state(&amp;observation, number, &amp;pr.branch, &amp;he
 </div>
 
 
-<div class="lf-decision" data-decision-id="f5">
+<div class="lf-decision" data-decision-id="f6">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">5. The origin-URL argument is a fixture fact</span>
+    <span class="lf-decision-title">5. Every tick now holds the mutation lock across a GitHub call</span>
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-  <p><em>This work · note.</em> The plan lists “<code>github_repo_nwo</code> fails on non-github.com
-    origins” as a reason to avoid the REST path. In production <code>gh api graphql</code> with
-    <code>{owner}</code>/<code>{repo}</code> needs a GitHub origin just as much; the difference only shows
-    on the bare-remote test fixture. The decision stands on the other two reasons. Reworded in the plan
-    so the test setup is not read as a design driver.</p>
+  <p><em>This work · note, speculative.</em> The lock is taken before the read for open PRs too,
+    so a person running <code>lf publish</code> in an idle checkout during that second sees
+    “another PR or branch-head mutation is already running”. Status reads already hold the same
+    lock across REST, so the class is not new. Taking the lock only after a non-open reading would
+    need a second read to keep the invariant.</p>
 </div>
-  <div data-choice="f5" data-label="5. The origin-URL argument is a fixture fact">
+  <div data-choice="f6" data-label="5. Every tick now holds the mutation lock across a GitHub call">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+
+<div class="lf-decision" data-decision-id="f7">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">6. Two spellings of “this checkout still belongs to this Task”</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
+  </div>
+  <div class="lf-decision-body">
+  <p><em>This work · note.</em> <code>reconcile_task_pr_from</code> compares
+    <code>task.worktree</code> to the locked path; the sync branch of <code>attempt</code> compares
+    Task and Workspace IDs through <code>WorkspaceDelivery::resolve</code>. Same column underneath.
+    Collapsing them means resolving delivery before the GitHub read on every tick; not worth it
+    for one comparison.</p>
+</div>
+  <div data-choice="f7" data-label="6. Two spellings of “this checkout still belongs to this Task”">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+
+<div class="lf-decision" data-decision-id="f8">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">7. A failed settlement after a recorded merge has no timer retry</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
+  </div>
+  <div class="lf-decision-body">
+  <p><em>Separate outcome · folds into 4.</em> If the PR is recorded <code>Merged</code> and
+    <code>settle_request</code> then fails (tracker or hub down), the PR leaves
+    <code>unarmed</code> and the timer never looks again. <code>completion_error</code> is saved
+    and <code>lf work show</code> prints the retry command — the same contract as #2522 for every
+    other caller. A watcher keyed on pending completions (finding 4) would retry it for free.</p>
+</div>
+  <div data-choice="f8" data-label="7. A failed settlement after a recorded merge has no timer retry">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1443,9 +1643,9 @@ match open_unarmed_merge_state(&amp;observation, number, &amp;pr.branch, &amp;he
 
 
 <h2>Open questions</h2>
-<p>None that block. Finding 4 is the one worth a person’s opinion, and it does not gate this Task.</p>
+<p>None that block. Finding 4 is the one worth a person’s opinion at <code>ship-review</code>.</p>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"5b8fc1"},"steer":{"kind":"work","work_id":"5b8fc1e2-ad1e-85d3-b328-a0c26c667700"},"operations":[],"images":[],"base":"174af9a2487c5edd0030a58de49dc68b4f496707","head":"174af9a24","path":".lf/scratch/concept-review.html","build_id":"817071ec67e1d3af","controls":[{"kind":"choice","id":"f1","label":"1. A pass that completes a Task reports “skipped”","reference":"`.lf/scratch/concept-review.html` § 1. A pass that completes a Task reports “skipped”: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"2. A handed-back conflict resolved on GitHub never reconciles by timer","reference":"`.lf/scratch/concept-review.html` § 2. A handed-back conflict resolved on GitHub never reconciles by timer: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"3. Landing reads GitHub twice for the same fact","reference":"`.lf/scratch/concept-review.html` § 3. Landing reads GitHub twice for the same fact: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"4. Who watches a queued completion?","reference":"`.lf/scratch/concept-review.html` § 4. Who watches a queued completion?: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f5","label":"5. The origin-URL argument is a fixture fact","reference":"`.lf/scratch/concept-review.html` § 5. The origin-URL argument is a fixture fact: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":73,"min_revision":73}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"5b8fc1"},"steer":{"kind":"work","work_id":"5b8fc1e2-ad1e-85d3-b328-a0c26c667700"},"operations":[],"images":[],"base":"174af9a2487c5edd0030a58de49dc68b4f496707","head":"203770ead","path":".lf/scratch/concept-review.html","build_id":"84d3e53627084363","controls":[{"kind":"choice","id":"f1","label":"1. A pass that completes a Task reports “skipped”","reference":"`.lf/scratch/concept-review.html` § 1. A pass that completes a Task reports “skipped”: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"2. A handed-back conflict resolved on GitHub never reconciles by timer","reference":"`.lf/scratch/concept-review.html` § 2. A handed-back conflict resolved on GitHub never reconciles by timer: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"3. Landing reads GitHub twice for the same fact","reference":"`.lf/scratch/concept-review.html` § 3. Landing reads GitHub twice for the same fact: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"4. Who watches a queued completion?","reference":"`.lf/scratch/concept-review.html` § 4. Who watches a queued completion?: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f6","label":"5. Every tick now holds the mutation lock across a GitHub call","reference":"`.lf/scratch/concept-review.html` § 5. Every tick now holds the mutation lock across a GitHub call: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f7","label":"6. Two spellings of “this checkout still belongs to this Task”","reference":"`.lf/scratch/concept-review.html` § 6. Two spellings of “this checkout still belongs to this Task”: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f8","label":"7. A failed settlement after a recorded merge has no timer retry","reference":"`.lf/scratch/concept-review.html` § 7. A failed settlement after a recorded merge has no timer retry: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":73,"min_revision":73}}</script>
 <script>
 (function () {
   "use strict";

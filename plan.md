@@ -78,10 +78,12 @@ Pass 1 completed in 203770ead with docs in 876ab30e3. Cargo rejected the standal
 
 ## Deferred findings
 
-From concept-review of the plan (`.lf/scratch/concept-review.html`). None blocks the outcome.
+From concept-review (`.lf/scratch/concept-review.html`). Built review pass 1 at 203770ead found the code matches this model; none of these blocks the outcome.
 
-1. **`skipped`/`merged` names a pass that completed a Task.** Every other `Skipped` reason means nothing happened. Alternative: one `Outcome::Reconciled` variant, already handled by the server's `_ => Ok(None)` arm. Kept as planned; no reader distinguishes them.
-2. **`already_handed_back` is checked before GitHub is read** (note, speculative). A handed-back conflict resolved in GitHub's web editor and merged there leaves local `HEAD` unchanged, so the tick never reconciles it. Reading first costs one GraphQL call per handed-back PR per tick once the target moves. No recorded case; status reads still settle it.
+1. **`skipped`/`merged` names a pass that completed a Task.** Every other `Skipped` reason means nothing happened. Alternative: one `Outcome::Reconciled` variant, already handled by the server's `_ => Ok(None)` arm. Kept as planned; no reader distinguishes them. `docs/ops.md` now shows the shape, so a later rename is a wire change.
+2. **`already_handed_back` is checked before GitHub is read** (note, speculative). A handed-back conflict resolved in GitHub's web editor and merged there leaves local `HEAD` unchanged, so the tick never reconciles it. No recorded case; status reads still settle it.
 3. **Landing reads twice** (separate outcome, small). `pr_landing.rs:90` reads by GraphQL, then `settle_task_landing` → `observe_task_pr(Fresh)` reads by REST. It can hand its reading to `reconcile_task_pr_from`.
-4. **Challenge to recorded direction 1a: the timer's reach follows checkout-rewrite gates, which recording a merge does not need** (separate outcome, medium). Paused, checkout-less, dirty and handed-back Tasks still wait for a status read. Alternative: the server watches `task_completion_pending` rows with an open PR using the same per-repo `ls-remote` detector and no checkout gates. Docs in this Task must state the limit.
-
+4. **Challenge to recorded direction 1a: the timer's reach follows checkout-rewrite gates, which recording a merge does not need** (separate outcome, medium). Paused, checkout-less, dirty and handed-back Tasks still wait for a status read. Alternative: the server watches `task_completion_pending` rows with an open PR using the same per-repo `ls-remote` detector and no checkout gates. Docs state the limit.
+5. **Every tick holds `lf-pr-mutation.lock` across the GraphQL read, open PRs included** (note, speculative). A hand-run `lf publish` in an idle checkout during that second fails with the lock message. Status reads already hold the same lock across REST. Locking only after a non-open reading would need a second read.
+6. **Two spellings of "this checkout still belongs to this Task"** (note). `reconcile_task_pr_from` compares `task.worktree` to the locked path; the sync branch of `attempt` compares IDs via `WorkspaceDelivery::resolve`. Both read `workspaces.path`, so they agree.
+7. **A failed settlement after a recorded merge has no timer retry** (separate outcome, folds into 4). Once the PR is `Merged` it leaves `unarmed`; `completion_error` and the `lf work show` retry line are the only recovery, as in #2522.

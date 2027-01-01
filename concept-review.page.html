@@ -1,0 +1,148 @@
+<h1>Concept review: who may end a terminal someone is watching</h1>
+
+<p>
+  Area: held terminals on one Mac that sleeps, with Desktop panes and CLI viewers attached to
+  Task Sessions and Workspace shells, and the three things that end them (Task cleanup, idle
+  parking, opening a Session elsewhere). This is a plan review. No code exists on the branch yet;
+  every excerpt below is the code as it stands on <code>main</code>, and everything labelled
+  <em>proposed</em> is in <code>.lf/scratch/plan.md</code> only.
+</p>
+
+<section data-region="verdict">
+  <h2>Verdict</h2>
+  <p>
+    The plan's central move is right: the host that holds the viewers answers
+    <code>Busy</code> to a cleanup close. Around that move it had gathered four extras that
+    either restated the cause of a close in two fields or patched the cached copy of a fact the
+    host already owns. I changed the plan on those four and left the rest. One choice cannot be
+    undone once released (the server protocol floor) and is recorded direction, so it proceeds.
+  </p>
+  <p><strong>Review targets:</strong> <code>plan.md</code> had none, since nothing is built. I added the
+    section, pointing the first built review at the acceptance list.</p>
+</section>
+
+<section data-region="concepts">
+  <h2>Domain concepts against the code</h2>
+  <table>
+    <thead>
+      <tr><th>Domain concept</th><th>Where it lives today</th><th>Match</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>Someone is watching this terminal</td>
+        <td><code>Hosted.viewers</code> in the server's memory. <code>held_terminals.viewer_hold</code> is a copy written off the byte path, stamped with a wall-clock second.</td>
+        <td>Owner is right. Task cleanup judges the copy by its age and never asks the owner. That is the sleep bug.</td>
+      </tr>
+      <tr>
+        <td>Why a terminal is being ended</td>
+        <td>A free string on <code>CloseNotice</code>: <code>"Task completed"</code>, <code>"Task abandoned"</code>, <code>"Shell closed"</code>, <code>"Task unassigned"</code>.</td>
+        <td>A closed set carried as prose. The plan would have added a second field saying the same thing.</td>
+      </tr>
+      <tr>
+        <td>A Task's terminals</td>
+        <td>Session terminals hold cleanup; shell terminals are explicitly excluded (<q>Only Session viewers retain a checkout</q>).</td>
+        <td>Mismatch with direction. The plan folds shells into the same two queries, with no schema change. Good.</td>
+      </tr>
+      <tr>
+        <td>May this idle terminal be parked</td>
+        <td><code>Hosted::ready_to_park</code>, reached by both <code>idle_shutdown</code> and <code>recovery::retire_idle</code> through <code>end_for_idle</code>.</td>
+        <td>Already one owner, and it already refuses a viewed terminal. Its one gap is the seconds after a server restart, before viewers reconnect.</td>
+      </tr>
+      <tr>
+        <td>A conversation running in a person's own terminal</td>
+        <td><code>resume_intent</code> returns <code>TakeOver</code>; every opener then stops that client without asking.</td>
+        <td>Named correctly, acted on silently. The plan gates it behind an explicit <code>take_over</code>. Matches recorded direction.</td>
+      </tr>
+    </tbody>
+  </table>
+</section>
+
+<section data-region="biggest-mismatch">
+  <h2>Biggest mismatch: the host owns the fact, and the plan kept patching the copy</h2>
+  <p>
+    Today cleanup decides a viewer has gone when the recorded second is 30 seconds old. A Mac that
+    slept for an hour wakes with every record an hour old, and the cleanup pass can run before the
+    host writes a fresh one.
+  </p>
+  <lf-file path="rust/loopflow-execution/src/ops/task/retirement.rs" lines="35-54">
+    <lf-note line="44">After sleep, <code>now</code> has jumped and <code>at</code> has not. A terminal with a Desktop pane open on it falls through to the absent branch.</lf-note>
+  </lf-file>
+  <p>And the host ends the terminal on any notice, whoever is attached:</p>
+  <lf-file path="rust/loopflow-execution/src/transport/hosted.rs" lines="766-784">
+    <lf-note line="766">No look at <code>self.viewers</code>. The requester is itself an unattached connection in that list, so "any live viewer" excludes it cleanly.</lf-note>
+  </lf-file>
+
+  <p>
+    The plan fixed both, then also changed the idle query, queued notices in a <code>Vec</code>,
+    and gave the "ask the host" read four outcomes, one of which read "still replaying" as
+    "viewed". Each of those treats the copy or an unknown as if it were the fact.
+  </p>
+
+  <lf-component name="before-after">
+    <div slot="before">
+      <h4>Plan as kicked off</h4>
+      <ul>
+        <li><code>CloseNotice { text, force }</code>: four call sites each pair a sentence with a bool.</li>
+        <li>Stale record: ask the host; <code>Waiting</code> counts as viewed, other errors as absent.</li>
+        <li><code>session_idle.rs</code> carries a viewed time in <code>viewer_absent_at</code>.</li>
+        <li><code>Hosted.close_notice</code> becomes a <code>Vec</code>.</li>
+      </ul>
+    </div>
+    <div slot="after">
+      <h4>Plan now (proposed)</h4>
+      <ul>
+        <li><code>CloseNotice { cause: CloseCause }</code>. The host derives the sentence and whether viewers hold the close. <code>"Task completed"</code> forced cannot be written.</li>
+        <li>Stale record: a reachable host's answer replaces it. Any error is unknown and the 30s rule stands. The <code>Busy</code> reply is the guard; the read only spares sibling terminals and keeps the retirement row honest.</li>
+        <li><code>session_idle.rs</code> untouched. <code>ready_to_park</code> gains the reconnect window and that covers both idle paths.</li>
+        <li><code>close_notice</code> stays an <code>Option</code>, decided at the existing site after viewers settle.</li>
+      </ul>
+    </div>
+  </lf-component>
+
+  <p>Why the idle query change protected nothing. A viewed terminal reports <code>0</code> here, is offered for parking, and is refused in memory:</p>
+  <lf-file path="rust/loopflow-storage/src/sqlite/session_idle.rs" lines="19-27"></lf-file>
+  <lf-file path="rust/loopflow-execution/src/transport/hosted.rs" lines="289-304">
+    <lf-note line="291">The real guard. After a restart the viewer list is empty for a moment; the proposed 10s reconnect window goes here, once, for both idle paths.</lf-note>
+  </lf-file>
+</section>
+
+<section data-region="findings">
+  <h2>Findings</h2>
+
+  <lf-component name="decision" id="f1" title="1. Close cause as one value, not text plus force" recommendation="Fix here">
+    <p><em>This work.</em> Applied to <code>plan.md</code>. Same held-terminal revision bump (5 → 6) the bool needed; the benchmark script and one raw test request send <code>cause</code> instead of <code>text</code>. Reversible.</p>
+  </lf-component>
+
+  <lf-component name="decision" id="f2" title="2. Unknown stays unknown when the host cannot be asked" recommendation="Fix here">
+    <p><em>This work.</em> Applied. A timeout right after wake is the likeliest error and the plan read it as "server stopped". Nothing is lost by refusing to guess: a slow or replaying host still answers the close itself with <code>Busy</code> or not at all, and live execution blocks checkout deletion.</p>
+  </lf-component>
+
+  <lf-component name="decision" id="f3" title="3. Leave the idle query and the single pending notice alone" recommendation="Fix here">
+    <p><em>This work.</em> Applied: both removed from the passes, with the reason kept in the noun inventory. Two notices in one pass still cost the first requester its reply (1s timeout, retried next pass); noted, unchanged.</p>
+  </lf-component>
+
+  <lf-component name="decision" id="f4" title="4. An idle watched shell has nothing else holding its checkout" recommendation="Fix here">
+    <p><em>This work.</em> The plan already returns from <code>advance</code> on <code>Busy</code>. I made the reason explicit because it is the only protection: Session terminals are also covered by the live-execution blockers, a shell at a prompt is not. On <code>Busy</code> cleanup also records <code>Viewed(now)</code>, so the row reads "Retained by an open Task terminal viewer" instead of "closing".</p>
+  </lf-component>
+
+  <lf-component name="decision" id="f5" title="5. Wake and recovery must not record a take-over refusal as a failed start" recommendation="Fix here">
+    <p><em>This work, check first.</em> <code>server/wake.rs</code> writes <code>record_start_failure</code> on any start error. If a steer can reach a Session someone is typing in, that Session would show a start failure while running. Added to the plan as a trace to do before Pass 3: either they never select such a Session (pin it with a test) or the refusal is not a failure.</p>
+  </lf-component>
+
+  <lf-component name="decision" id="f6" title="6. Desktop and Mobile can refuse a take-over but not confirm one" recommendation="File Task">
+    <p><em>Separate outcome</em>, small: one confirm control per app sending <code>takeOver: true</code>, on the <code>desktop</code>/<code>mobile</code> flow. Direction asked for "an explicit confirmation / --take-over flag"; the CLI gets its half. Until the other half lands, opening such a Session from an app shows a sentence naming a CLI command.</p>
+  </lf-component>
+
+  <lf-component name="decision" id="f7" title="7. Server protocol floor moves to 74" recommendation="Fix here">
+    <p><em>This work, irreversible once released.</em> Older Desktop, Mobile and CLI builds stop talking to an upgraded server. It follows from the no-defaults wire rule and the recorded take-over direction, and the plan carries the release note. Recorded in <code>questions.md</code>.</p>
+  </lf-component>
+</section>
+
+<section data-region="open">
+  <h2>Open question</h2>
+  <div data-question="q1" data-label="Take-over from the apps before a confirm control exists">
+    <p>1. Between this landing and finding 6, is a refusal sentence in Desktop and Mobile acceptable, or should the apps keep taking over silently until they can ask?</p>
+    <textarea></textarea>
+  </div>
+  <p>Assumed: the refusal ships. Silently ending a terminal someone is typing in is the thing this Task exists to stop.</p>
+</section>

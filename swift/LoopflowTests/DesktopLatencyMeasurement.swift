@@ -122,7 +122,7 @@ final class DesktopLatencyMeasurement {
         workWindow.navigate(to: .init(place: target))
         for attend in [true, false] {
             let metric = attend ? "open_echo" : "close_echo"
-            var write: Task<Bool, Never>?
+            var write: Task<Set<String>, Never>?
             var echoed = false
             let timing = window.measureFramePhases {
                 write = workWindow.store.setAttended(attend, for: work, notices: workWindow.notices)
@@ -131,7 +131,7 @@ final class DesktopLatencyMeasurement {
             try #require(echoed)
             result.measurements["\(metric)_action"] = timing.action
             result.measurements["\(metric)_draw"] = timing.total
-            try #require(await write?.value == true)
+            try #require(await write?.value.isEmpty == false)
             try await wait(for: "committed attendance") {
                 (workWindow.store.projection.attendedOwners[work] != nil) == attend && workWindow.store.canSetAttended(work)
             }

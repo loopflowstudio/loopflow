@@ -1876,7 +1876,7 @@ final class WorkWindowSnapshotFixture {
         let working = try #require(seed.machines.values.lazy.flatMap { $0.state?.works ?? [] }
             .first { $0.status == .working })
         for work in [delivery.id, task.id, working.workId] {
-            _ = try await transport.attendWork(work, attended: true, requestID: UUID().uuidString)
+            _ = try await transport.attendWork(work, attended: true, on: nil, requestID: UUID().uuidString)
         }
         try seedWorkCache(await transport.snapshot(), in: directory)
         let workWindow = try await open(transport, places: [.portfolio, .work(delivery.id), .work(task.id)], failure: workListFailure)

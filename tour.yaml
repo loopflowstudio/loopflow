@@ -1,0 +1,15 @@
+at: 478843a5475518f11173166c42c4fc2fd7c7accf
+first:
+  - path: rust/loopflow-model/src/delivery.rs
+    why: The new QueuedCompletion sentences
+  - path: docs/work.md
+    why: Documented wording
+  - path: docs/surfaces.md
+  - path: docs/server.md
+  - path: rust/loopflow/src/lf/commands/machine.rs
+    why: lf ready prints the sentence once
+  - path: rust/loopflow-execution/src/ops/machine_state.rs
+  - path: rust/loopflow-storage/src/sqlite/machine_state.rs
+hide:
+  - path: tests/fixtures/dto/
+    why: Fixture strings follow the copy change

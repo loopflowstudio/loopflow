@@ -155,7 +155,7 @@ struct WorkOutlinerRegressionTests {
 
     @Test func rowMenusOpenTheClickedPlaceOrRescopeOnlyThisWindow() async throws {
         let fixture = try PortfolioFixture(largeCatalog: false)
-        try await withPalette(fixture.snapshot) { source, _ in
+        try await withPalette(fixture.snapshot, localMachineId: "desk") { source, _ in
             let store = source.store
             var opened: [WorkWindowID] = []
             _ = store.sceneAppeared(source.state.id) { opened.append($0) }

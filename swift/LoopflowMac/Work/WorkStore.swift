@@ -304,17 +304,20 @@ final class WorkStore {
     /// An offline route names one blocking Machine when it can.
     enum WriteRoute: Equatable { case live, offline(String?) }
 
-    func triageRoute(for id: WorkId) -> WriteRoute? {
-        guard let work = projection.work(id), ended(id) == false, !work.isRepository,
-              projection.ancestors(of: id).contains(where: \.isRepository) else { return nil }
-        if let owner = work.owner?.machineId { return route(through: [owner]) }
-        let reports = projection.states[id] ?? []
-        guard let first = reports.first else {
-            if let localMachineId, isLive(localMachineId) { return .live }
-            return .offline(localMachineId)
+    private func isOpenInRepository(_ id: WorkId) -> Bool {
+        guard let work = projection.work(id), ended(id) == false, !work.isRepository else { return false }
+        return projection.ancestors(of: id).contains(where: \.isRepository)
+    }
+
+    /// Both endings run on this Mac. Abandon also waits out cached-only reports.
+    func endRoute(_ ending: WorkEnding, for id: WorkId) -> WriteRoute? {
+        guard isOpenInRepository(id) else { return nil }
+        if ending == .abandon, let reports = projection.states[id], let first = reports.first,
+           reports.allSatisfy({ $0.cachedAt != nil }) {
+            return .offline(reports.allSatisfy { $0.machine == first.machine } ? first.machine : nil)
         }
-        if reports.contains(where: { $0.cachedAt == nil }) { return .live }
-        return .offline(reports.allSatisfy { $0.machine == first.machine } ? first.machine : nil)
+        guard let localMachineId, isLive(localMachineId) else { return .offline(localMachineId) }
+        return .live
     }
 
     private func route(through machines: Set<String>) -> WriteRoute {
@@ -334,17 +337,18 @@ final class WorkStore {
     }
 
     func canApply(_ action: WorkTriageAction, to id: WorkId) -> Bool {
-        if action == .unattend { return isAttended(id) && canSetAttended(id) }
-        if action == .pause && currentRun(of: id) == nil { return false }
-        return triageRoute(for: id) == .live
+        switch action {
+        case .unattend: isAttended(id) && canSetAttended(id)
+        case .pause: pauseTarget(for: id) != nil
+        case .end(let ending): endRoute(ending, for: id) == .live
+        }
     }
 
-    /// The Run a live Machine reports as the Work's current one.
-    func currentRun(of id: WorkId) -> RunId? {
-        (projection.states[id] ?? []).lazy
-            .filter { $0.cachedAt == nil }
-            .compactMap(\.value.primaryRun)
-            .first { $0.state != .ended }?.id
+    func pauseTarget(for id: WorkId) -> WorkTreeProjection.RunPosition? {
+        guard let machine = projection.list?.routes[id],
+              let report = projection.states[id]?.first(where: { $0.machine == machine && $0.cachedAt == nil }),
+              let run = report.value.primaryRun, run.state != .ended, isOpenInRepository(id) else { return nil }
+        return .init(machine: machine, status: run)
     }
 
     func triageFailure(_ verb: String, for work: WorkId, error: any Error) -> Notice {

@@ -554,18 +554,27 @@ workflow alongside it.
   direction.
 - **Triage and scoped Undo.** Toggle sidebar rows with **⌘-click** or press
   `Space` on the focused row, and use **⇧-click** to select a range. The bottom
-  bar offers **Unattend**, **Pause**, **Complete**, **Abandon…**, and
-  **Clear**. **Unattend** lets idle, unviewed Task conversations shut down
-  cleanly and leaves branches and PRs intact.
+  bar offers four actions and **Clear**.
+
+  - **Unattend** runs on every Machine currently holding attendance, letting
+    idle, unviewed Task conversations shut down cleanly while leaving branches
+    and PRs intact.
+  - **Pause** uses the same Machine as **Attend**. If **Attend** points to
+    Mini, **Pause** stays disabled unless Mini is online and reports a current
+    Run that hasn’t ended. If the Task moves and Mini refuses the request,
+    Desktop posts a Notice.
+  - **Complete** needs only this Mac online, even for Work claimed by a
+    teammate or merged on a rental you’ve released.
+  - **Abandon…** also runs on this Mac. It stays disabled when this Mac is
+    offline or the only reports for the Work are cached.
 
   To abandon one open Work inside a repository, right-click its sidebar or
   table row and choose **Abandon Work…**. This targets only that row, even
   when others are marked. On the Work page, press **⌘K** and type `abandon`.
   The command shows the Work’s name. If **Abandon Work…** is disabled in the
-  row menu, **⌘K** omits it. Hover over the disabled item to see why. The
-  owning Machine may be offline, the Work may have only cached reports (or no
-  reports while this Mac is offline), or another triage action may be in
-  progress.
+  row menu, **⌘K** omits it. Hover to see which Machine is offline or whether
+  another triage action is in progress. If several Machines have only cached
+  reports, the tooltip says `No live Machine reports this Work.`
   Abandon always [asks for confirmation](#changes-show-at-once).
   Press `Esc` to keep your selection and write nothing.
 
@@ -683,8 +692,8 @@ workflow alongside it.
       Selection and detail stay put. Use **Show earlier** for older merges.
       Desktop [asks how to handle open children](#changes-show-at-once).
       Reopening the Work returns the row to **Open merged** in all windows
-      without a reload. The checkmark is disabled during triage or when
-      Work is unavailable.
+      without a reload. The checkmark needs only this Mac online and stays
+      disabled during triage.
       With **Done** off in every window, Work completed outside Desktop
       can stay here with a disabled checkmark until Review reloads.
     - **Landed** lists the remaining merged PRs, newest merge first

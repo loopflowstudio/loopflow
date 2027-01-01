@@ -1,0 +1,12 @@
+at: aa6e0ca98e2654c57e39f5e8c053a623fa9901e9
+first:
+  - path: docs/sessions.md
+    why: Behavior contract for wake failures and restore
+  - path: rust/loopflow-execution/src/harness/antigravity/server.rs
+    why: Registry-driven tool environment restore
+  - path: rust/loopflow-execution/src/harness/antigravity.rs
+    why: Caller wiring for server tools
+  - path: rust/loopflow/src/server/wake.rs
+    why: Records wake failure on inactive daemon
+  - path: rust/loopflow/tests/session_launch_contract.rs
+    why: Tests for restore and wake receipts

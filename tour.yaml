@@ -1,0 +1,15 @@
+at: 61f60e7eb148f40c09f0a65b46cfb997812cb174
+first:
+  - path: docs/sessions.md
+    why: Outcome and user-facing behavior
+  - path: rust/loopflow-execution/src/ops/session.rs
+    why: Canonical take-over sentences and action help
+  - path: rust/loopflow-execution/src/transport/connection.rs
+    why: Refusal and consent handling on the wire
+  - path: swift/LoopflowMac/Services/ServerConnection.swift
+    why: Desktop take-over action on status socket
+  - path: swift/LoopflowMobile/TerminalLink.swift
+    why: Mobile consent and reattach
+hide:
+  - path: tests/fixtures/dto/
+    why: Regenerated wire fixtures

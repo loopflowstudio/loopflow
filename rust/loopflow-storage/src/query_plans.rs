@@ -783,6 +783,10 @@ mod tests {
         crate::test_fixture::rebind_repository(&store, &path);
         let traced = statements(&store, || {
             for scope in [None, Some(task.wave_id.as_ref().unwrap().as_str())] {
+                assert!(store
+                    .work_history_scope(&path, scope, None)
+                    .unwrap()
+                    .contains(Some(task.id.as_str()), None, None));
                 assert!(!store
                     .work_list(
                         &path,

@@ -1074,15 +1074,16 @@ Error: billing belongs to earlier ID repo_a3eb05c4d21f48e190b76a521c840f9d. Run 
 
 - **Checkout reads include earlier IDs.** `lf work ls` (open, `--closed`, and
   `--work`), `lf work show`, and `lf open` cover every repository ID registered
-  at this checkout. Plain listings show the selected ID first, then each earlier
-  ID under its own heading so separate plans never interleave.
+  at this checkout. Use `lf session ls --work billing` and `lf memory ls --work billing`
+  to read an earlier Area’s Sessions and notes. Plain Work listings show the
+  selected ID first, then each earlier ID under its own heading.
 - **Name precedence.** When the same short name exists in both the selected ID
   and an earlier ID, the selected ID wins; pass the full Work ID to read the
   earlier one. If a name matches across several earlier IDs, Loopflow reports it
   as ambiguous and asks for the full Work ID.
 - **Hub sync and plan edits stay on the selected ID.** Earlier Work never joins
   the new channel's hub exchange. Plan edits (`lf work update`, `lf work abandon`,
-  `lf work create --parent`) refuse earlier Work with one error naming its
+  `lf work create --parent`, `lf memory add --work`) refuse earlier Work and name its
   earlier ID and `lf repo --bind <earlier-id>`. Binding back is reversible and
   restores edits on that ID.
 - **Fleet views (`lf work ls --all`, Desktop, Mobile).** An earlier ID stays in

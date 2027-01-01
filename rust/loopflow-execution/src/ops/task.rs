@@ -66,6 +66,7 @@ use loopflow_storage::sqlite::children::{
     ChildChoice, ChildCompletion, ChildPolicy, OpenDescendant, ParentCompletion,
 };
 use loopflow_storage::sqlite::tracker_actions::ActionOwner;
+use loopflow_storage::sqlite::work_tree::WorkAccess;
 use loopflow_storage::sqlite::SqliteStore;
 use loopflow_storage::work::task::{
     Observation, PrMergeMode, PrPhase, Task, TaskEventKind, TaskPr, TaskPrId,
@@ -1909,7 +1910,7 @@ async fn file_task_in(
         Some(named) => {
             let selected = store
                 .sqlite
-                .work_for_edit(&main.to_string_lossy(), named, None)
+                .work_in_checkout(&main.to_string_lossy(), named, None, WorkAccess::Edit)
                 .map_err(task_error)?;
             match selected {
                 Some(work) => Some(

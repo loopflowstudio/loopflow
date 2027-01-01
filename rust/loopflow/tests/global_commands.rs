@@ -2250,12 +2250,19 @@ fn rebound_checkout_keeps_earlier_work_visible_and_explains_edits() {
         "--json",
     ]);
     let child_id = child["task"]["id"].as_str().unwrap();
+    run(&["memory", "add", "--work", "billing", "Invoice rule"]);
     let started = json(&["work", "create", "Started earlier", "--json"]);
     let started_id = started["task"]["id"].as_str().unwrap();
     let db = rusqlite::Connection::open(home.path().join(".lf/loopflow.db")).unwrap();
     db.execute(
         "INSERT INTO workspaces(work_id,repo_id,path) VALUES(?1,?2,?3)",
         rusqlite::params![started_id, old, repo.path().to_string_lossy()],
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO agent_sessions(id,title,title_source,created_at,input_published,interactive,task_id,cwd,repo)
+         VALUES('invoice-session','Invoice chat','human',unixepoch(),1,1,?1,?2,?2)",
+        rusqlite::params![child_id, repo.path().canonicalize().unwrap().to_string_lossy()],
     )
     .unwrap();
     let other = loopflow_execution::durable::RepositoryId::new();
@@ -2286,6 +2293,13 @@ fn rebound_checkout_keeps_earlier_work_visible_and_explains_edits() {
         );
     }
     assert!(run(&["work", "show", "billing", "--json"]).contains(area_id));
+    for address in ["billing", child_id] {
+        let sessions = run(&["session", "ls", "--work", address, "--json"]);
+        assert!(sessions.contains("invoice-session"), "{sessions}");
+        run(&["session", "ls", "--finished", "--work", address]);
+        assert!(run(&["memory", "ls", "--work", address]).contains("Invoice rule"));
+    }
+    assert!(run(&["session", "resume", "--work", child_id, "--explain"]).contains(child_id));
     let heading = format!("Earlier ID {old}");
     let plain = run(&["work", "ls"]);
     let (selected, earlier) = plain.split_once(&heading).unwrap();
@@ -2297,6 +2311,8 @@ fn rebound_checkout_keeps_earlier_work_visible_and_explains_edits() {
     for args in [
         &["work", "update", "billing", "--title", "X"][..],
         &["work", "abandon", area_id],
+        &["memory", "add", "--work", "billing", "note"],
+        &["memory", "add", "--work", child_id, "note"],
         &["work", "create", "Child", "--parent", "billing"],
     ] {
         let output = invoke(args);
@@ -2326,6 +2342,11 @@ fn rebound_checkout_keeps_earlier_work_visible_and_explains_edits() {
             .any(|id| id == old)
     };
     assert!(!set_aside());
+    db.execute(
+        "UPDATE agent_sessions SET completed_at=unixepoch() WHERE id='invoice-session'",
+        [],
+    )
+    .unwrap();
     db.execute(
         "UPDATE workspaces SET ended_at=unixepoch() WHERE work_id=?1",
         [started_id],

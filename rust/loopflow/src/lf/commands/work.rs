@@ -17,7 +17,7 @@ use loopflow_model::contract::{
 use loopflow_model::id::WorkId;
 use loopflow_model::plan::PlanField;
 use loopflow_storage::planning_sync::TrackerKind;
-use loopflow_storage::sqlite::work_tree::{WorkLink, WorkRow};
+use loopflow_storage::sqlite::work_tree::{WorkAccess, WorkLink, WorkRow};
 use loopflow_storage::sqlite::SqliteStore;
 use serde_json::json;
 
@@ -782,9 +782,12 @@ pub(super) fn lookup_for_edit(directory: &Path, address: &str) -> Result<Option<
         return Ok(None);
     };
     let repo = discover(directory)?;
-    Ok(store
-        .sqlite
-        .work_for_edit(&repo.to_string(), address, Some(directory))?)
+    Ok(store.sqlite.work_in_checkout(
+        &repo.to_string(),
+        address,
+        Some(directory),
+        WorkAccess::Edit,
+    )?)
 }
 
 pub fn lookup(directory: &Path, address: &str) -> Result<Option<WorkRow>> {
@@ -802,8 +805,12 @@ pub(super) fn select(
 ) -> Result<Option<WorkRow>> {
     let repo = loopflow_execution::repository::containing(directory)?;
     if let Some(repo) = repo {
-        let scope = super::work_route::checkout_owner(store, directory)?;
-        let selected = store.work_at_from(&repo.to_string(), address, scope.as_ref())?;
+        let selected = store.work_in_checkout(
+            &repo.to_string(),
+            address,
+            Some(directory),
+            WorkAccess::Read,
+        )?;
         if selected.is_some() || !across_repositories {
             return Ok(selected);
         }
@@ -831,7 +838,7 @@ pub fn label(id: &WorkId) -> Result<String> {
 fn require_work(store: &Store, repo: &str, address: &str) -> Result<WorkRow> {
     store
         .sqlite
-        .work_for_edit(repo, address, None)?
+        .work_in_checkout(repo, address, None, WorkAccess::Edit)?
         .with_context(|| format!("unknown Work {address:?}"))
 }
 

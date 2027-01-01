@@ -14,7 +14,7 @@ use super::work_detail::WORK_COLUMNS;
 use super::{work_records, SqliteStore};
 use crate::execution::TaskState;
 use crate::planning_sync::TrackerKind;
-use crate::work::ancestry::{select_in, select_in_scope, select_personal_name};
+use crate::work::ancestry::{select_in_scope, select_personal_name};
 use crate::{StoreError, StoreResult};
 
 // Read-only commands can open v5 stores before the first migrated write.
@@ -134,20 +134,10 @@ fn work_row(row: &Row<'_>, id: WorkId, identifier: String) -> rusqlite::Result<W
     })
 }
 
-pub(super) fn selected(
-    conn: &Connection,
-    repo: &str,
-    address: Option<&str>,
-) -> StoreResult<Option<WorkId>> {
-    let Some(root) = repository_id_in(conn, repo)? else {
-        return Ok(None);
-    };
-    match address {
-        Some(address) => select_in(conn, &root, &WorkSelector::parse(address))?
-            .map(Some)
-            .ok_or_else(|| StoreError::InvalidData(format!("unknown Work {address:?}"))),
-        None => Ok(Some(root.into())),
-    }
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WorkAccess {
+    Read,
+    Edit,
 }
 
 fn select_in_repo<'a>(
@@ -181,6 +171,24 @@ fn select_in_repo<'a>(
         }
     }
     Ok(earlier)
+}
+
+pub(super) fn require_in_repo(
+    conn: &Connection,
+    plans: &[(RepositoryId, bool)],
+    address: &str,
+    checkout: Option<&Path>,
+) -> StoreResult<WorkId> {
+    select_in_repo(conn, plans, &WorkSelector::parse(address), checkout)?
+        .map(|(id, _)| id)
+        .ok_or_else(|| StoreError::InvalidData(format!("unknown Work {address:?}")))
+}
+
+pub(super) fn subtree_roots(plans: &[(RepositoryId, bool)], root: Option<&WorkId>) -> String {
+    match root {
+        Some(id) => super::children::ids_json([id.as_str()]),
+        None => super::children::ids_json(plans.iter().map(|(id, _)| id.as_str())),
+    }
 }
 
 pub(super) fn select_anywhere(
@@ -284,15 +292,9 @@ impl SqliteStore {
         if plans.is_empty() {
             return Ok(Vec::new());
         }
-        let resolve = |address: &str| {
-            select_in_repo(&conn, &plans, &WorkSelector::parse(address), None)?
-                .map(|(id, _)| id)
-                .ok_or_else(|| StoreError::InvalidData(format!("unknown Work {address:?}")))
-        };
-        let roots = match query.scope {
-            Some(address) => super::children::ids_json([resolve(address)?.as_str()]),
-            None => super::children::ids_json(plans.iter().map(|(id, _)| id.as_str())),
-        };
+        let resolve = |address: &str| require_in_repo(&conn, &plans, address, None);
+        let scope = query.scope.map(resolve).transpose()?;
+        let roots = subtree_roots(&plans, scope.as_ref());
         let after = query.after.map(resolve).transpose()?;
         let selected = plans
             .iter()
@@ -458,13 +460,14 @@ impl SqliteStore {
         select_anywhere(&snapshot, repo, checkout, address)
     }
 
-    /// Resolve a person-addressed plan edit, explaining retained matches before
-    /// callers try tracker or global resolution.
-    pub fn work_for_edit(
+    /// Resolve a checkout address, explaining retained matches before an edit
+    /// can fall through to tracker or global resolution.
+    pub fn work_in_checkout(
         &self,
         repo: &str,
         address: &str,
         checkout: Option<&Path>,
+        access: WorkAccess,
     ) -> StoreResult<Option<WorkRow>> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let snapshot = conn.savepoint()?;
@@ -474,7 +477,7 @@ impl SqliteStore {
         else {
             return Ok(None);
         };
-        if let Some(root) = earlier {
+        if let (WorkAccess::Edit, Some(root)) = (access, earlier) {
             return Err(StoreError::EarlierPlan {
                 address: address.into(),
                 repository: root.clone(),
@@ -744,10 +747,16 @@ mod tests {
             )
         };
         assert_eq!(resolve().unwrap(), Some(old.clone()));
+        let history = |scope| store.work_history_scope(repo, scope, None).unwrap();
+        assert!(history(Some("billing")).contains(Some(old.as_str()), None, None));
         assert_eq!(list("billing").unwrap()[0].earlier_id, Some(first));
         assert!(store.work_at(repo, "billing").unwrap().is_none());
         let new = area(area(second.into(), "finance"), "billing");
         assert_eq!(resolve().unwrap(), Some(new.clone()));
+        let all = history(None);
+        assert!(all.contains(Some(old.as_str()), None, None));
+        assert!(all.contains(Some(new.as_str()), None, None));
+        assert!(!history(Some("billing")).contains(Some(old.as_str()), None, None));
         assert_eq!(list("billing").unwrap()[0].work.id, new);
         assert_eq!(list(old.as_str()).unwrap()[0].work.id, old);
         store

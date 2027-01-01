@@ -6,9 +6,12 @@ import Testing
 @Suite("Frozen wire contracts")
 struct ContractFixtureTests {
     @Test func workPreservesItsTreeAndExplicitTombstones() throws {
-        let work = try check(WorkFixture.self, "work", openObjects: ["/list/revisions"])
+        let work = try check(WorkFixture.self, "work", openObjects: ["/list/routes", "/list/revisions"])
         let root = try #require(work.list.works.first)
         #expect(work.list.works.map(\.kind) == [.personalRoot, .repository, .area, .task])
+        #expect(work.list.routes[root.id] == "home_00000000000000000000000000000001")
+        #expect(work.list.routes[work.list.works[2].id] == nil)
+        #expect(work.list.routes[work.detail.work.id] == "home_00000000000000000000000000000002")
         #expect(root.title == "My Work")
         #expect(root.parentId == nil)
         #expect(work.list.works[1].repository?.remoteUrl == "https://example.com/studio.git")

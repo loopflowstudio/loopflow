@@ -2579,6 +2579,67 @@ fn session_continuity_transfers_only_on_claim_and_leaves_no_durable_answer() {
 }
 
 #[test]
+fn work_list_subscription_follows_private_and_synced_machine_tasks() {
+    use loopflow::lf::commands::read::Read;
+    use loopflow_execution::machine::client::Connection;
+    use loopflow_model::{contract::WorkList, durable::MachineId, id::WorkId};
+
+    let home = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
+    let _env = EnvGuard::with_home(&[], Some(home.path()));
+    std::env::set_var("LF_HOME", home.path());
+    let repo = TestRepo::new();
+    let mini = MachineId::new();
+    fs::write(
+        home.path().join("config.yaml"),
+        format!("machines: {{mini: {{id: {mini}}}}}\n"),
+    )
+    .unwrap();
+    let _server = Server::start(repo.path(), home.path());
+    let cli = |args: &[&str]| read(repo.path(), home.path(), args, None);
+    let created: Value =
+        serde_json::from_str(&cli(&["work", "create", "Check routes", "--json"])).unwrap();
+    let task = WorkId::parse(created["task"]["id"].as_str().unwrap()).unwrap();
+    let mut connection = Connection::open().unwrap();
+    let id = connection
+        .subscribe(Read::WorkList {
+            root: None,
+            depth: None,
+            include_ended: false,
+        })
+        .unwrap();
+    connection
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    let mut next = || -> WorkList {
+        let frame = connection.reading(&id).unwrap().unwrap();
+        serde_json::from_value(frame["body"].clone()).unwrap()
+    };
+    let before = next();
+    let row = before.works.iter().find(|work| work.id == task).unwrap();
+    assert!(row.owner.is_none());
+    assert_eq!(
+        before.routes[&task],
+        before.routes[&WorkId::personal_root()]
+    );
+    assert_ne!(before.routes[&task], mini);
+
+    // The checkout's private file changes the route without touching planning.
+    cli(&["config", "set", "--local", "machine.tasks", "mini"]);
+    let private = next();
+    assert_eq!(private.routes[&task], mini);
+    assert_eq!(private.works, before.works);
+    assert_eq!(private.revisions, before.revisions);
+    cli(&["config", "unset", "--local", "machine.tasks"]);
+    assert_eq!(next(), before);
+
+    // The same preference on repository Work is synced.
+    cli(&["config", "set", "machine.tasks", "mini"]);
+    let synced = next();
+    assert_eq!(synced.routes, private.routes);
+    assert!(synced.revisions.0["planning"] > before.revisions.0["planning"]);
+}
+
+#[test]
 fn config_scope_reads_the_selected_work_settings() {
     use loopflow::lf::commands::read::Read;
     use loopflow_execution::engine::config::ScopeTarget;

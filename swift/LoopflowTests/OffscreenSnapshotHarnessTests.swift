@@ -1765,7 +1765,7 @@ final class WorkWindowSnapshotFixture {
         let sample = try PortfolioFixture(largeCatalog: false, deskId: local, stoppedRun: .failed, studioCheckout: .current)
         let root = try #require(sample.list.works.first { $0.shortName == "studio" })
         let snapshot: DesktopSnapshotCache.Snapshot = empty
-            ? .init(work: WorkList(works: [], revisions: sample.list.revisions), machines: [:])
+            ? .init(work: WorkList(works: [], routes: [:], revisions: sample.list.revisions), machines: [:])
             : sample.snapshot
         let work = WorkStore(transport: transport, directory: directory, snapshot: snapshot, localMachineId: local)
         let store = RepositoriesStore(work: work)

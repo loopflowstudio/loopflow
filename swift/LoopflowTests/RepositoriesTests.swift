@@ -467,7 +467,7 @@ extension PortfolioFixture {
         let archives = ["repo_101", "repo_102", "repo_one", "repo_two", "repo_offline"]
         let ids = Set(archives + [studio, "repo_test", "repo_temp1"])
         let works = sample.list.works.filter { $0.parentId == nil || ids.contains($0.id.rawValue) }
-        let list = WorkList(works: works, revisions: sample.list.revisions)
+        let list = WorkList(works: works, routes: [:], revisions: sample.list.revisions)
         func record(_ id: String, _ path: String, _ checkout: Checkout) -> Fields {
             var fields = checkout.fields(at: path, foundAt: id == studio ? foundAt : [])
             fields["repository_id"] = id

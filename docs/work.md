@@ -873,12 +873,15 @@ Each entry carries a planning `kind` (`personal_root`, `repository`, `area`, or
 `rank`, and `owner`. Use `kind` to distinguish Areas from Tasks. A Task can
 have both a short name and a tracker Project link.
 
-`routes` maps each listed Work ID to the default Machine ID this Machine would
-route it to (your claimed Machine if you hold the claim, otherwise
-`machine.tasks`, otherwise this Machine; non-routable Work always maps to this
-Machine). It reflects the answering Machine’s local config and store rather
-than synced planning truth, and omits a Work whose route cannot be resolved
-(for example, an invalid `machine.tasks` preference).
+`routes` maps Work IDs to the Machines that would handle `lf attend`.
+For a Task, the answering Machine uses the Machine holding your claim,
+then your `machine.tasks` preference, then itself. A teammate’s claim does
+not override your preference. Work outside a repository and repository
+roots stay on the answering Machine.
+
+Routes depend on local settings and can differ across Machines. If the
+server cannot resolve a route, for example because it cannot read the
+config file, the Work stays in `works` without an entry in `routes`.
 
 `lf work sync-status --json` shows pending records, a frozen upload sequence if
 there is one, and the last delivery error or refusal for each channel. Both

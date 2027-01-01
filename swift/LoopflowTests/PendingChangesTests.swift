@@ -220,7 +220,7 @@ struct PendingChangesTests {
         refresh.cancel()
         await #expect(throws: CancellationError.self) { try await refresh.value }
 
-        works.yield(try frame(["works": [], "revisions": ["planning": 5]] as [String: Any]))
+        works.yield(try frame(["works": [], "routes": [String: String](), "revisions": ["planning": 5]] as [String: Any]))
         machines.yield(try fleetFrame([]))
         var readings = joined.makeAsyncIterator()
         let resumed = try await readings.next(isolation: MainActor.shared)

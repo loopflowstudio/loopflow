@@ -4,9 +4,9 @@ import Foundation
 /// and requests multiplexed by id. Mirrors `rust/loopflow-execution/src/machine/wire.rs`;
 /// carriers add no Work authority.
 public enum ServerProtocol {
-    /// Revision 79 requires a nullable completion field on every Work execution.
-    public static let revision = 79
-    public static let minRevision = 79
+    /// Revision 80 requires default Attend routes on Work lists.
+    public static let revision = 80
+    public static let minRevision = 80
     static func compatibleRevision(_ revision: Int, minimum: Int) throws -> Int {
         let selected = min(Self.revision, revision)
         guard selected >= minRevision, selected >= minimum else {

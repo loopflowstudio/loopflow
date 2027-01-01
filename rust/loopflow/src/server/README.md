@@ -128,16 +128,13 @@ prunes ended subtrees and keeps the root itself. Each `Work` carries a required
 modalities (`repository`, `tracker`, `doc`, `chat`), and `ended`, `rank`, and
 `owner`.
 
-`routes` is a required `WorkId -> MachineId` map holding the answering
-Machine's default route for each listed Work (the same rule as unpinned
-`work.attend`: your claimed Machine if you hold the claim, otherwise
-`machine.tasks`, otherwise this Machine; non-routable Work maps to this
-Machine). It reflects the answering Machine's local config and store rather
-than planning truth. A Work whose route cannot be resolved (for example, an
-invalid `machine.tasks` preference or unreadable config) is omitted with a
-warning instead of failing `work.ls`. Live subscriptions observe the config
-inputs behind `routes` and re-emit whenever `routes` changes, even at the same
-`revisions.planning`.
+`routes` is a required `WorkId -> MachineId` map. The answering Machine
+resolves each route as for unpinned `work.attend`. It uses your claim's
+Machine first, then `machine.tasks`, then itself. Non-routable Work always
+maps to the answering Machine. When resolution fails, the server logs a
+warning and omits only the route. The Work stays in `works`. Live
+subscriptions emit another list when local config changes a route, even
+at the same `revisions.planning`.
 
 ```json
 {"type":"request","id":"ws-1","idempotency_key":null,"operation":{"kind":"work.show","work_id":"00000000-0000-4000-8000-000000000004"}}

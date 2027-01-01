@@ -330,8 +330,9 @@ actor WorkFixtureTransport: WorkTransport {
     }
 
     private func workList(includeEnded: Bool) -> WorkList {
-        let rows = workOrder.compactMap { works[$0] }
-        return WorkList(works: includeEnded ? rows : rows.filter { $0.ended == nil }, revisions: workRevisions)
+        let rows = workOrder.compactMap { works[$0] }.filter { includeEnded || $0.ended == nil }
+        let routes = Dictionary(uniqueKeysWithValues: rows.map { ($0.id, localMachineId) })
+        return WorkList(works: rows, routes: routes, revisions: workRevisions)
     }
 
     /// Bare fixtures for preparing a demo cache without first opening feeds.

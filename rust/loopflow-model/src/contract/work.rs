@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -11,6 +13,9 @@ use crate::revisions::Revisions;
 #[serde(deny_unknown_fields)]
 pub struct WorkList {
     pub works: Vec<Work>,
+    /// Default Attend route per Work, falling back to the answering Machine.
+    /// An unresolved route has no entry. Routes can change independently of planning.
+    pub routes: BTreeMap<WorkId, MachineId>,
     pub revisions: Revisions,
 }
 

@@ -309,7 +309,7 @@ struct WorkDesktopNavigationTests {
         var row = try fields(works[index])
         row["owner"] = ["person": "Maya", "machine_id": remote, "person_key": NSNull(), "person_id": NSNull()]
         works[index] = try decode(row)
-        snapshot.work = WorkList(works: works, revisions: list.revisions)
+        snapshot.work = WorkList(works: works, routes: list.routes, revisions: list.revisions)
 
         let path = CompanionFixture.designPage
         let query = RegistryQuery(serve: { read in

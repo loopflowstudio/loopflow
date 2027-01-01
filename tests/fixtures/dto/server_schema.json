@@ -7924,6 +7924,10 @@
             "revisions": {
               "planning": 12
             },
+            "routes": {
+              "00000000-0000-4000-8000-000000000004": "home_00000000000000000000000000000002",
+              "repo_00000000000000000000000000000002": "home_00000000000000000000000000000001"
+            },
             "works": [
               {
                 "chat": null,
@@ -19620,6 +19624,13 @@
         "revisions": {
           "$ref": "#/$defs/Revisions"
         },
+        "routes": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Default Attend route per Work, falling back to the answering Machine.\nAn unresolved route has no entry. Routes can change independently of planning.",
+          "type": "object"
+        },
         "works": {
           "items": {
             "$ref": "#/$defs/Work"
@@ -19629,6 +19640,7 @@
       },
       "required": [
         "works",
+        "routes",
         "revisions"
       ],
       "type": "object"
@@ -23122,8 +23134,8 @@
     }
   ],
   "title": "Loopflow server protocol",
-  "x-min-revision": 79,
-  "x-revision": 79,
+  "x-min-revision": 80,
+  "x-revision": 80,
   "x-terminal-close": {
     "payload": {
       "$ref": "#/$defs/Close"

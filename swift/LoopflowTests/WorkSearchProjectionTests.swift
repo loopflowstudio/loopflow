@@ -87,7 +87,7 @@ struct WorkSearchProjectionTests {
         let works = try cases.keys.map {
             try makeWork(id: $0, parent: nil, shortName: nil, title: "Queue", rank: 0)
         }
-        let list = WorkList(works: works, revisions: Revisions([:]))
+        let list = WorkList(works: works, routes: [:], revisions: Revisions([:]))
         try await withPalette(.init(work: list)) { window, palette in
             palette.open(.search, in: window)
             for (rawID, terms) in cases {
@@ -165,7 +165,7 @@ struct WorkSearchProjectionTests {
         ]
         checkPortfolio(projection, queries: queries)
 
-        let list = WorkList(works: works, revisions: Revisions([:]))
+        let list = WorkList(works: works, routes: [:], revisions: Revisions([:]))
         try await withPalette(.init(work: list)) { window, palette in
             palette.open(.search, in: window)
             for query in queries {
@@ -229,7 +229,7 @@ struct WorkSearchProjectionTests {
         }
         let exact = try makeWork(id: "item", parent: nil, shortName: nil, title: "Review queue",
                                  identifier: "LOO-12", rank: 85)
-        let list = WorkList(works: partial + [exact], revisions: Revisions([:]))
+        let list = WorkList(works: partial + [exact], routes: [:], revisions: Revisions([:]))
         try await withPalette(.init(work: list)) { window, palette in
             window.navigate(to: .init(place: .work(partial[1].id)))
             palette.open(.search, in: window)

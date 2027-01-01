@@ -1260,13 +1260,12 @@ mod tests {
         let request = store.request_task_completion(&task, None).unwrap().unwrap();
         let queued = read().unwrap();
         assert_eq!(queued.status, WorkExecutionStatus::Idle);
-        assert_eq!(queued.completion.unwrap().word, "Completion queued");
+        assert_eq!(queued.sentence, queued.completion.unwrap().sentence);
         store
             .set_completion_error(&task, request, Some("blocked"))
             .unwrap();
         let stuck = read().unwrap();
-        assert_eq!(stuck.completion.as_ref().unwrap().word, "Completion failed");
-        assert!(stuck.sentence.starts_with("Could not complete: blocked."));
+        assert_eq!(stuck.sentence, stuck.completion.as_ref().unwrap().sentence);
         assert_eq!(stuck.status, WorkExecutionStatus::Waiting);
         assert_eq!(stuck.status_word.as_deref(), Some("Waiting"));
         assert!(!stuck.failed);

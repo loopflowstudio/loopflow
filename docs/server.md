@@ -961,11 +961,9 @@ lf machine state --json | jq '.machines[].reading.value.works[]? | {work_id, sta
 Every `WorkExecution` requires a `completion` key. It holds the Machine’s
 `QueuedCompletion` for open Work, or `null` when no request is pending.
 Rust uses the Work’s path name, tracker identifier, or shortest unique local
-ID as `<label>`, in that order. Because every surface displays `sentence`
-beside the Work, `sentence` names `<label>` only inside a command to
-run—except the PR-merge wait sentence, which doubles as the standalone
-`lf work complete` reply and Notice. A blocking PR takes precedence over an
-earlier settlement error.
+ID as `<label>`, in that order. Only the PR wait sentence starts with
+`<label>` because it also appears as a standalone `lf work complete` reply
+and Notice. A blocking PR takes precedence over an earlier settlement error.
 
 | Recorded state | `status` | `word` | `sentence` |
 |---|---|---|---|

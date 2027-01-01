@@ -212,8 +212,11 @@ struct WorkRoutingEditSheet: View {
             switch route {
             case let .resolved(agents, source):
                 let order = agents.order.joined(separator: ", then ")
-                let by = source.map { " by \(window.store.routingSource($0))" } ?? ""
-                let pin = agents.pinned ? " Pinned\(by)." : ""
+                let pin = switch (agents.pinned, source) {
+                case (false, _): ""
+                case (true, nil): " Pinned."
+                case (true, let layer?): " Pinned by \(window.store.routingSource(layer))."
+                }
                 Text("Runs \(order).\(pin)")
                     .fixedSize(horizontal: false, vertical: true)
                 if agents.pinned {

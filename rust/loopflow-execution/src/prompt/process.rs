@@ -90,7 +90,7 @@ fn prepare_prompt(
     } = input;
 
     let resolved_skill = match resolved_skill {
-        Some(skill) => Some(skill),
+        Some(skill) => Some(skill.resolved()?),
         None => skill
             .as_deref()
             .map(|name| crate::graph::load_skill(name, &repo_root))
@@ -483,7 +483,7 @@ Test skill body.
             &default_test_config(),
             ProcessPromptInput {
                 repo_root: tmp.path().to_path_buf(),
-                skill: Some("implement".into()),
+                resolved_skill: Some(Skill::named("implement")),
                 wave: Some("product".into()),
                 message: Some(
                     "Build the accepted plan.\n<lf:steers>\nJack wrote `$kickoff`.\n</lf:steers>"
@@ -901,6 +901,7 @@ Test skill body.
                 skill: Some("team/skill-creator".to_string()),
                 resolved_skill: Some(Skill {
                     source: Some(crate::skills::catalog::SkillOrigin {
+                        body: None,
                         config_source: None,
                         path: tmp.path().join(".lf/skills/team/skill-creator.md"),
                         dialect: crate::skills::catalog::SkillDialect::Loopflow,
@@ -991,6 +992,7 @@ Test skill body.
         let source = Skill {
             content: Some("Audit $ARGUMENTS".into()),
             source: Some(crate::skills::catalog::SkillOrigin {
+                body: None,
                 config_source: None,
                 path: tmp.path().join(".claude/skills/audit/SKILL.md"),
                 dialect: crate::skills::catalog::SkillDialect::Claude,
@@ -1033,6 +1035,7 @@ Test skill body.
         let source = Skill {
             content: Some("Audit $ARGUMENTS using reference.md".into()),
             source: Some(crate::skills::catalog::SkillOrigin {
+                body: None,
                 config_source: None,
                 path: tmp.path().join(".claude/skills/audit/SKILL.md"),
                 dialect: crate::skills::catalog::SkillDialect::Claude,

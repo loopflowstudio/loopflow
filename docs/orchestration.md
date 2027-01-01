@@ -60,6 +60,7 @@ appends after the parent's. Use `extends: lf:<name>` to inherit Loopflow's raw
 builtin directly and skip any repository overlay; using `extends: <name>` in a
 file of the same name also falls through to the builtin. A Skill without
 `extends:` replaces the builtin of the same name for everyone on your team.
+See [what a Run freezes](#what-a-run-freezes) for how upgrades affect extended Skills.
 
 ### Automatic commits per step
 
@@ -529,6 +530,25 @@ primary Run without moving its cursor. A standalone Run prints
 `lf run <run-id>@1` at its first checkpoint and `lf run <run-id>` on
 [failure or interruption](#failure-and-retries). To stop a live standalone
 attempt, use `lf run pause <run-id> --stop`. Plain `pause` requires a Work.
+
+### What a Run freezes
+
+When a Run starts, it fixes the step order, loops, checkpoints, XOR paths,
+commands, step settings, and which Skill each step uses. Later edits to
+`.lf/skills/` apply to new Runs.
+
+| Skill when the Run starts | What runs after an `lf` upgrade |
+|---|---|
+| Builtin | The installed builtin’s instructions and frontmatter |
+| File that directly extends a builtin | The installed builtin with the file’s saved frontmatter and addendum |
+| Other file, including a file that extends another file | The full saved Skill |
+
+For example, adding `.lf/skills/implement.md` during a checkpoint leaves a
+builtin `implement` step bound to the builtin. If an upgrade removes that
+builtin, the step fails with `skill not found: implement` before an agent starts.
+
+Existing primary Runs pick up builtin updates on upgrade. Older Runs saved
+extended Skills as a single merged prompt and keep running that copy.
 
 ### Build and customize review pages
 

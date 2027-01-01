@@ -69,7 +69,10 @@ pub fn resolve_definition(
     kind: Option<DefinitionKind>,
 ) -> Result<Target, LoadError> {
     let catalog = crate::skills::catalog::SkillCatalog::discover(Some(repo))?;
-    DefinitionLoader::new(Some(repo), &catalog).resolve(name, kind)
+    match DefinitionLoader::new(Some(repo), &catalog).resolve(name, kind)? {
+        Target::Skill(skill) => skill.resolved().map(Target::Skill),
+        target => Ok(target),
+    }
 }
 
 #[cfg(test)]

@@ -2063,7 +2063,7 @@ async fn snapshot_task_detail(
         predecessor_phase,
         launch_refusal: launch_refusal.as_deref(),
     };
-    let finished_reason = action_evidence.finished_reason();
+    let (local_actions, finished_reason) = derive_task_actions(&action_evidence);
     let finished = finished_reason.is_some();
     let conducting = finished_reason
         .as_ref()
@@ -2125,7 +2125,7 @@ async fn snapshot_task_detail(
             reason: next_move.reason.clone(),
         }
     } else {
-        derive_task_actions(&action_evidence)
+        local_actions
     };
     let (graph_name, graph_source) = reads
         .selections

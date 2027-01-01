@@ -80,7 +80,7 @@ impl<'a> TaskActionEvidence<'a> {
     }
 
     /// An open Task can finish its own work while it still conducts children.
-    pub fn finished_reason(&self) -> Option<String> {
+    fn finished_reason(&self) -> Option<String> {
         if self.status.is_terminal() || self.breakpoint.is_some() {
             return None;
         }
@@ -138,7 +138,13 @@ impl<'a> CompletionReason<'a> {
     }
 }
 
-pub fn derive_task_actions(evidence: &TaskActionEvidence) -> TaskActionModel {
+/// A live Run or a hold can take priority over the reason a Task is finished.
+pub fn derive_task_actions(evidence: &TaskActionEvidence) -> (TaskActionModel, Option<String>) {
+    let finished = evidence.finished_reason();
+    (recommendation(evidence, finished.as_deref()), finished)
+}
+
+fn recommendation(evidence: &TaskActionEvidence, finished: Option<&str>) -> TaskActionModel {
     if let Some(reason) = evidence.hold_reason {
         return action(TaskAction::NoAction, reason);
     }
@@ -151,26 +157,23 @@ pub fn derive_task_actions(evidence: &TaskActionEvidence) -> TaskActionModel {
     {
         return action(TaskAction::NoAction, &execution.reason);
     }
-    let finished = evidence.finished_reason();
-    if finished.is_none() {
-        if let Some(execution) = evidence.pending_execution() {
-            return action(TaskAction::NoAction, &execution.reason);
-        }
-        if let Some(refusal) = evidence.launch_refusal {
-            return action(TaskAction::NoAction, refusal);
-        }
-    }
-    let model = match (finished, evidence.breakpoint) {
-        (Some(reason), _) => action(TaskAction::NoAction, reason),
-        (None, Some(breakpoint)) => action(
+    let model = if let Some(reason) = finished {
+        action(TaskAction::NoAction, reason)
+    } else if let Some(execution) = evidence.pending_execution() {
+        return action(TaskAction::NoAction, &execution.reason);
+    } else if let Some(refusal) = evidence.launch_refusal {
+        return action(TaskAction::NoAction, refusal);
+    } else if let Some(breakpoint) = evidence.breakpoint {
+        action(
             if breakpoint.blocked {
                 TaskAction::NoAction
             } else {
                 TaskAction::Run
             },
             breakpoint.sentence,
-        ),
-        (None, None) => phase_action(evidence),
+        )
+    } else {
+        phase_action(evidence)
     };
     let model = apply_predecessor(model, evidence.predecessor_phase);
     apply_run_refusal(model, evidence.run_refusal)
@@ -305,7 +308,7 @@ mod tests {
             let mut evidence = evidence(PrPhase::Working, None);
             evidence.status = status;
             evidence.predecessor_phase = Some(PrPhase::Abandoned);
-            let model = derive_task_actions(&evidence);
+            let (model, _) = derive_task_actions(&evidence);
             assert_eq!(model.recommended, Some(TaskAction::NoAction));
             assert_eq!(model.reason, reason);
         }
@@ -331,7 +334,7 @@ mod tests {
             evidence.launch_refusal = Some("next launch configuration is invalid");
             evidence.latest_pr_presentation_current = Some(false);
             evidence.predecessor_phase = Some(PrPhase::Abandoned);
-            let model = derive_task_actions(&evidence);
+            let (model, _) = derive_task_actions(&evidence);
             assert_eq!(model.recommended, Some(TaskAction::NoAction));
             assert_eq!(model.reason, execution.reason);
         }
@@ -344,7 +347,7 @@ mod tests {
             "Task execution boundary is blocked: linked Git index.lock is not writable; correct the filesystem capability before starting a new Session",
         );
 
-        let model = derive_task_actions(&evidence);
+        let (model, _) = derive_task_actions(&evidence);
 
         assert_eq!(model.recommended, Some(TaskAction::NoAction));
         assert_eq!(
@@ -363,7 +366,7 @@ mod tests {
         };
         let evidence = evidence(PrPhase::Open, Some(&ci));
 
-        let model = derive_task_actions(&evidence);
+        let (model, _) = derive_task_actions(&evidence);
 
         assert_eq!(model.recommended, Some(TaskAction::Run));
         assert_eq!(
@@ -377,7 +380,7 @@ mod tests {
         let mut evidence = evidence(PrPhase::Open, None);
         evidence.latest_pr_presentation_current = Some(false);
 
-        let model = derive_task_actions(&evidence);
+        let (model, _) = derive_task_actions(&evidence);
 
         assert_eq!(model.recommended, Some(TaskAction::Run));
         assert!(model.reason.contains("reviewer-facing PR title and body"));
@@ -387,12 +390,12 @@ mod tests {
     fn a_merged_task_with_open_children_is_not_asked_to_complete() {
         let mut evidence = evidence(PrPhase::Merged, None);
         assert_eq!(
-            derive_task_actions(&evidence).reason,
+            derive_task_actions(&evidence).0.reason,
             "Merged; complete the Task"
         );
         evidence.open_children = 1;
         assert_eq!(
-            derive_task_actions(&evidence).reason,
+            derive_task_actions(&evidence).0.reason,
             "Merged · 1 child open"
         );
         // A new Graph pass running on a merged Task reports the live run, not the earlier merge.
@@ -404,7 +407,7 @@ mod tests {
             died: None,
         };
         evidence.execution = Some(&running);
-        assert_eq!(derive_task_actions(&evidence).reason, "code at implement");
+        assert_eq!(derive_task_actions(&evidence).0.reason, "code at implement");
     }
 
     #[test]
@@ -412,32 +415,33 @@ mod tests {
         let mut evidence = evidence(PrPhase::Working, None);
         evidence.latest_pr_phase = None;
         assert_eq!(
-            derive_task_actions(&evidence).recommended,
+            derive_task_actions(&evidence).0.recommended,
             Some(TaskAction::Run)
         );
         evidence.at_end = true;
         evidence.open_children = 2;
-        let model = derive_task_actions(&evidence);
+        let (model, _) = derive_task_actions(&evidence);
         assert_eq!(model.recommended, Some(TaskAction::NoAction));
         assert_eq!(model.reason, "Finished · 2 children open");
         evidence.open_children = 0;
-        let model = derive_task_actions(&evidence);
+        let (model, _) = derive_task_actions(&evidence);
         assert_eq!(model.recommended, Some(TaskAction::NoAction));
         assert_eq!(model.reason, "Finished; complete the Task");
 
         evidence.latest_pr_phase = Some(PrPhase::Working);
-        assert_eq!(derive_task_actions(&evidence), model);
+        assert_eq!(derive_task_actions(&evidence).0, model);
         let refusal = CompletionReason::Refused("INF-456 is stacked on this Task".into());
         evidence.completion = &refusal;
         assert_eq!(
-            derive_task_actions(&evidence).reason,
+            derive_task_actions(&evidence).0.reason,
             "INF-456 is stacked on this Task"
         );
         evidence.completion = &CompletionReason::Clear;
 
         // At `end` with a PR still open, the PR is what is left.
         evidence.latest_pr_phase = Some(PrPhase::Open);
-        assert!(derive_task_actions(&evidence).reason.contains("`lf land`"));
+        let (model, _) = derive_task_actions(&evidence);
+        assert!(model.reason.contains("`lf land`"));
     }
 
     #[test]
@@ -453,11 +457,16 @@ mod tests {
             evidence.completion.paused_reason("INF-123", true),
             "queued sentence"
         );
-        assert_eq!(derive_task_actions(&evidence).reason, "queued sentence");
-        evidence.latest_pr_phase = Some(PrPhase::Merged);
-        assert_eq!(derive_task_actions(&evidence).reason, "queued sentence");
+        for phase in [PrPhase::Working, PrPhase::Merged] {
+            evidence.latest_pr_phase = Some(phase);
+            let (action, finished) = derive_task_actions(&evidence);
+            assert_eq!(action.reason, "queued sentence");
+            assert_eq!(finished.as_deref(), Some("queued sentence"));
+        }
         evidence.latest_pr_phase = Some(PrPhase::Open);
-        assert!(derive_task_actions(&evidence).reason.contains("`lf land`"));
+        let (action, finished) = derive_task_actions(&evidence);
+        assert!(finished.is_none());
+        assert!(action.reason.contains("`lf land`"));
     }
 
     #[test]
@@ -465,7 +474,7 @@ mod tests {
         let mut evidence = evidence(PrPhase::Working, None);
         evidence.run_refusal = Some("Task worktree is still initializing");
 
-        let model = derive_task_actions(&evidence);
+        let (model, _) = derive_task_actions(&evidence);
 
         assert_eq!(model.recommended, Some(TaskAction::NoAction));
         assert_eq!(model.reason, "Task worktree is still initializing");
@@ -487,7 +496,7 @@ mod tests {
         let mut evidence = evidence(PrPhase::Open, Some(&ci));
         evidence.latest_pr_merge_request = Some(&request);
 
-        let model = derive_task_actions(&evidence);
+        let (model, _) = derive_task_actions(&evidence);
 
         assert_eq!(model.recommended, Some(TaskAction::OpenPr));
         assert_eq!(model.reason, "merge head head-1234567 on GitHub");
@@ -509,7 +518,7 @@ mod tests {
         let mut evidence = evidence(PrPhase::Open, Some(&ci));
         evidence.latest_pr_merge_request = Some(&request);
 
-        let model = derive_task_actions(&evidence);
+        let (model, _) = derive_task_actions(&evidence);
 
         assert_eq!(model.recommended, Some(TaskAction::NoAction));
         assert_eq!(model.reason, "GitHub auto-merge is settling head head");
@@ -534,7 +543,7 @@ mod tests {
         let mut evidence = evidence(PrPhase::Open, Some(&ci));
         evidence.latest_pr_merge_request = Some(&request);
 
-        let model = derive_task_actions(&evidence);
+        let (model, _) = derive_task_actions(&evidence);
 
         assert_eq!(model.recommended, Some(TaskAction::Run));
     }
@@ -548,7 +557,7 @@ mod tests {
             blocked: false,
             sentence: "At breakpoint after-explore.",
         });
-        let model = derive_task_actions(&explore);
+        let (model, _) = derive_task_actions(&explore);
         assert_eq!(model.recommended, Some(TaskAction::Run));
         assert_eq!(model.reason, "At breakpoint after-explore.");
 
@@ -558,7 +567,7 @@ mod tests {
             blocked: false,
             sentence: "At breakpoint after-ship-review.",
         });
-        let model = derive_task_actions(&ship_review);
+        let (model, _) = derive_task_actions(&ship_review);
         assert_eq!(model.recommended, Some(TaskAction::Run));
         assert_eq!(model.reason, "At breakpoint after-ship-review.");
 
@@ -568,7 +577,7 @@ mod tests {
             blocked: false,
             sentence: "At breakpoint after-verify.",
         });
-        let model = derive_task_actions(&verify);
+        let (model, _) = derive_task_actions(&verify);
         assert_eq!(model.recommended, Some(TaskAction::Run));
         assert_eq!(model.reason, "At breakpoint after-verify.");
 
@@ -589,7 +598,7 @@ mod tests {
                 sentence:
                     "At breakpoint after-ship-review. Blocked: Two incompatible schema migrations",
             });
-            let model = derive_task_actions(&blocked);
+            let (model, _) = derive_task_actions(&blocked);
             assert_eq!(model.recommended, Some(TaskAction::NoAction));
             assert_eq!(
                 model.reason,
@@ -600,13 +609,13 @@ mod tests {
         // Launch and run refusals still suppress Run at a breakpoint.
         let mut refused = explore;
         refused.run_refusal = Some("Task worktree is still initializing");
-        let model = derive_task_actions(&refused);
+        let (model, _) = derive_task_actions(&refused);
         assert_eq!(model.recommended, Some(TaskAction::NoAction));
         assert_eq!(model.reason, "Task worktree is still initializing");
 
         refused.run_refusal = None;
         refused.launch_refusal = Some("next launch configuration is invalid");
-        let model = derive_task_actions(&refused);
+        let (model, _) = derive_task_actions(&refused);
         assert_eq!(model.recommended, Some(TaskAction::NoAction));
         assert_eq!(model.reason, "next launch configuration is invalid");
     }

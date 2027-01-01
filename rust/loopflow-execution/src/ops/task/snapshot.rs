@@ -190,7 +190,7 @@ pub(super) async fn snapshot_here(
             predecessor_phase,
             launch_refusal: launch_refusal.as_deref(),
         };
-        derive_task_actions(&action_evidence)
+        derive_task_actions(&action_evidence).0
     };
     let agent = resolve_task_agent(
         task.worktree.as_deref().unwrap_or(&repo),

@@ -203,14 +203,9 @@ mod tests {
             ),
         ] {
             let queued = QueuedCompletion::of("LOO-12", Some(hold), Some("old error"));
-            assert_eq!(
-                (
-                    queued.status,
-                    queued.word.as_str(),
-                    queued.sentence.as_str()
-                ),
-                (status, word, sentence)
-            );
+            assert_eq!(queued.status, status);
+            assert_eq!(queued.word, word);
+            assert_eq!(queued.sentence, sentence);
         }
     }
 

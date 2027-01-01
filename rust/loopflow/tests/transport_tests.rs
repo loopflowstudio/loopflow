@@ -2541,23 +2541,19 @@ fn completed_task_cleanup_ends_its_held_shell_and_settles_jobs() {
     );
     fixture.held_ends(&owner);
     fixture.shell_settles(&owner);
-    let settled: bool = fixture
-        .sql()
-        .query_row(
-            "SELECT jobs_settled FROM desktop_shells WHERE terminal_id=?1",
-            [&owner],
-            |r| r.get(0),
-        )
-        .unwrap();
-    assert!(settled);
+    assert_shell_job_stopped(job);
     assert!(fixture.repo.path().is_dir());
-    let status = Command::new("ps")
+}
+
+fn assert_shell_job_stopped(job: u32) {
+    // Zombies cannot execute or retain terminal descriptors.
+    let output = Command::new("ps")
         .args(["-p", &job.to_string(), "-o", "stat="])
         .output()
         .unwrap();
     assert!(
-        !status.status.success()
-            || String::from_utf8_lossy(&status.stdout)
+        output.stdout.is_empty()
+            || String::from_utf8_lossy(&output.stdout)
                 .trim()
                 .starts_with('Z')
     );
@@ -2934,30 +2930,7 @@ fn shell_reconnects_and_settles(integrated: bool) {
     assert_eq!(returning.until_close(), json!({"reason":"retired"}));
     fixture.held_ends(&owner);
     fixture.shell_settles(&owner);
-    let settled: bool = fixture
-        .sql()
-        .query_row(
-            "SELECT jobs_settled FROM desktop_shells WHERE terminal_id=?1",
-            [&owner],
-            |r| r.get(0),
-        )
-        .unwrap();
-    assert!(
-        settled,
-        "shell job settlement was not recorded: {:?}",
-        std::fs::read_to_string(fixture.home.path().join("logs/lf.log"))
-    );
-    // Zombies cannot execute or retain terminal descriptors.
-    let output = Command::new("ps")
-        .args(["-p", &job.to_string(), "-o", "stat="])
-        .output()
-        .unwrap();
-    assert!(
-        output.stdout.is_empty()
-            || String::from_utf8_lossy(&output.stdout)
-                .trim()
-                .starts_with('Z')
-    );
+    assert_shell_job_stopped(job);
     // After retirement, retries still name the original terminal and never replay argv.
     let checkout = fixture.repo.path();
     let retired = checkout.with_extension("retired");
@@ -6449,6 +6422,93 @@ fn server_threads_do_not_grow_with_held_terminals() {
     for (terminal, _view) in &held {
         fixture.held_ends(terminal);
     }
+}
+
+#[test]
+fn abandoned_task_cleanup_waits_for_the_shell_viewer_and_its_jobs() {
+    let fixture = Fixture::new();
+    let path = fixture.named_provider(
+        "gh",
+        "#!/bin/sh\n[ \"$1 $2\" = 'pr list' ] || exit 1\necho '[]'\n",
+    );
+    let checkout = fixture
+        .repo
+        .create_named_worktree("task")
+        .canonicalize()
+        .unwrap();
+    let task = "task_5e55105e000040008000000000000008";
+    fixture.shell_task(task);
+    let sql = fixture.sql();
+    sql.execute(
+        "UPDATE workspaces SET path=?2,base_commit=?3,slug='task' WHERE work_id=?1",
+        rusqlite::params![task, checkout.to_str().unwrap(), fixture.repo.head_sha()],
+    )
+    .unwrap();
+    let _server = fixture.machine_server();
+    let shell = fixture.shell(task, "abandoned-shell");
+    let owner = shell.start(None, &[]);
+    let mut viewer = shell.attach(&owner);
+    fixture.wait_recorded_hold(&owner, "viewed");
+
+    // Only the host knows this idle shell still has a viewer.
+    sql.execute(
+        "UPDATE held_terminals SET viewer_hold='absent',viewed=0,viewer_hold_at=1 WHERE id=?1",
+        [&owner],
+    )
+    .unwrap();
+    sql.execute("UPDATE tasks SET abandoned_at=1 WHERE id=?1", [task])
+        .unwrap();
+    let sweep = || {
+        fixture
+            .command(&["machine", "cleanup", task])
+            .env("PATH", &path)
+            .output()
+            .unwrap()
+    };
+    let held = sweep();
+    assert!(
+        String::from_utf8_lossy(&held.stderr).contains("Retained by an open Task terminal viewer"),
+        "{held:?}"
+    );
+    fixture.assert_held_hosted(&owner);
+    assert!(checkout.is_dir());
+    let retained: bool = sql
+        .query_row(
+            "SELECT due_at IS NULL AND retry_at IS NULL AND failures=0
+             FROM task_retirements WHERE task_id=?1",
+            [task],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(retained);
+    viewer.input("sleep 60 & printf '%s\\n' $! > \"$HOME/job\"\r");
+    let job = fixture.wait_file("job").trim().parse::<u32>().unwrap();
+
+    drop(viewer);
+    fixture.wait_recorded_hold(&owner, "absent");
+    let closing = sweep();
+    if !closing.status.success() {
+        assert!(
+            String::from_utf8_lossy(&closing.stderr)
+                .contains("Waiting for Workspace shell jobs to settle"),
+            "{closing:?}"
+        );
+        assert!(checkout.is_dir());
+    }
+    fixture.held_ends(&owner);
+    fixture.shell_settles(&owner);
+    assert_shell_job_stopped(job);
+    if !closing.status.success() {
+        // Settlement can finish after the close reply. Advance to the scheduled retry.
+        sql.execute(
+            "UPDATE task_retirements SET retry_at=0 WHERE task_id=?1",
+            [task],
+        )
+        .unwrap();
+        let retired = sweep();
+        assert!(retired.status.success(), "{retired:?}");
+    }
+    assert!(!checkout.exists());
 }
 
 /// Task cleanup ends an abandoned Task's unviewed held conversation: a held

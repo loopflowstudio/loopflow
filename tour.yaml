@@ -1,0 +1,10 @@
+at: c248e996ddb92735f6ef504a0785e2f997793a1c
+first:
+  - path: scripts/loopflow-dev.py
+    why: catalog now built via lf page build
+  - path: .lf/components/capture-grid/
+    why: grid component for the page
+  - path: python/tests/test_loopflow_dev.py
+    why: tests for stamping and build
+  - path: .lf/qa/desktop.md
+    why: QA note update

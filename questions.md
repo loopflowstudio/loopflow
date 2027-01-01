@@ -14,6 +14,14 @@ Assumptions taken in `plan.md`; each is reversible.
    `status == waiting && completion.status == failed`, like stops and landings.
    A typed `waits` list on `WorkExecution` would be the stricter single source
    but needs a protocol bump; not taken.
-4. **`lf work ls`** for a request-only Work (no workspace/Run) will read Waiting
-   instead of Unstarted. Assumed wanted.
+4. **`lf work ls`** for a request-only Work (no workspace/Run) with a failed
+   completion will read Waiting instead of Unstarted. Assumed wanted. A
+   request-only **Ready to complete** Work stays Unstarted (filter keys on
+   `status == Waiting`, not on having a completion).
 5. **Re-notify after a repair Run ends still failed.** Assumed wanted.
+6. **All Work State cell & Brief children read `"Waiting · Completion failed"`.**
+   Existing `[statusWord, completion?.word]` composition produces `"Waiting · Completion failed"`
+   (secondary `"Waiting"` + warning `"Completion failed"` via `applyDetail`),
+   matching `"Stopped · Completion failed"`. Alternative: suppress `"Waiting"`
+   when `completion.status == .failed`. Kept the unspecial-cased composition;
+   sidebar already uses `StatusDot` + `"Completion failed"` without repetition.

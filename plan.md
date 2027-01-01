@@ -1,166 +1,281 @@
 # Count failed queued completion as Waiting (51272a)
 
-Indivisible change, one PR: the status flip in Rust is wrong on its own, because
-Desktop counts Waiting from *items*, not from the status.
+Indivisible change, one PR: flipping `WorkExecution.status` in Rust without
+adding a Desktop `WaitingItem` leaves the Waiting chip, top-bar count,
+**Next Waiting**, and notifications out of sync with rollups and Mobile.
 
-## Problem
+## Outcome & demo
 
-`lf work complete` is queued; later the PR is closed without merging, or
-settlement records an error. Nothing retries on its own: the row needs a person
-to publish again, abandon, or re-run `lf work complete`. Today it says
-**Completion failed** in warning ink but stays Idle, so it is missing from the
-Waiting chip, the top-bar Waiting count, **Next Waiting**, `lf ready`, Mobile's
-Waiting page, and notifications.
+When a queued `lf work complete` fails (PR closed without merging or settlement
+error recorded) and no Run is in the way, the Work counts as **Waiting** on
+every surface: Rust `WorkExecution.status == Waiting` (`status_word: "Waiting"`,
+`failed: false`), Desktop Waiting chip / top-bar count & popover / Repositories
+Waiting / **Next Waiting** / notifications / rollups / `WorkAgentsDrawer`,
+Mobile Waiting page & detail / Work-list counts & `Waiting` status /
+`AgentsGrid`, `lf ready` (text, `--json`, `-s`), and `lf work ls`.
+**Completes on merge** and **Ready to complete** stay **Idle**.
 
-## Observations (HEAD b58d39b4b5)
+**Walkthrough.** Task `LOO-12` has open PR `#1979` and an ended Run. Run
+`lf work complete LOO-12` → row reads **Completes on merge** (Idle). Close
+PR `#1979` on GitHub without merging and re-sync: Desktop's Waiting chip and
+top-bar count increment by 1, a notification arrives (`LOO-12 …` /
+`PR #1979 was closed without merging; publish again or abandon the Task`),
+**Next Waiting** opens `LOO-12` focused on `.companion`, Mobile's Waiting list
+and detail show the sentence, and `lf ready` prints the sentence. Running
+`lf work reopen LOO-12` clears all of them.
 
-- `project_execution` (`rust/loopflow-execution/src/ops/machine_state.rs:353`)
-  feeds `work_status(waiting_for_person)` from a person checkpoint or a blocked
-  landing only. The completion sentence already becomes the row sentence when
-  the Run is absent or Ended (`:367`).
-- Flipping the status alone does **not** reach Desktop's chip, top bar,
-  **Next Waiting**, or notifications. `collectWaiting`
-  (`swift/LoopflowMac/Work/WorkTreeProjection.swift:730`) builds `WaitingItem`s
-  from stops and blocked landings; `activity(in:)` counts only Work with an item
-  ("Delegated waits without a visible stop do not count toward the chip"), and
-  `AttentionNotificationService.changes` notifies per new item.
-- Status alone *does* reach: sidebar/outliner rollups (`WorkScopes.Rollup`
-  counts by status), the status mark, Mobile's Waiting page (server filters
-  `status: [waiting]`, row text is `work.sentence`), Mobile Work-list counts,
-  and `lf ready --json`.
-- `lf ready` text (`print_state`, `rust/loopflow/src/lf/commands/machine.rs:141`)
-  prints only checkpoints and blocked landings; a Work waiting for another
-  reason would be listed with no line under its Machine.
-- `lf work ls` (`ops/work.rs:339`) ignores this Machine's status for Work with
-  no workspace, Session, Run, or checkpoint; a request-only failed Work reads
-  Unstarted.
-- Mobile has no system notifications (`UNUserNotificationCenter` is Desktop
-  only). "Notifications" in the brief means Desktop.
+**Headless acceptance check.**
+1. `cargo test -p loopflow-execution --lib ops::machine_state::` passes with
+   closed-PR and settlement-error completions reading `Waiting` /
+   `Some("Waiting")` / `!failed`, and a Running Run with a closed PR reading
+   `Working`.
+2. `cargo test -p loopflow --test step4_single_writer_e2e` (or focused `lf ready`
+   CLI test) confirms `lf ready` prints the failed completion sentence and
+   `lf work ls` reports `Waiting` for a request-only failed Work.
+3. `scripts/test_desktop.sh --filter 'ContractFixtureTests|WorkPortfolioTests|WorkAttentionTests|WorkDesktopNavigationTests|DesignDisciplineTests|DesignRatchetTests'`
+   passes with `.completion` in `projection.waiting`, `activity.waiting == 1`,
+   parent rollup `waiting == 1`, one notification on appearance (none on
+   baseline), and **Next Waiting** visiting `.completion`.
+4. iOS test confirms `MobileReadyDetail` renders the failed completion sentence.
+5. Rendered Desktop PNGs (`Loopflow Dark`, `Loopflow Light`, `Terracotta`) and
+   iOS Simulator capture of Mobile Waiting detail inspected directly.
 
-## Design
+## Noun inventory
 
-### Rule (Rust, one place)
+| Noun | Disposition | Reason |
+|---|---|---|
+| `WorkExecution.status` / `status_word` / `completion` | **survives** | Canonical wire fields on protocol 79; zero wire shape or schema change. |
+| `failed_completion` (`ops/machine_state.rs`) | **survives** | One Rust binding (`run_state` is `None \| Some(Ended)` and `QueuedCompletionStatus::Failed`) read by both `work_status(waiting_for_person)` and the `sentence` match, ahead of `repair`, so status and sentence cannot drift. |
+| `QueuedCompletionStatus::{Waiting, Failed}` | **survives, misnamed** | After this change completion `waiting` means the Work is Idle and completion `failed` means the Work is Waiting with `failed: false`. Renaming the values is a protocol bump; deferred. |
+| Typed wire `waits` list on `WorkExecution` | **collapsed** | Clients already derive wait reasons from `status == waiting` + existing fields (`checkpoints`, `workspaces[].landing`, now `completion`); avoids an unnecessary protocol 80 bump. |
+| `WorkExecution.failedCompletion` (`CheckpointReply.swift`) | **survives** | Shared Swift accessor beside `waitingStops(on:)`: returns `completion` when `status == .waiting && completion?.status == .failed`, used by Desktop and Mobile so both agree on one guard. |
+| `WaitingItem.completion(work:machine:sentence:)` + `ID.completion(machine:work:)` | **survives** | Distinct Desktop wait target alongside `.stop` and `.landing`; plugs failed completion into `collectWaiting()`, Waiting chip, top-bar popover, Repositories Waiting, portfolio `.waiting` filter, **Next Waiting**, and `AttentionNotificationService` with no parallel plumbing. |
+| `WorkOutlinerTable` / `WorkDetailView` state text | **collapsed** | Existing `[statusWord, completion?.word]` composition renders `"Waiting · Completion failed"` (secondary + warning ink via `applyDetail`), matching `"Stopped · Completion failed"` without special-casing. |
 
-A failed queued completion waits for a person when no Run is in the way:
+Migration-only pieces: none (no SQLite migration, no wire protocol bump).
+
+## Source of truth & affected surfaces
+
+**Canonical rule (Rust, one place).** In `project_execution`
+(`rust/loopflow-execution/src/ops/machine_state.rs:353`):
 
 ```rust
-let completion_failed = matches!(run_state, None | Some(RunState::Ended))
-    && facts.completion.as_ref().is_some_and(|c| c.status == QueuedCompletionStatus::Failed);
-work_status(facts.held,
-    person_checkpoint.is_some() || blocked_landing.is_some() || completion_failed, …)
+// One binding feeds both the status and the sentence.
+let failed_completion = facts
+    .completion
+    .as_ref()
+    .filter(|_| matches!(run_state, None | Some(RunState::Ended)))
+    .filter(|c| c.status == QueuedCompletionStatus::Failed);
+let (status, failed) = work_status(
+    facts.held,
+    person_checkpoint.is_some() || blocked_landing.is_some() || failed_completion.is_some(),
+    run_state,
+    workspaces
+        .iter()
+        .any(|workspace| workspace.ended_at.is_none() && workspace.ci_incident.is_some()),
+);
 ```
 
-Same gate as the existing `progress` sentence — compute once, use for both, so
-"Waiting" and "the sentence says why" cannot drift. Consequences, all intended:
+In the `sentence` match, the `(false, None, None)` arm reads
+`failed_completion.map(|c| c.sentence.clone()).or(repair).or(progress)`, so a
+Work that is Waiting only for a failed completion always says so. Today
+`repair.or(progress)` lets a landing repair sentence from another Workspace
+outrank it, which would leave a Waiting row (Mobile Waiting list,
+`lf ready --json`) naming no wait. Checkpoint and blocked-landing arms are
+unchanged and still win when present.
 
-- Held → Stopped, as for every other wait.
-- Run Running/Waiting → Working: someone restarted the Run to republish;
-  the label stays in warning ink but no count and no alert mid-repair.
-- Run Failed/Interrupted → Stopped/Failed stands; that is the more specific
-  thing to fix and already draws attention.
-- Ended Run with a CI incident + failed completion → Waiting (person wait
-  outranks `ci_failed`, same as a checkpoint does today).
-- `failed` stays `false`; `status_word` is "Waiting". No wire shape change, no
-  protocol bump: `status` and `completion` already travel.
+- `Held` → `Stopped` (outranks all waits).
+- `RunState::Running | RunState::Waiting` → `Working` (or `Waiting` only if a
+  checkpoint/blocked landing also exists); starting a repair Run quiets the
+  count and notification while keeping the inline warning label.
+- `RunState::Failed | RunState::Interrupted` → `Stopped` (with `failed` for
+  Failed); Run failure already draws attention and is more specific.
+- Ended Run with a CI incident + failed completion → `Waiting` (person wait
+  outranks `ci_failed`, same as checkpoints).
+- `failed` stays `false`; `status_word` becomes `Some("Waiting")`.
+- `QueuedCompletionStatus::Waiting` (**Completes on merge**,
+  **Ready to complete**) stays `Idle`.
 
-"Ready to complete" and "Completes on merge" stay Idle.
+**Consumers.**
+- **CLI `lf ready` (`rust/loopflow/src/lf/commands/machine.rs:141`, `lf/mod.rs:814`)**:
+  `lf ready --json` and `lf ready -s` work automatically via
+  `Read::MachinesState { status: Some(vec![Waiting]) }`. In `print_state`
+  (`ready == true`), after checkpoints and blocked landings, print
+  `  {label}{attended}: {completion.sentence}` when
+  `completion.status == QueuedCompletionStatus::Failed`. Update `ready` doc
+  comments in `machine.rs:69` and `lf/mod.rs:814`.
+- **CLI `lf work ls` (`rust/loopflow-execution/src/ops/work.rs:339`)**: add
+  `|| state.status == WorkExecutionStatus::Waiting` to the local-status filter
+  so a request-only Work (no workspace, Session, Run, or checkpoint) with a
+  failed completion reports `Waiting` instead of `Unstarted`. Not
+  `completion.is_some()`: that would also move a never-started Work that is
+  **Ready to complete** from Unstarted to Idle, in both state and section,
+  which nothing here asks for.
+- **Shared Swift (`swift/Loopflow/Services/CheckpointReply.swift`)**: add
+  `WorkExecution.failedCompletion: QueuedCompletion?` (`guard status == .waiting,
+  let completion, completion.status == .failed else { return nil }`). If a Work
+  is already Waiting for a checkpoint or blocked landing while a completion is
+  also failed, showing both reasons is true and avoids duplicating Rust's
+  `run_state` predicate in clients.
+- **Desktop (`swift/LoopflowMac/`)**:
+  - `WorkTreeProjection.swift`: add `WaitingItem.completion(work:machine:sentence:)`
+    and `WaitingItem.ID.completion(machine:work:)`. In `collectWaiting()`, append
+    it after stops and blocked landings for each live report with
+    `report.value.failedCompletion`.
+  - Switch sites: `WorkStore.openWaiting` (`WorkWindow.swift:647`) focuses
+    `.companion` (same as `.landing`); `WorkTopBarView.rows`
+    (`WorkTopBarView.swift:103`) uses `machine` as detail (same as `.landing`);
+    `RepositoryWaiting.waitingRow` (`RepositoryWaiting.swift:54`) already shows
+    `MetaText(item.sentence)` with no Reply button.
+  - Automatic via `status == .waiting` + `WaitingItem`: Waiting chip
+    (`activity(in:)`), top-bar count & popover, portfolio `.waiting` filter
+    (`matchesFilter`), **Next Waiting**, `AttentionNotificationService.changes`
+    (notifies once per newly appearing `WaitingItem.ID`, skips focused Work and
+    baseline/cached reports), `WorkScopes.Rollup`, `WorkAgentsDrawer`
+    (`status.isAgent`), sidebar amber `StatusDot`, **All Work** State cell and
+    parent **Brief → Children** (`"Waiting · Completion failed"`).
+- **Mobile (`swift/LoopflowiOS/MobileReadyView.swift`)**: in `MobileReadyDetail`,
+  render `if let completion = work?.failedCompletion { Text(completion.sentence).listRowGround() }`
+  beside blocked-landing rows. `MobileReadyView` list rows, `WorkListRow`
+  (`Waiting` in warning ink), `MobileWorkList` `.waiting` filter & rollups, and
+  `AgentsGrid` follow `status == .waiting` automatically. Mobile has no
+  `UNUserNotificationCenter` system notifications.
+- **Wire fixtures & docs**: update `tests/fixtures/dto/contract_work_executions.json`
+  row 4 (`00000000-0000-4000-8000-000000000084`) to `"status": "waiting"`,
+  `"status_word": "Waiting"`. Update `docs/server.md`, `docs/surfaces.md`,
+  `docs/view-ontology.md`, and `docs/work.md` in `write-docs`.
 
-### Clients list the reason (no second predicate)
+**Absent, cached, and recovery states.**
+- Cached or unreachable Machines never populate `WorkTreeProjection.waiting` and
+  never fire notifications; the first live report after launch or reconnect is a
+  baseline.
+- Recovery clears the Waiting item through the same paths that clear the label:
+  publishing a replacement PR (hold → **Completes on merge**, `Idle`), retry
+  settlement, or `lf work reopen` / abandon (`completion: None`, `Idle`).
+- Starting a Run drops the item while the Run is active; if the Run ends with
+  completion still failed, the item re-enters `waiting` after being absent and
+  Desktop notifies again.
 
-Clients keep today's pattern: *if Rust says Waiting, list everything on the row
-a person must clear*. The new reason is `status == .waiting &&
-completion?.status == .failed`. It can only over-include when the Work is
-already Waiting for a checkpoint or landing, where showing the failed
-completion too is true.
+## Boundaries & security
 
-- **Shared Swift** (`swift/Loopflow/Services/CheckpointReply.swift`, beside
-  `waitingStops`): `WorkExecution.failedCompletion: QueuedCompletion?` carrying
-  that guard, used by Desktop and Mobile.
-- **Desktop** `WaitingItem` gains
-  `.completion(work: WorkId, machine: String, sentence: String)` with
-  `ID.completion(machine:work:)`. `collectWaiting` appends it after stops and
-  landings. That alone makes the chip, top-bar count and popover, Repositories
-  Waiting list, portfolio `.waiting` filter, **Next Waiting**, and the
-  notification (title = Work title, body = completion sentence, once per new
-  item, baseline after reconnect) work through existing code. Switch sites:
-  `openWaiting` focus `.companion` (as landing); top-bar detail = machine name
-  (as landing); Repositories row shows `MetaText(item.sentence)`, no Reply.
-- **Mobile** `MobileReadyDetail`: one `Text(completion.sentence)` row beside the
-  blocked-landing rows. List row already shows the sentence.
-- **CLI** `print_state` (ready): print `  {label}{attended}: {completion.sentence}`
-  when the completion is Failed. Update the `lf ready` doc comment:
-  checkpoints, blocked landings, and failed completions.
-- **`lf work ls`**: add `|| state.completion.is_some()` to the local-status
-  filter so a request-only Work reads Waiting rather than Unstarted.
+- **Performance & scale:** one boolean check per Work in `project_execution`,
+  one optional unwrap per live Waiting execution in `collectWaiting()` and
+  `print_state`. Zero extra DB queries, IPC round-trips, or wire fields.
+- **Security & privacy:** no changes to auth, secrets, outbound data, credential
+  forwarding, server endpoints, or untrusted input parsing. `lf security-review`
+  is not required.
 
-### Failure and recovery
+## What goes
 
-The item clears by the same paths that clear the label: a replacement PR
-publishes (hold → "Completes on merge", Idle), the retry settles, the Task is
-reopened/abandoned/ended. Starting a Run drops it from Waiting while the Run
-lives; if the Run ends and the PR is still closed it returns, and since the
-item id was absent in between, Desktop notifies again — correct, it still
-needs someone.
+Delete or replace assertions and prose that pin failed queued completion to Idle
+(no shims, flags, or fallbacks):
 
-## Demo
+- `rust/loopflow-execution/src/ops/machine_state.rs:1209`, `:1237` (asserting
+  `WorkExecutionStatus::Idle` on failed completion).
+- `tests/fixtures/dto/contract_work_executions.json` row 4 (`"status": "idle"`,
+  `"status_word": null` → `"waiting"`, `"Waiting"`).
+- `swift/LoopflowTests/ContractFixtureTests.swift:200-209` (asserting all rows
+  with `completion != nil` have `.idle` and `statusWord == nil`).
+- `swift/LoopflowTests/WorkPortfolioTests.swift:41,43,49` (`"Completion failed"`
+  → `"Waiting · Completion failed"`, `.idle` → `.waiting`, collapsed parent
+  `activity.waiting == 0` → `1`).
+- `swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:708` (`row:
+  "Completion failed"` → `row: "Waiting · Completion failed"`, since
+  `renderPortfolio` matches `NSTextField.stringValue` exactly).
+- Outdated doc statements in `docs/server.md:973`, `docs/surfaces.md:1410`,
+  `docs/view-ontology.md:220`, `docs/work.md:632`.
 
-Task LOO-12 with open PR #1979, Run ended. `lf work complete LOO-12` → row reads
-**Completes on merge**, Idle. Close the PR on GitHub without merging. After
-re-sync: Desktop Waiting chip and top-bar count go up by one, a notification
-"LOO-12 … / PR #1979 was closed without merging; publish again or abandon the
-Task" arrives, **Next Waiting** opens LOO-12, Mobile's Waiting page lists it,
-and `lf ready` prints the sentence. `lf work reopen LOO-12` clears all of them.
+**Exclusions.** No wire protocol bump; `"Ready to complete"` and
+`"Completes on merge"` stay Idle; `tests/fixtures/dto/task_delivery_rows.json`
+is `RoadmapTask` (`runtime.status: "moving"`), not `WorkExecution`, so it stays
+unchanged; no Mobile push/local notifications.
 
-## Verify (headless)
+## Passes
 
-- `cargo test -p loopflow-execution --lib ops::machine_state::` —
-  `queued_completion_replaces_run_end_until_reopened`: closed PR → `Waiting`,
-  `status_word == Some("Waiting")`, `!failed`; add a Running-Run-with-closed-PR
-  read → `Working`. `observed_execution_retains_a_request…`: stuck → `Waiting`.
-  `work_status` table is unchanged (the new input folds into `person_wait`).
-- `lf ready` text: extend the nearest `machine_commands`/`served_reads` test
-  that already reads `status: [Waiting]` to expect the completion sentence.
-- Swift: `WorkPortfolioTests.queuedCompletionSurvives…` — the "CLI" fixture row
-  becomes `status: waiting`; expect `failed.activity.waiting == 1`, a
-  `.completion` item in `projection.waiting`, and the parent rollup to count it.
-  `WorkAttentionTests` — one notification when the item appears, none on the
-  baseline report. `WorkDesktopNavigationTests.waitingShortcutVisits…` — the
-  shortcut also visits the completion item.
-- DTO fixtures in `tests/fixtures/dto/` that pair `"Completion failed"` with
-  `"status": "idle"` and no live Run move to `"waiting"` / `"Waiting"`.
-
-## Delete — do not maintain
-
-- Assertions that pin failed completion to Idle: `machine_state.rs:1209`,
-  `:1237`; `WorkPortfolioTests.swift:43` (`status == .idle`).
-- Nothing else; no shim or flag. Must survive: warning ink on the label, the
-  label on Working/Stopped rows, "Completes on merge" staying quiet.
-
-## Slices (riskiest first)
-
-1. Rust rule + tests; DTO fixtures.
-2. Desktop `WaitingItem.completion` + shared `failedCompletion`; attention,
-   portfolio, navigation tests.
-3. `lf ready` text line, `lf work ls` filter.
-4. Mobile detail row.
-5. Screenshots; release note only if the fixture/wire review finds an upgrade
-   step (none expected: old clients already decode `waiting`).
+1. **Rust rule, CLI, and DTO fixture (riskiest).** Update `project_execution`
+   in `rust/loopflow-execution/src/ops/machine_state.rs`, `print_state` + docs
+   in `rust/loopflow/src/lf/commands/machine.rs` and `lf/mod.rs`, local-status
+   filter in `rust/loopflow-execution/src/ops/work.rs`, and
+   `tests/fixtures/dto/contract_work_executions.json`. Update/add unit tests in
+   `machine_state.rs` (closed PR → `Waiting`, Running Run + closed PR →
+   `Working`, request-only settlement error → `Waiting`, failed completion beside
+   a live repair landing in another Workspace → sentence is the completion's,
+   request-only **Ready to complete** stays Unstarted in `lf work ls`) plus a
+   CLI `lf ready` / `lf work ls` test.
+2. **Shared Swift & Desktop.** Add `WorkExecution.failedCompletion` in
+   `swift/Loopflow/Services/CheckpointReply.swift`, `WaitingItem.completion` +
+   `collectWaiting()` in `WorkTreeProjection.swift`, and switch cases in
+   `WorkWindow.swift` and `WorkTopBarView.swift`. Update `ContractFixtureTests`,
+   `WorkPortfolioTests`, `WorkAttentionTests` (new item notifies once; baseline
+   quiet; re-notifies after repair Run ends still failed),
+   `WorkDesktopNavigationTests` (**Next Waiting** visits `.completion`), and
+   `OffscreenSnapshotHarnessTests.swift:708`.
+3. **Mobile detail & visual verification.** Add failed-completion sentence row
+   to `MobileReadyDetail` in `swift/LoopflowiOS/MobileReadyView.swift` plus an
+   iOS test verifying it renders. Run `DesignDisciplineTests|DesignRatchetTests`
+   (committing any lowered ratchet baseline), render Desktop screenshots and iOS
+   Simulator Mobile Waiting detail, and inspect every affected PNG across
+   `Loopflow Dark`, `Loopflow Light`, and `Terracotta`.
 
 ## Visual Intent
 
-- **Chrome budget.** No new chrome. One more row in existing lists (top-bar
-  Waiting popover, Repositories Waiting, Mobile Waiting detail). Nothing folded.
-- **Hierarchy.** Unchanged: Work title over the sentence. The row's status mark
-  becomes the existing Waiting mark; the **Completion failed** label keeps
-  warning ink and is not duplicated by a second badge.
-- **Surfaces and themes.** Reuse `CheckpointCard`, `MetaText`, `MetaLine`,
-  `StatusDot(.filled(.warning))`, `FilterChip`. No new color; green untouched.
-- **Visual verification.** Re-render `LoopflowMac.WorkWindowView · Completion
-  failed` and `· Queued completion rows` via
-  `uv run python scripts/loopflow-dev.py screenshots`, inspect in Loopflow Dark,
-  Loopflow Light, Terracotta; Simulator capture of Mobile Waiting detail.
+- **Chrome budget.** Zero new chrome. Reuses the existing `WindowHeader`
+  (`metrics.topInset`), `WaitingPopover`, `RepositoryWaiting` list, and Mobile
+  `MobileReadyDetail` list — one additional row when a completion fails. Nothing
+  folded or added.
+- **Hierarchy.** Unchanged: Work title over sentence; monotonic
+  `Heading > Content > Control/Metadata` and top-edge alignment
+  (`sidebarFirstControl.minY == topRowStage.minY`) untouched. The row gains the
+  existing amber `StatusDot(.filled(.warning))` beside its title; the sidebar
+  shows **Completion failed** in warning ink with no duplicate text badge; **All
+  Work** State and parent **Brief → Children** show `Waiting · Completion failed`
+  with warning ink on the trailing `Completion failed` only.
+- **Surfaces and themes.** Reuses `CheckpointCard`, `MetaText`, `MetaLine`,
+  `StatusDot(.filled(.warning))`, `FilterChip`, and `OutlinerTablePalette.applyDetail`.
+  Single stage level, no new colors, green untouched, healthy/idle/Working rows
+  stay neutral across all 24 themes.
+- **Visual verification.** Render Desktop scenes
+  `LoopflowMac.WorkWindowView · Completion failed`,
+  `LoopflowMac.WorkWindowView · Queued completion rows`, and
+  `LoopflowMac.WorkWindowView · Queued completion children` via
+  `uv run python scripts/loopflow-dev.py screenshots`, plus an iOS Simulator
+  capture of Mobile Waiting list/detail, and inspect every PNG in
+  `Loopflow Dark`, `Loopflow Light`, and `Terracotta` before publishing.
 
-## Placement
+## Deferred findings
 
-Wave `flow`, this Task, `desktop` flow (already running on it). No follow-ups
-required.
+From the plan-stage concept review (`.lf/scratch/concept-review.html`). None
+blocks this Task; each is reversible.
+
+- **Wait causes have no single owner.** Checkpoint, blocked landing, and now
+  failed completion are each re-derived in five places: `work_status` input,
+  the `sentence` match, `print_state`, Desktop `collectWaiting()`, and
+  `MobileReadyDetail`. A typed `waits` list on `WorkExecution` would make it
+  one; it costs a protocol bump plus Rust and Swift mirrors and moving the two
+  existing causes. Separate outcome; file it when a fourth cause appears or the
+  clients disagree.
+- **Clients approximate the Rust rule.** `failedCompletion` is
+  `status == waiting && completion.status == failed`; Rust also requires no Run
+  in the way. They differ only when a repair Run stops at a person checkpoint
+  while the completion is still failed: Desktop and Mobile list both reasons.
+  Kept, since both are true.
+- **`QueuedCompletionStatus` names collide with Work status.** Completion
+  `waiting` = nothing for a person to do; Work `waiting` = a person must act.
+  Rename (e.g. `pending` / `refused`) is a wire change. Separate outcome.
+- **"Ready to complete" sentence tells a person to run the command that is
+  already queued.** It is what a parent waiting for children reads as. If the
+  sentence were true the Work would be Waiting; it is not, so the wording is
+  wrong, not the status. Separate outcome, small.
+- **Note, no real case found:** the same Work with a failed request on two
+  Machines yields two Waiting rows and two notifications, keyed by Machine.
+  Same as blocked landings per Workspace.
+
+## Docs edited
+
+Updated in place during `write-docs`:
+- `docs/work.md`
+- `docs/server.md`
+- `docs/surfaces.md`
+- `docs/view-ontology.md`
+- `docs/lf-reference.md`
+- `docs/dev/reference.md`

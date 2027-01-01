@@ -1049,7 +1049,60 @@ body > :is(.lf-mark, .lf-mark-preview, .lf-mark-outline) { z-index: 910; }
   user-select: none;
   -webkit-user-select: none;
 }
-.lf-capture img { cursor: crosshair; }
+main.lf-page:not(.lf-marking) img { cursor: zoom-in; }
+main.lf-page:not(.lf-marking) :is(a[href], button) img { cursor: pointer; }
+html.lf-zoomed { overflow: hidden; }
+html.lf-zoomed .lf-dock { display: none; }
+.lf-zoom-slot { display: block; }
+.lf-zoom {
+  position: fixed;
+  inset: 0;
+  z-index: 915;
+  background: rgba(16, 16, 18, 0.84);
+  color: white;
+}
+.lf-zoom-stage {
+  position: absolute;
+  inset: 52px 20px;
+  display: flex;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.lf-zoom-stage > * {
+  flex: none;
+  margin: auto;
+  max-width: none;
+}
+main.lf-page .lf-zoom img {
+  width: auto;
+  height: auto;
+  max-width: calc(100vw - 40px);
+  max-height: calc(100vh - 104px);
+  max-height: calc(100dvh - 104px);
+}
+main.lf-page .lf-zoom.is-actual img {
+  max-width: none;
+  max-height: none;
+}
+main.lf-page:not(.lf-marking) .lf-zoom.is-actual img { cursor: zoom-out; }
+.lf-zoom-bar {
+  position: absolute;
+  inset: auto 12px 0;
+  height: 52px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.lf-zoom-caption {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lf-zoom-nav { display: contents; }
+.lf-zoom-bar button { cursor: pointer; }
+
 .lf-mark, .lf-mark-preview { position: absolute; pointer-events: none; }
 .lf-mark.is-box, .lf-mark-preview.is-box {
   outline: 1.5px solid var(--lf-accent-ink);

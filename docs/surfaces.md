@@ -85,9 +85,10 @@ On the page:
   click `+` (or the line number) to comment on that line; `Shift+click` a
   second line to anchor a multi-line range (`<path>:<start>–<end>`). Line notes
   highlight their rows and join the **Comments** sidebar.
-- **Zoom an image.** Outside Mark mode, click (or tap) any loaded image to view
-  it fitted to the viewport without upscaling—in a browser, Desktop, Mobile, or
-  a read-only retained page. Click the zoomed image or **1:1** to inspect
+- **Zoom an image.** Outside Mark mode, click or tap an image to fit it to the
+  viewport without upscaling. This works in a browser, Desktop, Mobile, and on
+  read-only retained pages. Images inside links or buttons keep their usual
+  action. Click the zoomed image or **1:1** to inspect
   natural pixels with scroll/pan and toggle back to **Fit** (images smaller than
   the viewport stay at natural size with no **1:1** toggle). Use `←` / `→` (or
   the overlay arrows) to step across visible images in the current panels,

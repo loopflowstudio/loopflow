@@ -6,9 +6,12 @@ const runtime = readFileSync(process.argv[2], "utf8");
 
 class Element {
   children = [];
+  style = {};
+  get firstElementChild() { return this.children[0]; }
   classList = new Set();
   attrs = {};
   constructor() {
+    this.classList.remove = key => this.classList.delete(key);
     this.classList.contains = key => this.classList.has(key);
     this.classList.toggle = (key, on = !this.classList.has(key)) => {
       if (on) this.classList.add(key);
@@ -19,6 +22,8 @@ class Element {
   setAttribute(key, value) { this.attrs[key] = value; }
   getAttribute(key) { return this.attrs[key] ?? null; }
   addEventListener(type, fn) { this[type] = fn; }
+  removeEventListener(type, fn) { if (this[type] === fn) delete this[type]; }
+  remove() { this.parentElement.children = this.parentElement.children.filter(el => el !== this); }
   append(...children) {
     this.children.push(...children);
     for (const child of children) child.parentElement = this;
@@ -44,7 +49,11 @@ function load(retained, desktop, answers) {
   toggle.closest = () => block;
   const missing = Object.assign(new Element(), { alt: "Before", dataset: { lfSrc: "gone.png" } });
   const unknown = Object.assign(new Element(), { dataset: { lfSrc: "other.png" } });
-  const kept = { src: "data:image/png;base64,AAAA" };
+  const kept = Object.assign(new Element(), {
+    src: "data:image/png;base64,AAAA", alt: "Kept", complete: true, naturalWidth: 100,
+    matches: selector => selector === "img", closest: () => null,
+    getClientRects: () => [{}], getBoundingClientRect: () => ({ width: 100, height: 80 }),
+  });
   const button = textContent => Object.assign(new Element(), { textContent });
   const choices = [button("Keep"), button("Revise")];
   choices[0].attrs["data-value"] = "Accept";
@@ -110,6 +119,7 @@ function load(retained, desktop, answers) {
   const calls = [];
   const window = {
     addEventListener(type, fn) { this[type] = fn; },
+    removeEventListener: Element.prototype.removeEventListener,
     location: new URL("file:///qa.html"),
     localStorage: { getItem() { calls.push("storage"); }, setItem() {} },
     webkit: desktop ? { messageHandlers: { loopflow: {
@@ -174,6 +184,15 @@ for (const desktop of [false, true]) {
     assert.equal(control.attrs["aria-disabled"], "true");
     assert.equal(control.click ?? control.input, undefined);
   }
+  page.main.click({ target: page.kept });
+  assert.equal(page.main.children[0].className, "lf-zoom");
+  assert.deepEqual(page.body.children, []);
+  page.document.keydown({ key: "Escape" });
+  assert.equal(page.document.keydown, undefined);
+  assert.deepEqual(page.body.children, []);
+  assert.deepEqual(page.main.children, []);
+  assert.equal(page.kept.replacement.replacement, page.kept);
+  assert.deepEqual(page.calls, []);
   assert.equal(page.kept.src, "data:image/png;base64,AAAA");
   assert.equal(page.missing.src, undefined);
   assert.equal(page.missing.replacement.className, "lf-image-error");

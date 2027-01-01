@@ -23,24 +23,72 @@ def _check_native(browser: Browser) -> None:
     }""")
     page.set_content("""
         <main class="lf-page">
-          <img data-lf-src="capture.png" width="500">
+          <section data-panel="view:a" class="capture-grid">
+            <figure><img data-lf-src="capture.png"><figcaption>Dark · 1200×600</figcaption></figure>
+            <figure>Another cell</figure>
+          </section>
+          <section data-panel="view:b"><img data-lf-src="capture.png"></section>
           <div data-question="direction"><input></div>
         </main>
         <script id="lf-page" type="application/json">
           {"images":[{"src":"capture.png","mime":"image/png"}]}
         </script>
     """)
+    page.add_style_tag(path=ASSETS / "theme.css")
+    page.add_style_tag(path=".lf/components/capture-grid/style.css")
     page.add_style_tag(path=ASSETS / "base.css")
     page.add_script_tag(path=ASSETS / "runtime.js")
-    page.locator("img[src]").evaluate("img => img.decode()")
+    page.locator("img[src]").first.evaluate(
+        "img => { window.original = img; return img.decode(); }"
+    )
+    image = page.locator("img:visible")
+    thumb = image.bounding_box()
+    image.tap()
+    zoom = page.locator(".lf-zoom")
+    expect(zoom).to_be_visible()
+    expect(zoom).to_contain_text("Dark · 1200×600")
+    expect(zoom.get_by_label("Next image")).to_have_count(0)
+    assert image.evaluate("img => img === original")
+    assert page.locator(".lf-zoom-slot").bounding_box() == thumb
+    assert thumb["width"] < image.bounding_box()["width"] < page.viewport_size["width"]
+    zoom.get_by_text("1:1").tap()
+    assert image.bounding_box()["width"] == 2400
+    assert zoom.locator(".lf-capture").bounding_box() == image.bounding_box()
+    assert zoom.locator(".lf-zoom-stage").evaluate("s => s.scrollWidth > s.clientWidth")
+    zoom.get_by_text("Fit").tap()
+    assert image.bounding_box()["width"] < page.viewport_size["width"]
+    page.keyboard.press("m")
     editor = page.locator(".lf-float-composer")
 
-    def pin(x: int) -> None:
-        page.locator("img").tap(position={"x": x, "y": 70})
+    def pin(x: int, y: int = 70) -> None:
+        image.tap(position={"x": x, "y": y})
         editor.get_by_text("Like", exact=True).tap()
         editor.locator("button.lf-btn-accent").tap()
 
-    pin(100)
+    expect(editor).to_have_count(0)
+    image.tap()
+    expect(editor).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(editor).to_have_count(0)
+    expect(zoom).to_be_visible()
+    zoom.get_by_text("1:1").click()
+    zoom.locator(".lf-zoom-stage").evaluate("s => s.scrollTo(900, 300)")
+    image.tap(position={"x": 1200, "y": 600})
+    page.mouse.click(8, 200)
+    expect(editor).to_have_count(0)
+    expect(zoom).to_be_visible()
+    pin(1200, 600)
+    note = page.evaluate("lastEdit.state.notes[0]")
+    assert note["panel"] == "view:a"
+    assert note["rect"] == {"x": 0.5, "y": 0.5, "w": 0, "h": 0}
+    expect(zoom.locator(".lf-mark-number")).to_have_text("1")
+    page.keyboard.press("Escape")
+    expect(zoom).to_be_visible()
+    expect(page.locator(".lf-mark-toggle")).to_have_attribute("aria-pressed", "false")
+    page.keyboard.press("Escape")
+    expect(page.locator(".lf-zoom, .lf-zoom-slot")).to_have_count(0)
+    assert image.bounding_box() == thumb
+    expect(page.locator(".lf-mark-number:visible")).to_have_text("1")
     assert "#1 [Like]" in page.evaluate("lastEdit.items[0]")
     assert page.evaluate("lastEdit.composites[0].name") == "capture-marked"
     assert page.evaluate("""async () => {
@@ -49,9 +97,17 @@ def _check_native(browser: Browser) -> None:
         await img.decode();
         return img.width === 2048 && img.height === 1024;
     }""")
+    image.click(position={"x": 30, "y": 30})
+    zoom.locator(".lf-mark-number").click()
+    expect(page.locator(".lf-hover-card")).to_be_visible()
+    expect(zoom).to_be_visible()
+    zoom.get_by_text("Close", exact=True).click()
+    expect(zoom).to_have_count(0)
     page.locator("main input").fill("Keep this")
     assert page.evaluate("!('composites' in lastEdit)")
+    page.locator(".lf-mark-toggle").tap()
     pin(200)
+    expect(zoom).to_have_count(0)
     assert page.evaluate("lastEdit.composites.length === 1 && lastEdit.state.nextMark === 3")
     page.locator(".lf-comments-toggle").tap()
     items = page.locator(".lf-sidebar-item")
@@ -67,6 +123,52 @@ def _check_native(browser: Browser) -> None:
     page.evaluate("__lfDesktopApplyState({nextMark: 3})")
     pin(100)
     assert "#3 [Like]" in page.evaluate("lastEdit.items[0]")
+    page.close()
+
+
+def _check_retained(browser: Browser) -> None:
+    page = browser.new_page(viewport={"width": 375, "height": 700})
+    page.set_content("""
+        <main class="lf-page">
+          <img alt="First">
+          <section data-panel="view:a"><img alt="Second"></section>
+          <section data-panel="view:b"><img alt="Hidden"></section>
+          <a href="#link"><img alt="Linked"></a>
+        </main>
+        <script id="lf-page" type="application/json">{"retained":{}}</script>
+    """)
+    page.evaluate("""async () => {
+        const src = document.createElement('canvas').toDataURL();
+        await Promise.all(Array.from(document.images, img => {
+            img.src = src;
+            return img.decode();
+        }));
+    }""")
+    page.add_style_tag(path=ASSETS / "base.css")
+    page.add_script_tag(path=ASSETS / "runtime.js")
+    body = page.locator("body > *")
+    count = body.count()
+    page.get_by_alt_text("First").click()
+    zoom = page.locator(".lf-zoom")
+    expect(zoom).to_contain_text("1 / 2")
+    expect(zoom.get_by_text("1:1")).to_be_hidden()
+    assert zoom.locator("img").bounding_box()["width"] == 300
+    expect(body).to_have_count(count)
+    page.keyboard.press("ArrowRight")
+    expect(zoom.get_by_alt_text("Second")).to_be_visible()
+    page.keyboard.press("ArrowLeft")
+    expect(zoom.get_by_alt_text("First")).to_be_visible()
+    zoom.get_by_label("Next image").click()
+    expect(zoom.get_by_alt_text("Second")).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(zoom).to_have_count(0)
+    expect(body).to_have_count(count)
+    page.get_by_alt_text("Second").click()
+    page.evaluate("location.hash = 'view:b'")
+    expect(zoom).to_have_count(0)
+    expect(page.get_by_alt_text("Hidden")).to_be_visible()
+    page.get_by_alt_text("Linked").click()
+    expect(zoom).to_have_count(0)
     page.close()
 
 
@@ -149,6 +251,7 @@ def _check() -> None:
         first = page.locator(".lf-sidebar-item").filter(has_text="#1 [Cut]")
         first.get_by_text("Delete").click()
         expect(page.locator(".lf-mark-number")).to_have_text("2")
+        _check_retained(browser)
         _check_native(browser)
         browser.close()
 

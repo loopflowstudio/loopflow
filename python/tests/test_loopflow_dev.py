@@ -1,5 +1,4 @@
 import importlib.util
-import json
 import plistlib
 import subprocess
 import sys
@@ -169,54 +168,118 @@ def test_screenshots_runs_only_the_fixture_capture(
     assert capture[-1] == "OffscreenSnapshotHarnessTests/captureRequestedSnapshots"
 
 
-@pytest.mark.parametrize("manifest_matches", [True, False])
-def test_catalog_indexes_only_fresh_captures(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, manifest_matches: bool
-) -> None:
+@pytest.fixture
+def catalog(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setattr(loopflow_dev, "REPO_ROOT", tmp_path)
     monkeypatch.setattr(
         sys, "argv", ["loopflow-dev.py", "screenshots", "--catalog", "--skip-build"]
     )
+    monkeypatch.setenv("PATH", str(tmp_path))
+    monkeypatch.delenv("LF_BIN", raising=False)
+    (tmp_path / "lf").symlink_to(sys.executable)
+    output = tmp_path / ".lf/scratch/screenshots/catalog"
+    output.mkdir(parents=True)
+    (output / "index.html").write_text("previous catalog")
+    monkeypatch.chdir(output)
+    return output
+
+
+@pytest.mark.parametrize("build_status", [0, 7])
+def test_catalog_builds_at_final_path(
+    catalog: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    build_status: int,
+) -> None:
+    index = catalog / "index.html"
+    page = catalog / "index.page.html"
+    lf = tmp_path / "lf"
+    if build_status:
+        lf = catalog / "custom-lf"
+        lf.symlink_to(sys.executable)
+        monkeypatch.setenv("LF_BIN", "./custom-lf")
 
     def run(
-        command: list[str], *, cwd: Path, env: dict[str, str], stdin: int
+        command: list[str],
+        *,
+        cwd: Path,
+        env: dict[str, str] | None = None,
+        stdin: int | None = None,
     ) -> subprocess.CompletedProcess:
+        assert cwd == tmp_path
+        if command[1:3] == ["page", "build"]:
+            assert command == [str(lf), "page", "build", str(page), "--no-retain"]
+            assert env is None  # Inherit Work context for the stamp.
+            assert not index.exists()
+            assert page.is_file()
+            assert (catalog / "work.png").read_bytes() == b"fixture"
+            assert (catalog / "manifest.json").is_file()
+            if build_status == 0:
+                index.write_text("compiled")
+            return subprocess.CompletedProcess(command, build_status)
+
         assert command[-1] == "DesignCatalogSnapshotTests/captureRequestedCatalog"
+        assert env is not None
         staging = Path(env["LOOPFLOW_SNAPSHOT_OUTPUT_DIR"])
         (staging / "work.png").write_bytes(b"fixture")
         (staging / "manifest.json").write_text(
-            json.dumps(
-                [
-                    {
-                        "file": "work.png" if manifest_matches else "stale.png",
-                        "group": "Work windows",
-                        "surface": "work-healthy-expanded-narrow",
-                        "theme": "Theme & ink",
-                        "density": "comfortable",
-                        "width": 1800,
-                        "height": 1440,
-                    }
-                ]
-            )
+            '[{"file":"work.png", "group":"Work windows", "surface":"work-healthy", '
+            '"theme":"Theme & ink", "density":"comfortable", "width":1800, "height":1440}]'
         )
         return subprocess.CompletedProcess(command, 0)
 
     monkeypatch.setattr(loopflow_dev.subprocess, "run", run)
-    output = tmp_path / ".lf/scratch/screenshots/catalog"
-
-    if manifest_matches:
-        assert loopflow_dev.main() == 0
-        assert sorted(path.name for path in output.iterdir()) == [
-            "index.html",
-            "manifest.json",
-            "work.png",
-        ]
-        index = (output / "index.html").read_text()
-        assert 'href="work.png"' in index
-        assert "Theme &amp; ink · Comfortable · 900×720" in index
+    assert loopflow_dev.main() == build_status
+    source = page.read_text()
+    assert source.startswith("<h1>Loopflow Design Catalog</h1>")
+    assert '<lf-component name="capture-grid">' in source
+    assert '<img src="work.png" alt="Theme &amp; ink · Comfortable">' in source
+    assert "Theme &amp; ink · Comfortable · 900×720" in source
+    assert "<a " not in source
+    if build_status:
+        assert not index.exists()
     else:
-        assert loopflow_dev.main() == 1
-        assert not list(output.iterdir())
+        assert index.read_text() == "compiled"
+
+
+def test_invalid_manifest_preserves_catalog(
+    catalog: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def run(
+        command: list[str], *, env: dict[str, str], **kwargs: object
+    ) -> subprocess.CompletedProcess:
+        staging = Path(env["LOOPFLOW_SNAPSHOT_OUTPUT_DIR"])
+        (staging / "work.png").write_bytes(b"fixture")
+        (staging / "manifest.json").write_text('[{"file":"stale.png"}]')
+        return subprocess.CompletedProcess(command, 0)
+
+    monkeypatch.setattr(loopflow_dev.subprocess, "run", run)
+    assert loopflow_dev.main() == 1
+    assert "manifest does not match" in capsys.readouterr().err
+    index = catalog / "index.html"
+    assert list(catalog.iterdir()) == [index]
+    assert index.read_text() == "previous catalog"
+
+
+@pytest.mark.parametrize(
+    ("directory", "error"),
+    [(".lf/scratch-other", ".lf/scratch/"), (".lf/scratch/catalog", "LF_BIN")],
+)
+def test_catalog_rejects_invalid_setup_before_swift(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    directory: str,
+    error: str,
+) -> None:
+    monkeypatch.setattr(loopflow_dev, "REPO_ROOT", tmp_path)
+    monkeypatch.setenv("PATH", str(tmp_path))
+    monkeypatch.delenv("LF_BIN", raising=False)
+    output = tmp_path / directory
+
+    assert loopflow_dev.cmd_screenshots(output=output, catalog=True) == 1
+    assert error in capsys.readouterr().err
+    assert not output.exists()
 
 
 @pytest.mark.parametrize("empty_png", [False, True])

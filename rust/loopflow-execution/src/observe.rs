@@ -1435,7 +1435,7 @@ pub(crate) fn review_page(
     use crate::git::scratch;
     let read = || {
         let directory = crate::machine::files::open_directory(root)?;
-        scratch::read_review_page(&directory, path, scratch::PAGE_BYTES)
+        scratch::read_review_page(&directory, path)
     };
     match read() {
         Err(error)

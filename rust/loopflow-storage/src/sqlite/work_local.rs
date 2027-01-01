@@ -46,6 +46,12 @@ impl SqliteStore {
                 return Ok(bound_work == work.as_str() && bound_attended == attended);
             }
         }
+        if !change
+            .prepare_cached("SELECT 1 FROM tasks WHERE id=?1")?
+            .exists([work])?
+        {
+            return Err(crate::StoreError::NotFound);
+        }
         if attended {
             change.execute(
                 "INSERT INTO work_local(work_id,open_at) VALUES(?1,unixepoch())
@@ -246,6 +252,21 @@ mod tests {
             });
             assert_eq!(growing_scans(&store, &reads), Vec::<String>::new());
         }
+    }
+
+    #[test]
+    fn unknown_work_refuses_both_toggles_without_binding_the_key() {
+        let (_home, store, task) = store_with_task();
+        let missing = loopflow_model::id::WorkId::new();
+        for attended in [false, true] {
+            assert!(matches!(
+                store.set_work_attended(&missing, attended, Some("toggle")),
+                Err(crate::StoreError::NotFound)
+            ));
+        }
+        assert!(store
+            .set_work_attended(&task, true, Some("toggle"))
+            .unwrap());
     }
 
     #[test]

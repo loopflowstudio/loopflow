@@ -922,18 +922,16 @@ impl SqliteStore {
         Ok(statement.exists([work])?)
     }
 
-    /// Whether this repository holds the exact Task named by a peer.
-    pub fn repository_has_task(
-        &self,
-        repository: &RepositoryId,
-        task: &WorkId,
-    ) -> StoreResult<bool> {
+    /// Repository of an exact Work row, including the repository root itself.
+    pub fn work_repository_id(&self, work: &WorkId) -> StoreResult<Option<RepositoryId>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
-        Ok(conn.query_row(
-            "SELECT EXISTS(SELECT 1 FROM tasks WHERE id=?1 AND repository_id=?2)",
-            params![task.as_str(), repository.as_str()],
-            |row| row.get(0),
-        )?)
+        Ok(conn
+            .query_row(
+                "SELECT repository_id FROM tasks WHERE id=?1 AND repository_id IS NOT NULL",
+                [work],
+                |row| row.get(0),
+            )
+            .optional()?)
     }
 
     /// Resolve from one saved snapshot, retrying changed scope above SQL.
@@ -2299,8 +2297,11 @@ fn require_delivery(conn: &Connection, task: &WorkId) -> StoreResult<()> {
 
 fn completion_request(conn: &Connection, task: &WorkId) -> StoreResult<(Option<i64>, bool)> {
     Ok(conn.query_row(
-        "SELECT r.completion_request,t.planning_state IS 'completed' FROM tasks t
-         LEFT JOIN work_local r ON r.work_id=t.id WHERE t.id=?1",
+        &format!(
+            "SELECT r.completion_request,{} FROM tasks t
+             LEFT JOIN work_local r ON r.work_id=t.id WHERE t.id=?1",
+            super::durable::task_open_sql("t")
+        ),
         [task.as_str()],
         |row| Ok((row.get(0)?, row.get(1)?)),
     )?)
@@ -2311,8 +2312,8 @@ pub(super) fn request_completion_in(
     task: &WorkId,
     note: Option<&str>,
 ) -> StoreResult<Option<i64>> {
-    let (pending, completed) = completion_request(conn, task)?;
-    if completed || open_task_child_count(conn, task)? > 0 {
+    let (pending, open) = completion_request(conn, task)?;
+    if !open || open_task_child_count(conn, task)? > 0 {
         return Ok(None);
     }
     if let Some(request) = pending {
@@ -3383,6 +3384,10 @@ mod completion_tests {
         let store = crate::test_fixture::open(&dir.path().join("db")).unwrap();
         let parent = file(&store, None, "Parent");
         let child = file(&store, Some(&parent), "Child");
+        store
+            .request_task_completion(&child.id, None)
+            .unwrap()
+            .unwrap();
         let merged = file(&store, Some(&parent), "Merged");
         merge(&store, &merged, 1);
         let work = WorkRef::Task(parent.id.clone());
@@ -3402,6 +3407,7 @@ mod completion_tests {
             .unwrap();
         assert_eq!(store.task_state(&merged.id).unwrap(), TaskState::Done);
         assert_eq!(store.task_state(&child.id).unwrap(), TaskState::Abandoned);
+        assert_eq!(store.task_completion_pending(&child.id).unwrap(), None);
         assert_eq!(store.abandon(&work, "Again").unwrap().reason, "Original");
         assert_eq!(
             store

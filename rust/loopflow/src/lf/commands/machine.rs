@@ -191,9 +191,9 @@ fn print_state(
                 "  {label}{attended}: {} is waiting for your answer.",
                 checkpoint.question
             );
-            let label = super::work::shell_word(label);
+            let label = loopflow_storage::sqlite::runs::shell_word(label);
             println!("    inspect: lf work show {label}");
-            super::work::print_checkpoint(checkpoint, &work.work_id, &label, here, None)?;
+            super::work::print_checkpoint(checkpoint, &work.work_id, here, None)?;
         }
         for landing in work
             .workspaces

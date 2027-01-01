@@ -902,6 +902,9 @@ pub(super) fn apply_work(
         &columns,
         ",planning_revision=planning_revision+1,updated_at=unixepoch()",
     )?;
+    if ended.is_some() || field!(fields, DeletedAt).is_some_and(Option::is_some) {
+        super::work_local::clear_completion_in(conn, work)?;
+    }
     if repository.is_some() && (created || !changed.is_empty()) {
         project_for_work(conn, id, name, created, &changed)?;
     }
@@ -1531,4 +1534,30 @@ pub(super) fn save_issue_link(conn: &Connection, id: &str, origin: WriteOrigin) 
         apply_link_in(conn, (&repo, &repository), &id, &fields, origin)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn synced_end_or_deletion_clears_local_completion() {
+        for field in [
+            PlanField::EndedAt(Some(123)),
+            PlanField::DeletedAt(Some(123)),
+        ] {
+            let (_dir, store, task) = crate::test_fixture::store_with_task();
+            store.request_task_completion(&task, None).unwrap().unwrap();
+            {
+                let mut conn = store.conn.lock().unwrap();
+                let tx = conn.transaction().unwrap();
+                let repo = super::super::plan_carriers::owner_repo(&tx, "tasks", task.as_str())
+                    .unwrap()
+                    .unwrap();
+                apply_work(&tx, &repo, &task, &[field], WriteOrigin::Hub).unwrap();
+                tx.commit().unwrap();
+            }
+            assert_eq!(store.task_completion_pending(&task).unwrap(), None);
+        }
+    }
 }

@@ -981,8 +981,8 @@ mod tests {
                 &task,
                 &claim,
                 "review",
-                Some((
-                    r#"{"id":"lfp_00000000000040008000000000000001","cursor":{"index":1}}"#,
+                Some(crate::test_fixture::breakpoint_handoff(
+                    r#"{"id":"lfp_00000000000040008000000000000001","cursor":{"index":1}}"#.into(),
                     "review",
                 )),
             )

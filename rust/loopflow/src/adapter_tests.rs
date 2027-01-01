@@ -96,9 +96,6 @@ mod operation_spellings {
                     from: optional("implement").map(str::to_owned),
                     agent: optional("codex").map(str::to_owned),
                     approve: populated,
-                    at_arrival: populated.then(loopflow_model::id::LfProcessId::new),
-                    decision: None,
-                    reason: optional("reviewed").map(str::to_owned),
                 }
                 .argv("LOO-1"),
             );

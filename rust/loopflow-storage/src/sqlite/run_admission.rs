@@ -793,7 +793,10 @@ mod tests {
                 &task,
                 &attempt,
                 "review",
-                Some((&parked, "Read the review")),
+                Some(crate::test_fixture::breakpoint_handoff(
+                    parked,
+                    "Read the review",
+                )),
             )
             .unwrap();
         store.settle_task_pause(&task, false).unwrap();

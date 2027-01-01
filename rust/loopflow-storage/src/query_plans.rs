@@ -873,10 +873,7 @@ mod tests {
                 .unwrap()
                 .unwrap();
             assert_eq!(workspace.work_id.as_ref(), Some(&task));
-            assert!(store.repository_has_task(&repository, &task).unwrap());
-            assert!(!store
-                .repository_has_task(&loopflow_model::durable::RepositoryId::new(), &task)
-                .unwrap());
+            assert_eq!(store.work_repository_id(&task).unwrap(), Some(repository));
             assert_eq!(
                 store.resolve_task_id(task.as_str(), None).unwrap(),
                 Some(task)

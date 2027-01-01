@@ -568,6 +568,18 @@ struct ServerProtocolTests {
         #expect(machine["label"] == .string("studio"))
     }
 
+    @Test func negotiatesWithAServerAtTheMinimumRevision() throws {
+        var greeting = try #require(JSONSerialization.jsonObject(with: fixture("welcome")) as? [String: Any])
+        greeting["revision"] = ServerProtocol.minRevision
+        greeting["server_revision"] = ServerProtocol.minRevision
+        let line = try JSONSerialization.data(withJSONObject: greeting)
+        guard case .welcome(let welcome) = try ServerMessage(line: line) else {
+            Issue.record("Missing welcome")
+            return
+        }
+        #expect(welcome.revision == ServerProtocol.minRevision)
+    }
+
     @Test(arguments: ["status", "welcome"], [ServerProtocol.minRevision - 1])
     func rejectsEarlierGreetings(_ name: String, revision: Int) throws {
         var greeting = try #require(JSONSerialization.jsonObject(with: fixture(name)) as? [String: Any])

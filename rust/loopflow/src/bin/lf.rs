@@ -1997,7 +1997,6 @@ fn preview_invocation(cli: &Cli) -> anyhow::Result<()> {
             TaskCommand::Run(loopflow::lf::TaskRunArgs {
                 graph,
                 from,
-                at_arrival,
                 decision,
                 name,
                 stack_on,
@@ -2016,7 +2015,6 @@ fn preview_invocation(cli: &Cli) -> anyhow::Result<()> {
                 graph: graph.clone(),
                 flow: None,
                 from: from.clone(),
-                at_arrival: at_arrival.clone(),
                 decision: *decision,
                 stack_on: stack_on.clone(),
                 directive: directive.clone(),
@@ -2436,6 +2434,7 @@ fn dispatch_here(
         &cli.command,
         Some(Commands::Task {
             cmd: TaskCommand::Run(loopflow::lf::TaskRunArgs { issue: None, .. })
+                | TaskCommand::Reply(loopflow::lf::CheckpointAnswerArgs { target: None, .. })
                 | TaskCommand::Checkout { issue: None, .. }
         })
     ) && cli.task.is_none()
@@ -2584,7 +2583,6 @@ fn dispatch_here(
                 issue,
                 graph,
                 from,
-                at_arrival,
                 decision,
                 name,
                 stack_on,
@@ -2612,7 +2610,6 @@ fn dispatch_here(
                 graph: graph.clone(),
                 flow: None,
                 from: from.clone(),
-                at_arrival: at_arrival.clone(),
                 decision: *decision,
                 stack_on: stack_on.clone(),
                 directive: directive.clone(),

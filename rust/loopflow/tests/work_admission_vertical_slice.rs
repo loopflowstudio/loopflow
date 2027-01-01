@@ -550,6 +550,8 @@ fn run_admission_recovers_a_dropped_reply_across_cli_and_server() {
         .unwrap()
         .then_some(())
     });
+    // Answering the final breakpoint completes Work. Reopen it to admit a new Run.
+    json_cli(path, &home, &["work", "reopen", work, "--json"]);
     let next: RunAdmitResult = serde_json::from_value(
         peer.request(Operation::Write(change(
             work,

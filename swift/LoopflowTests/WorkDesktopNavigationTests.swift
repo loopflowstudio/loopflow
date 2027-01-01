@@ -1262,7 +1262,7 @@ struct WorkDesktopNavigationTests {
             await window.triage(.abandon, works: window.sidebarSelection)
             await window.answer(try #require(window.asking), with: nil)
             #expect(window.sidebarSelection == (failure == nil ? [] : [first]))
-            #expect(window.notices.event?.text == "fixture-5 is canceled, but cleanup didn’t finish. Its checkout, branch or PR may remain.")
+            #expect(window.notices.event?.text == "Server retained fixture-5")
             #expect(!window.canUndoTriage)
         }
     }

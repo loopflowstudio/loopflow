@@ -1650,6 +1650,7 @@ final class WorkFeedTests: XCTestCase {
     }
 
     func testAbandonNoticesOnlyRetainedCleanup() async throws {
+        let sentence = "LOO-19 is canceled, but cleanup didn’t finish. Its checkout, branch or PR may remain."
         for cleaned in [true, false] {
             let (server, feed, row) = try await endingFixture(openChildren: 0)
             var shown = false
@@ -1657,13 +1658,14 @@ final class WorkFeedTests: XCTestCase {
             feed.answer(try XCTUnwrap(feed.asking), with: nil)
             try await Self.until { await server.heldWrites.count == 1 }
             XCTAssertNil(feed.notices.current)
-            try await server.acceptNextWrite(result: ["label": "server-label", "cleaned": cleaned] as [String: any Sendable])
+            let retained: any Sendable = cleaned ? NSNull() : sentence
+            try await server.acceptNextWrite(result: ["label": "server-label", "retained": retained] as [String: any Sendable])
             try await Self.until { feed.pendingChanges.changes.isEmpty }
             if cleaned {
                 XCTAssertNil(feed.notices.current)
                 continue
             }
-            XCTAssertEqual(feed.notices.event?.text, WorkEnding.retained(["LOO-2"]))
+            XCTAssertEqual(feed.notices.event?.text, sentence)
             let root = MobileDeckView(feed: feed, machineMenu: .fixture)
             root.deck.homePage = .work
             for theme in [ThemeDefinition.dark, .light, try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })] {

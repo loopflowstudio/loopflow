@@ -1526,23 +1526,29 @@ Project edits. The remote Project and its issues stay intact.
 
 ### End Work
 
+```text
+$ lf abandon LOO-18
+LOO-18: canceled
+```
+
 `lf abandon <WORK>` (also `lf work abandon <WORK>`) cancels Work and closes
 any open PRs. Even without a PR, it removes the checkout, local and remote
 branches, local `refs/lf/pruned-scratch/<branch>`, and
 `refs/lf/scratch/<branch>` locally and on `origin`. Successful
 cleanup retires the Workspace immediately. Unstarted Work with no checkout,
-branch, or PR skips Git and GitHub.
+branch, or PR skips Git and GitHub and prints the same `<label>: canceled` line.
 
 **Save commits you want to keep on another branch first.** A clean checkout
 can be removed even if its commits were never pushed.
 
-If cleanup is blocked, cancellation still takes effect. For example, with
-uncommitted changes:
+If cleanup is blocked, cancellation still takes effect. The CLI writes the
+reason to stderr and the warning to stdout. For example, with uncommitted
+changes:
 
 ```text
 $ lf abandon LOO-19
 LOO-19 is canceled; retained checkout/PR: worktree has uncommitted changes; use --force to discard them
-LOO-19: canceled; checkout and branches retained
+LOO-19 is canceled, but cleanup didn’t finish. Its checkout, branch or PR may remain.
 ```
 
 Save the changes or retry with `lf abandon LOO-19 --force` to discard them.
@@ -1574,8 +1580,7 @@ click **Abandon…** in the triage bar.
 In Loopflow Mobile, choose **Abandon Work…** in `···`. Both apps always ask
 for confirmation and offer the same choices for open children.
 
-When cleanup doesn’t finish for the selected Work, both apps post a Notice such as
-`LOO-19 is canceled, but cleanup didn’t finish. Its checkout, branch or PR may remain.`
+If cleanup fails for one selected Work, both apps show the CLI warning in a Notice.
 
 ## Memory
 

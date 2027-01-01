@@ -869,7 +869,13 @@ fn abandon_reports_retained_checkout_for_a_merged_pr() {
         None,
     )
     .unwrap();
-    assert!(!outcome.cleaned);
+    assert_eq!(
+        outcome.retained,
+        Some(format!(
+            "{} is canceled, but cleanup didn’t finish. Its checkout, branch or PR may remain.",
+            outcome.label
+        ))
+    );
     assert!(fixture.checkout.is_dir());
     let intent = fixture.intent();
     assert!(intent.abandoned);

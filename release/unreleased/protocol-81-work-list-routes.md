@@ -1,7 +1,7 @@
-# Update clients and servers together for protocol 80
+# Update clients and servers together for protocol 81
 
 Update the CLI, Loopflow Desktop, Loopflow Mobile and all connected Machine
-servers together. The handshake requires revision 80 on both sides.
+servers together. The handshake requires revision 81 on both sides.
 No SQLite migration or manual cleanup is required.
 
 `WorkList` (returned by `work.ls` and `lf work ls --all --json`) now includes a

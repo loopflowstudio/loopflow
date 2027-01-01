@@ -1,4 +1,4 @@
 {
-  "cleaned": { "label": "LOO-18", "cleaned": true },
-  "retained": { "label": "LOO-19", "cleaned": false }
+  "cleaned": { "label": "LOO-18", "retained": null },
+  "retained": { "label": "LOO-19", "retained": "LOO-19 is canceled, but cleanup didn’t finish. Its checkout, branch or PR may remain." }
 }

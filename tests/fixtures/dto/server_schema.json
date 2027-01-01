@@ -3,16 +3,19 @@
     "AbandonOutcome": {
       "additionalProperties": false,
       "properties": {
-        "cleaned": {
-          "type": "boolean"
-        },
         "label": {
           "type": "string"
+        },
+        "retained": {
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [
         "label",
-        "cleaned"
+        "retained"
       ],
       "type": "object"
     },
@@ -23134,8 +23137,8 @@
     }
   ],
   "title": "Loopflow server protocol",
-  "x-min-revision": 80,
-  "x-revision": 80,
+  "x-min-revision": 81,
+  "x-revision": 81,
   "x-terminal-close": {
     "payload": {
       "$ref": "#/$defs/Close"

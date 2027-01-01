@@ -15,17 +15,7 @@ use crate::error::LoadError;
 use crate::graph::Skill;
 
 #[derive(
-    Debug,
-    Clone,
-    Copy,
-    Hash,
-    PartialEq,
-    Eq,
-    PartialOrd,
-    Ord,
-    Serialize,
-    Deserialize,
-    schemars::JsonSchema,
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, schemars::JsonSchema,
 )]
 #[serde(rename_all = "snake_case")]
 pub enum SettingScope {
@@ -90,7 +80,7 @@ impl OccurrenceSettings {
 }
 
 /// Position in the Work tree is independent of who authored a declaration.
-#[derive(Debug, Clone, Hash, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Position {
     Builtin,
     PersonalGlobal,

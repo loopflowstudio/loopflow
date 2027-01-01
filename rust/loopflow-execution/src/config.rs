@@ -212,17 +212,7 @@ pub(crate) fn select_agent(agent: Option<&str>) -> Result<&str, LoadError> {
 
 /// Authority is independent of the declaration's scope and target.
 #[derive(
-    Debug,
-    Clone,
-    Copy,
-    Hash,
-    PartialEq,
-    Eq,
-    PartialOrd,
-    Ord,
-    Serialize,
-    Deserialize,
-    schemars::JsonSchema,
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, schemars::JsonSchema,
 )]
 #[serde(rename_all = "snake_case")]
 pub enum ConfigSource {
@@ -763,7 +753,7 @@ pub fn load_planning_transport(repo_root: &Path) -> Result<Option<TrackerConfig>
 }
 
 /// A position's declarations with their authoring provenance.
-#[derive(Debug, Clone, Hash, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConfigDeclarations {
     pub source: ConfigSource,
     pub scope: settings::SettingScope,

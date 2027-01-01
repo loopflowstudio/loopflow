@@ -6,14 +6,14 @@ use loopflow_model::id::{WaveId, WorkId};
 use rusqlite::{Connection, OptionalExtension};
 use std::collections::HashMap;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ScopeAddress {
     pub scope: DefaultScope,
     pub name: String,
     pub repo: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct PlacementScope {
     pub local_machine: MachineId,
     pub person_id: Option<String>,
@@ -21,7 +21,7 @@ pub struct PlacementScope {
     pub work_machines: Vec<WorkMachine>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct WorkMachine {
     pub id: WorkId,
     pub repository_id: Option<RepositoryId>,
@@ -150,15 +150,12 @@ fn wave_chain_in(conn: &Connection, id: &WaveId) -> StoreResult<Vec<ScopeAddress
 /// use absolute depth even when the request starts in the middle of a repository.
 pub(super) fn tree_placements_in(
     conn: &Connection,
-    works: &[loopflow_model::contract::Work],
+    root: &WorkId,
+    ids: &str,
     local: &MachineId,
 ) -> StoreResult<HashMap<WorkId, StoreResult<PlacementScope>>> {
-    let Some(root) = works.first() else {
-        return Ok(HashMap::new());
-    };
-    let ids = super::children::ids_json(works.iter().map(|work| work.id.as_str()));
     let person_id = super::task_ownership::local_person_in(conn)?;
-    let nodes = machine_nodes_in(conn, root.id.as_str(), &ids)?;
+    let nodes = machine_nodes_in(conn, root.as_str(), ids)?;
     // Match is_routable_task. A missing project or selected plan makes a
     // routable Task unresolvable, just as in task_execution_route_prepared.
     let mut query = conn.prepare_cached(

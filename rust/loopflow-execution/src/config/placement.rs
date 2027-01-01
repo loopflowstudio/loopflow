@@ -81,26 +81,10 @@ pub(crate) fn machine_id(home: &Path, reference: &str) -> Result<MachineId> {
         .unwrap_or_else(|| MachineId::from_raw(reference)))
 }
 
-pub(crate) fn location_at(
-    home: &Path,
-    scope: Option<&loopflow_storage::sqlite::scope_defaults::ScopeAddress>,
-) -> Result<(super::files::SettingsFile, Vec<String>)> {
-    let Some(scope) = scope else {
-        return Ok((
-            super::files::SettingsFile::trusted(home.join("config.yaml")),
-            vec![],
-        ));
-    };
-    Ok((
-        super::files::private_file(Path::new(&scope.repo))?,
-        prefix(&scope.scope),
-    ))
-}
-
-pub(crate) fn prefix(scope: &DefaultScope) -> Vec<String> {
+pub(crate) fn prefix(scope: Option<&DefaultScope>) -> Vec<String> {
     match scope {
-        DefaultScope::Repository(_) => vec![],
-        DefaultScope::Wave(id) => vec!["waves".into(), id.to_string()],
+        Some(DefaultScope::Wave(id)) => vec!["waves".into(), id.to_string()],
+        _ => vec![],
     }
 }
 
@@ -108,15 +92,24 @@ pub fn read_at(
     home: &Path,
     scope: Option<&loopflow_storage::sqlite::scope_defaults::ScopeAddress>,
 ) -> Result<Value> {
-    let (file, prefix) = location_at(home, scope)?;
-    read_location(home, &file, &prefix)
+    let (_, document) = read_document(home, scope.map(|s| s.repo.as_str()))?;
+    let prefix = prefix(scope.map(|s| &s.scope));
+    Ok(prefix
+        .iter()
+        .try_fold(&document, |value, part| value.get(part.as_str()))
+        .cloned()
+        .unwrap_or(Value::Null))
 }
 
-pub(crate) fn read_location(
+/// All Wave placements in a repository share its private document.
+pub(crate) fn read_document(
     home: &Path,
-    file: &super::files::SettingsFile,
-    prefix: &[String],
-) -> Result<Value> {
+    repo: Option<&str>,
+) -> Result<(std::path::PathBuf, Value)> {
+    let file = match repo {
+        Some(repo) => super::files::private_file(Path::new(repo))?,
+        None => super::files::SettingsFile::trusted(home.join("config.yaml")),
+    };
     let mut value = file.read()?;
     super::remote::apply_document(
         super::remote::incoming_text().as_deref(),
@@ -124,10 +117,7 @@ pub(crate) fn read_location(
         &file.path,
         &mut value,
     )?;
-    for part in prefix {
-        value = value.get(part.as_str()).cloned().unwrap_or(Value::Null);
-    }
-    Ok(value)
+    Ok((file.path, value))
 }
 
 pub(crate) fn write_global(home: &Path, key: &[&str], value: Option<Value>) -> Result<bool> {

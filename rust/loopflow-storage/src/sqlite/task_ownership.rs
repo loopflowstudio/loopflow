@@ -74,7 +74,7 @@ pub(super) fn logs_in(
 }
 
 /// The synchronized claim used by planning, independent of this Machine's local hold.
-pub(super) fn planning_owner(_: &WorkId, log: &[TaskOwnershipEntry]) -> Option<TaskOwner> {
+pub(super) fn planning_owner(log: &[TaskOwnershipEntry]) -> Option<TaskOwner> {
     standing(log).last().and_then(|entry| holder_after(entry))
 }
 

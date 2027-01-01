@@ -1,0 +1,21 @@
+warning: ignoring `registry.global-min-publish-age` without `-Zmin-publish-age`
+   Compiling loopflow-storage v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/ae6928-never-close-held/rust/loopflow-storage)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 7.36s
+     Running unittests src/lib.rs (target/debug/deps/loopflow_storage-29e4129a48474d1b)
+
+running 12 tests
+test sqlite::task_retirement::tests::a_viewer_heartbeat_wakes_no_subscription ... ok
+test sqlite::task_retirement::tests::workspace_retirement_reopen_and_checkout_replacement_revoke_queued_work ... ok
+test sqlite::task_retirement::tests::viewer_evidence_records_absence_and_follows_current_session_terminals ... ok
+test sqlite::task_retirement::tests::workspace_retirement_holds_cancel_deadlines_and_work_does_not_restart_them ... ok
+test sqlite::task_retirement::tests::deleting_a_completed_task_replaces_its_delayed_intent ... ok
+test sqlite::task_retirement::tests::retry_backoff_is_bounded_and_returning_viewer_revokes_it ... ok
+test sqlite::task_retirement::tests::disconnect_deadline_uses_observed_absence_not_later_cleanup_or_agent_exit ... ok
+test sqlite::task_retirement::tests::upstream_status_alone_does_not_retire_open_work ... ok
+test sqlite::task_retirement::tests::abandoned_checkout_remains_pending_after_its_last_conversation_ends ... ok
+test sqlite::task_retirement::tests::open_attempts_and_surviving_steps_hold_only_their_own_task ... ok
+test sqlite::task_retirement::tests::viewer_holds_do_not_scan_session_history_for_every_retirement ... ok
+test sqlite::task_retirement::tests::returning_viewers_reset_retirement_and_retry_without_a_sweep ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 648 filtered out; finished in 1.30s
+

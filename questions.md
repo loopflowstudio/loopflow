@@ -12,6 +12,10 @@
 
 9. **Explicit consent lasts one invocation.** Resume, fork, and takeover are exclusive modes. The SSH JSON relay forwards consent only to the immediate viewer. Saved `--prepare` commands stay safe to reuse. The launch lock now covers recording the start as well as checking the client so a refused opening leaves the prior status intact.
 
+10. **Fixture readers.** Cargo groups `dto_fixtures` and `machine_commands` under `--test integration`. Use the DTO module and the two Machine tests that load `sessions.json`. Swift's `SessionActionFixtures.swift` contained only unused helpers, so a typed test in `DTOFixtureTests` now checks both listings against `session_actions.json`.
+
+11. **Abandoned shell settlement.** A close can finish before the cleanup command checks for outstanding jobs. Accept immediate removal after settlement or a retained checkout followed by a scheduled sweep. Advance only the job retry deadline in the fixture.
+
 # Open, cannot be undone once released
 
 - **Server protocol `MIN_REVISION = 75`**: older Desktop, Mobile and CLI builds stop talking to an upgraded server. Proceeding, since `SessionOpen.take_over` has no default by rule and the take-over refusal is recorded direction. Desktop and Mobile get the refusal sentence but no way to confirm until a `desktop`/`mobile` Task adds one.

@@ -18,7 +18,7 @@ No automatic Task retirement, idle cleanup, server restart, or implicit resume c
 ```bash
 env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow-storage --lib sqlite::task_retirement:: < /dev/null && \
 env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow-execution --lib -- ops::task::retirement:: ops::session:: transport:: < /dev/null && \
-env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow --test transport_tests -- server_status_close_reason_for_retired_session completed_task_cleanup_ends_its_held_shell_and_settles_jobs idle_shutdown_stops_both_codex_processes_only_after_the_viewer_leaves < /dev/null
+env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow --test transport_tests -- server_status_close_reason_for_retired_session completed_task_cleanup_ends_its_held_shell_and_settles_jobs idle_shutdown_stops_both_codex_processes_only_after_the_viewer_leaves abandoned_task_cleanup_waits_for_the_shell_viewer_and_its_jobs < /dev/null
 ```
 
 Plus new focused Rust tests proving:
@@ -113,6 +113,8 @@ Plus new focused Rust tests proving:
 
 - Pass 3 built in `e1c2a5dc8f` with 14 focused Rust and 3 Swift tests passing. Wake skips known live clients but can reach refusal with unknown liveness. Wake and recovery now preserve start status on refusal. A real PTY survived resume, open, handoff, preparation, fork and Task binding until CLI confirmation. Protocol 75 matched `lf server describe --json`.
 
+- Review targets closed in `b2fb22b4b8` (eight takeover help entries and a Swift comparison across listings) and `6985b52485` (abandoned shell with a stale absence, detach, job settlement and checkout deletion). 251 focused Rust and 34 Swift tests passed, including both previously failing readers. Cargo groups `dto_fixtures` and `machine_commands` under `--test integration`. Use inline `env` as above to clear `LF_*` in zsh.
+
 ---
 
 ## Docs
@@ -128,21 +130,12 @@ Updated in place for the settled behavior:
 - `rust/loopflow-execution/src/transport/README.md` — `CloseNotice` / `CloseCause`, heartbeat ordering, 10 s reconnect grace, and `registry::REVISION` 6.
 - `release/unreleased/protocol-75-session-open-take-over.md` — upgrade note for protocol revision 75 and held-terminal revision 6.
 
-## Review targets
-
-Concept review of `e1c2a5dc8f` found the model sound and two gaps. The refusal target (direct Chat, bound Chat, recovery, wake) is met and retired.
-
-1. **The shared fixtures carry the take-over sentence `opening()` returns.** `ops::session::tests::session_action_fixtures_match_the_shared_boundary` and `graph_membership_fixtures_cover_every_projection_and_are_required` fail at HEAD: `ops/session.rs::opening` now says "Use --take-over with lf resume to stop the other client and continue here. Unsent text there will be lost." and eight fixture entries still say "Continue here; the client that has it ends, unsent text there is lost" (`tests/fixtures/dto/session_actions.json`, `session_memberships.json` ×2, `sessions.json`, `session_page.json`, `task_concepts.json` ×3). Update the fixtures, not the sentence. Done when the Headless acceptance command passes exactly as written, and the other readers pass: `cargo test -p loopflow --test dto_fixtures`, `--test machine_commands`, the `waves.rs` `task_concepts.json` test, and Swift `SessionActionFixtures` / `DTOFixtureTests`.
-2. **A viewed Workspace shell on an abandoned Task is pinned by a test.** `lifecycle.rs::cleanup_abandoned` (`close_shells(TaskAbandoned)`, the `Retained…` return, the `jobs_settled` wait) is reached by no test. Add one in `rust/loopflow/tests/transport_tests.rs` beside `task_cleanup_ends_an_abandoned_tasks_held_terminal`: with a viewer on the shell and its record forced to `absent`, `lf machine cleanup <task>` leaves the shell hosted and the checkout present; after the viewer leaves, the shell ends, jobs settle and the checkout is removed.
-
-Run Cargo from an `lf`-launched shell with the inline `env $(env | grep '^LF_' …)` form. Saving the names in a zsh variable leaves `LF_CAPTURE_KEY` set and fails eleven unrelated transport tests.
-
 ## Deferred findings
 
 - **Desktop and Mobile cannot confirm a take-over.** Recorded direction asks for "an explicit confirmation / `--take-over` flag". The CLI gets the flag; in Desktop and Mobile a person who opens a Session running in another terminal reads a sentence naming a CLI command and has no control to act on it. Separate outcome on the `desktop`/`mobile` flow (one confirm control per app plus `takeOver: true` on the existing operation). Until it lands this is a step back for opening such a Session from the apps.
 - **`MIN_REVISION = 75`** makes every older Desktop, Mobile and CLI refuse this server until upgraded. Required because `take_over` has no default; irreversible once released, and called out in the release note.
 - **Challenge, not adopted:** drop the stale-`Viewed` question to the host entirely and let `Busy` be the only live read. Rejected because a completed Task with one watched and one unwatched terminal would lose the unwatched one after a sleep, and the retirement row would read "closing" instead of "Retained by an open Task terminal viewer".
 - **Note:** two close notices landing in one host pass leave the first requester without a reply (1s timeout, retried next cleanup pass). Unchanged by this work.
-- **Note:** on the sweep, a viewer hold found only by the host (`Busy` while the record lags) on an abandoned Task's shell returns `Err`, so `fail_retirement` counts one failed pass with a retry time and `lf machine cleanup` exits non-zero. Completion returns `Ok` for the same hold. The next pass reads the recorded hold and waits quietly; nothing is lost. Cost to align: return a hold from `cleanup_abandoned` to the sweep and keep the `Err` for `lf abandon`.
+- A viewer known only to the host on an abandoned shell still makes `lf machine cleanup` report retention and exit nonzero. The host response clears `due_at`, so `fail_retirement` records no failure or retry delay. The next sweep can close the shell immediately after detachment. Only pending job settlement can require a later retry in this test.
 - **Note:** `SessionResumeIntent::TakeOver` (a state) and `ResumeMode::TakeOver` (a consent) share a word. Left alone.
 - **Note:** the wire action for an unshared live Session is still labelled "Take over" with help naming `--take-over`; in Desktop and Mobile it leads to the refusal. Belongs with the confirm-control outcome above.

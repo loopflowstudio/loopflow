@@ -592,6 +592,7 @@
 
   function pulseElement(target) {
     if (!target) return;
+    if (!target.closest(".lf-zoom, .lf-sidebar")) zoom.close();
     revealElement(target);
     try {
       target.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -2579,8 +2580,9 @@
         closeSidebar();
       } else if (marking) {
         setMarking(false);
-      } else {
+      } else if (hoverCardEl) {
         hideHoverCard();
+      } else {
         zoom.close();
       }
       return;

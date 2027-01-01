@@ -902,9 +902,6 @@ pub(super) fn apply_work(
         &columns,
         ",planning_revision=planning_revision+1,updated_at=unixepoch()",
     )?;
-    if ended.is_some() || field!(fields, DeletedAt).is_some_and(Option::is_some) {
-        super::work_local::clear_completion_in(conn, work)?;
-    }
     if repository.is_some() && (created || !changed.is_empty()) {
         project_for_work(conn, id, name, created, &changed)?;
     }
@@ -1541,12 +1538,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn synced_end_or_deletion_clears_local_completion() {
+    fn synced_end_or_deletion_clears_local_state() {
         for field in [
             PlanField::EndedAt(Some(123)),
+            PlanField::Status(Some("completed".into())),
             PlanField::DeletedAt(Some(123)),
         ] {
             let (_dir, store, task) = crate::test_fixture::store_with_task();
+            let deleted = matches!(field, PlanField::DeletedAt(_));
+            store
+                .begin_task_pause(
+                    &task,
+                    &crate::process::Starter::Person { name: None },
+                    vec![],
+                )
+                .unwrap();
             store.request_task_completion(&task, None).unwrap().unwrap();
             {
                 let mut conn = store.conn.lock().unwrap();
@@ -1558,6 +1564,11 @@ mod tests {
                 tx.commit().unwrap();
             }
             assert_eq!(store.task_completion_pending(&task).unwrap(), None);
+            assert!(store.task_pause(&task).unwrap().is_none());
+            if !deleted {
+                store.reopen_task(&task, None).unwrap();
+                assert!(store.task_pause(&task).unwrap().is_none());
+            }
         }
     }
 }

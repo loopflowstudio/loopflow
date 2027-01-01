@@ -1863,17 +1863,29 @@ steering and switching Work preserve the terminal grid on your Machine.
   **Turn Auto on/off**, **Attend** or **Unattend**, **Complete Work**,
   **Start from…**, and **Abandon Work…** (along with any refusal reason)
   alongside Chat activity, **Live tail**, and Session switching. **Auto** runs
-  through checkpoints and merges without waiting. **Attend** routes checkpoints
-  to you. Repository Work omits **Complete Work** and **Abandon Work…** (and has
-  no **Complete** swipe in the list). On a parent with open children, both
-  **Complete Work** and **Abandon Work…**
-  [check the Machine for open children](#changes-show-at-once) before settling.
+  through checkpoints and merges without waiting. Repository Work omits
+  **Complete Work** and **Abandon Work…** (and has no **Complete** swipe in the
+  list). On a parent with open children, both **Complete Work** and
+  **Abandon Work…** [check the Machine for open children](#changes-show-at-once)
+  before settling.
 
   Tap **Pause** and the Work row and **Agents** tile show **Pausing…** without
   a dot. Run controls stay disabled while the request is pending. The Work
   stays under **Working** with its agent label and count until the Machine
   reports a new status. A refusal restores the prior status. If the link
   drops, the row shows the last report time.
+
+  If `LOO-1` is attended on Mini (or on both your paired Mac and Mini), tap
+  **Unattend** to clear attendance on every Machine holding it; **Attend**
+  routes checkpoints to you on the Work’s Machine (or lets the server choose
+  the Machine for unowned Work). **Attend** and **Unattend** stay disabled
+  until each answering Machine delivers a live reading covering the change. If
+  a peer is offline or refuses, online holders still clear, the Work stays
+  attended for the remaining holder, and a Notice names the peer
+  (`LOO-1 couldn't be left unattended on Mini: …`, or
+  `LOO-1 may not have been left unattended on Mini.` when delivery is
+  unconfirmed). Tapping **Unattend** again retries only the Machines still
+  holding attendance.
 - **Undo a completion.** Swipe left on a Work, tap **Complete**, then tap
   **Undo** (or **Reopen** for a parent whose children moved or ended).
   The row returns immediately. If the connection drops, Mobile waits for the

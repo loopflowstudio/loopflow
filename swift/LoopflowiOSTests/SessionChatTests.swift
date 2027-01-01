@@ -342,7 +342,7 @@ final class SessionChatTests: XCTestCase {
             @MainActor func noticeHeight(_ view: some View, name: String) async throws -> CGFloat {
                 var height: CGFloat = 0
                 try await capture(view.ground(.stage).scene(theme), name: "\(name)-\(theme.name)", width: 375) { window in
-                    let page = try await Self.reviewPage(in: window)
+                    let page = try await self.reviewPage(in: window)
                     let top = page.convert(page.bounds, to: window).minY
                     _ = try await page.evaluateJavaScript(RetainedPageFixture.loadSibling)
                     try await Self.until { page.convert(page.bounds, to: window).minY > top + Spacing.sm }
@@ -367,7 +367,7 @@ final class SessionChatTests: XCTestCase {
         for theme in [ThemeDefinition.light, .dark, terracotta] {
             let view = fixture.review(.constant(target)).ground(.stage).scene(theme)
             try await capture(view, name: "review-retained-page-\(theme.name)", width: 375) { window in
-                let page = try await Self.reviewPage(in: window)
+                let page = try await self.reviewPage(in: window)
                 let record = try await page.evaluateJavaScript(RetainedPageFixture.readsAsRecord)
                 XCTAssertEqual(record as? Bool, true)
             }
@@ -656,10 +656,10 @@ final class SessionChatTests: XCTestCase {
             let review = fixture.review($selection.target)
             let view = review.ground(.stage).scene(theme)
             try await capture(view, name: "review-reconnected-\(theme.name)", width: 375) { window in
-                let study = try await Self.reviewPage(in: window)
+                let study = try await self.reviewPage(in: window)
                 try await Self.clickLink("sibling.html", in: study)
                 try await Self.until { study.window == nil }
-                let page = try await Self.reviewPage(in: window)
+                let page = try await self.reviewPage(in: window)
                 let heading = try await page.evaluateJavaScript("document.querySelector('h1').textContent")
                 XCTAssertEqual(heading as? String, "Delivery checks")
                 let offset = try await Self.scrollReview(page)
@@ -780,7 +780,7 @@ final class SessionChatTests: XCTestCase {
                         return
                     }
                     guard target == live || target == retained else { return }
-                    let page = try await Self.reviewPage(in: window)
+                    let page = try await self.reviewPage(in: window)
                     let heading = try await page.evaluateJavaScript("document.querySelector('h1')?.textContent")
                     XCTAssertEqual(heading as? String, target == live ? "Draft recovery" : "Retained QA")
                     let bridge = "window.webkit?.messageHandlers?.loopflow"

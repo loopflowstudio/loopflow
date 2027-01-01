@@ -678,6 +678,7 @@ pub enum Commands {
     Steer {
         /// Session ID or Work selector. Omit it with a scoped `--work`.
         target: Option<String>,
+        /// Direction to send. Use - to read multiline text or Review page replies from stdin.
         message: String,
         /// Hold the steer until the reader's current turn ends instead of
         /// handing it over at the next tool call

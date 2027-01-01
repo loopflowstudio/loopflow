@@ -415,6 +415,47 @@ lf run pause <run-id> --stop              # stop the current Run so another can 
 lf run LOO-12                             # continue the primary Run (`lf run start LOO-12`)
 ```
 
+### Answer Review page controls
+
+When `lf ready` shows a page path, run `lf work show <ID>` on the Machine
+running the Work. Add `--machine <machine>` for another Machine. Plain output
+lists unanswered controls for checkpoints addressed to you or to a Session.
+
+```console
+$ lf work show API-12
+API-12 · Retry budget
+Waiting for your reply at ship-review.
+  Run run_8f2a
+  Workspace you/api-12 · /Users/you/.lf/workspaces/repo/api-12
+  Waiting checkpoint · ship-review
+    page: .lf/scratch/ship-review.html
+    Open review controls — send chosen lines with: lf steer API-12 - <<'EOF'
+      `.lf/scratch/ship-review.html` § f1: Fix here
+      `.lf/scratch/ship-review.html` § f1: File Task
+      `.lf/scratch/ship-review.html` § areas: UI, Store, CLI
+      `.lf/scratch/ship-review.html` § why: <answer on this line>
+    lf run API-12 --generation 1
+```
+
+Copy one line per choice, trim each multiselect to your picks, and replace
+each question placeholder with a one-line answer. Put any rationale on a
+separate line. Quoting `'EOF'` preserves the backticks. Send the replies
+before continuing the checkpoint.
+
+```bash
+lf steer API-12 - <<'EOF'
+`.lf/scratch/ship-review.html` § f1: File Task
+`.lf/scratch/ship-review.html` § areas: UI, Store
+`.lf/scratch/ship-review.html` § why: Keep retained answers complete.
+EOF
+lf run API-12 --generation 1
+```
+
+The [retained page](work.md#review-pages-and-landed-work) shows these answers
+alongside direct clicks. A Task conversation’s handoff lists controls as of
+arrival. Check `lf work show` for later answers. Send the page replies with
+`lf steer`, then use `lf run --at-arrival … --reason` for the Flow decision.
+
 ### Ephemeral Flows and primary Runs
 
 Any agent or person can draft a one-off Flow for a single Run without adding a

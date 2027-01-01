@@ -190,7 +190,7 @@ pub fn create(
         bail!("expected work create");
     };
     let report = match notes.as_deref() {
-        Some(text) => Some(super::work::description(text, io.input)?),
+        Some(text) => Some(super::work::text_or_stdin(text, io.input)?),
         None => match request {
             Some(request) => Some(request.clone()),
             None => read_report(io.input)?,

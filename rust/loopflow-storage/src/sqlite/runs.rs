@@ -203,6 +203,19 @@ impl SqliteStore {
             .flatten())
     }
 
+    /// A checkpoint refers to its producer after that step has finished.
+    pub fn step_page_path(&self, process: &LfProcessId) -> StoreResult<Option<String>> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        Ok(conn
+            .query_row(
+                "SELECT page_path FROM run_steps WHERE lf_process_id=?1",
+                [process],
+                |row| row.get(0),
+            )
+            .optional()?
+            .flatten())
+    }
+
     pub fn record_step_page(&self, process: &LfProcessId, path: &str) -> StoreResult<()> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         conn.execute(
@@ -1374,6 +1387,10 @@ mod tests {
             }
             assert_eq!(store.open_step_checkout(&producer).unwrap(), None);
             store.record_step_page(&producer, "late.html").unwrap();
+            assert_eq!(
+                store.step_page_path(&producer).unwrap().as_deref(),
+                expected
+            );
             assert_eq!(
                 store.waiting_checkpoints().unwrap()[0].page_path.as_deref(),
                 expected

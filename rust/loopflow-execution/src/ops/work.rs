@@ -88,17 +88,11 @@ pub fn review(
 pub fn review_page(work_id: WorkId, path: &str) -> anyhow::Result<RetainedReviewPage> {
     let root = super::review_evidence::work_dir(&crate::store::lf_home_dir(), work_id.as_str())?;
     let (html, modified) =
-        crate::observe::retained_page(&root, Path::new(path)).map_err(|error| {
-            if error
-                .downcast_ref::<std::io::Error>()
-                .is_some_and(|e| e.kind() == std::io::ErrorKind::NotFound)
-            {
-                return anyhow::Error::from(Error::new(
-                    ErrorCode::NotFound,
-                    format!("Review page {path} was not found for Work {work_id}"),
-                ));
-            }
-            error
+        crate::observe::review_page(&root, Path::new(path))?.ok_or_else(|| {
+            Error::new(
+                ErrorCode::NotFound,
+                format!("Review page {path} was not found for Work {work_id}"),
+            )
         })?;
     Ok(RetainedReviewPage {
         work_id,

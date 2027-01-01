@@ -939,7 +939,7 @@ Rust uses the first matching row to set the Run fields on `WorkExecution`.
 | Live Machine report | `status` | `failed` | `status_word` |
 |---|---|---|---|
 | Local hold ("Held here.") | `stopped` | `false` | `"Stopped"` |
-| Unanswered checkpoint addressed to you or blocked PR landing on an active Workspace | `waiting` | `false` | `"Waiting"` |
+| Unanswered checkpoint addressed to you, blocked PR landing on an active Workspace, or failed queued completion (`completion.status == "failed"`) with no active or stopped primary Run | `waiting` | `false` | `"Waiting"` |
 | Primary Run running or waiting on an agent or external step | `working` | `false` | `"Working"` |
 | Failed primary Run or CI incident on an active Workspace | `stopped` | `true` | `"Failed"` |
 | Interrupted primary Run | `stopped` | `false` | `"Stopped"` |
@@ -947,7 +947,8 @@ Rust uses the first matching row to set the Run fields on `WorkExecution`.
 
 Waiting applies even while you attend the Work. `WorkExecution.sentence` gives
 the reason (`"Waiting for your reply at <question>."`, `"Landing blocked: <landing.sentence>"`,
-or both joined with `"; "`). Unreachable or absent reports never imply `idle`.
+both joined with `"; "`, or `completion.sentence` when a failed queued
+completion is the only wait). Unreachable or absent reports never imply `idle`.
 
 Desktop, Mobile, terminal tabs, and `lf work ls` use `status_word` for Run
 status. The key is required even when `null`, which suppresses the Run label.
@@ -970,10 +971,17 @@ earlier settlement error.
 | No blocking PR, recorded error | `failed` | `"Completion failed"` | `<label> could not complete: <error>. Retry: lf work complete <label>` |
 | No blocking PR, no error | `waiting` | `"Ready to complete"` | `<label> is ready to complete; run lf work complete <label>` |
 
-Queued completion leaves `status`, `failed`, and `status_word` unchanged.
-`WorkExecution.sentence` uses the queued sentence in place of an ended Run,
-checkout, or idle message. Holds, checkpoints, blocked landings, PR repair,
-and non-ended Runs take precedence.
+A queued completion with `completion.status: "waiting"` (**Completes on
+merge** or **Ready to complete**) leaves `WorkExecution.status`, `failed`,
+and `status_word` unchanged, and `WorkExecution.sentence` uses
+`completion.sentence` in place of an ended Run, checkout, or idle message
+(behind holds, checkpoints, blocked landings, PR repair, and non-ended
+Runs). A `completion.status: "failed"` (**Completion failed**) sets
+`WorkExecution.status: "waiting"`, `failed: false`, and
+`status_word: "Waiting"` when the Work is not held and has no active or
+stopped primary Run; its `sentence` also takes precedence over PR repair.
+Holds, checkpoints, blocked landings, and non-ended Runs still take
+precedence.
 
 The same field appears in `lf work show <ID> --json` at `execution.completion`
 and `lf work status <ID> --json` at `runtime.completion` when those objects

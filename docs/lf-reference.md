@@ -237,7 +237,7 @@ mini
     lf run run_8f2a@1
 ```
 
-`lf ready` groups your checkpoints and blocked landings by Machine label.
+`lf ready` groups your checkpoints, blocked landings, and failed queued completions by Machine label.
 Each checkpoint includes an inspection hint, a page path if present, and a
 reply command. Use `lf --machine <label> work show <ID>` to inspect controls
 on another Machine.

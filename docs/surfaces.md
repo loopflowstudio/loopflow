@@ -331,7 +331,7 @@ workflow alongside it.
     expansions intact. Narrower canvases keep **Work**,
     **Open**, and **State**, folding counts into phrases such as
     `2 waiting · 1 stopped`. **Waiting** counts each Work once. The header
-    `● N` trigger counts live stops.
+    `● N` trigger counts live waiting items.
   - **Names and disambiguation.** Each row shows the short name or title on
     one line. Hover the name for the full title and tracker identifier. Open
     the Work to see its title in the window header. When repositories share a
@@ -477,7 +477,8 @@ workflow alongside it.
   into it, open **Agents**, or click `● N` for waiting items.
 
   **Waiting** matches `lf ready`, including unattended Work with a checkpoint
-  addressed to you or a blocked PR landing. Checkpoints addressed to a parent’s
+  addressed to you, a blocked PR landing, or a failed queued completion with
+  no active or stopped Run. Checkpoints addressed to a parent’s
   Session stay out of Waiting. **Working** shows live working Runs outside
   Waiting. Failed Runs and CI incidents appear under **Stopped** in **All
   repositories** / **All Work**. New failures trigger notifications.
@@ -491,7 +492,8 @@ workflow alongside it.
   clickable muted ancestors (using short names and dropping left ancestors when
   narrow) beside the active Work's full title once in crisp semibold sans, a
   trailing `● N` waiting trigger (opening the Waiting popover listing every live
-  checkpoint and blocked landing across all Machines), and a compact warning
+  checkpoint, blocked landing, and failed queued completion across all
+  Machines), and a compact warning
   icon plus count when any Machine has a disk notice or cached/unreachable report
   (opening the Machine health popover with each Machine's name, verbatim
   sentence, **as of** time, and **Retry**). When the sidebar is visible in a
@@ -770,7 +772,7 @@ workflow alongside it.
 | **⌘↑** | Go to the parent scope, outside editors, terminals and web views |
 | **⌘\\** | Toggle the sidebar |
 | **⌃Tab** / **⌃⇧Tab** | Open the hold-release recent switcher for this window's visits (restoring scope and Place) |
-| **⌘⇧U** | Jump to the next live waiting item (checkpoint addressed to you or blocked landing) |
+| **⌘⇧U** | Jump to the next live waiting item (checkpoint addressed to you, blocked landing, or failed queued completion) |
 | **⌘[** / **⌘]** | Step Back / Forward inside this window across scopes, Repos, Machines, panes, and scroll positions |
 | **⌘1–9** | Open the 1st–9th Work in the current scope's sidebar order, even with the sidebar hidden |
 | **⌘W** | Close the window. Attendance stays the same. Closing the last Work window keeps its scope and place so clicking the Dock icon reopens it or restores a minimized window. |
@@ -1396,21 +1398,33 @@ After the six-second Notice expires, the sidebar row, the **State** column in
 the completion label.
 
 - **Completes on merge** (neutral) while waiting for an open or publishing PR
-  to merge.
+  to merge. Stays **Idle** and leaves dots, filters, counts, and
+  notifications unchanged.
 - **Ready to complete** (neutral) when the request has no blocking PR and no
-  recorded error.
+  recorded error. Stays **Idle** and leaves dots, filters, counts, and
+  notifications unchanged.
 - **Completion failed** (warning ink) if the PR closes without merging or
-  settlement records an error.
+  settlement records an error. When no Run is active or stopped, the Work
+  counts as **Waiting**: it shows an amber dot in the sidebar, reads
+  `Waiting · Completion failed` in **All Work** and parent **Brief →
+  Children**, increments **Waiting** counts (including collapsed parent
+  rollups and the header `● N` trigger), appears in the Waiting popover,
+  **Agents**, **Repositories → Waiting for you**, and **Next Waiting**
+  (**⌘⇧U**, opening **Companion**), and posts a notification when newly
+  appearing. Starting a Run clears the Waiting item while keeping the inline
+  label; if the Run ends with completion still failed, it returns to
+  **Waiting** and notifies again.
 
 Hover the row or **State** cell for the full sentence and Machine, even
 when a narrow sidebar hides the label to make room for the title. In
 **Brief → Workflow**, the sentence replaces the Run-end message or appears
 below an active Run or hold.
 
-A collapsed parent never inherits a child’s completion label. Queued
-completion leaves dots, filters, counts, and notifications unchanged.
+A collapsed parent never inherits a child’s completion label (its
+**Waiting** rollup still counts a Waiting child).
 
-To cancel the request and clear the inline state, run `lf work reopen LOO-12`.
+To cancel the request and clear the inline state and Waiting item, run
+`lf work reopen LOO-12`.
 
 When every Task in a **Complete** batch finishes, the Notice offers **Reopen**
 for parents whose children moved or ended. **⌘Z** reopens the other Tasks that
@@ -1502,7 +1516,8 @@ counts update live.
 #### Act on Work
 
 **Open Work window** takes you to the selected repository. **Waiting for you**
-lists checkpoints and blocked landings first, then stopped Work. Choose a
+lists checkpoints, blocked landings, and failed queued completions first, then
+stopped Work. Choose a
 title to open that Work or **Show N more** to see rows beyond the first four.
 **Reply** opens a checkpoint inline and holds your answer if its Machine is
 offline. **Steer instead** opens the Work window. Use **Run again** for a
@@ -1702,8 +1717,9 @@ once and distinguishes connection errors from ended rentals.
 ## Loopflow Mobile
 
 Loopflow Mobile opens on **Waiting**. Tap a checkpoint to review the question
-and choose an answer, or tap a blocked PR landing to see what needs attention.
-**Open Work** takes you to the full conversation and Companion.
+and choose an answer, or tap a blocked PR landing or failed queued completion
+to see what needs attention. **Open Work** takes you to the full conversation
+and Companion.
 
 Suppose you tap **Continue** and lose the connection while the card says
 **Sending**. Return to **Waiting** or open the Work in **Chat**. Even if the

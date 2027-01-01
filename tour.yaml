@@ -1,17 +1,26 @@
-at: 3ac7ea542ce2aace3c42c09fe7d8b7a0ae59dd06
+at: bb124343007369028dddf80471d5ace6fb81922f
 first:
   - path: docs/sessions.md
     why: Behavior contract for held terminals and takeover
+  - path: release/unreleased/protocol-76-session-open-take-over.md
+    why: Protocol 76 exact-match and held-terminal revision 6 upgrade note
+  - path: rust/loopflow-execution/src/transport/wire.rs
+    why: CloseCause replaces free text on CloseNotice
   - path: rust/loopflow-execution/src/transport/hosted.rs
     why: Host decides whether a close yields to viewers
   - path: rust/loopflow-execution/src/transport.rs
   - path: rust/loopflow-execution/src/transport/registry.rs
   - path: rust/loopflow-execution/src/ops/task/retirement.rs
-    why: Retirement holds for viewed terminals
+    why: Retirement probes stale holds and waits for viewed terminals
   - path: rust/loopflow-storage/src/sqlite/task_retirement.rs
   - path: rust/loopflow-execution/src/ops/session.rs
-    why: take_over_required refusal
+    why: take_over_required refusal before stopping unshared clients
+  - path: rust/loopflow-execution/src/machine/wire.rs
+    why: Protocol 76 exact-match and required SessionOpen.take_over
+  - path: swift/Loopflow/Services/ServerProtocol.swift
   - path: rust/loopflow/tests/
 hide:
   - path: tests/fixtures/dto/
     why: regenerated wire fixtures
+  - path: rust/loopflow-execution/tests/fixtures/dto/server/
+    why: regenerated server protocol fixtures

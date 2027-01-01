@@ -125,17 +125,17 @@ Updated in place for the settled behavior:
 - `docs/surfaces.md` — Workspace Shell viewer holding Task completion/abandonment cleanup.
 - `docs/work.md` — viewed Task conversations and Workspace shells keeping terminals and checkouts alive during `lf abandon` cleanup.
 - `docs/troubleshooting.md` — viewed Task conversations and Workspace shells holding completed-Task and abandonment retirement across sleep/wake.
-- `docs/server.md` — protocol revision 75, `session.open` `take_over` field, and `Unshared live Session` (`take_over_required`) wire refusal example.
+- `docs/server.md` — protocol revision 76, `session.open` `take_over` field, and `Unshared live Session` (`take_over_required`) wire refusal example.
 - `docs/dev/reference.md` — Desktop shell row updated to reflect viewer holds on Task retirement and checkout deletion.
 - `rust/loopflow-execution/src/transport/README.md` — `CloseNotice` / `CloseCause`, heartbeat ordering, 10 s reconnect grace, and `registry::REVISION` 6.
-- `release/unreleased/protocol-75-session-open-take-over.md` — upgrade note for protocol revision 75 and held-terminal revision 6.
+- `release/unreleased/protocol-76-session-open-take-over.md` — upgrade note for protocol revision 76 and held-terminal revision 6.
 
 ## Deferred findings
 
 Concept review at `6985b52485` (decision pass 2): both prior targets met, no open review targets. Fixture sentence matches in all eight copies; the two previously failing `ops::session::` readers and 20 retirement tests re-run green (`.lf/scratch/pass3-review-readers.log`).
 
 - **Desktop and Mobile cannot confirm a take-over.** Recorded direction asks for "an explicit confirmation / `--take-over` flag". The CLI gets the flag; in Desktop and Mobile a person who opens a Session running in another terminal reads a sentence naming a CLI command and has no control to act on it. Separate outcome on the `desktop`/`mobile` flow (one confirm control per app plus `takeOver: true` on the existing operation). Until it lands this is a step back for opening such a Session from the apps.
-- **`MIN_REVISION = 75`** makes every older Desktop, Mobile and CLI refuse this server until upgraded. Required because `take_over` has no default; irreversible once released, and called out in the release note.
+- **`MIN_REVISION = 76`** (bumped from 75 in `bb12434300` after PR #2530 landed protocol 75 on `main`) makes every older Desktop, Mobile and CLI refuse this server until upgraded. Required because `take_over` has no default; irreversible once released, and called out in `release/unreleased/protocol-76-session-open-take-over.md`.
 - **Challenge, not adopted:** drop the stale-`Viewed` question to the host entirely and let `Busy` be the only live read. Rejected because a completed Task with one watched and one unwatched terminal would lose the unwatched one after a sleep, and the retirement row would read "closing" instead of "Retained by an open Task terminal viewer".
 - **Note:** two close notices landing in one host pass leave the first requester without a reply (1s timeout, retried next cleanup pass). Unchanged by this work.
 - A viewer known only to the host on an abandoned shell still makes `lf machine cleanup` report retention and exit nonzero. The host response clears `due_at`, so `fail_retirement` records no failure or retry delay. The next sweep can close the shell immediately after detachment. Only pending job settlement can require a later retry in this test.

@@ -20,4 +20,4 @@
 
 # Open, cannot be undone once released
 
-- **Server protocol `MIN_REVISION = 75`**: older Desktop, Mobile and CLI builds stop talking to an upgraded server. Proceeding, since `SessionOpen.take_over` has no default by rule and the take-over refusal is recorded direction. Desktop and Mobile get the refusal sentence but no way to confirm until a `desktop`/`mobile` Task adds one.
+- **Server protocol `MIN_REVISION = 76`** (bumped from 75 after PR #2530 took 75 on `main`): older Desktop, Mobile and CLI builds stop talking to an upgraded server. Proceeding, since `SessionOpen.take_over` has no default by rule and the take-over refusal is recorded direction. Desktop and Mobile get the refusal sentence but no way to confirm until a `desktop`/`mobile` Task adds one.

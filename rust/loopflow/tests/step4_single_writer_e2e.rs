@@ -1943,7 +1943,7 @@ fn machines_state() -> Read {
 }
 
 #[test]
-fn checkpoint_page_is_served_on_the_run_and_its_workspace() {
+fn review_page_retains_arrival_reply_after_pruning() {
     let home = tempfile::tempdir().unwrap();
     let _env = support::EnvGuard::with_home(&[], Some(home.path()));
     let home = home.path().canonicalize().unwrap();
@@ -2023,10 +2023,7 @@ fn checkpoint_page_is_served_on_the_run_and_its_workspace() {
             |row| row.get(0),
         )
         .unwrap();
-    assert!(
-        handoff.contains(&format!("lf steer {work} - <<'EOF'")),
-        "{handoff}"
-    );
+    assert!(handoff.contains("--reason - <<'EOF'"), "{handoff}");
     assert!(handoff.contains("lf run --at-arrival"));
     let click = format!("`{page}` § f1: File Task");
     assert!(handoff.contains(&click), "{handoff}");
@@ -2061,20 +2058,33 @@ fn checkpoint_page_is_served_on_the_run_and_its_workspace() {
         assert!(open.contains(expected), "missing {expected} in {open}");
     }
     assert!(!open.contains("§ f1:"), "{open}");
+    let arrival = handoff
+        .split_once("lf run --at-arrival ")
+        .unwrap()
+        .1
+        .split_whitespace()
+        .next()
+        .unwrap();
+    let command = ["run", label, "--at-arrival", arrival, "--reason", "-"];
     let empty = rejected(
-        isolated_lf(path, &home, &["steer", label, "-"])
+        isolated_lf(path, &home, &command)
             .wait_with_output()
             .unwrap(),
     );
     assert!(empty.contains("cannot be empty"), "{empty}");
+    assert!(show().contains("--generation 1"));
     let answers =
         format!("{areas}\n{why}Keep retained answers complete.\nRationale on its own line.\n");
-    read(path, &home, &["steer", label, "-"], Some(&answers));
-    let after = show();
-    assert!(!after.contains("Open review controls"), "{after}");
-    assert!(after.contains("--generation 1"));
-    let receipt = json_cli(path, &home, &["run", label, "--generation", "1", "--json"]);
-    assert_eq!(receipt["kind"], "accepted");
+    read(path, &home, &command, Some(&answers));
+    let db = rusqlite::Connection::open(home.join("loopflow.db")).unwrap();
+    let steers: i64 = db
+        .query_row(
+            "SELECT count(*) FROM steers WHERE instr(text,?1)>0",
+            [answers.trim()],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(steers, 0);
 
     read(path, &home, &["work", "complete", work], None);
     let pruned =

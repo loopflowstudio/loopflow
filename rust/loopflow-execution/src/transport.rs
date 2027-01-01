@@ -193,13 +193,13 @@ impl LaunchInput {
 /// `lf run` leaves its terminal: the Graph it starts outlives the caller,
 /// and `lf -b run` waits for it. Returns whether a detached child ran the
 /// command; an already detached process or a Graph step runs here.
-pub fn detach_current() -> Result<bool> {
+pub fn detach_current(input: bool) -> Result<bool> {
     if cfg!(test) || crate::os_process::detached::launched() || crate::journal::graph_step() {
         return Ok(false);
     }
     let mut argv: Vec<String> = std::env::args().collect();
     let cwd = admit_current(&mut argv)?;
-    let code = crate::os_process::detached::run(&argv, &cwd, false, &|command| {
+    let code = crate::os_process::detached::run(&argv, &cwd, input, &|command| {
         // No terminal shows detached work; it claims none.
         command
             .env_remove(STREAM_ENV)

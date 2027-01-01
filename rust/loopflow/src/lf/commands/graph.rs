@@ -1179,17 +1179,19 @@ impl RunningGraph<'_> {
                 |error| tracing::warn!(%work, %error, "could not locate breakpoint Review page"),
             )
             .ok()??;
-        super::work::review_controls(work, work.as_str(), self.cwd, &page)
+        super::work::review_controls(work, self.cwd, &page)
     }
 
     fn breakpoint_handoff(&self, step: &str, cursor: ExecutionCursor) -> Result<(String, String)> {
         let mut text = self.breakpoint_review(step, &cursor)?;
-        if let Some(lines) = self.breakpoint_controls(&cursor) {
-            text.push_str(&format!("\n{lines}\nSend decided control lines in the steer first. Put the choice that continues the Flow in --reason."));
-        }
         let (body, leaf) = cursor.current_body(self.steps);
         let arrival_id = &self.process;
-        text.push_str(&format!("\nPresent the result, links, proposed next action and questions in this conversation. Discuss questions here. When the person chooses, continue with `lf run --at-arrival {arrival_id} --reason <their-reply-and-selected-option>`."));
+        text.push_str("\nPresent the result, links, proposed next action and questions in this conversation. Discuss questions here.");
+        if let Some(lines) = self.breakpoint_controls(&cursor) {
+            text.push_str(&format!("\n    Open review controls\n      {lines}\nWhen the person chooses, send the chosen lines with `lf run --at-arrival {arrival_id} --reason - <<'EOF'`. Put rationale on a separate line and close with EOF on its own line."));
+        } else {
+            text.push_str(&format!(" When the person chooses, continue with `lf run --at-arrival {arrival_id} --reason <their-reply-and-selected-option>`."));
+        }
         if return_target(body, leaf.index).is_some() {
             text.push_str(
                 " To change the loop decision, include `--decision advance` or `--decision iterate`.",

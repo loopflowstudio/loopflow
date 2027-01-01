@@ -140,7 +140,7 @@ pub fn resolve_run(
                     &saved,
                     waiting,
                     args.decision,
-                    args.reason.as_deref(),
+                    super::work::reason_or_stdin(args.reason.as_deref())?.as_deref(),
                 )
                 .map(Some);
             }

@@ -220,8 +220,8 @@ pub(super) fn print_checkpoint(
         .filter(|p| !p.contains(char::is_control))
     {
         println!("    page: {page}");
-        if let Some(lines) = checkout.and_then(|root| review_controls(work, label, root, page)) {
-            println!("{lines}");
+        if let Some(lines) = checkout.and_then(|root| review_controls(work, root, page)) {
+            println!("    Open review controls — send chosen lines with: lf steer {label} - <<'EOF'\n      {lines}");
         }
     }
     let generation = checkpoint.generation;
@@ -255,21 +255,10 @@ pub(super) fn shell_word(label: &str) -> String {
     }
 }
 
-pub(super) fn review_controls(
-    work: &WorkId,
-    label: &str,
-    checkout: &Path,
-    page: &str,
-) -> Option<String> {
+pub(super) fn review_controls(work: &WorkId, checkout: &Path, page: &str) -> Option<String> {
     let lines =
         loopflow_execution::ops::review_evidence::open_reply_lines(work, checkout, Path::new(page));
-    if lines.is_empty() {
-        return None;
-    }
-    Some(format!(
-        "    Open review controls — send chosen lines with: lf steer {label} - <<'EOF'\n      {}",
-        lines.join("\n      ")
-    ))
+    (!lines.is_empty()).then(|| lines.join("\n      "))
 }
 
 pub fn show(directory: &Path, address: &str, json: bool, subscribe: bool) -> Result<()> {
@@ -837,6 +826,16 @@ fn require_work(store: &Store, repo: &str, address: &str) -> Result<WorkRow> {
         .sqlite
         .work_at(repo, address)?
         .with_context(|| format!("unknown Work {address:?}"))
+}
+
+pub fn reason_or_stdin(reason: Option<&str>) -> Result<Option<String>> {
+    reason
+        .map(|value| {
+            let text = text_or_stdin(value, &mut std::io::stdin())?;
+            ensure!(!text.trim().is_empty(), "--reason cannot be empty");
+            Ok(text)
+        })
+        .transpose()
 }
 
 pub(crate) fn text_or_stdin(value: &str, stdin: &mut dyn Read) -> Result<String> {

@@ -586,17 +586,34 @@ pub fn read_work_replies_at(database: &Path, work: &WorkId) -> StoreResult<Vec<S
     {
         return Ok(Vec::new());
     }
+    // Breakpoint replies reach the next step by handoff, so they have no
+    // steer. Use comment times on both sides to order same-second edits.
+    let (time, join, comments) = if snapshot.table_exists(Some("main"), "task_comments")? {
+        (
+            "coalesce(unixepoch(c.created_at,'subsec'),p.created_at)",
+            "LEFT JOIN task_comments c ON p.source LIKE 'comment:%' AND c.id=substr(p.source,9)",
+            "UNION ALL
+             SELECT c.body,unixepoch(c.created_at,'subsec'),0,c.id FROM task_comments c
+             WHERE c.task_id=?1
+               AND instr(c.body,'<!-- loopflow-breakpoint:')>0
+               AND instr(c.body,'<!-- loopflow-progress:')=0
+               AND json_extract(c.author,'$.kind')!='integration'
+               AND NOT EXISTS(SELECT 1 FROM steers s WHERE s.source='comment:'||c.id)",
+        )
+    } else {
+        ("p.created_at", "", "")
+    };
     // Unary + keeps SQLite on agent_sessions_wave instead of scanning every
     // Session without a Task.
     let mut query = snapshot.prepare(&format!(
-        "SELECT p.text FROM steers p
+        "SELECT p.text,{time} AS recorded,p.seq,p.id FROM steers p {join}
          WHERE (p.task_id=?1 OR p.wave_id=?1 OR p.session_id IN (
              SELECT id FROM agent_sessions WHERE task_id=?1
              UNION ALL SELECT id FROM agent_sessions WHERE wave_id=?1 AND +task_id IS NULL
          )) AND p.retracted_at IS NULL AND {LATEST} AND {SHARED_SOURCE}
          AND p.source NOT LIKE 'task-definition:%' AND p.source NOT LIKE 'ownership:%'
          AND p.source NOT LIKE 'checkpoint:%' AND p.source NOT LIKE 'ci-fix:%'
-         ORDER BY p.seq"
+         {comments} ORDER BY recorded,seq,id"
     ))?;
     let rows = query.query_map([work], |row| row.get(0))?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)

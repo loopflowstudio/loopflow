@@ -775,6 +775,27 @@ struct ServerProtocolTests {
         #expect(step == "Preparing claude")
     }
 
+    @Test func takeOverNeedsACompleteRefusalForTheRequestedSession() throws {
+        guard case .error("open-1", let error) = try message("error_take_over_required"),
+              case .object(let data) = error.data,
+              case .string(let session) = try value("session_open")["operation"]["session_id"] else {
+            Issue.record("Missing Session refusal")
+            return
+        }
+        let offer = try #require(error.takeOverRefusal(for: session))
+        #expect(offer.summary == "This Session is running in another terminal.")
+        #expect(offer.cost == "Taking over stops the client there. Unsent text there will be lost.")
+        #expect(error.takeOverRefusal(for: "another-session") == nil)
+        let unknown = ServerError(code: "outcome_unknown", failure: error.failure, data: error.data)
+        #expect(unknown.takeOverRefusal(for: session) == nil)
+        for key in ["reason", "session_id", "summary", "cost"] {
+            var partial = data
+            partial.removeValue(forKey: key)
+            let incomplete = ServerError(code: "conflict", failure: error.failure, data: .object(partial))
+            #expect(incomplete.takeOverRefusal(for: session) == nil)
+        }
+    }
+
     @Test func mobileOperationsUseTheSharedFixtures() throws {
         func open(_ work: WorkId?) throws -> JSONValue {
             try encoded(.request(id: "open-1", operation: .sessionOpen(

@@ -47,7 +47,6 @@ pub struct Status {
     reading: Reading,
     stream: Option<UnixStream>,
     received: Vec<u8>,
-    retry: bool,
     gap: crate::store::RecordingGap,
 }
 
@@ -70,18 +69,25 @@ struct Reading {
     message: Option<String>,
     #[serde(deserialize_with = "Option::deserialize")]
     close: Option<CloseReason>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    take_over_cost: Option<String>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, PartialEq)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 enum Action {
     Retry,
+    TakeOver,
 }
 
 impl Status {
     pub fn from_env() -> Option<Self> {
-        std::env::var_os("LF_SERVER_STATUS").map(|path| Self {
-            path: path.into(),
+        std::env::var_os("LF_SERVER_STATUS").map(|path| Self::new(path.into()))
+    }
+
+    fn new(path: PathBuf) -> Self {
+        Self {
+            path,
             attempts: 0,
             connected_once: false,
             reading: Reading {
@@ -90,12 +96,12 @@ impl Status {
                 native_ready: false,
                 message: None,
                 close: None,
+                take_over_cost: None,
             },
             stream: None,
             received: Vec::new(),
-            retry: false,
             gap: crate::store::RecordingGap::default(),
-        })
+        }
     }
 
     fn publish(&mut self, state: State, close: Option<CloseReason>, message: Option<&str>) {
@@ -123,7 +129,6 @@ impl Status {
         // Closing also makes Desktop pause input until the next reading.
         self.stream = None;
         self.received.clear();
-        self.retry = false;
         if !self.closed() {
             self.gap.note("publish terminal connection status", error);
         }
@@ -212,13 +217,38 @@ impl Status {
                 return;
             }
         }
+        // Even a partial action must belong to the current prompt.
+        if self.reading.state != State::Unavailable {
+            self.received.clear();
+        }
+    }
+
+    fn take_action(&mut self, expected: Action) -> bool {
         while let Some(end) = self.received.iter().position(|byte| *byte == b'\n') {
-            let line: Vec<_> = self.received.drain(..=end).collect();
-            match serde_json::from_slice::<Action>(&line) {
-                Ok(Action::Retry) if self.reading.state == State::Unavailable => self.retry = true,
-                _ => {}
+            let action = serde_json::from_slice::<Action>(&self.received[..end]);
+            self.received.drain(..=end);
+            if action.is_ok_and(|action| action == expected) {
+                self.received.clear();
+                return true;
             }
         }
+        false
+    }
+
+    /// Only the pane that received the refusal may confirm it, once.
+    pub(super) fn await_take_over(&mut self, summary: &str, cost: &str) -> bool {
+        self.refresh();
+        self.reading.take_over_cost = Some(cost.to_owned());
+        self.publish(State::Unavailable, None, Some(summary));
+        while !self.closed() {
+            self.refresh();
+            if self.take_action(Action::TakeOver) {
+                self.reading.take_over_cost = None;
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        false
     }
 
     pub fn preparing(&mut self, message: &str) {
@@ -349,7 +379,7 @@ impl Status {
                 if !self.wait(input, Duration::from_millis(100))? {
                     return Ok(None);
                 }
-                if std::mem::take(&mut self.retry) {
+                if self.take_action(Action::Retry) {
                     self.attempts = 0;
                     break;
                 }
@@ -428,10 +458,45 @@ mod tests {
         assert_eq!(reading.close, Some(CloseReason::Replaced));
         assert_eq!(serde_json::to_value(reading).unwrap(), fixture);
 
-        for key in ["message", "close"] {
+        for key in ["message", "close", "take_over_cost"] {
             let mut missing = fixture.clone();
             missing.as_object_mut().unwrap().remove(key);
             assert!(serde_json::from_value::<Reading>(missing).is_err());
         }
+    }
+
+    #[test]
+    fn only_the_offered_action_can_resume_a_pane() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../tests/fixtures/dto/server_connection_reading_take_over.json"
+        ))
+        .unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        let mut status = Status::new(directory.path().join("status.sock"));
+        let (stream, mut pane) = UnixStream::pair().unwrap();
+        stream.set_nonblocking(true).unwrap();
+        status.stream = Some(stream);
+        pane.write_all(br#"{"kind":"take_"#).unwrap();
+        status.refresh();
+        status.reading = serde_json::from_value(fixture.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&status.reading).unwrap(), fixture);
+        pane.write_all(b"over\"}\n{\"kind\":\"retry\"}\n").unwrap();
+        status.refresh();
+        assert!(!status.take_action(Action::TakeOver));
+        status.reading.take_over_cost = None;
+        pane.write_all(b"{\"kind\":\"take_over\"}\n").unwrap();
+        status.refresh();
+        assert!(!status.take_action(Action::Retry));
+        pane.write_all(b"{\"kind\":\"retry\"}\n").unwrap();
+        status.refresh();
+        assert!(status.take_action(Action::Retry));
+    }
+
+    #[test]
+    fn closing_a_waiting_pane_cancels_take_over() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut status = Status::new(directory.path().join("status.sock"));
+        directory.close().unwrap();
+        assert!(!status.await_take_over("Running elsewhere", "Cost"));
     }
 }

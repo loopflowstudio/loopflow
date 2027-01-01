@@ -705,12 +705,19 @@ leaves its `creation_id` available for reuse. Replaying a completed
 [`session.open`](../rust/loopflow-execution/tests/fixtures/dto/server/session_open.json)
 requires a `take_over` boolean. Opening a shared terminal adds a viewer.
 For an unshared client that is running or whose status is unknown,
-`take_over: false` leaves the client alone and returns `conflict` with
-`data.reason = "take_over_required"` and `data.session_id`.
+`take_over: false` leaves the client running and returns a
+[`conflict`](../rust/loopflow-execution/tests/fixtures/dto/server/error_take_over_required.json).
+Offer **Take over…** only when `data.reason` is `take_over_required` and
+`data.session_id` matches the requested Session. Show `data.summary` in the
+terminal and `data.cost` in the confirmation.
 
-Send `take_over: true` only after explicit confirmation, as in
-`lf resume <session> --take-over`. Desktop, Mobile, `lf open`, recovery,
-and wake always use `false`.
+Send `take_over: true` once per explicit confirmation. Desktop sends a
+`take_over` action over `LF_SERVER_STATUS` so the waiting pane can repeat
+`session.open`. Mobile repeats the request directly. The CLI requires
+`lf resume <session> --take-over`. Recovery and wake always use `false`.
+
+After `outcome_unknown`, check for a held terminal before trying again.
+The next `session.open` starts with `take_over: false`.
 
 ### Previewing and settling open children
 

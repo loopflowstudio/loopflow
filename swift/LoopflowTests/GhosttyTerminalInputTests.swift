@@ -28,11 +28,11 @@ struct GhosttyTerminalMountTests {
         /bin/sh -c \(shellEscape("""
         printf '%s' "$LF_RELAY_FOCUSED" > "\(directory.path)/initial-focus"
         {
-          printf '%s\\n' '{"generation":1,"state":"connected","native_ready":false,"message":null,"close":null}'
+          printf '%s\\n' '{"generation":1,"state":"connected","native_ready":false,"message":null,"close":null,"take_over_cost":null}'
           for phase in 1 2 3; do
             while [ ! -e "\(directory.path)/$phase" ]; do sleep 0.01; done
             if [ "$phase" = 2 ]; then state=reconnecting; ready=false; else state=connected; ready=true; fi
-            printf '{"generation":%s,"state":"%s","native_ready":%s,"message":null,"close":null}\\n' "$phase" "$state" "$ready"
+            printf '{"generation":%s,"state":"%s","native_ready":%s,"message":null,"close":null,"take_over_cost":null}\\n' "$phase" "$state" "$ready"
           done
           cat < /dev/tty
         } | /usr/bin/nc -U "$LF_SERVER_STATUS"

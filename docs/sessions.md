@@ -38,13 +38,22 @@ support (`desktop`, `rex`, `cmux`, `herdr`, `tmux`, `terminal`).
 | Stopped, in a directory that is gone (a done Task's retired checkout or deleted worktree) | Continues it in the repository's main checkout |
 | Running in an unshared terminal (`lf <skill>` elsewhere) | Leaves the client running and asks you to choose `--take-over` or `--fork` |
 
-`lf open`, Desktop, and Mobile also leave unshared clients running, even
-after you bind the chat to a Task. Choose one of these commands in a terminal.
+`lf open`, Desktop, and Mobile also leave unshared clients running by default,
+even after you bind the chat to a Task.
+
+In a terminal, including one opened with **Open in…**, choose either command.
 
 ```bash
 lf resume <session> --take-over    # stop the other client and continue here, losing unsent text
 lf resume <session> --fork         # leave it running and start a new Session from its log
 ```
+
+In Loopflow Desktop, switch to **TUI** on the local or remote Machine.
+In Loopflow Mobile, choose **Use terminal here**, then **Start it**.
+If the Session is running in another terminal, choose **Take over…** to
+review the warning. Confirming **Take over** stops the other client, discards
+its unsent text and opens a shared terminal here. Dismiss the confirmation
+to leave the other client running.
 
 For a fresh provider thread seeded with what the last one knew, run
 `lf restart` (`lf session restart`).
@@ -694,6 +703,7 @@ The bar disappears when the terminal is live again.
 | Message | What to do |
 |---|---|
 | **Reconnecting…** | Leave the pane open. Desktop catches up on buffered output automatically. |
+| **This Session is running in another terminal.** | Click **Take over…** and confirm **Take over** to stop the other client (losing unsent text there) and attach here, or **Cancel** to leave it running. |
 | **Terminal unavailable** | Click **Reattach** to open a fresh Session viewer, or choose **Chat** or **Open in…** in the pane header. |
 | **Session unavailable** or **Shell unavailable** | Click **Retry connection** to try the same terminal again. |
 | **Session terminal replaced; reattach by Session.** | Click **Reattach** to join the new terminal after a restart, agent switch, or handoff. |

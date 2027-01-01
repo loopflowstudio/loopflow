@@ -2,6 +2,7 @@
 import Darwin
 import Foundation
 import Testing
+import ViewInspector
 @testable import LoopflowMac
 
 @Suite(.serialized)
@@ -12,7 +13,7 @@ struct ServerConnectionTests {
         let reading = try roundTrip(ServerConnectionReading.self, fixture)
         #expect(reading.state == .ended)
         #expect(reading.close == .replaced)
-        try requireKeys(ServerConnectionReading.self, in: fixture, ["message", "close"])
+        try requireKeys(ServerConnectionReading.self, in: fixture, ["message", "close", "take_over_cost"])
     }
 
     @Test func statusSocketFitsTheUnixAddressIncludingItsTerminator() {
@@ -42,7 +43,7 @@ struct ServerConnectionTests {
         try await wait { connection.reading.state == .ended }
         #expect(connection.reading.title == (message ?? "Session ended."))
         #expect(!connection.reading.acceptsInput)
-        #expect(!connection.canRetry)
+        #expect(connection.action == nil)
         connection.retry()
         #expect(try relay?.pendingAction() == nil)
         relay = nil
@@ -60,7 +61,7 @@ struct ServerConnectionTests {
         let relay = try Relay(connection)
         connection.relayExited()
         #expect(connection.reading.title == "Terminal disconnected.")
-        #expect(!connection.canRetry)
+        #expect(connection.action == nil)
         try relay.publish(generation: 1, state: .connected)
         try relay.publish(generation: 1, state: .ended, nativeReady: false, close: .replaced)
         try await wait { connection.reading.state == .ended }
@@ -105,7 +106,7 @@ struct ServerConnectionTests {
         try await wait { connection.reading.state == .unavailable }
         #expect(!connection.reading.acceptsInput)
         #expect(connection.reading.title == "Connection status unavailable. Input paused.")
-        #expect(!connection.canRetry)
+        #expect(connection.action == nil)
         relay = try Relay(connection)
         try relay?.publish(generation: 2, state: .connected)
         try await wait { connection.reading.acceptsInput }
@@ -118,10 +119,10 @@ struct ServerConnectionTests {
         try connection.start { _ in }
         let first = try Relay(connection)
         try first.publish(generation: 1, state: .unavailable)
-        try await wait { connection.canRetry }
+        try await wait { connection.action != nil }
         let next = try Relay(connection)
         try await wait { connection.reading.title == "Connection status unavailable. Input paused." }
-        #expect(!connection.canRetry)
+        #expect(connection.action == nil)
         connection.retry()
         try next.publish(generation: 2, state: .connected)
         try await wait { connection.reading.acceptsInput }
@@ -134,7 +135,7 @@ struct ServerConnectionTests {
         defer { connection.stop() }
         try connection.start { _ in }
         let relay = try Relay(connection)
-        let reading = ServerConnectionReading(generation: 1, state: .connected, nativeReady: true, message: nil, close: nil)
+        let reading = ServerConnectionReading(generation: 1, state: .connected, nativeReady: true, message: nil, close: nil, takeOverCost: nil)
         var bytes = try JSONEncoder().encode(reading)
         bytes.append(10)
         try relay.write(bytes.prefix(10))
@@ -147,6 +148,53 @@ struct ServerConnectionTests {
         #expect(!connection.reading.acceptsInput)
     }
 
+    @Test func onlyConfirmingTheCurrentRefusalSendsTakeOver() async throws {
+        let refusal = try takeOverReading()
+        let connection = ServerConnection()
+        defer { connection.stop() }
+        try connection.start { _ in }
+        let relay = try Relay(connection)
+        try relay.publish(refusal)
+        try await wait { connection.action != nil }
+        #expect(!connection.reading.acceptsInput)
+        #expect(connection.reading.title == refusal.message)
+        connection.retry()
+        guard case .takeOver(let offer) = connection.action else { Issue.record("Expected take-over"); return }
+        #expect(offer.cost == refusal.takeOverCost)
+        let sheet = TakeOverConfirmationSheet(cost: offer.cost, confirm: offer.confirm)
+        try sheet.inspect().find(button: "Cancel").tap()
+        #expect(try relay.pendingAction() == nil)
+        try sheet.inspect().find(button: "Take over").tap()
+        #expect(try relay.action() as? [String: String] == ["kind": "take_over"])
+        offer.confirm()
+        #expect(try relay.pendingAction() == nil)
+        try relay.publish(generation: 1, state: .connected)
+        try await wait { connection.reading.acceptsInput }
+        #expect(connection.action == nil)
+    }
+
+    @Test func replacementRelayCannotReceiveAnOldConfirmation() async throws {
+        let connection = ServerConnection()
+        defer { connection.stop() }
+        try connection.start { _ in }
+        let first = try Relay(connection)
+        let refusal = try takeOverReading()
+        try first.publish(refusal)
+        try await wait { connection.action != nil }
+        guard case .takeOver(let offer) = connection.action else { Issue.record("Expected take-over"); return }
+        let next = try Relay(connection)
+        try next.publish(refusal)
+        try await wait {
+            guard case .takeOver(let current) = connection.action else { return false }
+            return current !== offer
+        }
+        offer.confirm()
+        #expect(try next.pendingAction() == nil)
+        connection.relayExited()
+        #expect(connection.action == nil)
+        withExtendedLifetime(first) {}
+    }
+
     @Test func retryIsDeliberateAndNeverReplayed() async throws {
         let connection = ServerConnection()
         defer { connection.stop() }
@@ -155,7 +203,6 @@ struct ServerConnectionTests {
         try relay.publish(generation: 3, state: .unavailable)
         try await wait { connection.reading.generation == 3 }
         #expect(connection.reading.title == "Session unavailable. Input paused; last screen may be stale.")
-        #expect(connection.canRetry)
         connection.retry()
         #expect(try relay.action() as? [String: String] == ["kind": "retry"])
         try relay.publish(generation: 3, state: .connected)
@@ -207,9 +254,12 @@ struct ServerConnectionTests {
         deinit { close(fd) }
 
         func publish(generation: UInt64, state: ServerConnectionReading.State, nativeReady: Bool = true,
-                     message: String? = nil, close: ServerConnectionReading.Close? = nil) throws {
-            let reading = ServerConnectionReading(generation: generation, state: state, nativeReady: nativeReady,
-                                                  message: message, close: close)
+                     message: String? = nil, close: ServerConnectionReading.Close? = nil,
+                     takeOverCost: String? = nil) throws {
+            try publish(ServerConnectionReading(generation: generation, state: state, nativeReady: nativeReady,
+                                                message: message, close: close, takeOverCost: takeOverCost))
+        }
+        func publish(_ reading: ServerConnectionReading) throws {
             var bytes = try JSONEncoder().encode(reading)
             bytes.append(10)
             try write(bytes)

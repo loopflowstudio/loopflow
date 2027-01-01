@@ -473,6 +473,7 @@ private struct WorkSessionPane: View {
     @State private var paneID = UUID()
     @State private var steerFocus = 0
     @State private var terminalState: TerminalState = .opening
+    @State private var confirmingTakeOver: ServerConnection.TakeOver?
     @State private var notice: PaneNotice?
     @State private var insertion: Task<Void, Never>?
     @State private var completions = SessionChatCompletions()
@@ -887,13 +888,21 @@ private struct WorkSessionPane: View {
                             terminalFailed(error)
                         }
                     },
-                    recovery: presentation.canOpenTerminal ? .init(reattach: reattach) : nil,
+                    recovery: presentation.canOpenTerminal ? .init(
+                        reattach: reattach, takeOver: { confirmingTakeOver = $0 }
+                    ) : nil,
                     onFocus: { focus(true) },
                     chatModel: presentation.transcript?.model, onOpenLink: openLink)
                     .padding(Spacing.paneInset)
             }
         }
+        .background {
+            Color.clear.sheet(item: $confirmingTakeOver) { offer in
+                TakeOverConfirmationSheet(cost: offer.cost, confirm: offer.confirm)
+            }
+        }
         .onDisappear {
+            confirmingTakeOver = nil
             cancelInsertion()
             switch notice {
             case .waitForTerminal, .insertNotesFailed: notice = nil

@@ -280,33 +280,26 @@ pub(crate) fn open_held_session(
     } else {
         ViewerTerminal::preview(Some(session.as_str()))?
     };
-    let mut desktop = connection::Status::from_env();
-    let mut startup = desktop
-        .is_none()
-        .then(|| crate::startup::Startup::new("Preparing conversation"));
-    if let Some(desktop) = &mut desktop {
-        desktop.preparing("Preparing conversation");
-    }
-    let placement = (desktop.is_none() && !streaming)
-        .then(crate::session_record::current_terminal_id)
-        .flatten();
-    let terminal = open_session(session, request, take_over, placement, &mut |step| {
-        if let Some(desktop) = &mut desktop {
-            desktop.preparing(&step);
-        } else if streaming {
-            eprintln!("{step}");
-        } else if let Some(startup) = &startup {
-            startup.note(step.clone());
-            startup.stage(step);
-        }
-    });
-    if let Some(startup) = &mut startup {
+    let terminal = if std::env::var_os("LF_SERVER_STATUS").is_some() {
+        open_with_confirmation(Some(session.as_str()), take_over, |confirmed, progress| {
+            open_session(session, request, confirmed, None, progress)
+        })?
+    } else {
+        let mut startup = crate::startup::Startup::new("Preparing conversation");
+        let placement = (!streaming)
+            .then(crate::session_record::current_terminal_id)
+            .flatten();
+        let terminal = open_session(session, request, take_over, placement, &mut |step| {
+            if streaming {
+                eprintln!("{step}");
+            } else {
+                startup.note(step.clone());
+                startup.stage(step);
+            }
+        });
         startup.finish();
-    }
-    if let (Some(desktop), Err(error)) = (&mut desktop, &terminal) {
-        desktop.ended(None, Some(&format!("{error:#}")));
-    }
-    let terminal = terminal?;
+        terminal?
+    };
     relay_with_preview(
         &terminal,
         Some(session),
@@ -314,6 +307,35 @@ pub(crate) fn open_held_session(
         preview,
         viewer.unfocused,
     )
+}
+
+/// Both local and routed panes retry the refused open in place. The caller
+/// releases any opening lock between attempts, while Desktop asks for consent.
+pub fn open_with_confirmation<T>(
+    session: Option<&str>,
+    take_over: bool,
+    mut open: impl FnMut(bool, &mut dyn FnMut(String)) -> Result<T>,
+) -> Result<T> {
+    let Some(mut desktop) = connection::Status::from_env() else {
+        return open(take_over, &mut |_| {});
+    };
+    let mut attempt = |desktop: &mut connection::Status, confirmed| {
+        desktop.preparing("Preparing conversation");
+        open(confirmed, &mut |step| desktop.preparing(&step))
+    };
+    let mut result = attempt(&mut desktop, take_over);
+    if let (false, Some(id), Err(error)) = (take_over, session, &result) {
+        if let Some((summary, cost)) = crate::ops::session::take_over_refusal(error, id) {
+            if !desktop.await_take_over(summary, cost) {
+                return result;
+            }
+            result = attempt(&mut desktop, true);
+        }
+    }
+    if let Err(error) = &result {
+        desktop.ended(None, Some(&format!("{error:#}")));
+    }
+    result
 }
 
 pub(crate) fn open_session(

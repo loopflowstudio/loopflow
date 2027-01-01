@@ -10634,6 +10634,34 @@ fn task_on_mini(fixture: &Machines) -> (SharedPlan, loopflow_model::id::WorkId) 
     (plan, task)
 }
 
+#[test]
+fn routed_run_leaves_reply_stdin_for_the_owner() {
+    let fixture = preview_machines();
+    let (plan, task) = task_on_mini(&fixture);
+    let remote = fixture.root.path().join("remote");
+    let lf = remote.join(".local/bin/lf");
+    let script = fs::read_to_string(&lf).unwrap();
+    executable(
+        &lf,
+        &script.replacen(
+            "#!/bin/sh",
+            r#"#!/bin/sh
+case "$*" in *"--reason -"*) cat > "$HOME/reply"; exit $? ;; esac"#,
+            1,
+        ),
+    );
+    let mut child = fixture
+        .command(&["run", task.as_str(), "--reason", "-"])
+        .current_dir(&plan.local_path)
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let reply = "`review.html` § f1: File Task\nRationale.\n".as_bytes();
+    child.stdin.take().unwrap().write_all(reply).unwrap();
+    assert_success(&child.wait_with_output().unwrap());
+    assert_eq!(fs::read(remote.join("reply")).unwrap(), reply);
+}
+
 fn mini_command(fixture: &Machines, args: &[&str]) -> Command {
     let remote = fixture.root.path().join("remote");
     let mut command = Command::new(remote.join(".local/bin/lf"));

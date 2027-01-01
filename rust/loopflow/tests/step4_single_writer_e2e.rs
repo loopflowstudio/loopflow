@@ -2062,13 +2062,14 @@ fn review_page_reply(fenced: bool) {
     for expected in [
         "Waiting checkpoint · review",
         &format!("page: {page}"),
-        &format!("lf steer {label} - <<'EOF'"),
+        "`--reason - <<'EOF'` on `lf run`",
         &format!("{areas}, CLI"),
         &format!("{why}<answer on this line>"),
         &format!("lf run {label} --generation 1"),
     ] {
         assert!(open.contains(expected), "missing {expected} in {open}");
     }
+    assert!(!open.contains("lf steer"), "{open}");
     assert!(!open.contains("§ f1:"), "{open}");
     let arrival = handoff
         .split_once("lf run --at-arrival ")

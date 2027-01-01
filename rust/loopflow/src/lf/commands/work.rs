@@ -221,7 +221,7 @@ pub(super) fn print_checkpoint(
     {
         println!("    page: {page}");
         if let Some(lines) = checkout.and_then(|root| review_controls(work, root, page)) {
-            println!("    Open review controls — send chosen lines with: lf steer {label} - <<'EOF'\n      {lines}");
+            println!("    Open review controls — pass chosen lines with `--reason - <<'EOF'` on `lf run`:\n      {lines}");
         }
     }
     let generation = checkpoint.generation;

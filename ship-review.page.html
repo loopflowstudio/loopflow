@@ -1,0 +1,144 @@
+<h1>LOO-1246 ship review: Steers follow a Claude Session across native conversation changes</h1>
+
+<p>Branch <code>jack/loo-1246-steers-reach-a-claude-session-after-its-native</code> · <a href="https://github.com/loopflowstudio/loopflow/pull/2556">PR #2556</a> · <code>bf15bd0cf</code>. Concept review passed at <code>5acfe108d</code>; no SQLite migrations, wire DTO changes, or Swift UI changes.</p>
+
+<section data-region="what-changes">
+  <h2>What changes for the person</h2>
+  <p>When an open Claude (or Codex) Session switches to a new native conversation ID without a <code>SessionStart</code> select — for instance after compaction, <code>/resume</code>, <code>/fork</code>, or a transiently failed <code>SessionStart</code> — subsequent turn hooks from the live <code>AgentProcess</code> now move <code>agent_sessions.provider_thread</code> to the new conversation instead of failing permanently.</p>
+
+  <pre><code data-no-check># Before (every later PostToolUse, UserPromptSubmit, and Stop failed for the rest of the process):
+invalid control authority: Context callback names native conversation &lt;new&gt;; this Session selects &lt;old&gt;
+steers unread at this boundary; the next one asks again
+
+# After:
+PostToolUse / PostToolUseFailure  → moves agent_sessions.provider_thread ("observed"), delivers queued steers
+UserPromptSubmit / Stop           → moves provider_thread + updates session_inputs.provider_thread + records yielded
+Stale idle wake for &lt;old&gt;         → fails InvalidAuthority; never reverts provider_thread back to &lt;old&gt;</code></pre>
+
+  <p>Run the end-to-end integration test covering <code>/clear</code>, a missed-<code>SessionStart</code> <code>PostToolUse</code>, <code>UserPromptSubmit</code> resume persistence, subagent <code>agent_id</code> filtering, and server-down recording gaps:</p>
+  <pre><code data-no-check>env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') RUST_TEST_THREADS=4 cargo test -p loopflow --test integration session_steers::claude_steers_follow_the_main_conversation_across_native_id_changes &lt; /dev/null</code></pre>
+  <p>In a live Claude Code session: queue a steer with <code>lf steer</code>, run <code>/clear</code> or trigger compaction, and confirm the steer arrives on the next tool call or prompt.</p>
+</section>
+
+<section data-region="how-it-works">
+  <h2>How it works</h2>
+  <p>The refusal had two halves: the store only allowed <code>NativeBoundary::Select</code> to move an existing selection, and the CLI hook path (<code>context.rs</code>) mapped tool hooks to <code>Activate</code> while the server (<code>boundary.rs</code>) mapped them to <code>Turn</code>. Both now share <code>NativeBoundary::of_hook</code>, the store trusts starts and turns from the live process, and idle wakes bypass selection updates.</p>
+
+  <div class="lf-split">
+    <div class="lf-sticky">
+      <lf-map group="part">
+        <lf-node key="classify" title="Hook classification" kicker="loopflow-storage" delta="of_hook()" diff="added">Maps hook event names to NativeBoundary once for CLI and server.</lf-node>
+        <lf-node key="callbacks" title="CLI &amp; Server hooks" kicker="loopflow" delta="2 callers" diff="changed">context.rs and server/boundary.rs call NativeBoundary::of_hook.</lf-node>
+        <lf-node key="store" title="Selection authority" kicker="loopflow-storage" delta="3-arm match" diff="changed">with_provider_context lets live Select/Turn/SavedTurn move provider_thread.</lf-node>
+        <lf-node key="wake" title="Idle wakes" kicker="loopflow-execution" delta="direct claim" diff="changed">claim_work_session_wake verifies selection without moving it.</lf-node>
+
+        <lf-tier label="Ingress">classify callbacks</lf-tier>
+        <lf-tier label="Authority">store wake</lf-tier>
+
+        <lf-edge from="classify" to="callbacks"/>
+        <lf-edge from="callbacks" to="store"/>
+        <lf-edge from="wake" to="store" diff="removed"/>
+      </lf-map>
+    </div>
+
+    <div>
+      <section data-panel="part:classify">
+        <h3>1. One hook-to-boundary table</h3>
+        <p><code>NativeBoundary::of_hook</code> replaces two drifted string matches in the CLI and server, keeping subagent-capable request callbacks (<code>OpenCodeMessagesTransform</code>, <code>PiContext</code>, <code>PiSteer</code>) on <code>Activate</code>.</p>
+        <lf-diff path="rust/loopflow-storage/src/steer.rs" lines="12-65">
+          <lf-note line="30">Shared by context.rs::read_news and server/boundary.rs::answer_with.</lf-note>
+          <lf-note line="36">Request callbacks that lack a store-visible subagent filter stay Activate.</lf-note>
+          <lf-note line="39">PostToolUse and PostToolUseFailure default to Turn, staying off the write lock when already selected.</lf-note>
+        </lf-diff>
+      </section>
+
+      <section data-panel="part:callbacks">
+        <h3>2. CLI and server both call <code>of_hook</code></h3>
+        <p><code>read_news</code> no longer downgrades tool hooks to <code>Activate</code>. On the server, <code>UserPromptSubmit</code> and <code>Stop</code> still enter <code>record_native_turn</code> (<code>SavedTurn</code>) first, and non-turn hooks fall through to <code>of_hook</code>.</p>
+        <lf-diff path="rust/loopflow/src/lf/commands/context.rs" lines="450-462">
+          <lf-note old-line="460">Previously every non-SessionStart, non-UserPromptSubmit hook became Activate, blocking PostToolUse on a changed thread.</lf-note>
+        </lf-diff>
+        <lf-diff path="rust/loopflow/src/server/boundary.rs" lines="220-231">
+          <lf-note line="224">UserPromptSubmit and Stop already ran record_native_turn (SavedTurn) above via yielded.</lf-note>
+        </lf-diff>
+      </section>
+
+      <section data-panel="part:store">
+        <h3>3. Live-process turns move <code>provider_thread</code></h3>
+        <p><code>with_provider_context</code> has already proved the caller holds the live <code>AgentProcess</code> capability (<code>s.agent_process_id = a.agent_process_id AND s.agent_ended_at IS NULL</code>). The selection match now collapses to three arms: same thread is a no-op, <code>Activate</code> over an existing thread refuses, and any other live-process boundary updates <code>agent_sessions.provider_thread</code>.</p>
+        <lf-diff path="rust/loopflow-storage/src/sqlite/steers.rs" lines="150-166">
+          <lf-note line="153">Only request-level Activate callbacks refuse to overwrite an existing selection.</lf-note>
+          <lf-note line="158">Turn and SavedTurn record source = "observed"; only SavedTurn and resume/fork Select update session_inputs.provider_thread.</lf-note>
+        </lf-diff>
+      </section>
+
+      <section data-panel="part:wake">
+        <h3>4. Stale idle wakes cannot revert the selection</h3>
+        <p>Because <code>Turn</code> now moves <code>provider_thread</code>, wrapping <code>claim_work_session_wake</code> in <code>with_provider_context(..., Turn, ...)</code> would let an idle wake targeting a previously read thread revert a newer conversation. Removing the wrapper makes it match <code>claim_chat_wake</code>: <code>claim_wake_steers</code> verifies <code>s.provider_thread = ?4</code> and refuses stale wakes.</p>
+        <lf-diff path="rust/loopflow-execution/src/steer.rs" lines="65-75">
+          <lf-note line="68">Matches claim_chat_wake; covered by a_stale_work_session_wake_cannot_restore_the_previous_conversation.</lf-note>
+        </lf-diff>
+      </section>
+    </div>
+  </div>
+
+  <h3>Contracts and tables future work builds on</h3>
+  <table>
+    <thead><tr><th>Contract / record</th><th>Role after this change</th></tr></thead>
+    <tbody>
+      <tr><td><code>SteerAdapter</code> + <code>steer_adapters</code></td><td>Proves a callback comes from the Session's current live <code>AgentProcess</code> (<code>agent_ended_at IS NULL</code>).</td></tr>
+      <tr><td><code>NativeBoundary::of_hook(event, source)</code></td><td>Public classifier in <code>loopflow-storage</code> shared by CLI hooks and Machine server boundary handling.</td></tr>
+      <tr><td><code>agent_sessions.provider_thread</code></td><td>Live selected native conversation. Moved by <code>Select</code>, <code>Turn</code>, and <code>SavedTurn</code>; read-verified (never written) by idle wakes.</td></tr>
+      <tr><td><code>session_inputs.provider_thread</code></td><td>Saved resume target. Updated only on <code>SavedTurn</code> (<code>UserPromptSubmit</code>, <code>Stop</code>, persisted Pi events) and <code>Select { source: "resume" | "fork" }</code>.</td></tr>
+      <tr><td><code>history.session_history</code></td><td>Records each thread move as <code>provider_transition</code>; turn-driven moves record <code>source = "observed"</code>.</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section data-region="tradeoffs">
+  <h2>Trade-offs &amp; security</h2>
+  <ul>
+    <li><strong><code>PostToolUse</code> stays on <code>Turn</code>, not <code>SavedTurn</code>.</strong> Keeping routine tool hooks on <code>Turn</code> preserves the read-only fast path in <code>with_provider_context</code> (zero write locks when already selected) without requiring <code>session_inputs.provider_thread</code> to exist first. <code>UserPromptSubmit</code> and <code>Stop</code> still persist the resume target.</li>
+    <li><strong>Passed over adding more <code>SessionStart</code> matchers.</strong> <code>hook_settings</code> already matches <code>startup|resume|clear</code> and <code>compact</code>; matchers alone still break whenever a provider changes <code>session_id</code> without firing <code>SessionStart</code> or when <code>SessionStart</code> transiently fails.</li>
+    <li><strong>Kept <code>Activate</code> for OpenCode and Pi.</strong> Dropping <code>Activate</code> now would remove defense-in-depth for request-level callbacks that carry no <code>agent_id</code> marker the store can see.</li>
+    <li><strong>Subagent filtering invariant (verified on Codex 0.180.0).</strong> Because live-process <code>Turn</code> and <code>SavedTurn</code> hooks move the selection, Claude and Codex rely on <code>Launcher::hook_callback</code> dropping payloads with non-null <code>agent_id</code>. A live Codex 0.180.0 subagent capture (<code>.lf/scratch/codex-subagent-hooks.jsonl</code>) confirmed that subagent <code>PreToolUse</code>/<code>PostToolUse</code> carry <code>agent_id</code> and the parent's <code>session_id</code>, and end with <code>SubagentStop</code> (never <code>Stop</code>).</li>
+    <li><strong>Security &amp; review scope.</strong> No changes to auth, secrets, credential forwarding, outbound telemetry, mobile/Tailscale auth, wire DTOs, SQLite schema, or release publishing. Neither <code>lf security-review</code> nor <code>lf tech-review</code> is required.</li>
+  </ul>
+</section>
+
+<section data-region="fixed-here">
+  <h2>Fixed here</h2>
+  <ul>
+    <li>Updated PR #2556 copy via <code>lf publish</code>: corrected the bullets that said <code>UserPromptSubmit</code> was the only <code>SavedTurn</code> hook (both <code>UserPromptSubmit</code> and <code>Stop</code> save the resume target via <code>record_native_turn</code>; routine tool hooks stay on <code>Turn</code>).</li>
+  </ul>
+</section>
+
+<section data-region="outside-findings">
+  <h2>Outside findings</h2>
+
+  <lf-component name="decision" id="f1" title="1. Consolidate Stop into NativeBoundary::of_hook and retire Activate" recommendation="File Task">
+    <p>Two small cleanups sit in the same boundary layer:</p>
+    <ul>
+      <li><code>NativeBoundary::of_hook("Stop", None)</code> currently returns <code>Turn</code>, while <code>server/boundary.rs</code> handles <code>Stop</code> as <code>SavedTurn</code> through its own <code>yielded</code> match and skips <code>of_hook</code> with <code>if yielded.is_none()</code>. Moving <code>"Stop" =&gt; SavedTurn</code> into <code>of_hook</code> and deriving <code>yielded</code> beside it makes the table accurate for every event (~1 hour).</li>
+      <li><code>Activate</code> is now the only refusing boundary arm, kept only for OpenCode/Pi request callbacks even though <code>context_opencode.js</code> already filters <code>sessionID !== owner</code>. Adding the same upstream owner filter in <code>context_pi.mjs</code> would let us retire <code>Activate</code> and the last refusal arm.</li>
+    </ul>
+    <button data-lf='{"kind":"work.create","title":"Consolidate Stop into NativeBoundary::of_hook and retire Activate"}'>File bundled Task</button>
+  </lf-component>
+
+  <lf-component name="decision" id="f2" title="2. Collapse Antigravity thread_file into agent_sessions.provider_thread" recommendation="Drop">
+    <p>Antigravity (<code>agy</code>) keeps a second record of the active conversation in <code>thread_file</code> (<code>follow_thread</code>) to turn conversation changes into <code>SessionStart</code>. Now that <code>Turn</code> follows, it may reduce to the store's selection, but confirming <code>PreInvocation</code> ordering needs a live <code>agy</code> run. Worth doing only when next working on Antigravity hooks.</p>
+    <button data-lf='{"kind":"work.create","title":"Collapse Antigravity thread_file into agent_sessions.provider_thread"}'>File Task</button>
+  </lf-component>
+
+  <lf-component name="decision" id="f3" title="3. Trace which Claude Code event changes session_id without SessionStart" recommendation="Drop">
+    <p>The laptop's <code>lf.log</code> rotated past the 126 refusals, so the event preceding each missed <code>SessionStart</code> is unrecoverable here. Turn-driven switches now record <code>source = "observed"</code> in <code>history.session_history</code>; drop unless <code>observed</code> transitions show up frequently in real sessions.</p>
+    <button data-lf='{"kind":"work.create","title":"Investigate Claude session_id changes that miss SessionStart"}'>File Task</button>
+  </lf-component>
+
+  <h3>Dropped (no Task needed)</h3>
+  <ul>
+    <li><strong>Speculative flapping from alternating conversations under one process:</strong> dropped — Claude runs one main conversation per process, and the Codex 0.180.0 capture showed subagents share the parent's <code>session_id</code> and carry <code>agent_id</code>.</li>
+    <li><strong>Crash window between a following <code>Turn</code> and the next <code>SavedTurn</code> resuming the prior conversation:</strong> dropped — same accepted window <code>Select { source: "compact" }</code> already has.</li>
+    <li><strong><code>of_hook</code> defaulting unknown events to <code>Turn</code>:</strong> dropped — documented constraint; any future subagent-capable hook without an upstream filter must be listed explicitly as <code>Activate</code>.</li>
+  </ul>
+</section>

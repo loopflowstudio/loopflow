@@ -1,0 +1,304 @@
+<h1>Ship review: Protect live terminal viewers and unshared interactive Sessions</h1>
+
+<p>
+  Task <code data-no-check>ae6928</code> (<a href="https://github.com/loopflowstudio/loopflow/pull/2531">PR #2531</a>,
+  branch <code>jack-heart/ae6928-never-close-held</code> at <code>bb12434300</code>).
+  Stops automatic Task retirement, idle shutdown, server restart adoption, and implicit
+  <code>lf resume</code> / <code>lf open</code> from killing a live terminal someone is watching or typing in.
+</p>
+
+<section data-region="person-changes">
+  <h2>What changes for the person</h2>
+
+  <lf-component name="before-after">
+    <div slot="before">
+      <h4>Before</h4>
+      <ul>
+        <li>Waking a sleeping Mac or lagging <code>lifetime::Watcher</code> past 30 s caused Task completion or abandonment to close an actively viewed terminal.</li>
+        <li>Completing or abandoning a Task closed Workspace shells even while someone was watching them and could delete the checkout underneath.</li>
+        <li>A server restart left adopted previously-viewed terminals exposed to immediate idle parking or cleanup before viewers reconnected.</li>
+        <li>Opening a bare Chat running in another terminal (<code>lf resume</code>, <code>lf open</code>, Desktop, Mobile, <code>recovery</code>, <code>wake</code>) silently sent SIGTERM and dropped unsent input.</li>
+      </ul>
+    </div>
+    <div slot="after">
+      <h4>Now</h4>
+      <ul>
+        <li>The host (<code>Hosted</code>) owns both the close sentence and the rule: <code>TaskCompleted</code> and <code>TaskAbandoned</code> return <code>Reply::Busy</code> while any viewer is live or within its 10 s post-restart reconnect grace.</li>
+        <li>Viewed Workspace shells hold <code>task_retirements</code> and checkout deletion alongside Session viewers; closing a shell tab (<code>ShellClosed</code>) or unassigning a Task (<code>TaskUnassigned</code>) still closes immediately.</li>
+        <li>Opening a live (or unknown-liveness) unshared Session refuses with <code>conflict</code> (<code>reason: "take_over_required"</code>) and leaves the running client intact until explicit <code>--take-over</code>.</li>
+      </ul>
+    </div>
+  </lf-component>
+
+  <h3>Real output &amp; commands to try</h3>
+  <p>Refusing to stop an unshared live Session (e.g., started via <code>lf -i</code> in another terminal):</p>
+  <pre><code>$ lf resume &lt;session-id&gt;
+Session &lt;session-id&gt; is running in another terminal. Run lf resume &lt;session-id&gt; --take-over to stop it and continue here, or lf resume &lt;session-id&gt; --fork to start a new Session.
+
+# Explicit opt-in stops the other client and continues here (or --fork starts a separate Session):
+$ lf resume &lt;session-id&gt; --take-over</code></pre>
+
+  <p>Abandoning a Task while a viewer is attached (verified in QA on private server):</p>
+  <pre><code>$ lf work abandon &lt;task&gt;
+&lt;task&gt; is canceled; checkout and branches retained … live or unresolved execution</code></pre>
+
+  <h3>Session launch &amp; Machine server dependency</h3>
+  <table>
+    <thead>
+      <tr>
+        <th>Invocation</th>
+        <th>Server stopped?</th>
+        <th>Where startup time is spent</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><code>lf resume &lt;chat-id&gt;</code> (bare/unshared Chat)</td>
+        <td>Works directly</td>
+        <td>Acquires per-Session launch lock and reads one local SQLite <code>current_summary</code> + PID liveness check in <code>admit_resume</code>. Refusals exit immediately before any provider spawn or Task setup.</td>
+      </tr>
+      <tr>
+        <td><code>lf resume &lt;chat-id&gt; --take-over</code> / <code>--fork</code></td>
+        <td>Works directly</td>
+        <td><code>--take-over</code> sends SIGTERM to the old unshared client under the launch lock and launches the provider in this TTY; <code>--fork</code> copies log history into a new Session without stopping the live client.</td>
+      </tr>
+      <tr>
+        <td><code>lf resume --work &lt;id&gt;</code> / Desktop / Mobile / <code>lf open --machine</code></td>
+        <td>Needs server</td>
+        <td>Connects over <code>machine.sock</code> (or SSH/WebSocket) to run <code>session.open</code> (protocol 76, <code>take_over: false</code>). Held Sessions attach as another viewer; live unshared Sessions bound to a Task fail fast with <code>take_over_required</code> before spawning a holder.</td>
+      </tr>
+      <tr>
+        <td><code>lf resume &lt;id&gt; --prepare</code></td>
+        <td>Works directly</td>
+        <td>Prints a reusable viewer command without taking over or persisting <code>take_over</code>; consent stays scoped to one invocation.</td>
+      </tr>
+    </tbody>
+  </table>
+</section>
+
+<section data-region="how-it-works">
+  <h2>How it works</h2>
+  <p>Select a node to inspect the diff hunks and contracts that connect it.</p>
+
+  <div class="lf-split">
+    <div class="lf-sticky">
+      <lf-map group="node">
+        <lf-node key="retire" title="Task retirement" kicker="ops/task" diff="changed">Probes stale holds, sends CloseCause, stops on Busy</lf-node>
+        <lf-node key="restart" title="Restart &amp; idle" kicker="transport" diff="changed">10 s reconnect grace &amp; read-before-expire pass</lf-node>
+        <lf-node key="open" title="Session open" kicker="ops/session" diff="changed">Requires explicit --take-over for unshared PTYs</lf-node>
+
+        <lf-node key="host" title="Hosted terminal" kicker="transport/hosted" diff="changed">Canonical live viewer list &amp; Busy refusal</lf-node>
+        <lf-node key="admit" title="Resume admission" kicker="ops/session" diff="changed">take_over_required conflict under launch lock</lf-node>
+
+        <lf-node key="store" title="SQLite viewer holds" kicker="loopflow-storage" diff="changed">Sessions + desktop_shells union, zero migrations</lf-node>
+        <lf-node key="wire" title="Protocol 76 &amp; Held 6" kicker="machine/wire + Swift" diff="changed">Required take_over bool &amp; typed CloseCause</lf-node>
+
+        <lf-tier label="Callers">retire restart open</lf-tier>
+        <lf-tier label="Authority">host admit</lf-tier>
+        <lf-tier label="Contracts &amp; Store">store wire</lf-tier>
+
+        <lf-edge from="retire" to="host" diff="changed"/>
+        <lf-edge from="restart" to="host" diff="changed"/>
+        <lf-edge from="open" to="admit" diff="changed"/>
+        <lf-edge from="host" to="store" diff="changed"/>
+        <lf-edge from="admit" to="wire" diff="changed"/>
+      </lf-map>
+    </div>
+
+    <div>
+      <section data-panel="node:retire">
+        <h3>Task retirement: live probe + host refusal</h3>
+        <p>
+          When SQLite says a non-ended terminal's <code>Viewed(at)</code> is older than 30 s,
+          <code>terminal_hold</code> asks the host (<code>transport::viewed</code>). Only <code>Ok(true)</code>
+          renews it; any error leaves the 30 s expiry in charge so a dead server never pins a checkout.
+          Even if SQLite is wrong or a viewer attaches mid-sweep, <code>close_shells</code> and
+          <code>close_conversations</code> stop when the host replies <code>Busy</code>.
+        </p>
+        <lf-diff path="rust/loopflow-execution/src/ops/task/retirement.rs" lines="41-61">
+          <lf-note line="55">Only a reachable host answering <code>true</code> refreshes a sleep-stale hold.</lf-note>
+        </lf-diff>
+        <lf-diff path="rust/loopflow-execution/src/ops/task/retirement.rs" lines="109-149">
+          <lf-note line="115">Host <code>Busy</code> writes a fresh <code>Viewed(now)</code> record and halts deletion.</lf-note>
+        </lf-diff>
+      </section>
+
+      <section data-panel="node:restart">
+        <h3>Restart adoption &amp; heartbeat ordering</h3>
+        <p>
+          <code>Registry::readopt</code> seeds <code>Hosted.observed_hold</code> from SQLite via
+          <code>terminal_viewer_hold</code> and sets a 10 s monotonic <code>VIEWER_RECONNECT_GRACE</code>
+          when the terminal was previously viewed. During that window, <code>Hosted::viewed()</code> stays
+          true for both <code>ready_to_park</code> (shared by <code>idle_shutdown</code> and
+          <code>recovery::retire_idle</code>) and cleanup <code>CloseNotice</code>. In <code>pass()</code>,
+          queued socket frames are decoded before checking <code>heartbeat_expired</code>.
+        </p>
+        <lf-diff path="rust/loopflow-execution/src/transport/hosted.rs" lines="183-204">
+          <lf-note line="192">Previously-viewed terminals start a 10 s monotonic reconnect window on adoption.</lf-note>
+        </lf-diff>
+        <lf-diff path="rust/loopflow-execution/src/transport/hosted.rs" lines="325-336">
+          <lf-note line="331">Reads queued viewer bytes before any heartbeat expiry check in the pass.</lf-note>
+        </lf-diff>
+      </section>
+
+      <section data-panel="node:open">
+        <h3>Session open &amp; CLI / server entrypoints</h3>
+        <p>
+          <code>lf resume &lt;id&gt; --take-over</code> maps to <code>ResumeMode::TakeOver</code>;
+          <code>lf resume</code>, <code>lf open</code>, Desktop, Mobile, <code>recovery</code>, and
+          <code>wake</code> all pass <code>take_over: false</code>. <code>--prepare</code> never copies
+          consent into a saved viewer command, and <code>--fork</code> keeps working without stopping the
+          live client.
+        </p>
+        <lf-diff path="rust/loopflow-execution/src/ops/session.rs" lines="340-348">
+          <lf-note line="345">Shared <code>SessionAction</code> help text pinned across all eight DTO fixture entries.</lf-note>
+        </lf-diff>
+      </section>
+
+      <section data-panel="node:host">
+        <h3>Hosted terminal: canonical viewer authority</h3>
+        <p>
+          <code>CloseNotice</code> carries <code>CloseCause</code> instead of arbitrary text. The host
+          derives both the terminal sentence and <code>yields_to_viewers()</code>, so no caller can send a
+          cleanup sentence as a forced close.
+        </p>
+        <lf-diff path="rust/loopflow-execution/src/transport/wire.rs" lines="114-140">
+          <lf-note line="134">Only <code>TaskCompleted</code> and <code>TaskAbandoned</code> yield to attached viewers.</lf-note>
+        </lf-diff>
+        <lf-diff path="rust/loopflow-execution/src/transport/hosted.rs" lines="788-815">
+          <lf-note line="790">Single decision point: cleanup causes reply <code>Reply::Busy</code> whenever <code>viewed</code> is true.</lf-note>
+        </lf-diff>
+      </section>
+
+      <section data-panel="node:admit">
+        <h3>Resume admission under the launch lock</h3>
+        <p>
+          <code>admit_resume</code> checks <code>resume_intent(&amp;summary) == TakeOver</code> inside the
+          per-Session launch lock before recording a start attempt, so a refused open leaves prior start
+          status intact and stops nothing.
+        </p>
+        <lf-diff path="rust/loopflow-execution/src/ops/session.rs" lines="1228-1267">
+          <lf-note line="1256">Refusal happens before <code>record_start</code>, Task setup, or <code>stop_session_agent</code>.</lf-note>
+        </lf-diff>
+      </section>
+
+      <section data-panel="node:store">
+        <h3>SQLite viewer holds (no schema migration)</h3>
+        <p>
+          <code>task_viewer_holds</code> and <code>viewer_retirements</code> union Task Sessions with
+          <code>desktop_shells</code> using the existing <code>desktop_shells_task</code> and
+          <code>desktop_shells_terminal</code> indexes. <code>terminal_viewer_hold</code> lets
+          <code>Registry::readopt</code> seed prior hold state without racing watcher registration.
+        </p>
+        <lf-diff path="rust/loopflow-storage/src/sqlite/task_retirement.rs" lines="146-162">
+          <lf-note line="155">Workspace shells now hold Task retirement on the same indexed path as Sessions.</lf-note>
+        </lf-diff>
+        <lf-diff path="rust/loopflow-storage/src/sqlite/task_retirement.rs" lines="350-371">
+          <lf-note line="359">Viewer return or departure resets checkout deadlines for both Sessions and shells.</lf-note>
+        </lf-diff>
+      </section>
+
+      <section data-panel="node:wire">
+        <h3>Protocol 76 exact match &amp; Held-terminal revision 6</h3>
+        <p>
+          <code>SessionOpen</code> requires <code>take_over: bool</code> with zero defaults in Rust and Swift,
+          bumping server protocol to exact-match revision 76 (<code>x-revision: 76</code>,
+          <code>x-min-revision: 76</code>) and held-terminal entrance revision <code>5 → 6</code>.
+        </p>
+        <lf-diff path="rust/loopflow-execution/src/machine/wire.rs" lines="20-26">
+          <lf-note line="23">Bumped from 75 to 76 after PR #2530 claimed revision 75 on <code>main</code>.</lf-note>
+        </lf-diff>
+        <lf-diff path="rust/loopflow-execution/src/machine/wire.rs" lines="304-312">
+          <lf-note line="309">Required boolean with no serde default; older clients receive <code>incompatible</code>.</lf-note>
+        </lf-diff>
+        <lf-diff path="swift/Loopflow/Services/ServerProtocol.swift" lines="6-11"/>
+      </section>
+    </div>
+  </div>
+
+  <h3>Key contracts future work builds on</h3>
+  <table>
+    <thead>
+      <tr><th>Surface</th><th>Contract</th><th>Location</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>Held-terminal close</td>
+        <td><code>Request::CloseNotice { cause: CloseCause }</code> → <code>Reply::Accepted | Reply::Busy</code> (entrance rev 6)</td>
+        <td><code>rust/loopflow-execution/src/transport/wire.rs</code></td>
+      </tr>
+      <tr>
+        <td>Server <code>session.open</code></td>
+        <td><code>take_over: bool</code> required; refusal returns <code>ErrorCode::Conflict</code> with <code>{"reason":"take_over_required","session_id":…}</code> (protocol 76 exact match)</td>
+        <td><code>rust/loopflow-execution/src/machine/wire.rs</code>, <code>swift/Loopflow/Services/ServerProtocol.swift</code></td>
+      </tr>
+      <tr>
+        <td>Task viewer holds</td>
+        <td><code>task_viewer_holds</code>, <code>viewer_retirements</code>, <code>terminal_viewer_hold</code> over <code>held_terminals</code> + <code>desktop_shells</code></td>
+        <td><code>rust/loopflow-storage/src/sqlite/task_retirement.rs</code></td>
+      </tr>
+      <tr>
+        <td>Upgrade note</td>
+        <td>Client/server lockstep update for protocol 76 and held-terminal rev 6</td>
+        <td><code>release/unreleased/protocol-76-session-open-take-over.md</code></td>
+      </tr>
+    </tbody>
+  </table>
+</section>
+
+<section data-region="tradeoffs">
+  <h2>Trade-offs &amp; security</h2>
+  <ul>
+    <li><strong><code>CloseCause</code> instead of <code>force: bool</code>:</strong> keeps sentence and viewer-yield policy coupled on the host so no caller can send a cleanup sentence forced. Same held-terminal revision bump (<code>5 → 6</code>).</li>
+    <li><strong>Stale-<code>Viewed</code> host probe plus <code>Busy</code> guard:</strong> rejected dropping the host probe because a completed Task with one watched and one unwatched terminal would lose the unwatched terminal after sleep and show <code>"closing"</code> instead of <code>"Retained by an open Task terminal viewer"</code>.</li>
+    <li><strong>Unknown stays unknown:</strong> when <code>transport::viewed</code> errors, the 30 s grace still expires so a dead server never pins a checkout; a merely slow or replaying host is still protected by <code>Busy</code> and live execution blockers.</li>
+    <li><strong>10 s monotonic <code>VIEWER_RECONNECT_GRACE</code>:</strong> matches <code>HEARTBEAT_INTERVAL</code> and covers reconnect backoff without stalling cleanup when a viewer died during downtime. <code>ResidentSession.viewer_absent_at</code> and <code>Hosted.close_notice: Option</code> stayed unchanged.</li>
+    <li><strong>Intentional behavior changes:</strong> checkouts stay on disk while any Workspace shell viewer remains attached (documented in <code>docs/troubleshooting.md</code>); Desktop and Mobile now show the refusal sentence for unshared live Sessions instead of silently terminating them, with no in-app confirm button yet.</li>
+    <li><strong>Reviews &amp; UI scope:</strong> no Swift UI views changed (only non-UI wire mirror <code>ServerProtocol.swift</code>, <code>RemoteMobileClient.swift</code>, and unit tests; no rendered screenshots required). No auth, secret/credential forwarding, telemetry, outbound data, or release-publishing boundary changed, so <code>lf security-review</code> is not needed. Because this change bumps both server protocol (76) and held-terminal entrance (6) contracts, run <code>lf tech-review</code> if you want a living map and ranked contract discussion.</li>
+  </ul>
+</section>
+
+<section data-region="fixed-here">
+  <h2>Fixed here</h2>
+  <ul>
+    <li>Synced onto <code>origin/main</code> (<code>045ea1eeb2</code>, PR #2530 claimed protocol 75) and bumped this branch to exact-match protocol revision 76 (<code>x-revision: 76</code>, <code>x-min-revision: 76</code>, renamed upgrade note to <code>release/unreleased/protocol-76-session-open-take-over.md</code>, updated <code>wire.rs</code>, <code>ServerProtocol.swift</code>, <code>server_schema.json</code>, server fixtures, and docs) in <code>bb12434300</code>; verified with Rust wire/schema tests, Swift <code>ServerProtocolTests</code>, and architecture/repo-rule checks, then re-published via <code>lf publish</code>.</li>
+  </ul>
+</section>
+
+<section data-region="outside-findings">
+  <h2>Outside findings &amp; open questions</h2>
+
+  <lf-component name="decision" id="d1" title="1. Desktop and Mobile take-over confirmation" recommendation="File Task">
+    <p>
+      In Desktop and Mobile, opening a Session running in another person's unshared terminal now fails safe
+      and displays the refusal naming <code>lf resume &lt;id&gt; --take-over</code> / <code>--fork</code>,
+      while the Session row still offers the action label <code>"Take over"</code> with no in-app confirm
+      control to send <code>takeOver: true</code>. Protocol 76 already carries the field, so this is a
+      small follow-up on the <code>desktop</code>/<code>mobile</code> flow (one confirm dialog per app plus
+      aligning the action copy).
+    </p>
+    <p>
+      <button data-lf='{"kind":"work.create","title":"Add Desktop and Mobile confirmation control for Session take-over"}'>File follow-up Task</button>
+    </p>
+  </lf-component>
+
+  <div data-choice="q2" data-label="2. Protocol 76 exact-match floor (irreversible once released)">
+    <h4>2. Protocol 76 exact-match floor (<code>x-revision: 76</code>, <code>x-min-revision: 76</code>)</h4>
+    <p>
+      Older Desktop, Mobile, and CLI builds will receive <code>incompatible</code> against an upgraded server
+      because <code>SessionOpen.take_over</code> has no default. Once released, clients must upgrade in lockstep.
+    </p>
+    <button data-value="2a">2a. Ship exact-match protocol 76 now (Recommended — lands viewer &amp; PTY safety immediately)</button>
+    <button data-value="2b">2b. Hold release until Desktop/Mobile confirm controls land in the same cut</button>
+  </div>
+
+  <h3>Clear drops</h3>
+  <ul>
+    <li><strong>Drop:</strong> replacing the stale-<code>Viewed</code> host probe with <code>Busy</code>-only handling — would lose unwatched sibling terminals after sleep and misreport retirement reason.</li>
+    <li><strong>Drop:</strong> queueing concurrent <code>CloseNotice</code> requests in <code>Hosted</code> — unchanged; a dropped reply hits the 1 s timeout and cleanup retries cleanly on the next pass.</li>
+    <li><strong>Drop:</strong> non-zero exit from <code>lf machine cleanup</code> when an abandoned shell is held by a viewer — row already keeps <code>failures = 0</code> and no retry delay; <code>lf abandon</code> prints the retention sentence as intended.</li>
+    <li><strong>Drop:</strong> renaming <code>SessionResumeIntent::TakeOver</code> vs <code>ResumeMode::TakeOver</code> — distinct roles are clear side by side in <code>admit_resume</code>.</li>
+    <li><strong>Drop:</strong> separate test invoking <code>lf abandon</code> directly against a viewed terminal — shared <code>cleanup_abandoned</code> and host refusal are covered; the direct shortcut only picks which sentence is printed.</li>
+    <li><strong>Drop:</strong> surfacing a refusal notice when steering an unshared live Session — leaving the steer pending matches leaving the live client untouched; belongs to the steer surface.</li>
+  </ul>
+</section>

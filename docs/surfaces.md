@@ -441,20 +441,28 @@ workflow alongside it.
   **Unattend**. The menu affects only that row, even when others are marked.
   Hover the bell or menu item to see who receives checkpoints. If a required
   Machine is offline, the tooltip explains why the control is disabled and
-  names the Machine when possible. For unowned Work with no reports, both
-  **Attend** and **Abandon Work…** require this Mac to be online.
-  Changing attendance keeps the current Work open. Closing the window leaves
-  attendance unchanged.
+  names the Machine when possible. Changing attendance keeps the current Work
+  open. Closing the window leaves attendance unchanged.
 
-  - **Attending** a Work routes its checkpoints to you on the owning Machine.
-    Its primary conversation can answer for unattended Work beneath it.
-  - **Unattending** stops waking this Work's conversation automatically.
-    The nearest attended ancestor with an open, interactive primary conversation
-    on the same Machine receives its checkpoints. If none qualifies, they
-    still come to you.
+  - **Attending** a Work routes its checkpoints to you on the owning Machine
+    (or the Machine your server routes unowned Work to). Its primary
+    conversation can answer for unattended Work beneath it. **Attend**
+    requires the owning Machine to be online, or this Mac when the Work is
+    unowned—cached or offline reports from other Machines do not block it.
+  - **Unattending** clears attendance on every Machine holding it and stops
+    waking this Work's conversation automatically. For example, if a Task is
+    attended on both this Mac and Mini, clicking **Unattend** clears both so
+    the bell stays off; if Mini is offline, **Unattend** is disabled with
+    `Unattend · Mini is offline.` An offline owning Machine does not block
+    **Unattend** when only another live Machine holds attendance. Once
+    unattended, the nearest attended ancestor with an open, interactive primary
+    conversation on the same Machine receives its checkpoints; if none
+    qualifies, they still come to you.
 
-  If the Machine refuses, Desktop restores attendance unless another window
-  already changed it. See
+  If a Machine refuses, Desktop posts a notice and restores attendance on that
+  Machine unless another window already changed it. When a multi-Machine
+  **Unattend** partly fails, the Machines that confirmed stay unattended and
+  retrying **Unattend** targets only the remaining holder. See
   [who receives checkpoints](orchestration.md#where-a-person-takes-part).
 - **Sidebar filters.** Each chip counts matching Work below the current scope
   once. A collapsed parent row can represent several matches. Expand it, scope
@@ -536,16 +544,19 @@ workflow alongside it.
   when others are marked. On the Work page, press **⌘K** and type `abandon`.
   The command shows the Work’s name. If **Abandon Work…** is disabled in the
   row menu, **⌘K** omits it. Hover over the disabled item to see why. The
-  owning Machine may be offline, the Work may have only cached reports, or
-  another triage action may be in progress.
+  owning Machine may be offline, the Work may have only cached reports (or no
+  reports while this Mac is offline), or another triage action may be in
+  progress.
   Abandon always [asks for confirmation](#changes-show-at-once).
   Press `Esc` to keep your selection and write nothing.
 
   Press **⌘Z** outside a text field, terminal, or web view to undo the last
   **Unattend** or childless **Complete** from the sidebar or Review.
-  Undoing **Unattend** restores attendance without changing pages. Undoing
-  **Complete** reopens the Task’s planning state. Loopflow manages its
-  checkout and execution separately.
+  Undoing **Unattend** restores attendance on every Machine that **Unattend**
+  cleared without changing pages; if a Machine refuses, pressing **⌘Z** again
+  retries only the Machines still missing attendance. Undoing **Complete**
+  reopens the Task’s planning state. Loopflow manages its checkout and
+  execution separately.
   For parents completed with a child choice, use **Reopen** in the Notice.
   **Abandon** has no Undo or **Reopen** Notice.
 - **Drop onto any sidebar row.** Drop text, a URL, a file, or an image onto a

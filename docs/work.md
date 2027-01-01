@@ -78,6 +78,9 @@ lf run LOO-12                                  # continue from the saved step
 lf work unassign LOO-12                        # push branch, remove checkout, return to unstarted
 ```
 
+Use `lf steer <ID> -` to read multiline direction or
+[Review page replies](orchestration.md#answer-review-page-controls) from stdin.
+
 `lf steer` names the running Flow step or batch first.
 
 ```console
@@ -320,8 +323,10 @@ and local active `execution` (`null` when unstarted here, personal, or owned by
 another Machine).
 
 Plain `lf work show` puts the running step's agent before the auto setting,
-as in `Running implement on code. · Codex · gpt-6.2-sol · auto: on`. It
-distinguishes remote-owned Work (`Runs on <machine> (execution unobserved here;
+as in `Running implement on code. · Codex · gpt-6.2-sol · auto: on`. At a
+checkpoint it prints the `lf run` command, the Review page path if present,
+and reply lines for open controls. It distinguishes remote-owned Work
+(`Runs on <machine> (execution unobserved here;
 run lf --machine <machine> work show <ID>)`) from unstarted local Work. For live
 execution across all registered Machines, use `lf machine state --json`. Use
 `lf run show <run-id> --json` for the frozen Flow's steps, `session_id`,
@@ -439,14 +444,15 @@ Loopflow Desktop, Loopflow Mobile, and a browser. You can still switch panels,
 explore maps, follow hash links, and toggle diff notes. Reply tools and
 shortcuts disappear, and action buttons stay visible but disabled.
 
-The page shows the latest answer sent from each control through the browser
-dock, Desktop **Chat** or **Steer**, or Mobile **Chat**. Selected buttons stay
-highlighted and disabled. Questions show answers as plain text under the label.
+The page shows each control’s latest answer from the browser dock, Desktop
+**Chat** or **Steer**, Mobile **Chat**, or reply lines sent with `lf steer`.
+Selected buttons stay highlighted and disabled. Questions show answers as
+plain text under the label.
 
-A prose comment or a reply pasted into a terminal with **Insert** leaves the
-card unanswered. Loopflow ignores retracted replies and skips controls that
-share a label on the same page. Older pages keep their original scripts and
-may omit answers or still offer to reply or rebuild.
+A prose comment, `lf run --reason`, or a reply pasted into a terminal with
+**Insert** leaves the card unanswered. Loopflow ignores retracted replies and
+skips controls that share a label on the same page. Older pages keep their
+original scripts and may omit answers or still offer to reply or rebuild.
 
 Loopflow embeds PNG and JPEG captures as `data:` URIs. Each must be a regular
 file under `.lf/scratch/` whose format, dimensions, and SHA-256 match the

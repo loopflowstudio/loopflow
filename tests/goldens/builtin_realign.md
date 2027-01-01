@@ -72,6 +72,12 @@ the file. Put `- checkpoint` after a step when its result needs review.
 add `--generation <n>` from `lf ready` to continue only the stop you reviewed.
 Put reusable definitions in `.lf/flows/` and read `lf help orchestration --docs` for examples.
 
+When answering a checkpoint, including as a stand-in, read plain `lf work show <ID>`.
+For each Review control you decide, copy one choice line, trim a multiselect to
+your picks, or replace the answer placeholder. Send those lines together with
+`lf steer <ID> - <<'EOF'` and close with `EOF` on its own line. Keep rationale
+on a separate line. Once saved, continue with the printed `lf run` command.
+
 **Lifecycle invariants:**
 - Read fresh Work and Machine state before acting. Match the Work ID from `lf work show` to `machine state` on the Machine that runs it. A failed read is unknown, never an empty plan or idle state.
 - **Never start a second live Run.** Leave a running primary Run alone. If it stopped, check `lf run show <run-id>` and its step log, fix the cause, and launch only what remains (`--reason '<what changed>'`).

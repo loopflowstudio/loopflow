@@ -111,6 +111,7 @@ lf open session_4ab --machine code-1 --tab           # Session on another Machin
 lf open --host rex --scope loopflow/platform         # one named session for `all`, `<repo>`, or `<repo>/<wave>`
 lf resume LOO-12                                     # attach where the Session lives (no silent moves)
 lf steer session_675c "keep the retry budget at 3"   # direct a Work or Session
+lf steer LOO-12 -                                    # read direction or Review page replies from stdin
 lf usage LOO-12                                      # cross-Machine Hub spend rollup for LOO-12
 lf usage LOO-12 --context                            # step context breakdown by source
 lf usage session_675c                                # native turns for one Session
@@ -173,7 +174,10 @@ Read commands print concise plain text by default. Use `--json` for structured o
   waiting on peers.
 - `lf work show <work>` includes active local execution (`execution`, including
   current `run_id`, Workspace, PR, and `session_id`) in both plain text and
-  `--json`, and distinguishes remote-owned Work from unstarted local Work.
+  `--json`, and distinguishes remote-owned Work from unstarted local Work. For
+  waiting checkpoints, plain output adds the `lf run` command and any
+  [Review page replies](orchestration.md#answer-review-page-controls)
+  available to send with `lf steer <work> -`.
 - `lf work review <work> [--limit N] [--after WORK_ID] [--json]` lists
   [review pages and landed work](work.md#review-pages-and-landed-work) across
   the subtree. The answering Machine (`--machine`) supplies live pages from
@@ -223,11 +227,14 @@ $ lf ready
 mini
   API-12 (attended): ship-review is waiting for your answer.
     inspect: lf work show API-12
+    page: .lf/scratch/ship-review.html
     lf run run_8f2a@1
 ```
 
 `lf ready` groups your checkpoints and blocked landings by Machine label.
-It prints an inspection hint and a reply command for each checkpoint.
+Each checkpoint includes an inspection hint, a page path if present, and a
+reply command. Use `lf --machine <label> work show <ID>` to inspect controls
+on another Machine.
 Local replies use `<work> --generation <n>` or the step ID if that number is
 ambiguous. Remote replies use `<run-id>@<n>`. Pass `--json` or
 `--subscribe --json` for `FleetState` (`machines` filtered to waiting Work,

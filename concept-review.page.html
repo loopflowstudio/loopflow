@@ -1,74 +1,66 @@
 <title>Concept review: pinned work.attend</title>
 <h1>Concept review: pinned <code>work.attend</code> on a peer Machine</h1>
-<p>Area: where attendance is written, for one laptop running Desktop and one always-on Machine that holds attended repository rows. This is a plan review. No code exists on the branch yet, so the excerpts show the code as it stands and the proposals are marked.</p>
+<p>Area: where attendance is written, for one laptop running Desktop and one always-on Machine that holds attended repository rows. This is a built review of <code>8ae5e912c</code>.</p>
 
 <h2>Verdict</h2>
-<p>The plan's model is right and one of its premises is false. It cannot stay at protocol revision 77: the repository rule that guards the schema fixture counts <code>x-runs</code> as wire shape. <code>plan.md</code> now ships revision 78 over a minimum of 77, which keeps everything else in the plan intact. Nothing needs a decision before <code>implement</code>.</p>
+<p>Advance. The code now says what the domain says: attendance is one Machine's fact about one Work, addressed by the named Machine, else the Machine that runs the Work, else here. The two-Machine demo <code>pinned_attend_reaches_peer_repository_rows</code> passed in this review (1 passed, 3.41s). Nothing blocks; four items wait for <code>ship-review</code>.</p>
 
 <h2>Domain and code concepts</h2>
 <table>
-<thead><tr><th>Domain concept</th><th>Code today</th><th>Match</th></tr></thead>
+<thead><tr><th>Domain concept</th><th>Code at HEAD</th><th>Match</th></tr></thead>
 <tbody>
-<tr><td>Attendance is a fact about one Work on one Machine. Any Work can be attended: a Task, a repository row, My Work, an Area.</td><td><code>work_local.open_at</code>, keyed by <code>work_id</code>, with <code>work_attend_receipts</code> written in the same transaction.</td><td>Matches.</td></tr>
-<tr><td>Its address is the named Machine, else wherever the Work runs, else here.</td><td><code>Runs::OnWork</code>: a pin is resolved through <code>route_to</code>, which only knows Tasks.</td><td>Mismatch. A pinned <code>repo_*</code> or <code>personal_root</code> answers <code>NotFound</code> before anything is sent.</td></tr>
-<tr><td>The receiving Machine changes its own fact, with its own settings.</td><td><code>PeerContext::Sender</code>: the write must arrive with a repository, and <code>require_peer_task</code> checks the Work belongs to it.</td><td>Mismatch. Work with no repository cannot be addressed at all.</td></tr>
-<tr><td>"Does this Work exist here?" has one answer.</td><td>Asked by <code>require_peer_task</code> for peers only. Locally, attending unknown Work hits the foreign key and unattending it saves a receipt for nothing.</td><td>Mismatch. The plan moves the check into <code>set_work_attended</code>, where every caller meets it.</td></tr>
-<tr><td>Machines on different protocol revisions.</td><td><code>MIN_REVISION</code> equalled <code>REVISION</code> in 29 of the last 30 bumps.</td><td>The system mostly has no such concept. The plan adds one accommodation for it. See finding 2.</td></tr>
+<tr><td>Attendance is a fact about one Work on one Machine. Any Work can be attended: a Task, a repository row, My Work, an Area.</td><td><code>work_local.open_at</code> with <code>work_attend_receipts</code> in the same transaction.</td><td>Matches, unchanged.</td></tr>
+<tr><td>Its address is the named Machine, else wherever the Work runs, else here.</td><td><code>Runs::OnMachineOrWork</code>, the shape <code>steer.retract</code> and <code>session.rename</code> already have. A pin goes through <code>explicit_peer</code> and never consults the Task route.</td><td>Matches. Was the mismatch.</td></tr>
+<tr><td>The receiving Machine changes its own fact.</td><td><code>PeerContext::Resident</code>; <code>run_here</code> no longer checks repository membership for <code>work.attend</code>, so a sender-scoped and a resident forward do the same thing.</td><td>Matches.</td></tr>
+<tr><td>"Does this Work exist here?" has one answer.</td><td><code>set_work_attended</code> checks <code>tasks</code> and answers <code>NotFound</code> for every caller, local or peer.</td><td>Matches.</td></tr>
+<tr><td>A retry never undoes a newer toggle.</td><td><code>run_resident</code> passes the caller's <code>WriteContext</code>. <code>context.key</code> is read only by <code>work.attend</code>, so no other resident write changes.</td><td>Matches.</td></tr>
+<tr><td>Machines on different protocol revisions.</td><td>One function, <code>attend_peer_repository</code>, with a compile-time expiry.</td><td>The only concept here the domain does not have. See finding 1.</td></tr>
 </tbody>
 </table>
 
-<h2>Biggest mismatch: the plan said "stay at revision 77"</h2>
-<p>The plan changes the catalog row below and regenerates the schema fixture, where <code>work.attend</code> moves from <code>"x-runs": "on_work"</code> to <code>"on_machine_or_work"</code>.</p>
-<lf-file path="rust/loopflow/src/server/catalog.rs" lines="280-281"></lf-file>
-<p>The rule compares every schema key except the annotations listed here. <code>x-runs</code> is not among them, so the fixture cannot change while <code>x-revision</code> stays 77.</p>
-<lf-file path="scripts/check_repo_rules.py" lines="439-447"></lf-file>
-<lf-file path="scripts/check_repo_rules.py" lines="523-529"></lf-file>
+<h2>Review targets</h2>
+<p><code>plan.md</code> carried none into this pass. The plan's outcome is met:</p>
+<ul>
+<li><strong>Met.</strong> A repository row unregistered on the gateway, <code>personal_root</code> and a Task only the peer knows each attend and unattend on the named Machine; <code>machines.state</code> shows the change on the peer and never on the gateway.</li>
+<li><strong>Met.</strong> The answer carries the peer's <code>planning</code> revision.</li>
+<li><strong>Met.</strong> With both cached answers deleted and a newer attend on the peer, replaying the old key leaves the newer value standing.</li>
+<li><strong>Met.</strong> Unknown Work pinned to the peer answers <code>NotFound</code>.</li>
+<li><strong>Met by stand-in.</strong> No revision-77 binary runs. A unit test checks the old receiver's <code>require_peer_task</code> accepts the sender the gateway builds for a repository row.</li>
+</ul>
+
+<h2>Biggest mismatch, now closed: a pin was resolved through the Task route</h2>
 <lf-component name="before-after">
 <div slot="before">
-<p><strong>Plan as written</strong></p>
-<ul>
-<li><code>REVISION = 77</code>, <code>MIN_REVISION = 77</code></li>
-<li>"Zero Swift changes"</li>
-<li>Delete <code>attend_peer_repository</code> "once <code>MIN_REVISION</code> passes 77", which a revision-77 peer built before this change would also satisfy</li>
-<li><code>scripts/check_repo_rules.py</code> fails in CI</li>
-</ul>
+<p><strong>Before</strong></p>
+<p><code>work.attend</code> ran <code>on_work</code>. A pin was looked up in <code>route_to</code>, which knows only Tasks in the gateway's store. Unattend on a repository row held by the always-on Machine answered <code>NotFound</code> before anything was sent, and the row stayed attended.</p>
 </div>
 <div slot="after">
-<p><strong>Plan now (proposed, not built)</strong></p>
-<ul>
-<li><code>REVISION = 78</code>, <code>MIN_REVISION = 77</code>, as #2526 did with 74 over 73</li>
-<li><code>ServerProtocol.revision</code> moves to 78; no Swift behavior or UI change</li>
-<li>Revision 78 means "runs <code>work.attend</code> as a resident", so the expiry is exact</li>
-</ul>
-<pre>// proposed, beside attend_peer_repository
-const _: () = assert!(
-    MIN_REVISION &lt; 78,
-    "every peer runs work.attend as a resident: delete attend_peer_repository"
-);</pre>
+<p><strong>After</strong></p>
+<p>The pin names the Machine and that Machine decides whether the Work exists. Desktop's Unattend and Undo, which already pin each holder, now close the row.</p>
 </div>
 </lf-component>
-<p>The accommodation itself is unchanged and still never reads the peer's revision. A pinned forward goes as <code>PeerScope::Sender</code> when the gateway can name a repository, which a revision-77 peer accepts for Tasks and <code>repo_*</code> rows, and as <code>PeerScope::Resident</code> otherwise. It is added to this arm:</p>
-<lf-file path="rust/loopflow/src/lf/commands/write.rs" lines="1103-1109"></lf-file>
+<lf-diff path="rust/loopflow/src/server/catalog.rs"></lf-diff>
+<p>The pinned arm. The <code>WorkAttend</code> branch is the revision-77 accommodation; without it the arm is the resident forward every other <code>on_machine_or_work</code> write takes.</p>
+<lf-file path="rust/loopflow/src/lf/commands/write.rs" lines="1098-1110" changes="inline"></lf-file>
+<lf-file path="rust/loopflow/src/lf/commands/write.rs" lines="1843-1857"></lf-file>
 
 <h2>Findings</h2>
 <ol>
-<li><strong>Revision 78 over 77. This work, applied to the plan.</strong> Described above. Adds the revision constants, four handshake fixtures and <code>ServerProtocolTests.swift</code> to Pass 2.</li>
-<li><strong>Is the revision-77 accommodation worth keeping? Separate decision, deferred to <code>ship-review</code>.</strong> Setting <code>MIN_REVISION</code> to 78 as well deletes <code>attend_peer_repository</code>, its <code>Sender</code> branch, the <code>WorkAttend</code> arm in <code>run_here</code> and two unit tests, an estimated 60 lines, and leaves one path. Someone whose always-on Machine lags would then see Desktop refuse to connect with "update the server" instead of Unattend working. That is what the last three bumps (75, 76, 77) did. The plan keeps 77 because the Task brief asks for mixed-version peers. Reversible either way: the assertion deletes the function at the next bump that raises the minimum.</li>
-<li><strong><code>run_resident</code> does not need a Machine check. This work, applied to the plan.</strong> The plan added <code>require_local_machine</code> there and a test for a wrong <code>machine</code>. Every resident forward is sent <code>unpinned()</code>, so nothing produces that request. Removed from the plan. Passing <code>context</code> through stays: without it the <code>idempotency_key</code> is dropped and no receipt is saved.
-<lf-file path="rust/loopflow/src/lf/commands/write.rs" lines="1234-1239"></lf-file></li>
-<li><strong>Mobile does not inherit pinned routing. Separate outcome (Swift, <code>mobile</code> flow).</strong> The plan said it did. Mobile always sends <code>machine: nil</code>, so Unattend on a repository row held only by the always-on Machine runs on the paired Mac and the row stays attended. Fixing it means carrying the holders into the Mobile row and pinning as Desktop does. Plan corrected; the fix is not in this Task.
+<li><strong>Is the revision-77 accommodation worth keeping? Separate decision, for <code>ship-review</code>.</strong> Setting <code>MIN_REVISION</code> to 78 deletes <code>attend_peer_repository</code>, its branch above and about half of the unit test, and leaves one path. Someone whose always-on Machine lags would then see Desktop refuse to connect with "update the server" instead of Unattend working on repository rows. Kept because the Task brief asks for mixed-version peers. Reversible: the assertion forces the deletion at the next bump that raises the minimum.</li>
+<li><strong>Mobile Unattend does not reach a peer-held repository row. Separate outcome (Swift, <code>mobile</code> flow).</strong> Mobile sends <code>machine: nil</code>, so the write lands on the paired Mac and the always-on Machine stays attended. Fixing it means carrying holders into the Mobile row and pinning as Desktop does.
 <lf-file path="swift/LoopflowiOS/WorkPanelsView.swift" lines="405-408"></lf-file></li>
-<li><strong>The "rev-77 peer" evidence is a stand-in. Note.</strong> No old binary runs in the tests. A unit test checks that <code>require_peer_task(&amp;repo_id, &amp;repo_id)</code> accepts the <code>Sender</code> the gateway builds, which holds because registering a repository inserts <code>tasks(id = repo_id, repository_id = repo_id)</code>. The plan now says so.</li>
-<li><strong>Docs say "on the owning Machine". This work, Pass 2.</strong> A repository row has no owner. <code>docs/server.md</code> and the server README should say the named Machine, else the Machine that runs the Work, else here.</li>
+<li><strong>The docs describe the accommodation. Note.</strong> The server README and <code>docs/server.md</code> explain the sender forward for revision 77. The compiler will remove the function; nothing removes the prose. <code>docs/server.md</code> also says "update … together" directly before saying revision 77 clients are accepted.</li>
+<li><strong>A pin is no longer checked against the Task's runner. Note, intended.</strong> Pinning a Task to a Machine that does not run it now writes that Machine's attendance, or answers <code>NotFound</code> there. That is the per-Machine model; Desktop only pins Machines that report the row attended.</li>
 </ol>
 
 <h2>Checked and left alone</h2>
 <ul>
-<li><code>Runs::OnMachineOrWork</code> with <code>.resident()</code> is the existing shape of <code>steer.retract</code>, <code>session.rename</code> and <code>session.bind</code>. No new routing concept.</li>
 <li><code>route_to</code> stays Task-only, so <code>run.admit</code>, <code>work.auto</code>, <code>run.pause</code> and <code>run.continue</code> keep refusing repository rows.</li>
-<li>An unpinned attend behaves as before: a Task follows its runner, a repository row or My Work is written here.</li>
-<li>Desktop's first Attend sends <code>machine: nil</code>; Unattend and Undo pin each holder. A repository row becomes attended on the always-on Machine through <code>lf attend</code> or Desktop there, or through Undo.</li>
+<li>An unpinned attend behaves as before: a Task follows its runner, a repository row or My Work is written here. Covered by the unit test.</li>
+<li><code>repository_has_task</code> became <code>work_repository_id</code>: one lookup serves the old receiver check and the new sender choice.</li>
+<li>If the gateway learns a Task's repository between a lost reply and its retry, the scope changes from resident to sender and the cached answer key with it. The peer's receipt in <code>work_attend_receipts</code> does not depend on scope, which is the case the demo exercises by deleting both caches.</li>
 </ul>
 
 <h2>Open questions</h2>
-<p>None blocks. Finding 2 is the only choice left to a person, and it waits for <code>ship-review</code>.</p>
+<p>None blocks. Finding 1 is the only choice left to a person.</p>
+<p>Housekeeping: <code>plan.md</code> had a duplicated tail (a second copy of its sections starting mid-sentence, plus the shipped pass lists). It now holds one copy with the short <code>## Passes</code> summary.</p>

@@ -1166,128 +1166,124 @@ button.lf-mark-number {
 <main class="lf-page">
 <title>Concept review: pinned work.attend</title>
 <h1>Concept review: pinned <code>work.attend</code> on a peer Machine</h1>
-<p>Area: where attendance is written, for one laptop running Desktop and one always-on Machine that holds attended repository rows. This is a plan review. No code exists on the branch yet, so the excerpts show the code as it stands and the proposals are marked.</p>
+<p>Area: where attendance is written, for one laptop running Desktop and one always-on Machine that holds attended repository rows. This is a built review of <code>8ae5e912c</code>.</p>
 
 <h2>Verdict</h2>
-<p>The plan's model is right and one of its premises is false. It cannot stay at protocol revision 77: the repository rule that guards the schema fixture counts <code>x-runs</code> as wire shape. <code>plan.md</code> now ships revision 78 over a minimum of 77, which keeps everything else in the plan intact. Nothing needs a decision before <code>implement</code>.</p>
+<p>Advance. The code now says what the domain says: attendance is one Machine's fact about one Work, addressed by the named Machine, else the Machine that runs the Work, else here. The two-Machine demo <code>pinned_attend_reaches_peer_repository_rows</code> passed in this review (1 passed, 3.41s). Nothing blocks; four items wait for <code>ship-review</code>.</p>
 
 <h2>Domain and code concepts</h2>
 <table>
-<thead><tr><th>Domain concept</th><th>Code today</th><th>Match</th></tr></thead>
+<thead><tr><th>Domain concept</th><th>Code at HEAD</th><th>Match</th></tr></thead>
 <tbody>
-<tr><td>Attendance is a fact about one Work on one Machine. Any Work can be attended: a Task, a repository row, My Work, an Area.</td><td><code>work_local.open_at</code>, keyed by <code>work_id</code>, with <code>work_attend_receipts</code> written in the same transaction.</td><td>Matches.</td></tr>
-<tr><td>Its address is the named Machine, else wherever the Work runs, else here.</td><td><code>Runs::OnWork</code>: a pin is resolved through <code>route_to</code>, which only knows Tasks.</td><td>Mismatch. A pinned <code>repo_*</code> or <code>personal_root</code> answers <code>NotFound</code> before anything is sent.</td></tr>
-<tr><td>The receiving Machine changes its own fact, with its own settings.</td><td><code>PeerContext::Sender</code>: the write must arrive with a repository, and <code>require_peer_task</code> checks the Work belongs to it.</td><td>Mismatch. Work with no repository cannot be addressed at all.</td></tr>
-<tr><td>"Does this Work exist here?" has one answer.</td><td>Asked by <code>require_peer_task</code> for peers only. Locally, attending unknown Work hits the foreign key and unattending it saves a receipt for nothing.</td><td>Mismatch. The plan moves the check into <code>set_work_attended</code>, where every caller meets it.</td></tr>
-<tr><td>Machines on different protocol revisions.</td><td><code>MIN_REVISION</code> equalled <code>REVISION</code> in 29 of the last 30 bumps.</td><td>The system mostly has no such concept. The plan adds one accommodation for it. See finding 2.</td></tr>
+<tr><td>Attendance is a fact about one Work on one Machine. Any Work can be attended: a Task, a repository row, My Work, an Area.</td><td><code>work_local.open_at</code> with <code>work_attend_receipts</code> in the same transaction.</td><td>Matches, unchanged.</td></tr>
+<tr><td>Its address is the named Machine, else wherever the Work runs, else here.</td><td><code>Runs::OnMachineOrWork</code>, the shape <code>steer.retract</code> and <code>session.rename</code> already have. A pin goes through <code>explicit_peer</code> and never consults the Task route.</td><td>Matches. Was the mismatch.</td></tr>
+<tr><td>The receiving Machine changes its own fact.</td><td><code>PeerContext::Resident</code>; <code>run_here</code> no longer checks repository membership for <code>work.attend</code>, so a sender-scoped and a resident forward do the same thing.</td><td>Matches.</td></tr>
+<tr><td>"Does this Work exist here?" has one answer.</td><td><code>set_work_attended</code> checks <code>tasks</code> and answers <code>NotFound</code> for every caller, local or peer.</td><td>Matches.</td></tr>
+<tr><td>A retry never undoes a newer toggle.</td><td><code>run_resident</code> passes the caller's <code>WriteContext</code>. <code>context.key</code> is read only by <code>work.attend</code>, so no other resident write changes.</td><td>Matches.</td></tr>
+<tr><td>Machines on different protocol revisions.</td><td>One function, <code>attend_peer_repository</code>, with a compile-time expiry.</td><td>The only concept here the domain does not have. See finding 1.</td></tr>
 </tbody>
 </table>
 
-<h2>Biggest mismatch: the plan said "stay at revision 77"</h2>
-<p>The plan changes the catalog row below and regenerates the schema fixture, where <code>work.attend</code> moves from <code>"x-runs": "on_work"</code> to <code>"on_machine_or_work"</code>.</p>
-<div class="lf-codeblock" data-path="rust/loopflow/src/server/catalog.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/server/catalog.rs</span><span class="lf-codeblock-range">:280-281</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="280"><td class="lf-ln lf-ln-single">280</td><td>    write(&quot;work.attend&quot;).runs(OnWork),</td></tr>
-<tr class="lf-code-row" data-line="281"><td class="lf-ln lf-ln-single">281</td><td>    write(&quot;work.auto&quot;).fresh_peer().runs(OnWork),</td></tr>
-</tbody></table></div></div>
-<p>The rule compares every schema key except the annotations listed here. <code>x-runs</code> is not among them, so the fixture cannot change while <code>x-revision</code> stays 77.</p>
-<div class="lf-codeblock" data-path="scripts/check_repo_rules.py"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">scripts/check_repo_rules.py</span><span class="lf-codeblock-range">:439-447</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="439"><td class="lf-ln lf-ln-single">439</td><td>SERVER_SCHEMA = &quot;tests/fixtures/dto/server_schema.json&quot;</td></tr>
-<tr class="lf-code-row" data-line="440"><td class="lf-ln lf-ln-single">440</td><td>_SCHEMA_ANNOTATIONS = {</td></tr>
-<tr class="lf-code-row" data-line="441"><td class="lf-ln lf-ln-single">441</td><td>    &quot;description&quot;,</td></tr>
-<tr class="lf-code-row" data-line="442"><td class="lf-ln lf-ln-single">442</td><td>    &quot;examples&quot;,</td></tr>
-<tr class="lf-code-row" data-line="443"><td class="lf-ln lf-ln-single">443</td><td>    &quot;title&quot;,</td></tr>
-<tr class="lf-code-row" data-line="444"><td class="lf-ln lf-ln-single">444</td><td>    &quot;x-result-example&quot;,</td></tr>
-<tr class="lf-code-row" data-line="445"><td class="lf-ln lf-ln-single">445</td><td>    &quot;x-revision&quot;,</td></tr>
-<tr class="lf-code-row" data-line="446"><td class="lf-ln lf-ln-single">446</td><td>    &quot;x-min-revision&quot;,</td></tr>
-<tr class="lf-code-row" data-line="447"><td class="lf-ln lf-ln-single">447</td><td>}</td></tr>
-</tbody></table></div></div>
-<div class="lf-codeblock" data-path="scripts/check_repo_rules.py"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">scripts/check_repo_rules.py</span><span class="lf-codeblock-range">:523-529</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="523"><td class="lf-ln lf-ln-single">523</td><td>    return [</td></tr>
-<tr class="lf-code-row" data-line="524"><td class="lf-ln lf-ln-single">524</td><td>        f&quot;{SERVER_SCHEMA} changes the wire shape without bumping x-revision above &quot;</td></tr>
-<tr class="lf-code-row" data-line="525"><td class="lf-ln lf-ln-single">525</td><td>        f&quot;{ref} ({revision} &lt;= {baseline}); bump REVISION/MIN_REVISION in &quot;</td></tr>
-<tr class="lf-code-row" data-line="526"><td class="lf-ln lf-ln-single">526</td><td>        &quot;rust/loopflow-execution/src/machine/wire.rs, revision/minRevision in &quot;</td></tr>
-<tr class="lf-code-row" data-line="527"><td class="lf-ln lf-ln-single">527</td><td>        &quot;swift/Loopflow/Services/ServerProtocol.swift, and regenerate with &quot;</td></tr>
-<tr class="lf-code-row" data-line="528"><td class="lf-ln lf-ln-single">528</td><td>        f&quot;`cargo run -p loopflow --bin lf -- server describe --json &gt; {SERVER_SCHEMA}`&quot;</td></tr>
-<tr class="lf-code-row" data-line="529"><td class="lf-ln lf-ln-single">529</td><td>    ]</td></tr>
-</tbody></table></div></div>
+<h2>Review targets</h2>
+<p><code>plan.md</code> carried none into this pass. The plan's outcome is met:</p>
+<ul>
+<li><strong>Met.</strong> A repository row unregistered on the gateway, <code>personal_root</code> and a Task only the peer knows each attend and unattend on the named Machine; <code>machines.state</code> shows the change on the peer and never on the gateway.</li>
+<li><strong>Met.</strong> The answer carries the peer's <code>planning</code> revision.</li>
+<li><strong>Met.</strong> With both cached answers deleted and a newer attend on the peer, replaying the old key leaves the newer value standing.</li>
+<li><strong>Met.</strong> Unknown Work pinned to the peer answers <code>NotFound</code>.</li>
+<li><strong>Met by stand-in.</strong> No revision-77 binary runs. A unit test checks the old receiver's <code>require_peer_task</code> accepts the sender the gateway builds for a repository row.</li>
+</ul>
+
+<h2>Biggest mismatch, now closed: a pin was resolved through the Task route</h2>
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-<p><strong>Plan as written</strong></p>
-<ul>
-<li><code>REVISION = 77</code>, <code>MIN_REVISION = 77</code></li>
-<li>"Zero Swift changes"</li>
-<li>Delete <code>attend_peer_repository</code> "once <code>MIN_REVISION</code> passes 77", which a revision-77 peer built before this change would also satisfy</li>
-<li><code>scripts/check_repo_rules.py</code> fails in CI</li>
-</ul>
+<p><strong>Before</strong></p>
+<p><code>work.attend</code> ran <code>on_work</code>. A pin was looked up in <code>route_to</code>, which knows only Tasks in the gateway's store. Unattend on a repository row held by the always-on Machine answered <code>NotFound</code> before anything was sent, and the row stayed attended.</p>
 
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-<p><strong>Plan now (proposed, not built)</strong></p>
-<ul>
-<li><code>REVISION = 78</code>, <code>MIN_REVISION = 77</code>, as #2526 did with 74 over 73</li>
-<li><code>ServerProtocol.revision</code> moves to 78; no Swift behavior or UI change</li>
-<li>Revision 78 means "runs <code>work.attend</code> as a resident", so the expiry is exact</li>
-</ul>
-<pre>// proposed, beside attend_peer_repository
-const _: () = assert!(
-    MIN_REVISION &lt; 78,
-    "every peer runs work.attend as a resident: delete attend_peer_repository"
-);</pre>
+<p><strong>After</strong></p>
+<p>The pin names the Machine and that Machine decides whether the Work exists. Desktop's Unattend and Undo, which already pin each holder, now close the row.</p>
 
   </div>
 </div>
 
-<p>The accommodation itself is unchanged and still never reads the peer's revision. A pinned forward goes as <code>PeerScope::Sender</code> when the gateway can name a repository, which a revision-77 peer accepts for Tasks and <code>repo_*</code> rows, and as <code>PeerScope::Resident</code> otherwise. It is added to this arm:</p>
-<div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/write.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/write.rs</span><span class="lf-codeblock-range">:1103-1109</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="1103"><td class="lf-ln lf-ln-single">1103</td><td>            (Runs::OnMachine | Runs::OnMachineOrWork | Runs::OnSteerTarget, Some(id)) =&gt; {</td></tr>
-<tr class="lf-code-row" data-line="1104"><td class="lf-ln lf-ln-single">1104</td><td>                let Some(peer) = super::work_route::explicit_peer(id)? else {</td></tr>
-<tr class="lf-code-row" data-line="1105"><td class="lf-ln lf-ln-single">1105</td><td>                    return self.execute(None, steering, context);</td></tr>
-<tr class="lf-code-row" data-line="1106"><td class="lf-ln lf-ln-single">1106</td><td>                };</td></tr>
-<tr class="lf-code-row" data-line="1107"><td class="lf-ln lf-ln-single">1107</td><td>                if spec.peer_context == PeerContext::Resident {</td></tr>
-<tr class="lf-code-row" data-line="1108"><td class="lf-ln lf-ln-single">1108</td><td>                    return self.answered(context.received(save(&amp;peer, None, &amp;self.unpinned())?));</td></tr>
-<tr class="lf-code-row" data-line="1109"><td class="lf-ln lf-ln-single">1109</td><td>                }</td></tr>
+<div class="lf-codeblock" data-path="rust/loopflow/src/server/catalog.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/server/catalog.rs</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -277,7 +277,7 @@ pub(crate) const CATALOG: &amp;[OperationSpec] = &amp;[</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="277" data-line="277"><td class="lf-ln lf-ln-old">277</td><td class="lf-ln lf-ln-new">277</td><td class="lf-sign"> </td><td>        .replay(Replay::Body),</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="278" data-line="278"><td class="lf-ln lf-ln-old">278</td><td class="lf-ln lf-ln-new">278</td><td class="lf-sign"> </td><td>    // The body&#39;s `creation_id` is its identity.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="279" data-line="279"><td class="lf-ln lf-ln-old">279</td><td class="lf-ln lf-ln-new">279</td><td class="lf-sign"> </td><td>    write(&quot;work.create&quot;).replay(Replay::Body),</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="280"><td class="lf-ln lf-ln-old">280</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    write(&quot;work.attend&quot;).runs(OnWork),</td></tr>
+<tr class="lf-add lf-code-row" data-line="280"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">280</td><td class="lf-sign">+</td><td>    write(&quot;work.attend&quot;).runs(OnMachineOrWork).resident(),</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="281" data-line="281"><td class="lf-ln lf-ln-old">281</td><td class="lf-ln lf-ln-new">281</td><td class="lf-sign"> </td><td>    write(&quot;work.auto&quot;).fresh_peer().runs(OnWork),</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="282" data-line="282"><td class="lf-ln lf-ln-old">282</td><td class="lf-ln lf-ln-new">282</td><td class="lf-sign"> </td><td>    write(&quot;work.complete&quot;),</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="283" data-line="283"><td class="lf-ln lf-ln-old">283</td><td class="lf-ln lf-ln-new">283</td><td class="lf-sign"> </td><td>    write(&quot;work.reopen&quot;),</td></tr>
+</tbody></table></div></div>
+<p>The pinned arm. The <code>WorkAttend</code> branch is the revision-77 accommodation; without it the arm is the resident forward every other <code>on_machine_or_work</code> write takes.</p>
+<div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/write.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/write.rs</span><span class="lf-codeblock-range">:1098-1110</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="1098"><td class="lf-ln lf-ln-single">1098</td><td>            (Runs::OnMachine | Runs::OnMachineOrWork | Runs::OnSteerTarget, Some(id)) =&gt; {</td></tr>
+<tr class="lf-code-row" data-line="1099"><td class="lf-ln lf-ln-single">1099</td><td>                let Some(peer) = super::work_route::explicit_peer(id)? else {</td></tr>
+<tr class="lf-code-row" data-line="1100"><td class="lf-ln lf-ln-single">1100</td><td>                    return self.execute(None, steering, context);</td></tr>
+<tr class="lf-code-row" data-line="1101"><td class="lf-ln lf-ln-single">1101</td><td>                };</td></tr>
+<tr class="lf-add lf-code-row" data-line="1102"><td class="lf-ln lf-ln-single">1102</td><td>                if let Self::WorkAttend { work_id, .. } = self {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1103"><td class="lf-ln lf-ln-single">1103</td><td>                    if let Some(repository) = attend_peer_repository(work_id)? {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1104"><td class="lf-ln lf-ln-single">1104</td><td>                        let sender = origin_sender(repository)?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="1105"><td class="lf-ln lf-ln-single">1105</td><td>                        return self.answered(context.received(save(&amp;peer, Some(sender), self)?));</td></tr>
+<tr class="lf-add lf-code-row" data-line="1106"><td class="lf-ln lf-ln-single">1106</td><td>                    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="1107"><td class="lf-ln lf-ln-single">1107</td><td>                }</td></tr>
+<tr class="lf-code-row" data-line="1108"><td class="lf-ln lf-ln-single">1108</td><td>                if spec.peer_context == PeerContext::Resident {</td></tr>
+<tr class="lf-code-row" data-line="1109"><td class="lf-ln lf-ln-single">1109</td><td>                    return self.answered(context.received(save(&amp;peer, None, &amp;self.unpinned())?));</td></tr>
+<tr class="lf-code-row" data-line="1110"><td class="lf-ln lf-ln-single">1110</td><td>                }</td></tr>
+</tbody></table></div></div>
+<div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/write.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/write.rs</span><span class="lf-codeblock-range">:1843-1857</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="1843"><td class="lf-ln lf-ln-single">1843</td><td>// Revision 77 requires a sender and checks its repository against the Work.</td></tr>
+<tr class="lf-code-row" data-line="1844"><td class="lf-ln lf-ln-single">1844</td><td>// Repository rows carry their own identity even when only the peer knows them.</td></tr>
+<tr class="lf-code-row" data-line="1845"><td class="lf-ln lf-ln-single">1845</td><td>const _: () = assert!(</td></tr>
+<tr class="lf-code-row" data-line="1846"><td class="lf-ln lf-ln-single">1846</td><td>    loopflow_execution::machine::wire::MIN_REVISION &lt; 78,</td></tr>
+<tr class="lf-code-row" data-line="1847"><td class="lf-ln lf-ln-single">1847</td><td>    &quot;delete attend_peer_repository and forward every pinned attend as resident&quot;</td></tr>
+<tr class="lf-code-row" data-line="1848"><td class="lf-ln lf-ln-single">1848</td><td>);</td></tr>
+<tr class="lf-code-row" data-line="1849"><td class="lf-ln lf-ln-single">1849</td><td>fn attend_peer_repository(work: &amp;WorkId) -&gt; anyhow::Result&lt;Option&lt;RepositoryId&gt;&gt; {</td></tr>
+<tr class="lf-code-row" data-line="1850"><td class="lf-ln lf-ln-single">1850</td><td>    if let Some(repository) = work.to_repository_id() {</td></tr>
+<tr class="lf-code-row" data-line="1851"><td class="lf-ln lf-ln-single">1851</td><td>        return Ok(Some(repository));</td></tr>
+<tr class="lf-code-row" data-line="1852"><td class="lf-ln lf-ln-single">1852</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="1853"><td class="lf-ln lf-ln-single">1853</td><td>    let Some(store) = loopflow_execution::machine::task::read_registry()? else {</td></tr>
+<tr class="lf-code-row" data-line="1854"><td class="lf-ln lf-ln-single">1854</td><td>        return Ok(None);</td></tr>
+<tr class="lf-code-row" data-line="1855"><td class="lf-ln lf-ln-single">1855</td><td>    };</td></tr>
+<tr class="lf-code-row" data-line="1856"><td class="lf-ln lf-ln-single">1856</td><td>    Ok(store.work_repository_id(work)?)</td></tr>
+<tr class="lf-code-row" data-line="1857"><td class="lf-ln lf-ln-single">1857</td><td>}</td></tr>
 </tbody></table></div></div>
 
 <h2>Findings</h2>
 <ol>
-<li><strong>Revision 78 over 77. This work, applied to the plan.</strong> Described above. Adds the revision constants, four handshake fixtures and <code>ServerProtocolTests.swift</code> to Pass 2.</li>
-<li><strong>Is the revision-77 accommodation worth keeping? Separate decision, deferred to <code>ship-review</code>.</strong> Setting <code>MIN_REVISION</code> to 78 as well deletes <code>attend_peer_repository</code>, its <code>Sender</code> branch, the <code>WorkAttend</code> arm in <code>run_here</code> and two unit tests, an estimated 60 lines, and leaves one path. Someone whose always-on Machine lags would then see Desktop refuse to connect with "update the server" instead of Unattend working. That is what the last three bumps (75, 76, 77) did. The plan keeps 77 because the Task brief asks for mixed-version peers. Reversible either way: the assertion deletes the function at the next bump that raises the minimum.</li>
-<li><strong><code>run_resident</code> does not need a Machine check. This work, applied to the plan.</strong> The plan added <code>require_local_machine</code> there and a test for a wrong <code>machine</code>. Every resident forward is sent <code>unpinned()</code>, so nothing produces that request. Removed from the plan. Passing <code>context</code> through stays: without it the <code>idempotency_key</code> is dropped and no receipt is saved.
-<div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/write.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/write.rs</span><span class="lf-codeblock-range">:1234-1239</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="1234"><td class="lf-ln lf-ln-single">1234</td><td>    pub(crate) fn run_resident(</td></tr>
-<tr class="lf-code-row" data-line="1235"><td class="lf-ln lf-ln-single">1235</td><td>        self,</td></tr>
-<tr class="lf-code-row" data-line="1236"><td class="lf-ln lf-ln-single">1236</td><td>        steering: SteerDeliveryContext&lt;&#39;_&gt;,</td></tr>
-<tr class="lf-code-row" data-line="1237"><td class="lf-ln lf-ln-single">1237</td><td>    ) -&gt; anyhow::Result&lt;WriteResult&gt; {</td></tr>
-<tr class="lf-code-row" data-line="1238"><td class="lf-ln lf-ln-single">1238</td><td>        self.execute(None, steering, &amp;mut WriteContext::default())</td></tr>
-<tr class="lf-code-row" data-line="1239"><td class="lf-ln lf-ln-single">1239</td><td>    }</td></tr>
-</tbody></table></div></div></li>
-<li><strong>Mobile does not inherit pinned routing. Separate outcome (Swift, <code>mobile</code> flow).</strong> The plan said it did. Mobile always sends <code>machine: nil</code>, so Unattend on a repository row held only by the always-on Machine runs on the paired Mac and the row stays attended. Fixing it means carrying the holders into the Mobile row and pinning as Desktop does. Plan corrected; the fix is not in this Task.
+<li><strong>Is the revision-77 accommodation worth keeping? Separate decision, for <code>ship-review</code>.</strong> Setting <code>MIN_REVISION</code> to 78 deletes <code>attend_peer_repository</code>, its branch above and about half of the unit test, and leaves one path. Someone whose always-on Machine lags would then see Desktop refuse to connect with "update the server" instead of Unattend working on repository rows. Kept because the Task brief asks for mixed-version peers. Reversible: the assertion forces the deletion at the next bump that raises the minimum.</li>
+<li><strong>Mobile Unattend does not reach a peer-held repository row. Separate outcome (Swift, <code>mobile</code> flow).</strong> Mobile sends <code>machine: nil</code>, so the write lands on the paired Mac and the always-on Machine stays attended. Fixing it means carrying holders into the Mobile row and pinning as Desktop does.
 <div class="lf-codeblock" data-path="swift/LoopflowiOS/WorkPanelsView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowiOS/WorkPanelsView.swift</span><span class="lf-codeblock-range">:405-408</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-code-row" data-line="405"><td class="lf-ln lf-ln-single">405</td><td>        Button(row.attended ? &quot;Unattend&quot; : &quot;Attend&quot;) {</td></tr>
 <tr class="lf-code-row" data-line="406"><td class="lf-ln lf-ln-single">406</td><td>            feed.change(.workAttend(work: row.id, attended: !row.attended, machine: nil),</td></tr>
 <tr class="lf-code-row" data-line="407"><td class="lf-ln lf-ln-single">407</td><td>                        for: row, verb: row.attended ? &quot;left unattended&quot; : &quot;attended&quot;)</td></tr>
 <tr class="lf-code-row" data-line="408"><td class="lf-ln lf-ln-single">408</td><td>        }</td></tr>
 </tbody></table></div></div></li>
-<li><strong>The "rev-77 peer" evidence is a stand-in. Note.</strong> No old binary runs in the tests. A unit test checks that <code>require_peer_task(&amp;repo_id, &amp;repo_id)</code> accepts the <code>Sender</code> the gateway builds, which holds because registering a repository inserts <code>tasks(id = repo_id, repository_id = repo_id)</code>. The plan now says so.</li>
-<li><strong>Docs say "on the owning Machine". This work, Pass 2.</strong> A repository row has no owner. <code>docs/server.md</code> and the server README should say the named Machine, else the Machine that runs the Work, else here.</li>
+<li><strong>The docs describe the accommodation. Note.</strong> The server README and <code>docs/server.md</code> explain the sender forward for revision 77. The compiler will remove the function; nothing removes the prose. <code>docs/server.md</code> also says "update … together" directly before saying revision 77 clients are accepted.</li>
+<li><strong>A pin is no longer checked against the Task's runner. Note, intended.</strong> Pinning a Task to a Machine that does not run it now writes that Machine's attendance, or answers <code>NotFound</code> there. That is the per-Machine model; Desktop only pins Machines that report the row attended.</li>
 </ol>
 
 <h2>Checked and left alone</h2>
 <ul>
-<li><code>Runs::OnMachineOrWork</code> with <code>.resident()</code> is the existing shape of <code>steer.retract</code>, <code>session.rename</code> and <code>session.bind</code>. No new routing concept.</li>
 <li><code>route_to</code> stays Task-only, so <code>run.admit</code>, <code>work.auto</code>, <code>run.pause</code> and <code>run.continue</code> keep refusing repository rows.</li>
-<li>An unpinned attend behaves as before: a Task follows its runner, a repository row or My Work is written here.</li>
-<li>Desktop's first Attend sends <code>machine: nil</code>; Unattend and Undo pin each holder. A repository row becomes attended on the always-on Machine through <code>lf attend</code> or Desktop there, or through Undo.</li>
+<li>An unpinned attend behaves as before: a Task follows its runner, a repository row or My Work is written here. Covered by the unit test.</li>
+<li><code>repository_has_task</code> became <code>work_repository_id</code>: one lookup serves the old receiver check and the new sender choice.</li>
+<li>If the gateway learns a Task's repository between a lost reply and its retry, the scope changes from resident to sender and the cached answer key with it. The peer's receipt in <code>work_attend_receipts</code> does not depend on scope, which is the case the demo exercises by deleting both caches.</li>
 </ul>
 
 <h2>Open questions</h2>
-<p>None blocks. Finding 2 is the only choice left to a person, and it waits for <code>ship-review</code>.</p>
+<p>None blocks. Finding 1 is the only choice left to a person.</p>
+<p>Housekeeping: <code>plan.md</code> had a duplicated tail (a second copy of its sections starting mid-sentence, plus the shipped pass lists). It now holds one copy with the short <code>## Passes</code> summary.</p>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"76d109"},"steer":{"kind":"work","work_id":"76d10931-422a-82f1-b58e-7caf6c667700"},"operations":[],"images":[],"base":"d0ce16e9b62e3bf6e3d1f7e72ce80ce44851e0e8","head":"d0ce16e9b","path":".lf/scratch/concept-review.html","build_id":"ea5470fe880e7f61","controls":[],"protocol":{"revision":76,"min_revision":76}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"76d109"},"steer":{"kind":"work","work_id":"76d10931-422a-82f1-b58e-7caf6c667700"},"operations":[],"images":[],"base":"d0ce16e9b62e3bf6e3d1f7e72ce80ce44851e0e8","head":"8ae5e912c","path":".lf/scratch/concept-review.html","build_id":"0da1c2caabfb5b48","controls":[],"protocol":{"revision":77,"min_revision":77}}</script>
 <script>
 (function () {
   "use strict";

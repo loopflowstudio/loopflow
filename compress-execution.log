@@ -1,0 +1,17 @@
+warning: ignoring `registry.global-min-publish-age` without `-Zmin-publish-age`
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/ae6928-never-close-held/rust/loopflow-execution)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 30.97s
+     Running unittests src/lib.rs (target/debug/deps/loopflow_execution-a875ce42a99a1668)
+
+running 8 tests
+test ops::task::retirement::tests::stale_viewing_after_sleep_asks_the_host_only_for_a_running_terminal ... ok
+test harness::agent_process::tests::move_after_agent_death_preserves_unknown_outcome ... ok
+test ops::task::retirement::tests::conversation_cleanup_owns_grace_membership_and_work ... ok
+test transport::registry::tests::a_view_continues_from_its_position_after_the_server_restarts ... ok
+test ops::session::tests::opening_an_admitted_holder_of_unknown_liveness_requires_take_over ... ok
+test ops::task::retirement::tests::retirement_sweep_releases_missing_finished_checkouts_even_when_held ... ok
+test transport::hosted::reconnect_and_queued_heartbeat_protect_against_both_idle_checks ... ok
+test ops::task::retirement::tests::retirement_open_viewers_hold_completed_checkout_and_an_ordinary_shell_does_not ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 2102 filtered out; finished in 13.83s
+

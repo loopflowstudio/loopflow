@@ -3,23 +3,24 @@
 <p>
   Area: held terminals on one Mac that sleeps, with Desktop panes and CLI viewers attached to
   Task Sessions and Workspace shells, and the three things that end them (Task cleanup, idle
-  parking, opening a Session elsewhere). This is a built review of the branch at
-  <code data-no-check>e1c2a5dc8f</code>, three passes in.
+  parking, opening a Session elsewhere). Built review of the branch at
+  <code data-no-check>6985b52485</code>, decision pass 2.
 </p>
 
 <section data-region="verdict">
-  <h2>Verdict</h2>
+  <h2>Verdict: advance</h2>
   <p>
-    The model holds. One value says why a terminal is being ended, and the host that owns the
-    viewer list decides whether that cause yields. A Session running in a person's own terminal
-    is refused, not stopped, unless the opener said <code>--take-over</code>. The code matches
-    that on every path I traced.
+    The last pass set out to do two things and did both. The take-over sentence now reads the same
+    in Rust and in all eight fixture copies, and a real shell with a real viewer is driven through
+    abandoned-Task cleanup while the stored record says nobody is watching. No production code
+    changed since the previous review, so the model it traced still stands: one value says why a
+    terminal is being ended, the host that owns the viewer list decides whether that cause yields,
+    and a Session in a person's own terminal is refused, not stopped, unless the opener said
+    <code>--take-over</code>.
   </p>
   <p>
-    It does not advance yet. The plan's own acceptance command fails: the take-over sentence
-    changed in Rust and six shared fixtures still pin the old one. A second, smaller gap: the
-    abandoned-Task shell path is protected by reading, and no test would notice if it stopped
-    being so.
+    Nothing found this pass meets the bar for another round. What is left is one separate outcome
+    for the apps and a few notes.
   </p>
 </section>
 
@@ -29,36 +30,38 @@
     <thead><tr><th>Target</th><th>Result</th><th>Evidence</th></tr></thead>
     <tbody>
       <tr>
-        <td>Headless acceptance list</td>
-        <td><strong>Unmet</strong></td>
-        <td>
-          <code>cargo test -p loopflow-execution --lib -- ops::task::retirement:: ops::session:: transport::</code>
-          fails two tests, alone and in the full filter:
-          <code>session_action_fixtures_match_the_shared_boundary</code> and
-          <code>graph_membership_fixtures_cover_every_projection_and_are_required</code>.
-          Earlier passes ran narrower filters and never reached them.
-        </td>
-      </tr>
-      <tr>
-        <td>Abandonment runs the same shell protection as completion, including when the recorder lags</td>
-        <td><strong>Met by trace, unpinned</strong></td>
-        <td>
-          <code>cleanup_abandoned</code> sends <code>TaskAbandoned</code> to each running shell first and
-          returns before <code>abandon_delivery</code> on <code>Busy</code>. The host answers from memory, so
-          a lagging record cannot mislead it. A running shell also keeps <code>jobs_settled=0</code>, which
-          blocks deletion even when the host cannot be reached. No test drives a viewed shell through
-          abandonment.
-        </td>
-      </tr>
-      <tr>
-        <td>Refusal for direct Chat, bound Chat and recovery before any signal or recorded start failure</td>
+        <td>All eight take-over help entries carry the sentence <code>opening()</code> returns; fixture readers pass in both languages</td>
         <td><strong>Met</strong></td>
         <td>
-          <code>admit_resume</code> refuses under the launch lock before <code>record_start</code>.
-          <code>start_locked</code>, <code>wake</code> and <code>recover_conversations</code> skip their failure
-          records on <code>take_over_required</code>. <code>unshared_pty_requires_take_over_before_resume_or_handoff</code>
-          keeps a real PTY alive through resume, open, <code>-a codex</code>, prepare, fork and a bound
-          <code>session.open</code>, then ends it only on <code>--take-over</code>.
+          <code>grep "stop the other client"</code> finds eight fixture lines across
+          <code>session_actions.json</code>, <code>session_memberships.json</code> (2),
+          <code>sessions.json</code>, <code>session_page.json</code>, <code>task_concepts.json</code> (3),
+          and the one source line. The old sentence appears nowhere. Re-run this pass:
+          <code>session_action_fixtures_match_the_shared_boundary</code> and
+          <code>graph_membership_fixtures_cover_every_projection_and_are_required</code> pass
+          (<code data-no-check>.lf/scratch/pass3-review-readers.log</code>). The implement pass logged
+          55 <code>dto_fixtures</code>/<code>machine_commands</code> tests, the <code>waves</code> reader and
+          34 Swift DTO tests passing.
+        </td>
+      </tr>
+      <tr>
+        <td>A viewed shell on an abandoned Task is pinned by a test</td>
+        <td><strong>Met</strong></td>
+        <td>
+          <code>abandoned_task_cleanup_waits_for_the_shell_viewer_and_its_jobs</code> forces the record
+          to <code>absent</code> at time 1, abandons, and sweeps: the shell stays hosted, the checkout
+          stays, and the retirement row shows no failure or retry. After the viewer drops, the shell
+          ends, its background job stops and the checkout is gone. It reaches cleanup through
+          <code>lf machine cleanup</code>, not <code>lf abandon</code>; both call
+          <code>cleanup_abandoned</code>.
+        </td>
+      </tr>
+      <tr>
+        <td>Plan acceptance command with <code>LF_*</code> unset</td>
+        <td><strong>Met</strong></td>
+        <td>
+          Logged by the implement pass: 12 storage, 178 execution, 3 + 2 transport tests passing.
+          The 20 retirement and fixture tests were re-run here. The full 178 were not repeated.
         </td>
       </tr>
     </tbody>
@@ -83,114 +86,114 @@
       <tr>
         <td>A Task's terminals</td>
         <td><code>task_viewer_holds</code> and <code>viewer_retirements</code> union Session terminals with <code>desktop_shells</code>.</td>
-        <td>Aligned. No schema change.</td>
+        <td>Aligned. No schema change. The rewritten <code>viewer_retirements</code> selects the same Sessions as before (<code>task_id</code> match and no primary scope).</td>
       </tr>
       <tr>
         <td>The copy is stale</td>
         <td><code>terminal_hold</code>: only <code>Ok(true)</code> from the host renews a stale <code>Viewed</code>. An error stays unknown and the 30s rule applies.</td>
-        <td>Aligned. The read is a courtesy; the guard is the host's <code>Busy</code>.</td>
+        <td>Aligned. The read is a courtesy; the guard is the host's <code>Busy</code>, now exercised with the copy deliberately wrong.</td>
       </tr>
       <tr>
         <td>A conversation running in a person's own terminal</td>
         <td><code>resume_intent</code> names the state <code>TakeOver</code>; <code>ResumeMode::TakeOver</code> and <code>SessionOpen.take_over</code> carry consent.</td>
-        <td>Aligned in behavior. The sentence describing the state changed and its pinned copies did not (below).</td>
+        <td>Aligned, and the sentence describing the state now matches its pinned copies.</td>
       </tr>
       <tr>
-        <td>A viewer holding an abandoned Task</td>
-        <td>Completion returns <code>Ok</code> and waits. Abandonment returns <code>Err("Retained by an open Task terminal viewer")</code>.</td>
-        <td>Small wobble: right for <code>lf abandon</code>, which prints it; on the sweep the same hold is counted as a failed pass. Deferred.</td>
+        <td>The action a Session offers</td>
+        <td>Label "Take over" with help naming a CLI flag, sent to Desktop and Mobile as the thing to do.</td>
+        <td>Mismatch on two surfaces: the apps show an action they cannot perform. Below.</td>
       </tr>
     </tbody>
   </table>
 </section>
 
 <section data-region="biggest-mismatch">
-  <h2>Biggest mismatch: the take-over sentence lives once in Rust and six times in fixtures</h2>
+  <h2>Biggest remaining mismatch: the apps are offered an action they cannot take</h2>
   <p>
-    The action a Session offers travels on the wire as a label and a sentence. Pass 3 rewrote the
-    sentence for the <code>TakeOver</code> state:
+    The wire tells every surface what opening a Session will do. For a Session running in someone's
+    own terminal it says this:
   </p>
-  <lf-diff path="rust/loopflow-execution/src/ops/session.rs" lines="343-349"></lf-diff>
-  <p>The fixtures that pin that wire shape for Rust and Swift still say what the old build did:</p>
   <lf-file path="tests/fixtures/dto/session_actions.json" lines="9-15">
-    <lf-note line="13">Read by <code>ops/session/tests.rs</code> and <code>swift/LoopflowTests/SessionActionFixtures.swift</code>. The Rust test compares this to <code>session_action()</code> and fails.</lf-note>
+    <lf-note line="13">True in a terminal. In Desktop and Mobile there is nowhere to type the flag.</lf-note>
   </lf-file>
+  <lf-diff path="rust/loopflow-execution/src/ops/session.rs" lines="1236-1256">
+    <lf-note line="1254">The refusal every surface receives when consent is missing. Desktop and Mobile always send <code>take_over: false</code>.</lf-note>
+  </lf-diff>
 
   <lf-component name="before-after">
     <div slot="before">
       <h4>At HEAD</h4>
       <ul>
-        <li><code>opening()</code>: "Use --take-over with lf resume to stop the other client and continue here. Unsent text there will be lost."</li>
-        <li><code>session_actions.json</code>, <code>session_memberships.json</code> (2), <code>sessions.json</code>, <code>session_page.json</code>, <code>task_concepts.json</code> (3): "Continue here; the client that has it ends, unsent text there is lost"</li>
-        <li>Two <code>ops::session::</code> tests fail. Readers in <code>rust/loopflow/tests/dto_fixtures.rs</code>, <code>machine_commands.rs</code>, <code>waves.rs</code> and <code>DTOFixtureTests.swift</code> were not run against the change.</li>
+        <li>CLI: <code>lf resume &lt;id&gt;</code> refuses and names <code>--take-over</code> and <code>--fork</code>. Running either works.</li>
+        <li>Desktop: the Session row reads "Take over". Opening it ends the pane with the refusal sentence.</li>
+        <li>Mobile: the same row; the terminal link shows the refusal sentence.</li>
+        <li>On <code>main</code>, both apps silently stopped the other terminal. That was the bug; the refusal is the fix. What is missing is the way through.</li>
       </ul>
     </div>
     <div slot="after">
-      <h4>Proposed for the next pass</h4>
+      <h4>Separate outcome on the desktop and mobile flows</h4>
       <ul>
-        <li>All eight occurrences carry the sentence <code>opening()</code> returns.</li>
-        <li>The plan's acceptance command passes as written, with <code>LF_*</code> unset.</li>
-        <li>The fixture readers in the <code>loopflow</code> crate and the Swift fixture tests pass.</li>
+        <li>One confirm control per app that re-sends the existing operation with <code>takeOver: true</code>.</li>
+        <li>No wire change: protocol 75 already carries the field.</li>
+        <li>Until then the label could say what happens, but a relabel is a second wire string change for a state the confirm control settles.</li>
       </ul>
     </div>
   </lf-component>
   <p>
-    No concept changes. The sentence is derived state with hand-kept copies, and the copies are the
-    contract the apps decode, so they must move with it.
+    Not this Task: it runs on the <code>code</code> flow, and Swift views need rendered screenshots.
+    The recorded direction ("an explicit confirmation / <code>--take-over</code> flag") is satisfied
+    by the CLI; the apps fail safe.
   </p>
 </section>
 
 <section data-region="host-rule">
-  <h2>What the host now decides</h2>
-  <lf-diff path="rust/loopflow-execution/src/transport/hosted.rs" lines="780-813">
-    <lf-note line="792">The whole rule. <code>viewed</code> was computed a few lines up from the same predicate that writes the recorded hold.</lf-note>
+  <h2>What the last pass pinned</h2>
+  <lf-diff path="rust/loopflow/tests/transport_tests.rs" lines="6450-6483">
+    <lf-note line="6453">The stored copy is made wrong on purpose. Everything after this line is the host's <code>Busy</code> doing the work.</lf-note>
+    <lf-note line="6477">A hold is a wait: no failure count, no retry delay.</lf-note>
   </lf-diff>
-  <lf-diff path="rust/loopflow-execution/src/ops/task/lifecycle.rs" lines="140-158">
-    <lf-note line="152">After <code>reconcile</code>, <code>due_at</code> is empty only while a viewer holds the Task, so this reads the Session-viewer hold without a second query.</lf-note>
-    <lf-note line="155">New on this branch and reached by no test.</lf-note>
+  <lf-diff path="rust/loopflow-execution/src/transport/hosted.rs" lines="788-813">
+    <lf-note line="792">The whole rule.</lf-note>
   </lf-diff>
 </section>
 
 <section data-region="findings">
   <h2>Findings</h2>
 
-  <lf-component name="decision" id="f1" title="1. Shared fixtures still pin the retired take-over sentence" recommendation="Fix here">
-    <p><em>This work, blocks the outcome.</em> Recorded as a review target. Data only: eight string
-      replacements across six files, then the fixture readers in both languages. Reversible.</p>
+  <lf-component name="decision" id="f1" title="1. Desktop and Mobile offer Take over and cannot do it" recommendation="File Task">
+    <p><em>Separate outcome</em>, carried. One confirm control per app on the
+      <code>desktop</code>/<code>mobile</code> flow plus <code>takeOver: true</code> on the existing
+      operation. Small: no protocol, storage or Rust change.</p>
   </lf-component>
 
-  <lf-component name="decision" id="f2" title="2. A viewed shell on an abandoned Task has no test" recommendation="Fix here">
-    <p><em>This work.</em> Recorded as a review target because the pass is happening anyway and the
-      code it covers deletes checkouts. One test: a viewed Workspace shell, its record forced to
-      <code>absent</code>, survives <code>finish_abandon</code> and a sweep with its checkout; after the viewer
-      leaves the shell ends, jobs settle and the checkout goes.</p>
+  <lf-component name="decision" id="f2" title="2. Server protocol floor is 75" recommendation="Fix here">
+    <p><em>This work, irreversible once released.</em> Older Desktop, Mobile and CLI builds stop
+      talking to an upgraded server. Follows from the no-defaults wire rule and the recorded
+      take-over direction; the release note is written. Proceeding as recorded in
+      <code>questions.md</code>. Unchanged since the last review.</p>
   </lf-component>
 
-  <lf-component name="decision" id="f3" title="3. The sweep counts a viewer hold on an abandoned shell as a failure" recommendation="Drop">
-    <p><em>Note, deferred.</em> Only when the record lags: the host answers <code>Busy</code>, cleanup records
-      <code>Viewed</code>, then <code>fail_retirement</code> adds a failure and a retry time and
-      <code>lf machine cleanup</code> exits non-zero for that pass. The next pass reads the hold and waits
-      quietly. Nothing is lost; the row briefly reads as a failure that is a wait.</p>
+  <lf-component name="decision" id="f3" title="3. A viewer hold on an abandoned shell exits lf machine cleanup non-zero" recommendation="Drop">
+    <p><em>Note.</em> Smaller than first read: the new test shows the row keeps
+      <code>failures=0</code> and no retry time, because the host's answer clears the deadline
+      before <code>fail_retirement</code> looks. What remains is the exit code and a warning line for
+      a pass that was a wait. Right for <code>lf abandon</code>, which prints it.</p>
   </lf-component>
 
-  <lf-component name="decision" id="f4" title="4. Desktop and Mobile offer Take over and cannot do it" recommendation="File Task">
-    <p><em>Separate outcome</em>, carried from the plan review. The wire action is labelled "Take over"
-      and its help now names a CLI flag; both apps send <code>take_over: false</code> and show the refusal.
-      One confirm control per app on the <code>desktop</code>/<code>mobile</code> flow.</p>
-  </lf-component>
-
-  <lf-component name="decision" id="f5" title="5. Server protocol floor is 75" recommendation="Fix here">
-    <p><em>This work, irreversible once released.</em> Older Desktop, Mobile and CLI builds stop talking
-      to an upgraded server. Follows from the no-defaults wire rule and the recorded take-over
-      direction; the release note is written. Proceeding as recorded in <code>questions.md</code>.</p>
+  <lf-component name="decision" id="f4" title="4. lf abandon with a viewed terminal is covered through the sweep only" recommendation="Drop">
+    <p><em>Note.</em> The direct path adds one shortcut the sweep never reaches: an empty deadline
+      after <code>reconcile</code> returns the retained sentence before asking about delivery. No test
+      runs <code>lf abandon</code> itself against a viewed terminal. The shared function and the host
+      refusal are covered; the shortcut only changes which sentence a person reads.</p>
   </lf-component>
 </section>
 
 <section data-region="notes">
   <h2>Notes</h2>
   <ul>
-    <li><code>SessionResumeIntent::TakeOver</code> is a state and <code>ResumeMode::TakeOver</code> is a consent. Same word, two meanings, and they read correctly side by side in <code>admit_resume</code>. Left alone.</li>
-    <li>The plan says a <code>Busy</code> return is the only thing keeping a checkout under an idle watched shell. A running shell's unsettled jobs row blocks deletion too. The plan is more cautious than the code needs.</li>
-    <li>Running the acceptance command from an <code>lf</code>-launched zsh with the <code>LF_*</code> names saved in a variable leaves them set (zsh does not split <code>$U</code>) and fails eleven transport tests on <code>LF_CAPTURE_KEY</code>. Use the inline <code>$(…)</code> form from <code>AGENTS.md</code>.</li>
+    <li>The abandoned-shell test accepts two orders for the closing sweep (shell jobs settled before or after the command checks). Both end at the same assertions; it is the real race, not a retry.</li>
+    <li><code>SessionResumeIntent::TakeOver</code> is a state and <code>ResumeMode::TakeOver</code> is a consent. Same word, two meanings, read correctly side by side in <code>admit_resume</code>. Left alone.</li>
+    <li>A steer sent to a Session running in a person's own terminal stays pending and records no start failure. That matches "leave it alone"; whether the sender should be told is a question for the steer surface, not this Task.</li>
+    <li>Two close notices in one host pass leave the first requester without a reply (1s timeout, retried next pass). Unchanged.</li>
   </ul>
 </section>

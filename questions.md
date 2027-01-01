@@ -16,6 +16,8 @@
 
 11. **Abandoned shell settlement.** A close can finish before the cleanup command checks for outstanding jobs. Accept immediate removal after settlement or a retained checkout followed by a scheduled sweep. Advance only the job retry deadline in the fixture.
 
+12. **Compression.** A completed Task whose viewer already cleared its retirement deadline can skip the second conversation check after releasing a missing checkout. Abandonment still checks each conversation so unviewed siblings can close. A close notice lives only for the host pass that received it. The SSH test shares the local fixture's 10-second store observation wait.
+
 # Open, cannot be undone once released
 
 - **Server protocol `MIN_REVISION = 75`**: older Desktop, Mobile and CLI builds stop talking to an upgraded server. Proceeding, since `SessionOpen.take_over` has no default by rule and the take-over refusal is recorded direction. Desktop and Mobile get the refusal sentence but no way to confirm until a `desktop`/`mobile` Task adds one.

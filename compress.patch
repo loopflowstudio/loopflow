@@ -1,0 +1,1134 @@
+diff --git a/docs/server.md b/docs/server.md
+index 14df56c92a..69c4c66aa4 100644
+--- a/docs/server.md
++++ b/docs/server.md
+@@ -689,51 +689,15 @@ leaves its `creation_id` available for reuse. Replaying a completed
+ 
+ ### Unshared live Session
+ 
+-`session.open` requires `take_over` (`true` or `false`, no default). When a
+-Session is already running in a shared held terminal, `session.open` attaches
+-another viewer regardless of `take_over`. When a Session is running in an
+-unshared terminal (a direct chat with no held terminal and a live or
+-unknown-liveness provider process), `take_over: false` refuses with `conflict`
+-without signaling the running client:
+-
+-```json
+-{
+-  "type": "request",
+-  "id": "open-1",
+-  "idempotency_key": null,
+-  "operation": {
+-    "kind": "session.open",
+-    "session_id": "session_5e55105e000040008000000000000001",
+-    "request": "3f2a7c1e-9b4d-4e8a-a1c6-5d0e7f9b2c34",
+-    "rows": 40,
+-    "cols": 60,
+-    "work_id": "task_00000000000000000000000000000001",
+-    "machine": null,
+-    "settings": null,
+-    "placement": null,
+-    "take_over": false
+-  }
+-}
+-```
+-
+-```json
+-{
+-  "type": "error",
+-  "id": "open-1",
+-  "code": "conflict",
+-  "sentence": "Session session_5e55105e000040008000000000000001 is running in another terminal. Run lf resume session_5e55105e000040008000000000000001 --take-over to stop it and continue here, or lf resume session_5e55105e000040008000000000000001 --fork to start a new Session.",
+-  "machine": null,
+-  "data": {
+-    "reason": "take_over_required",
+-    "session_id": "session_5e55105e000040008000000000000001"
+-  },
+-  "revisions": null
+-}
+-```
+-
+-Pass `take_over: true` only after explicit confirmation (as `lf resume <session> --take-over`
+-does) to stop the unshared client and continue the Session in a held terminal.
+-Desktop, Mobile, `lf open`, recovery, and wake send `take_over: false`.
++[`session.open`](../rust/loopflow-execution/tests/fixtures/dto/server/session_open.json)
++requires a `take_over` boolean. Opening a shared terminal adds a viewer.
++For an unshared client that is running or whose status is unknown,
++`take_over: false` leaves the client alone and returns `conflict` with
++`data.reason = "take_over_required"` and `data.session_id`.
++
++Send `take_over: true` only after explicit confirmation, as in
++`lf resume <session> --take-over`. Desktop, Mobile, `lf open`, recovery,
++and wake always use `false`.
+ 
+ ### Previewing and settling open children
+ 
+diff --git a/docs/sessions.md b/docs/sessions.md
+index fcaea81059..17be0da219 100644
+--- a/docs/sessions.md
++++ b/docs/sessions.md
+@@ -36,25 +36,21 @@ support (`desktop`, `rex`, `cmux`, `herdr`, `tmux`, `terminal`).
+ | Running in a held terminal (shown or hidden) | Attaches another view here; existing views stay open |
+ | Ended or crashed | Continues the provider thread it saved (paints last screen while reopening), or starts again from its first request |
+ | Stopped, in a directory that is gone (a done Task's retired checkout or deleted worktree) | Continues it in the repository's main checkout |
+-| Running in an unshared terminal (`lf <skill>` elsewhere) | Refuses without touching the other client; pass `--take-over` to stop it and continue here, or `--fork` to start a new Session |
++| Running in an unshared terminal (`lf <skill>` elsewhere) | Leaves the client running and asks you to choose `--take-over` or `--fork` |
+ 
+-```console
+-$ lf resume session_675c…
+-Session session_675c… is running in another terminal. Run lf resume session_675c… --take-over to stop it and continue here, or lf resume session_675c… --fork to start a new Session.
++`lf open`, Desktop, and Mobile also leave unshared clients running, even
++after you bind the chat to a Task. Choose one of these commands in a terminal.
+ 
+-$ lf resume session_675c… --take-over
+-Stopped the claude client that had this conversation; continuing here.
++```bash
++lf resume <session> --take-over    # stop the other client and continue here, losing unsent text
++lf resume <session> --fork         # leave it running and start a new Session from its log
+ ```
+ 
+-`lf open`, Desktop, and Mobile also refuse instead of ending a live unshared
+-client (including a bare chat bound to a Task). Use `lf resume <session> --take-over`
+-from a terminal to stop the other client and continue there, or `--fork` to
+-leave it running. `--take-over` cannot be combined with `--fork`.
++For a fresh provider thread seeded with what the last one knew, run
++`lf restart` (`lf session restart`).
+ 
+-While the server prepares a work session—creating a checkout, starting the
+-provider, or taking over an unshared terminal with `--take-over`—`lf resume`,
+-Desktop panes, and the phone display startup progress and any error directly
+-from the server:
++As the server prepares a checkout or starts a provider, `lf resume`,
++Desktop, and Mobile show progress and any errors.
+ 
+ ```console
+ $ lf resume LOO-12
+@@ -65,28 +61,20 @@ If preparation fails, the same error reaches whichever surface opened the
+ Session, no held terminal is left behind, and the failure is recorded on the
+ Task.
+ 
+-Need a parallel branch of the same conversation, or a fresh context window?
+-
+-```bash
+-lf resume <session> --fork         # new Session in the same Work from this conversation's log
+-lf resume <session> --take-over    # stop an unshared live client and continue that Session here
+-lf restart                         # fresh provider thread for this scope, seeded with what the last one knew (`lf session restart`)
+-```
+-
+ Managed interactive conversations (Task, Wave, and repository) keep their Work
+ open, but the Machine server shuts down an unviewed provider process after
+ 30 minutes idle ([Idle shutdown and resident cap](#idle-shutdown-and-resident-cap)).
+ Unattending a Task (`lf unattend`) or turning on `auto` (`lf work update <WORK> --auto on`) also
+ shuts down an idle, unviewed Task conversation cleanly once any active turn,
+ tool call, or unsent draft clears—leaving it dormant until you message it in
+-Chat, switch to **TUI**, or run `lf resume`. Once a Task completes, its unviewed
+-conversation and Workspace shells close about 15 minutes after live work settles
+-(returning later continues from saved history without reopening the Task).
+-Abandoning a Task stops unviewed conversations and shells immediately. While any
+-viewer is attached to a Task conversation or Workspace shell, automatic
+-completion and abandonment cleanup never closes that terminal or deletes its
+-checkout—even after your Mac wakes from sleep. Closing a shell tab or
+-unassigning the Task still ends its held terminal right away.
++Chat, switch to **TUI**, or run `lf resume`.
++
++An attached viewer keeps its Task conversation or Workspace shell and the
++checkout open through completion, abandonment, and Mac sleep. Completion
++cleanup waits about 15 minutes after the last viewer leaves and for live
++work to settle. Abandonment closes unviewed terminals immediately.
++Closing a shell tab or unassigning the Task still ends the terminal.
++You can resume a saved conversation later without reopening the Task.
+ 
+ Use `lf resume platform/sync` for named Work. A Work with a
+ checkout opens its checkout conversation. Named Work without one opens
+@@ -227,11 +215,11 @@ recorded activity and the last terminal viewer’s departure. Time asleep counts
+ 
+ Both the timer and the optional resident cap keep a Session running while it has
+ an attached viewer, an unsent terminal draft, a pending harness switch, or
+-unread direction. After a server restart (`lf install` or `lf server restart`),
+-a previously-viewed held terminal keeps a 10-second reconnect grace so idle
+-shutdown and Task cleanup wait for viewers to reattach. A provider must have
+-yielded with no open tools, background tasks, crons, pending input, or working
+-Program Status. Bare CLI chats and headless workers have separate lifetimes.
++unread direction. After a server restart, idle shutdown and Task cleanup
++give viewers 10 seconds to reattach to a previously viewed terminal.
++A provider must have yielded with no open tools, background tasks, crons,
++pending input, or working Program Status. Bare CLI chats and headless workers
++have separate lifetimes.
+ 
+ Set `session.max_resident` to evict eligible Sessions in order of oldest
+ activity whenever this Machine exceeds the cap. A recent viewer departure
+diff --git a/docs/surfaces.md b/docs/surfaces.md
+index 21ddb36ed4..3880705e3d 100644
+--- a/docs/surfaces.md
++++ b/docs/surfaces.md
+@@ -682,11 +682,10 @@ workflow alongside it.
+   one when prompted or switch using the Machine and branch in the Shell header.
+   **⌘J** brings Shell forward in a narrow or zoomed window. When Shell is
+   visible, **⌘J** hides it and keeps it running. Closing the last tab removes
+-  the dock. Desktop remembers tabs per Workspace. An open Shell viewer holds
+-  automatic completion and abandonment cleanup for its Task so the shell and
+-  checkout stay alive until you close or leave the viewer. **New shell** replaces
+-  an ended tab in place. To reconnect to a running shell after losing its
+-  viewer, choose **Reattach**.
++  the dock. Desktop remembers tabs per Workspace. If you complete or abandon
++  the Task, an attached viewer keeps the shell and checkout open.
++  **New shell** replaces an ended tab in place. To reconnect to a running
++  shell after losing its viewer, choose **Reattach**.
+ - **Session panes.** At rest, a Work shows one primary Session pane in
+   [**Chat**](#chat-and-tui-in-a-session-pane) beside **Companion** (never
+   auto-stacking multiple chats). Only the focused pane lifts onto the lit stage
+diff --git a/docs/troubleshooting.md b/docs/troubleshooting.md
+index fd805f3edb..b0685de3d0 100644
+--- a/docs/troubleshooting.md
++++ b/docs/troubleshooting.md
+@@ -553,13 +553,14 @@ to see why each checkout stays.
+   batch, starting, or daemon-hosted) or held terminal protects its checkout
+   across every `lf` removal path — `lf worktree prune`, `lf doctor --prune`,
+   hourly server pruning, `lf worktree rm` (with or without `--force`),
+-  completed Task retirement, `lf abandon`, and `lf work unassign`. An open
+-  viewer on a Task conversation or Workspace shell holds completed-Task and
+-  abandonment retirement until the viewer leaves (even after Mac sleep/wake),
+-  while explicit shell close and `lf work unassign` end held terminals right
+-  away. Loopflow checks both the selected and production Homes, re-checks under
+-  the worktree lease right before deleting, and keeps the checkout if a store
+-  cannot be read.
++  completed Task retirement, `lf abandon`, and `lf work unassign`. Loopflow
++  checks both the selected and production Homes, re-checks under the worktree
++  lease right before deleting, and keeps the checkout if a store cannot be
++  read.
++- If a finished Task says **Retained by an open Task terminal viewer**, check
++  for attached Session and Workspace shell views, including hidden panes.
++  Detach to let cleanup proceed. Closing a shell or running `lf work unassign`
++  ends the affected terminal immediately.
+ - Any other OS process using the checkout as its working directory or holding
+   a file or mapped binary there protects it from pruning (`lsof`), even after
+   Task completion or with `--all`, without blocking completed Task retirement.
+diff --git a/docs/work.md b/docs/work.md
+index 4841292611..1e09450553 100644
+--- a/docs/work.md
++++ b/docs/work.md
+@@ -1517,9 +1517,9 @@ Save the changes or retry with `lf abandon LOO-19 --force` to discard them.
+ The background sweep also retries cleanup. If `gh` is unavailable or the
+ tracker links an unrecorded open PR, resolve that first. If a PR merged
+ outside Loopflow, reconcile its Task. `--force` only bypasses the dirty
+-checkout check. A running Session or held terminal keeps the checkout until it ends,
+-and an open viewer on a Task conversation or Workspace shell keeps that terminal
+-and checkout alive until the viewer leaves.
++checkout check. Running Sessions and held terminals keep the checkout.
++Cleanup waits for you to leave a Task conversation or Workspace shell
++before closing its terminal.
+ 
+ ```bash
+ lf abandon platform/sync --children rehome --reason "Fold into platform"
+diff --git a/docs/workspaces.md b/docs/workspaces.md
+index a58e32f6c0..da3a59201d 100644
+--- a/docs/workspaces.md
++++ b/docs/workspaces.md
+@@ -196,15 +196,13 @@ tab, splits follow that shell's current `cd` directory. After detaching with
+   Session session_675c is running in this worktree; stop it before removing
+   ```
+ 
+-- **Finished Task worktrees.** About 15 minutes after completion, Loopflow
+-  deletes the merged worktree and any uncommitted files once no running
+-  Session or held terminal uses it. An open viewer on a Task's Session or
+-  Workspace shell holds retirement and prevents automatic completion or
+-  abandonment cleanup from closing that terminal or deleting the checkout, even
+-  after your Mac wakes from sleep. Once every viewer leaves, the 15-minute
+-  completion grace (or abandonment cleanup) runs. Other processes do not delay
+-  retirement. A completed Task that never published a PR keeps its checkout so
+-  local commits and edits survive.
++- **Finished Task worktrees.** Loopflow deletes the merged worktree and
++  any uncommitted files about 15 minutes after completion or the last
++  viewer’s departure, whichever comes later. A running Session or held
++  terminal keeps the checkout. Other processes do not delay retirement.
++  [Session and Workspace shell viewers](sessions.md) also keep their
++  terminals open through abandonment. A Task completed without a PR keeps
++  its checkout so local commits and edits survive.
+   [Abandoning Work](work.md#end-work) retires the Workspace immediately
+   when checkout cleanup succeeds, even if no PR was opened.
+   [Unassigning a Task](work.md#unassign-a-task) commits and pushes its branch
+diff --git a/rust/loopflow-execution/src/desktop/shells.rs b/rust/loopflow-execution/src/desktop/shells.rs
+index 21b3a3f9e9..37285e3987 100644
+--- a/rust/loopflow-execution/src/desktop/shells.rs
++++ b/rust/loopflow-execution/src/desktop/shells.rs
+@@ -33,7 +33,11 @@ pub mod served {
+     use super::record;
+     use crate::engine::{Error, ErrorCode};
+     use crate::terminal_holder::wire::Launch;
+-    use crate::transport::registry::{Registry, Start};
++    use crate::transport::{
++        self,
++        registry::{Registry, Start},
++        wire::CloseCause,
++    };
+     use loopflow_model::id::TerminalId;
+     use serde_json::json;
+ 
+@@ -136,11 +140,7 @@ pub mod served {
+         store.close_desktop_shell(id).map_err(refused)?;
+         if let Some(terminal) = &receipt.terminal {
+             if store.terminal_running(terminal).map_err(refused)? {
+-                crate::transport::close_notice(
+-                    terminal,
+-                    crate::transport::wire::CloseCause::ShellClosed,
+-                )
+-                .map_err(refused)?;
++                transport::close_notice(terminal, CloseCause::ShellClosed).map_err(refused)?;
+             }
+         }
+         Ok(())
+diff --git a/rust/loopflow-execution/src/harness/agent_process.rs b/rust/loopflow-execution/src/harness/agent_process.rs
+index a209203322..c035e24dd6 100644
+--- a/rust/loopflow-execution/src/harness/agent_process.rs
++++ b/rust/loopflow-execution/src/harness/agent_process.rs
+@@ -288,18 +288,18 @@ pub(crate) fn unsettled_session_agent(
+     store: &SqliteStore,
+     session: &str,
+ ) -> Result<Option<(SessionAttachment, AgentProcessState)>> {
+-    let Some(attachment) = store.session_attachment(session)? else {
+-        return Ok(None);
+-    };
+-    let Some(agent) = store
+-        .agent_state(&attachment.agent_process_id)?
+-        .filter(|agent| agent.ended_at.is_none())
+-    else {
+-        return Ok(None);
+-    };
+-    // Preserve the unknown outcome of a dead provider. If its own exit
+-    // settled it first, recheck what the Session holds now.
+-    if agent_evidence(store, &agent.id) == ProcessIdentityEvidence::Dead {
++    while let Some(attachment) = store.session_attachment(session)? {
++        let Some(agent) = store.agent_state(&attachment.agent_process_id)? else {
++            break;
++        };
++        if agent.ended_at.is_some() {
++            break;
++        }
++        if agent_evidence(store, &agent.id) != ProcessIdentityEvidence::Dead {
++            return Ok(Some((attachment, agent)));
++        }
++        // Preserve the unknown outcome. If its own exit won the race,
++        // recheck what the Session holds now.
+         let settled = attachment::settle_agent_process(store, &agent, || {
+             if agent_evidence(store, &agent.id) != ProcessIdentityEvidence::Dead {
+                 return Err(StoreError::InvalidAuthority(
+@@ -308,12 +308,11 @@ pub(crate) fn unsettled_session_agent(
+             }
+             Ok(())
+         })?;
+-        if !settled {
+-            return unsettled_session_agent(store, session);
++        if settled {
++            break;
+         }
+-        return Ok(None);
+     }
+-    Ok(Some((attachment, agent)))
++    Ok(None)
+ }
+ 
+ /// Moving a Session stops its provider under the takeover fence.
+diff --git a/rust/loopflow-execution/src/ops/session.rs b/rust/loopflow-execution/src/ops/session.rs
+index 93256a3635..06e2618a0e 100644
+--- a/rust/loopflow-execution/src/ops/session.rs
++++ b/rust/loopflow-execution/src/ops/session.rs
+@@ -299,9 +299,7 @@ pub async fn select_connection(
+     })
+ }
+ 
+-/// What opening a Session does here, as a person reads it. Every opening is
+-/// `lf resume`: it adds a view, resumes saved history, or takes the
+-/// conversation over from a client lf can't share.
++/// How to open this Session, including any required confirmation.
+ #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+ pub struct SessionAction {
+     pub label: String,
+@@ -1221,16 +1219,14 @@ pub enum ResumeMode {
+ const TAKE_OVER_REQUIRED: &str = "take_over_required";
+ 
+ pub fn is_take_over_required(error: &anyhow::Error) -> bool {
+-    error
+-        .downcast_ref::<crate::engine::Error>()
+-        .is_some_and(|error| {
+-            error.code == crate::engine::ErrorCode::Conflict
+-                && error
+-                    .data
+-                    .as_ref()
+-                    .and_then(|data| data.get("reason"))
+-                    .is_some_and(|reason| reason == TAKE_OVER_REQUIRED)
+-        })
++    matches!(
++        error.downcast_ref::<crate::engine::Error>(),
++        Some(crate::engine::Error {
++            code: crate::engine::ErrorCode::Conflict,
++            data: Some(data),
++            ..
++        }) if data["reason"] == TAKE_OVER_REQUIRED
++    )
+ }
+ 
+ fn take_over_required(id: &str) -> crate::engine::Error {
+@@ -1241,6 +1237,18 @@ fn take_over_required(id: &str) -> crate::engine::Error {
+     .with(serde_json::json!({"reason": TAKE_OVER_REQUIRED, "session_id": id}))
+ }
+ 
++fn take_over_client(
++    store: &SqliteStore,
++    session: &LfSession,
++    departure: crate::process::Departure,
++) -> Result<String> {
++    crate::harness::agent_process::stop_session_agent(store, &session.id, departure)?;
++    Ok(format!(
++        "Stopped the {} client that had this conversation; continuing here.",
++        session.provider.as_deref().unwrap_or("provider")
++    ))
++}
++
+ /// Check under the launch lock, before Task setup or a fresh thread can
+ /// replace the provider. A refusal is not a start attempt.
+ fn admit_resume(
+@@ -1361,15 +1369,8 @@ pub async fn open(
+     }
+     let result = surface(store, &session).await?;
+     if intent == TakeOver {
+-        crate::harness::agent_process::stop_session_agent(
+-            &store.sqlite,
+-            &session.id,
+-            departure_here(),
+-        )?;
+-        crate::journal::request::diagnostic(format_args!(
+-            "Stopped the {} client that had this conversation; continuing here.",
+-            session.provider.as_deref().unwrap_or("provider")
+-        ));
++        let notice = take_over_client(&store.sqlite, &session, departure_here())?;
++        crate::journal::request::diagnostic(format_args!("{notice}"));
+     }
+     Ok(
+         match open_waiting_locked(store, session, launch_lock, kind).await? {
+@@ -1766,15 +1767,11 @@ pub async fn prepare_held_input(
+             .map(SessionInput::Fresh);
+     }
+     if intent == TakeOver {
+-        crate::harness::agent_process::stop_session_agent(
++        progress(take_over_client(
+             &store.sqlite,
+-            &session.id,
++            &session,
+             crate::process::Departure::Terminal { to: None },
+-        )?;
+-        progress(format!(
+-            "Stopped the {} client that had this conversation; continuing here.",
+-            session.provider.as_deref().unwrap_or("provider"),
+-        ));
++        )?);
+     }
+     prepare_input(store, session, Some(env), progress).await
+ }
+diff --git a/rust/loopflow-execution/src/ops/session/resume_explanation.rs b/rust/loopflow-execution/src/ops/session/resume_explanation.rs
+index adba6d4c26..769e191585 100644
+--- a/rust/loopflow-execution/src/ops/session/resume_explanation.rs
++++ b/rust/loopflow-execution/src/ops/session/resume_explanation.rs
+@@ -20,7 +20,7 @@ pub enum SessionResumeIntent {
+     Resume,
+     /// Its held terminal gains a view here; if it ended, saved history resumes.
+     View,
+-    /// A client lf can't share runs it; that client ends and it continues here.
++    /// An unshared client requires explicit permission to stop.
+     TakeOver,
+     /// A harness handoff or cold-cache rollover starts from the conversation log.
+     NewThread,
+@@ -275,16 +275,19 @@ async fn read_resume(
+         );
+     }
+     report.state = Some(super::session_state(&metadata));
+-    report.opening = match intent {
+-        SessionResumeIntent::NewThread
+-            if super::resume_intent(&metadata) != SessionResumeIntent::TakeOver =>
+-        {
+-            super::opening(intent, &metadata)
+-        }
+-        _ => super::session_action(&metadata),
+-    };
++    let current = super::resume_intent(&metadata);
++    let opening =
++        if intent == SessionResumeIntent::NewThread && current != SessionResumeIntent::TakeOver {
++            intent
++        } else {
++            current
++        };
++    report.opening = super::opening(opening, &metadata);
+     if let (Some(action), Some(cold)) = (&mut report.opening, cold) {
+-        action.help.push_str(". ");
++        if !action.help.ends_with('.') {
++            action.help.push('.');
++        }
++        action.help.push(' ');
+         action.help.push_str(&cold.evidence(&session));
+     }
+     Ok(())
+diff --git a/rust/loopflow-execution/src/ops/task/retirement.rs b/rust/loopflow-execution/src/ops/task/retirement.rs
+index 87f5635b0b..5e3fd554fa 100644
+--- a/rust/loopflow-execution/src/ops/task/retirement.rs
++++ b/rust/loopflow-execution/src/ops/task/retirement.rs
+@@ -35,7 +35,7 @@ pub(super) fn lock_path(name: &str) -> OpsResult<std::path::PathBuf> {
+ 
+ /// The server refreshes live viewing evidence every ten seconds. A stopped
+ /// server cannot keep a completed checkout forever with its last cached boolean.
+-pub(crate) const VIEWER_OBSERVATION_GRACE: i64 = 30;
++const VIEWER_OBSERVATION_GRACE: i64 = 30;
+ 
+ /// Sleep or a delayed recorder can age a live observation. Only a positive
+ /// answer renews it. The host checks again when it handles the close itself.
+@@ -48,15 +48,15 @@ fn terminal_hold(
+         return terminal.hold;
+     };
+     let expiry = at + VIEWER_OBSERVATION_GRACE;
+-    if !terminal.ended {
+-        if now < expiry {
+-            return terminal.hold;
+-        }
+-        if matches!(viewed(&terminal.terminal), Ok(true)) {
+-            return ViewerHold::Viewed(now);
+-        }
++    if terminal.ended {
++        ViewerHold::Absent(expiry)
++    } else if now < expiry {
++        terminal.hold
++    } else if matches!(viewed(&terminal.terminal), Ok(true)) {
++        ViewerHold::Viewed(now)
++    } else {
++        ViewerHold::Absent(expiry)
+     }
+-    ViewerHold::Absent(expiry)
+ }
+ 
+ fn viewer_hold(store: &SqliteStore, task: &WorkId, now: i64) -> OpsResult<Option<ViewerHold>> {
+@@ -94,7 +94,7 @@ pub(super) fn retire_missing_checkout(
+ 
+ /// Task cleanup owns closure, including Tasks without a checkout and resumed
+ /// conversations whose checkout was already retired.
+-pub(crate) fn close_conversations(store: &SqliteStore, task: &WorkId) -> OpsResult<()> {
++pub(super) fn close_conversations(store: &SqliteStore, task: &WorkId) -> OpsResult<()> {
+     for (terminal, abandoned) in conversation_closes(store, task)? {
+         let cause = if abandoned {
+             CloseCause::TaskAbandoned
+@@ -258,6 +258,10 @@ async fn advance(store: &SharedStore, task: &Task) -> OpsResult<()> {
+     // A path already gone needs no permission to delete, and there may be no
+     // repo, branch or settled delivery left to consult.
+     let released = retire_missing_checkout(&store.sqlite, &intent)?;
++    // Completion waits for all viewers. Abandonment still closes unviewed siblings.
++    if !intent.abandoned && intent.due_at.is_none() {
++        return Ok(());
++    }
+     close_conversations(&store.sqlite, &task.id)?;
+     if released {
+         return Ok(());
+diff --git a/rust/loopflow-execution/src/ops/task/unassign.rs b/rust/loopflow-execution/src/ops/task/unassign.rs
+index 054b2d9a3c..540695e977 100644
+--- a/rust/loopflow-execution/src/ops/task/unassign.rs
++++ b/rust/loopflow-execution/src/ops/task/unassign.rs
+@@ -10,6 +10,7 @@ use super::{pause, task_error, SharedStore};
+ use crate::harness::agent_process;
+ use crate::ops::{task_execution, task_ownership, work_move::packet, wt, OpsResult};
+ use crate::store::ownership;
++use crate::transport::{self, wire::CloseCause};
+ use crate::{desktop::shells, git};
+ 
+ pub(in crate::ops) async fn release(
+@@ -154,11 +155,7 @@ async fn stop(store: &SharedStore, task: &Task, work: Vec<OpenWork>) -> OpsResul
+     }
+     for terminal in terminals {
+         if db.terminal_running(&terminal).map_err(task_error)? {
+-            crate::transport::close_notice(
+-                &terminal,
+-                crate::transport::wire::CloseCause::TaskUnassigned,
+-            )
+-            .map_err(task_error)?;
++            transport::close_notice(&terminal, CloseCause::TaskUnassigned).map_err(task_error)?;
+         }
+     }
+     db.settle_unstarted_task_shells(id).map_err(task_error)?;
+diff --git a/rust/loopflow-execution/src/transport.rs b/rust/loopflow-execution/src/transport.rs
+index de60224f8b..889d3af1ba 100644
+--- a/rust/loopflow-execution/src/transport.rs
++++ b/rust/loopflow-execution/src/transport.rs
+@@ -836,16 +836,11 @@ fn wait_for_activity(fds: &mut [libc::pollfd], timeout: Option<Duration>) {
+ }
+ 
+ fn viewer_hold(viewed: bool, previous: Option<ViewerHold>, now: i64) -> Option<ViewerHold> {
+-    if viewed {
+-        match previous {
+-            Some(ViewerHold::Viewed(at)) if now < at + 10 => previous,
+-            _ => Some(ViewerHold::Viewed(now)),
+-        }
+-    } else {
+-        match previous {
+-            Some(ViewerHold::Viewed(_)) => Some(ViewerHold::Absent(now)),
+-            _ => previous,
+-        }
++    match (viewed, previous) {
++        (true, Some(ViewerHold::Viewed(at))) if now < at + 10 => previous,
++        (true, _) => Some(ViewerHold::Viewed(now)),
++        (false, Some(ViewerHold::Viewed(_))) => Some(ViewerHold::Absent(now)),
++        (false, _) => previous,
+     }
+ }
+ 
+@@ -1394,11 +1389,7 @@ pub(crate) enum CloseNoticeOutcome {
+ }
+ 
+ pub(crate) fn close_notice(id: &TerminalId, cause: wire::CloseCause) -> Result<CloseNoticeOutcome> {
+-    let mut socket = registry::connect(id)?;
+-    socket.set_read_timeout(Some(Duration::from_secs(1)))?;
+-    socket.set_write_timeout(Some(Duration::from_secs(1)))?;
+-    send(&mut socket, Request::CloseNotice { cause })?;
+-    match receive_reply(&mut socket)? {
++    match control(id, Request::CloseNotice { cause })? {
+         Reply::Accepted => Ok(CloseNoticeOutcome::Accepted),
+         Reply::Busy => Ok(CloseNoticeOutcome::Viewed),
+         other => bail!("unexpected close notice reply {other:?}"),
+@@ -1407,18 +1398,18 @@ pub(crate) fn close_notice(id: &TerminalId, cause: wire::CloseCause) -> Result<C
+ 
+ /// Whether a view is attached, and whether the native client is ready for one.
+ pub fn attachment(id: &TerminalId) -> Result<(bool, bool)> {
+-    let mut socket = registry::connect(id)?;
+-    socket.set_read_timeout(Some(Duration::from_secs(1)))?;
+-    socket.set_write_timeout(Some(Duration::from_secs(1)))?;
+-    send(&mut socket, Request::Controlled { ready: None })?;
+-    match receive_reply(&mut socket)? {
++    match control(id, Request::Controlled { ready: None })? {
+         Reply::Controlled { viewed, ready } => Ok((viewed, ready == Some(true))),
+         other => bail!("unexpected transport reply {other:?}"),
+     }
+ }
+ 
+-/// Read the reply on a control connection that carries no output stream.
+-fn receive_reply(socket: &mut UnixStream) -> Result<Reply> {
++/// A control connection carries one request and no terminal output.
++fn control(id: &TerminalId, request: Request) -> Result<Reply> {
++    let mut socket = registry::connect(id)?;
++    socket.set_read_timeout(Some(Duration::from_secs(1)))?;
++    socket.set_write_timeout(Some(Duration::from_secs(1)))?;
++    send(&mut socket, request)?;
+     let mut decoder = Decoder::default();
+     let mut bytes = [0; 4096];
+     loop {
+diff --git a/rust/loopflow-execution/src/transport/README.md b/rust/loopflow-execution/src/transport/README.md
+index 5b8fa17128..3462a20a6d 100644
+--- a/rust/loopflow-execution/src/transport/README.md
++++ b/rust/loopflow-execution/src/transport/README.md
+@@ -33,6 +33,6 @@ protocol defines its tags and payload limits in its own `wire.rs`.
+ - Close unfinished bracketed paste when a view detaches.
+ - Gate `aside` messages with a per-session nonce (`ESC _ lf1;<nonce>;…`) to prevent program spoofing.
+ - Process incoming viewer frames (refreshing heartbeat liveness) before expiring silent viewers.
+-- `Request::CloseNotice` carries `CloseCause` (`TaskCompleted`, `TaskAbandoned`, `ShellClosed`, `TaskUnassigned`). Cleanup causes (`TaskCompleted`, `TaskAbandoned`) return `Reply::Busy` while any viewer is attached or during an adopted previously-viewed terminal's 10 s monotonic reconnect grace (`VIEWER_RECONNECT_GRACE`); explicit causes (`ShellClosed`, `TaskUnassigned`) always end the terminal.
++- The host derives the notice and close policy from `CloseCause`. Completion and abandonment return `Reply::Busy` for attached viewers and during the 10-second reconnect window after adoption of a viewed terminal. Explicit shell close and Task unassignment always proceed.
+ - Use monotonic uptime for liveness heartbeats and reconnect grace, and wall-clock `SystemTime` for 15-min completed-Task retirement.
+ - Advance `registry::REVISION` (revision 6) alongside `scripts/benchmarks/server_idle.py` (`transport_tests.rs` and `machine_commands.rs` read `registry::REVISION` directly).
+diff --git a/rust/loopflow-execution/src/transport/hosted.rs b/rust/loopflow-execution/src/transport/hosted.rs
+index 166061d2c4..4c1c69decf 100644
+--- a/rust/loopflow-execution/src/transport/hosted.rs
++++ b/rust/loopflow-execution/src/transport/hosted.rs
+@@ -19,7 +19,7 @@ use super::held::Source;
+ use super::input::{self, PendingInput};
+ use super::live_tail::{ScreenObserver, ScreenSender};
+ use super::registry::{CycleReadiness, ProviderReceipt, StoreWork};
+-use super::wire::{CloseCause, CloseReason, Event, Incoming, Reply, Request, Tag};
++use super::wire::{CloseReason, Event, Incoming, Reply, Request, Tag};
+ use super::{
+     close_viewers, dimensions, end_viewers, lifetime, native, output, place_events,
+     provider_exit_code, publish_reports, snapshot, viewer_hold, Settling, Sizing, Span, Viewer,
+@@ -82,8 +82,6 @@ pub(super) struct Hosted {
+     announced: bool,
+     attached: bool,
+     viewing: lifetime::Viewing,
+-    /// The connection that asked, its request and why the terminal should end.
+-    close_notice: Option<(String, u64, CloseCause)>,
+     reconnect_until: Option<Instant>,
+     close_reason: CloseReason,
+     /// Wakes the host's descriptor wait from another thread.
+@@ -159,7 +157,6 @@ impl Hosted {
+             announced: false,
+             attached: false,
+             viewing,
+-            close_notice: None,
+             reconnect_until: None,
+             close_reason: CloseReason::Finished,
+             waker,
+@@ -331,6 +328,7 @@ impl Hosted {
+         let mut theme_change = false;
+         let mut attaching = Vec::new();
+         let mut controlled = Vec::new();
++        let mut close_notice = None;
+         // A late pass may already have a heartbeat waiting on the socket.
+         self.viewers.retain_mut(|viewer| viewer.read().is_ok());
+         self.sizing.settle(&self.viewers);
+@@ -347,7 +345,6 @@ impl Hosted {
+                 client,
+                 exit_record,
+                 attached,
+-                close_notice,
+                 draft,
+                 ..
+             } = self;
+@@ -398,7 +395,7 @@ impl Hosted {
+                         } = request;
+                         match request {
+                             Request::CloseNotice { cause } => {
+-                                *close_notice = Some((viewer.id.clone(), answers, cause));
++                                close_notice = Some((viewer.id.clone(), answers, cause));
+                             }
+                             Request::Focus { focused } if viewer.attached => {
+                                 if focused {
+@@ -481,13 +478,9 @@ impl Hosted {
+         }
+         // Finish the reconnect window on first attachment or expiry. A pass
+         // records absence before the registry can consider parking the child.
+-        if self.attached
+-            || self
+-                .reconnect_until
+-                .is_some_and(|until| Instant::now() >= until)
+-        {
+-            self.reconnect_until = None;
+-        }
++        self.reconnect_until = self
++            .reconnect_until
++            .filter(|until| !self.attached && *until > Instant::now());
+         if !controlled.is_empty() {
+             let viewed = self.viewed();
+             let ready = self.client.is_some() && self.viewers.iter().any(|v| v.live() && v.ready);
+@@ -524,8 +517,8 @@ impl Hosted {
+             self.size = (rows, cols);
+             self.output.terminal.resize(rows);
+         }
+-        let viewed = self.viewers.iter().any(Viewer::live);
+-        self.title.set_viewed(viewed);
++        let live = self.viewers.iter().any(Viewer::live);
++        self.title.set_viewed(live);
+         let update = self.title.tick();
+         let mut return_changed = false;
+         if let Some(update) = update {
+@@ -710,7 +703,7 @@ impl Hosted {
+         }) {
+             self.replayed_through = None;
+         }
+-        let repaint = fresh_owner || (viewed && self.grid_revision != previous_revision);
++        let repaint = fresh_owner || (live && self.grid_revision != previous_revision);
+         if let Some(cols) = self.repaint_width(resize.is_some(), repaint, Instant::now()) {
+             child.resize(self.size.0, cols);
+         }
+@@ -788,7 +781,7 @@ impl Hosted {
+             self.observed_hold = hold;
+             self.viewing.send(hold);
+         }
+-        if let Some((requester, answers, cause)) = self.close_notice.take() {
++        if let Some((requester, answers, cause)) = close_notice {
+             let busy = cause.yields_to_viewers() && viewed;
+             if !busy {
+                 self.close_reason = CloseReason::Retired;
+diff --git a/rust/loopflow/src/lf/commands/ssh.rs b/rust/loopflow/src/lf/commands/ssh.rs
+index 6e263ddc27..6ee5f6ba30 100644
+--- a/rust/loopflow/src/lf/commands/ssh.rs
++++ b/rust/loopflow/src/lf/commands/ssh.rs
+@@ -1,7 +1,7 @@
+ //! Run a command on an added machine using credentials resident there.
+ //! Login transfers are separate foreground commands; this script contains no secrets.
+ 
+-use crate::lf::Cli;
++use crate::lf::{Cli, Commands, SessionCommand};
+ use anyhow::anyhow;
+ use clap::Parser;
+ use loopflow_execution::durable::{TaskExecutionRoute, TaskExecutionSource};
+@@ -84,7 +84,7 @@ pub(super) fn run_with_io(
+     let preview = cli.explain
+         || matches!(
+             cli.command,
+-            Some(crate::lf::Commands::Task {
++            Some(Commands::Task {
+                 cmd: crate::lf::TaskCommand::Location { .. }
+             })
+         );
+@@ -92,13 +92,13 @@ pub(super) fn run_with_io(
+     // Inspection and file editing must never prepare or transfer a provider login.
+     let resident_operation = matches!(
+         &cli.command,
+-        Some(crate::lf::Commands::Session {
+-            cmd: crate::lf::SessionCommand::Show { .. }
+-                | crate::lf::SessionCommand::List(_)
+-                | crate::lf::SessionCommand::Resume { .. }
+-                | crate::lf::SessionCommand::New { .. }
+-                | crate::lf::SessionCommand::Bind { .. }
+-        }) | Some(crate::lf::Commands::Task {
++        Some(Commands::Session {
++            cmd: SessionCommand::Show { .. }
++                | SessionCommand::List(_)
++                | SessionCommand::Resume { .. }
++                | SessionCommand::New { .. }
++                | SessionCommand::Bind { .. }
++        }) | Some(Commands::Task {
+             cmd: crate::lf::TaskCommand::Location { .. }
+                 | crate::lf::TaskCommand::Claim { .. }
+                 | crate::lf::TaskCommand::Unassign { .. }
+@@ -133,7 +133,7 @@ pub(super) fn run_with_io(
+     if let (
+         Some(forwarded),
+         Some(route),
+-        Some(crate::lf::Commands::Task {
++        Some(Commands::Task {
+             cmd: crate::lf::TaskCommand::Run(_),
+         }),
+     ) = (&mut forwarded, &work_route, &cli.command)
+@@ -237,7 +237,7 @@ pub(super) fn run_with_io(
+     });
+     if matches!(
+         &cli.command,
+-        Some(crate::lf::Commands::Task {
++        Some(Commands::Task {
+             cmd: crate::lf::TaskCommand::Location { .. }
+         })
+     ) {
+@@ -251,13 +251,19 @@ pub(super) fn run_with_io(
+         output(&mut io, &String::from_utf8(bytes)?)?;
+         return Ok(());
+     }
+-    let connection = match &cli.command {
+-        Some(crate::lf::Commands::Session {
++    let (connection, take_over) = match &cli.command {
++        Some(Commands::Session {
+             cmd:
+-                crate::lf::SessionCommand::Resume { connection, .. }
+-                | crate::lf::SessionCommand::New { connection, .. },
+-        }) if !preview => Some(connection),
+-        _ => None,
++                SessionCommand::Resume {
++                    connection,
++                    take_over,
++                    ..
++                },
++        }) if !preview => (Some(connection), *take_over),
++        Some(Commands::Session {
++            cmd: SessionCommand::New { connection, .. },
++        }) if !preview => (Some(connection), false),
++        _ => (None, false),
+     };
+     let unfocused = connection.is_some_and(|connection| connection.unfocused);
+     if unfocused {
+@@ -283,23 +289,30 @@ pub(super) fn run_with_io(
+             &extra_env,
+             forward_agent,
+         ))?;
+-        let record = serde_json::from_slice(&bytes)?;
++        let record: SessionRecord = serde_json::from_slice(&bytes)?;
++        anyhow::ensure!(
++            record
++                .workspace
++                .as_ref()
++                .is_some_and(|workspace| workspace.machine_id == target.id),
++            "Session reply does not belong to the addressed Machine"
++        );
+         if !connection.prepare {
+-            let take_over = matches!(
+-                &cli.command,
+-                Some(crate::lf::Commands::Session {
+-                    cmd: crate::lf::SessionCommand::Resume {
+-                        take_over: true,
+-                        ..
+-                    },
+-                })
+-            );
+-            let record = viewed_remotely(record, &target, forward_agent, take_over)?;
+-            anyhow::ensure!(
+-                !record.open_argv.is_empty(),
+-                "Session has no viewer launch command"
++            let mut viewer = record.open_argv;
++            anyhow::ensure!(!viewer.is_empty(), "Session has no viewer launch command");
++            // Consent belongs to this invocation, never to a saved viewer command.
++            if take_over {
++                viewer.push("--take-over".into());
++            }
++            let script = build_preamble(
++                &viewer,
++                &[
++                    (EXPECTED_MACHINE_ID_ENV, target.id.as_str()),
++                    (loopflow_execution::transport::STREAM_ENV, "1"),
++                ],
+             );
+-            loopflow_execution::transport::relay_over(&record.open_argv, unfocused)?;
++            let argv = ssh_argv(&target.route, forward_agent, &script)?;
++            loopflow_execution::transport::relay_over(&argv, unfocused)?;
+             // Read the returned Session without repeating New/fork or starting
+             // another provider. JSON belongs after the terminal has returned.
+             let bytes = loopflow_execution::runtime::block_on(request(
+@@ -316,7 +329,9 @@ pub(super) fn run_with_io(
+             output(&mut io, &String::from_utf8(bytes)?)?;
+             return Ok(());
+         }
+-        let record = prepared_remotely(record, &target)?;
++        let mut value = serde_json::to_value(record)?;
++        localize_remote_session(&mut value, &target, None)?;
++        let record: SessionRecord = serde_json::from_value(value)?;
+         if cli.json {
+             output(&mut io, &format!("{}\n", serde_json::to_string(&record)?))?;
+         } else {
+@@ -351,7 +366,7 @@ pub(super) fn run_with_io(
+         Some(io) => {
+             let reads_input = matches!(
+                 &cli.command,
+-                Some(crate::lf::Commands::Task {
++                Some(Commands::Task {
+                     cmd: crate::lf::TaskCommand::Create(crate::lf::TaskCreateArgs {
+                         request: None,
+                         notes: None,
+@@ -392,55 +407,6 @@ fn forwarded_source(
+     }
+ }
+ 
+-/// A Session `target` prepared, its viewer command reaching it over SSH.
+-fn viewed_remotely(
+-    mut record: SessionRecord,
+-    target: &Machine,
+-    forward_agent: bool,
+-    take_over: bool,
+-) -> anyhow::Result<SessionRecord> {
+-    anyhow::ensure!(
+-        record
+-            .workspace
+-            .as_ref()
+-            .is_some_and(|workspace| workspace.machine_id == target.id),
+-        "Session reply does not belong to the addressed Machine"
+-    );
+-    if !record.open_argv.is_empty() {
+-        // Consent belongs to this invocation, never to a saved viewer command.
+-        if take_over {
+-            record.open_argv.push("--take-over".into());
+-        }
+-        let script = build_preamble(
+-            &record.open_argv,
+-            &[
+-                (EXPECTED_MACHINE_ID_ENV, target.id.as_str()),
+-                (loopflow_execution::transport::STREAM_ENV, "1"),
+-            ],
+-        );
+-        record.open_argv = ssh_argv(&target.route, forward_agent, &script)?;
+-    }
+-    Ok(record)
+-}
+-
+-/// A Session `target` prepared, opened here by `lf open --here`, which this
+-/// Machine's server attaches where it runs.
+-pub(super) fn prepared_remotely(
+-    record: SessionRecord,
+-    target: &Machine,
+-) -> anyhow::Result<SessionRecord> {
+-    anyhow::ensure!(
+-        record
+-            .workspace
+-            .as_ref()
+-            .is_some_and(|workspace| workspace.machine_id == target.id),
+-        "Session reply does not belong to the addressed Machine"
+-    );
+-    let mut value = serde_json::to_value(record)?;
+-    localize_remote_session(&mut value, target, None)?;
+-    Ok(serde_json::from_value(value)?)
+-}
+-
+ /// A Session record `machine` sent, as this Machine opens it: every command it
+ /// names is this Machine's `lf open`, which attaches where the Session runs.
+ /// `record` may be a selected reading; fields it lacks stay absent.
+diff --git a/rust/loopflow/tests/transport/ssh_shells.rs b/rust/loopflow/tests/transport/ssh_shells.rs
+index 9076569b29..3387dde647 100644
+--- a/rust/loopflow/tests/transport/ssh_shells.rs
++++ b/rust/loopflow/tests/transport/ssh_shells.rs
+@@ -510,28 +510,6 @@ fn ssh_prepared_viewer_reuses_held_terminal_without_an_extra_pty_and_releases_on
+     // The checkout's conversation is the Task's: the destination's server
+     // starts it in a holder's terminal.
+     let _server = fixture.destination.machine_server();
+-    let hold = |terminal: &str| -> Option<String> {
+-        fixture
+-            .destination
+-            .sql()
+-            .query_row(
+-                "SELECT viewer_hold FROM held_terminals WHERE id=?1",
+-                [terminal],
+-                |r| r.get(0),
+-            )
+-            .unwrap()
+-    };
+-    let wait_hold = |terminal: &str, expected: &str| {
+-        let deadline = Instant::now() + Duration::from_secs(30);
+-        while hold(terminal).as_deref() != Some(expected) {
+-            assert!(
+-                Instant::now() < deadline,
+-                "viewer hold stayed {:?}, expected {expected:?}",
+-                hold(terminal)
+-            );
+-            std::thread::sleep(Duration::from_millis(50));
+-        }
+-    };
+     script(&fixture.destination.home.path().join(".cargo/bin/claude"),
+         "#!/bin/sh\nif [ \"$1\" = --version ]; then echo '2.1.302'; exit; fi\nprintf 'provider-ready\\n'\nexec /bin/bash --noprofile --norc -i < /dev/tty\n");
+     let record: serde_json::Value = serde_json::from_str(&success(fixture.source_command(&[
+@@ -611,7 +589,7 @@ fn ssh_prepared_viewer_reuses_held_terminal_without_an_extra_pty_and_releases_on
+     assert!(terminals.is_empty(), "extra SSH PTY: {terminals:?}");
+ 
+     // Here the hold reads viewed while the pane is open.
+-    wait_hold(&terminal, "viewed");
++    fixture.destination.wait_recorded_hold(&terminal, "viewed");
+     // Initial dimensions, then a real local resize, both traverse the same stream.
+     pane.input("stty size\r");
+     pane.until("24 80");
+@@ -636,7 +614,7 @@ fn ssh_prepared_viewer_reuses_held_terminal_without_an_extra_pty_and_releases_on
+     pane.input("\x1d");
+     assert!(pane.exit().success());
+     pane.assert_modes_restored();
+-    wait_hold(&terminal, "absent");
++    fixture.destination.wait_recorded_hold(&terminal, "absent");
+     fixture.destination.assert_held_hosted(&terminal);
+ 
+     let mut returning = Pane::spawn(fixture.source_command(&[
+diff --git a/rust/loopflow/tests/transport_tests.rs b/rust/loopflow/tests/transport_tests.rs
+index ab4dbb22fe..79d1431d33 100644
+--- a/rust/loopflow/tests/transport_tests.rs
++++ b/rust/loopflow/tests/transport_tests.rs
+@@ -328,6 +328,8 @@ read -r answer < /dev/tty
+             )
+             .unwrap()
+     }
++
++    #[track_caller]
+     fn wait_recorded_hold(&self, terminal: &str, hold: &str) {
+         let sql = self.sql();
+         let deadline = Instant::now() + Duration::from_secs(10);
+@@ -2456,26 +2458,22 @@ fn completed_task_cleanup_ends_its_held_shell_and_settles_jobs() {
+     let mut viewer = shell.attach(&owner);
+     viewer.input("sleep 60 & printf '%s\\n' $! > \"$HOME/job\"\r");
+     let job = fixture.wait_file("job").trim().parse::<u32>().unwrap();
+-    fixture.sql().execute("UPDATE tasks SET issue_title='Completed shell',issue_description='',updated_at=1,planning_state='completed',planning_completed_at='2000-01-01T00:00:00Z' WHERE id=?1", [task]).unwrap();
+-    fixture
+-        .sql()
+-        .execute(
+-            "UPDATE workspaces SET base_commit='head',slug='task' WHERE work_id=?1",
+-            [task],
+-        )
+-        .unwrap();
+-    fixture
+-        .sql()
+-        .execute(
+-            "INSERT INTO task_retirements(task_id,completion,checkout,branch,due_at,phase)
+-        SELECT tasks.id,planning_completed_at,c.path,c.branch,0,'waiting'
+-        FROM tasks JOIN workspaces c ON c.work_id=tasks.id WHERE tasks.id=?1",
+-            [task],
+-        )
+-        .unwrap();
++    let sql = fixture.sql();
++    sql.execute("UPDATE tasks SET issue_title='Completed shell',issue_description='',updated_at=1,planning_state='completed',planning_completed_at='2000-01-01T00:00:00Z' WHERE id=?1", [task]).unwrap();
++    sql.execute(
++        "UPDATE workspaces SET base_commit='head',slug='task' WHERE work_id=?1",
++        [task],
++    )
++    .unwrap();
++    sql.execute(
++        "INSERT INTO task_retirements(task_id,completion,checkout,branch,due_at,phase)
++         SELECT tasks.id,planning_completed_at,c.path,c.branch,0,'waiting'
++         FROM tasks JOIN workspaces c ON c.work_id=tasks.id WHERE tasks.id=?1",
++        [task],
++    )
++    .unwrap();
+     fixture.wait_recorded_hold(&owner, "viewed");
+     // Sleep aged the recorded heartbeat past both grace periods.
+-    let sql = fixture.sql();
+     sql.execute(
+         "UPDATE held_terminals SET viewer_hold_at=1 WHERE id=?1",
+         [&owner],
+@@ -4612,15 +4610,17 @@ fn unshared_pty_requires_take_over_before_resume_or_handoff() {
+         assert_eq!(attachment(), before);
+         assert!(alive(pid));
+     }
+-    for fork in [false, true] {
+-        let mut prepare = service.command(&["resume", &session, "--prepare", "--json"]);
+-        if fork {
+-            prepare.arg("--fork");
+-        }
+-        let output = prepare.output().unwrap();
++    for flag in [None, Some("--take-over"), Some("--fork")] {
++        let output = service
++            .command(&["resume", &session, "--prepare", "--json"])
++            .args(flag)
++            .output()
++            .unwrap();
+         assert!(output.status.success(), "{output:?}");
+         let record: Value = serde_json::from_slice(&output.stdout).unwrap();
+-        assert_eq!(record["id"] != session, fork);
++        assert_eq!(record["id"] != session, flag == Some("--fork"));
++        let argv = record["open_argv"].as_array().unwrap();
++        assert!(!argv.iter().any(|arg| arg == "--take-over"));
+         assert_eq!(attachment(), before);
+     }
+ 
+@@ -6532,36 +6532,30 @@ fn task_cleanup_ends_an_abandoned_tasks_held_terminal() {
+     );
+     let session = service.prepare_held_session(Some(task));
+     let terminal = service.start_held_session(&session);
+-    // Open, the conversation stays however long nobody views it.
+-    let _ = fixture
+-        .command(&["machine", "cleanup", task])
+-        .output()
+-        .unwrap();
++    let sweep = || {
++        fixture
++            .command(&["machine", "cleanup", task])
++            .output()
++            .unwrap()
++    };
++    // An open Task keeps its conversation even with no viewer.
++    let _ = sweep();
+     fixture.assert_held_hosted(&terminal);
+     let viewer = fixture.held_viewer(&terminal);
+     fixture.wait_recorded_hold(&terminal, "viewed");
+-    fixture
+-        .sql()
+-        .execute(
+-            "UPDATE held_terminals SET viewer_hold_at=1 WHERE id=?1",
+-            [&terminal],
+-        )
+-        .unwrap();
+-    fixture
+-        .sql()
+-        .execute("UPDATE tasks SET abandoned_at=1 WHERE id=?1", [task])
+-        .unwrap();
+-    let held = fixture
+-        .command(&["machine", "cleanup", task])
+-        .output()
++    let sql = fixture.sql();
++    sql.execute(
++        "UPDATE held_terminals SET viewer_hold_at=1 WHERE id=?1",
++        [&terminal],
++    )
++    .unwrap();
++    sql.execute("UPDATE tasks SET abandoned_at=1 WHERE id=?1", [task])
+         .unwrap();
++    let held = sweep();
+     assert!(held.status.success(), "{held:?}");
+     fixture.assert_held_hosted(&terminal);
+     drop(viewer);
+     fixture.wait_recorded_hold(&terminal, "absent");
+-    let _ = fixture
+-        .command(&["machine", "cleanup", task])
+-        .output()
+-        .unwrap();
++    let _ = sweep();
+     fixture.held_ends(&terminal);
+ }
+diff --git a/tests/fixtures/dto/server_schema.json b/tests/fixtures/dto/server_schema.json
+index 56b09d731e..fa81aa0e96 100644
+--- a/tests/fixtures/dto/server_schema.json
++++ b/tests/fixtures/dto/server_schema.json
+@@ -14123,7 +14123,7 @@
+       "type": "object"
+     },
+     "SessionAction": {
+-      "description": "What opening a Session does here, as a person reads it. Every opening is\n`lf resume`: it adds a view, resumes saved history, or takes the\nconversation over from a client lf can't share.",
++      "description": "How to open this Session, including any required confirmation.",
+       "properties": {
+         "help": {
+           "type": "string"

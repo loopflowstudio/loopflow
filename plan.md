@@ -132,6 +132,8 @@ Updated in place for the settled behavior:
 
 ## Deferred findings
 
+Concept review at `6985b52485` (decision pass 2): both prior targets met, no open review targets. Fixture sentence matches in all eight copies; the two previously failing `ops::session::` readers and 20 retirement tests re-run green (`.lf/scratch/pass3-review-readers.log`).
+
 - **Desktop and Mobile cannot confirm a take-over.** Recorded direction asks for "an explicit confirmation / `--take-over` flag". The CLI gets the flag; in Desktop and Mobile a person who opens a Session running in another terminal reads a sentence naming a CLI command and has no control to act on it. Separate outcome on the `desktop`/`mobile` flow (one confirm control per app plus `takeOver: true` on the existing operation). Until it lands this is a step back for opening such a Session from the apps.
 - **`MIN_REVISION = 75`** makes every older Desktop, Mobile and CLI refuse this server until upgraded. Required because `take_over` has no default; irreversible once released, and called out in the release note.
 - **Challenge, not adopted:** drop the stale-`Viewed` question to the host entirely and let `Busy` be the only live read. Rejected because a completed Task with one watched and one unwatched terminal would lose the unwatched one after a sleep, and the retirement row would read "closing" instead of "Retained by an open Task terminal viewer".
@@ -139,3 +141,5 @@ Updated in place for the settled behavior:
 - A viewer known only to the host on an abandoned shell still makes `lf machine cleanup` report retention and exit nonzero. The host response clears `due_at`, so `fail_retirement` records no failure or retry delay. The next sweep can close the shell immediately after detachment. Only pending job settlement can require a later retry in this test.
 - **Note:** `SessionResumeIntent::TakeOver` (a state) and `ResumeMode::TakeOver` (a consent) share a word. Left alone.
 - **Note:** the wire action for an unshared live Session is still labelled "Take over" with help naming `--take-over`; in Desktop and Mobile it leads to the refusal. Belongs with the confirm-control outcome above.
+- **Note:** `lf abandon` itself is not run against a viewed terminal in any test; the sweep covers the shared `cleanup_abandoned` and the host refusal. The direct path's empty-deadline shortcut only picks which sentence is printed.
+- **Note:** a steer to a Session running in a person's own terminal stays pending with no start failure. Whether the sender is told belongs to the steer surface.

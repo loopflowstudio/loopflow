@@ -1,0 +1,32 @@
+warning: ignoring `registry.global-min-publish-age` without `-Zmin-publish-age`
+   Compiling loopflow-definitions v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/ae6928-never-close-held/rust/loopflow-definitions)
+   Compiling loopflow v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/ae6928-never-close-held/rust/loopflow)
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/ae6928-never-close-held/rust/loopflow-execution)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `loopflow` (bin "lf") generated 1 warning
+warning: `loopflow` (lib test) generated 1 warning (1 duplicate)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 51.44s
+     Running unittests src/lib.rs (target/debug/deps/loopflow-2a256d5762033838)
+
+running 2 tests
+test server::schema::tests::the_checked_in_schema_is_what_describe_prints ... ok
+test server::wake::tests::wake_leaves_a_bound_unshared_client_and_its_steer_alone ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 805 filtered out; finished in 0.10s
+
+     Running tests/transport_tests.rs (target/debug/deps/transport_tests-f6f5cd349bd9b5e6)
+
+running 7 tests
+test completed_task_cleanup_ends_its_held_shell_and_settles_jobs ... ok
+test abandoned_task_cleanup_waits_for_the_shell_viewer_and_its_jobs ... ok
+test task_cleanup_ends_an_abandoned_tasks_held_terminal ... ok
+test server_status_close_reason_for_retired_session ... ok
+test unshared_pty_requires_take_over_before_resume_or_handoff ... ok
+test ssh_shells::ssh_prepared_viewer_reuses_held_terminal_without_an_extra_pty_and_releases_on_leave ... ok
+test desktop_shell_reconnects_without_replay_and_close_settles_its_jobs ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 68 filtered out; finished in 16.47s
+

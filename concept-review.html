@@ -1169,23 +1169,24 @@ button.lf-mark-number {
 <p>
   Area: held terminals on one Mac that sleeps, with Desktop panes and CLI viewers attached to
   Task Sessions and Workspace shells, and the three things that end them (Task cleanup, idle
-  parking, opening a Session elsewhere). This is a built review of the branch at
-  <code data-no-check>e1c2a5dc8f</code>, three passes in.
+  parking, opening a Session elsewhere). Built review of the branch at
+  <code data-no-check>6985b52485</code>, decision pass 2.
 </p>
 
 <section data-region="verdict">
-  <h2>Verdict</h2>
+  <h2>Verdict: advance</h2>
   <p>
-    The model holds. One value says why a terminal is being ended, and the host that owns the
-    viewer list decides whether that cause yields. A Session running in a person's own terminal
-    is refused, not stopped, unless the opener said <code>--take-over</code>. The code matches
-    that on every path I traced.
+    The last pass set out to do two things and did both. The take-over sentence now reads the same
+    in Rust and in all eight fixture copies, and a real shell with a real viewer is driven through
+    abandoned-Task cleanup while the stored record says nobody is watching. No production code
+    changed since the previous review, so the model it traced still stands: one value says why a
+    terminal is being ended, the host that owns the viewer list decides whether that cause yields,
+    and a Session in a person's own terminal is refused, not stopped, unless the opener said
+    <code>--take-over</code>.
   </p>
   <p>
-    It does not advance yet. The plan's own acceptance command fails: the take-over sentence
-    changed in Rust and six shared fixtures still pin the old one. A second, smaller gap: the
-    abandoned-Task shell path is protected by reading, and no test would notice if it stopped
-    being so.
+    Nothing found this pass meets the bar for another round. What is left is one separate outcome
+    for the apps and a few notes.
   </p>
 </section>
 
@@ -1195,36 +1196,38 @@ button.lf-mark-number {
     <thead><tr><th>Target</th><th>Result</th><th>Evidence</th></tr></thead>
     <tbody>
       <tr>
-        <td>Headless acceptance list</td>
-        <td><strong>Unmet</strong></td>
-        <td>
-          <code>cargo test -p loopflow-execution --lib -- ops::task::retirement:: ops::session:: transport::</code>
-          fails two tests, alone and in the full filter:
-          <code>session_action_fixtures_match_the_shared_boundary</code> and
-          <code>graph_membership_fixtures_cover_every_projection_and_are_required</code>.
-          Earlier passes ran narrower filters and never reached them.
-        </td>
-      </tr>
-      <tr>
-        <td>Abandonment runs the same shell protection as completion, including when the recorder lags</td>
-        <td><strong>Met by trace, unpinned</strong></td>
-        <td>
-          <code>cleanup_abandoned</code> sends <code>TaskAbandoned</code> to each running shell first and
-          returns before <code>abandon_delivery</code> on <code>Busy</code>. The host answers from memory, so
-          a lagging record cannot mislead it. A running shell also keeps <code>jobs_settled=0</code>, which
-          blocks deletion even when the host cannot be reached. No test drives a viewed shell through
-          abandonment.
-        </td>
-      </tr>
-      <tr>
-        <td>Refusal for direct Chat, bound Chat and recovery before any signal or recorded start failure</td>
+        <td>All eight take-over help entries carry the sentence <code>opening()</code> returns; fixture readers pass in both languages</td>
         <td><strong>Met</strong></td>
         <td>
-          <code>admit_resume</code> refuses under the launch lock before <code>record_start</code>.
-          <code>start_locked</code>, <code>wake</code> and <code>recover_conversations</code> skip their failure
-          records on <code>take_over_required</code>. <code>unshared_pty_requires_take_over_before_resume_or_handoff</code>
-          keeps a real PTY alive through resume, open, <code>-a codex</code>, prepare, fork and a bound
-          <code>session.open</code>, then ends it only on <code>--take-over</code>.
+          <code>grep "stop the other client"</code> finds eight fixture lines across
+          <code>session_actions.json</code>, <code>session_memberships.json</code> (2),
+          <code>sessions.json</code>, <code>session_page.json</code>, <code>task_concepts.json</code> (3),
+          and the one source line. The old sentence appears nowhere. Re-run this pass:
+          <code>session_action_fixtures_match_the_shared_boundary</code> and
+          <code>graph_membership_fixtures_cover_every_projection_and_are_required</code> pass
+          (<code data-no-check>.lf/scratch/pass3-review-readers.log</code>). The implement pass logged
+          55 <code>dto_fixtures</code>/<code>machine_commands</code> tests, the <code>waves</code> reader and
+          34 Swift DTO tests passing.
+        </td>
+      </tr>
+      <tr>
+        <td>A viewed shell on an abandoned Task is pinned by a test</td>
+        <td><strong>Met</strong></td>
+        <td>
+          <code>abandoned_task_cleanup_waits_for_the_shell_viewer_and_its_jobs</code> forces the record
+          to <code>absent</code> at time 1, abandons, and sweeps: the shell stays hosted, the checkout
+          stays, and the retirement row shows no failure or retry. After the viewer drops, the shell
+          ends, its background job stops and the checkout is gone. It reaches cleanup through
+          <code>lf machine cleanup</code>, not <code>lf abandon</code>; both call
+          <code>cleanup_abandoned</code>.
+        </td>
+      </tr>
+      <tr>
+        <td>Plan acceptance command with <code>LF_*</code> unset</td>
+        <td><strong>Met</strong></td>
+        <td>
+          Logged by the implement pass: 12 storage, 178 execution, 3 + 2 transport tests passing.
+          The 20 retirement and fixture tests were re-run here. The full 178 were not repeated.
         </td>
       </tr>
     </tbody>
@@ -1249,53 +1252,79 @@ button.lf-mark-number {
       <tr>
         <td>A Task's terminals</td>
         <td><code>task_viewer_holds</code> and <code>viewer_retirements</code> union Session terminals with <code>desktop_shells</code>.</td>
-        <td>Aligned. No schema change.</td>
+        <td>Aligned. No schema change. The rewritten <code>viewer_retirements</code> selects the same Sessions as before (<code>task_id</code> match and no primary scope).</td>
       </tr>
       <tr>
         <td>The copy is stale</td>
         <td><code>terminal_hold</code>: only <code>Ok(true)</code> from the host renews a stale <code>Viewed</code>. An error stays unknown and the 30s rule applies.</td>
-        <td>Aligned. The read is a courtesy; the guard is the host's <code>Busy</code>.</td>
+        <td>Aligned. The read is a courtesy; the guard is the host's <code>Busy</code>, now exercised with the copy deliberately wrong.</td>
       </tr>
       <tr>
         <td>A conversation running in a person's own terminal</td>
         <td><code>resume_intent</code> names the state <code>TakeOver</code>; <code>ResumeMode::TakeOver</code> and <code>SessionOpen.take_over</code> carry consent.</td>
-        <td>Aligned in behavior. The sentence describing the state changed and its pinned copies did not (below).</td>
+        <td>Aligned, and the sentence describing the state now matches its pinned copies.</td>
       </tr>
       <tr>
-        <td>A viewer holding an abandoned Task</td>
-        <td>Completion returns <code>Ok</code> and waits. Abandonment returns <code>Err("Retained by an open Task terminal viewer")</code>.</td>
-        <td>Small wobble: right for <code>lf abandon</code>, which prints it; on the sweep the same hold is counted as a failed pass. Deferred.</td>
+        <td>The action a Session offers</td>
+        <td>Label "Take over" with help naming a CLI flag, sent to Desktop and Mobile as the thing to do.</td>
+        <td>Mismatch on two surfaces: the apps show an action they cannot perform. Below.</td>
       </tr>
     </tbody>
   </table>
 </section>
 
 <section data-region="biggest-mismatch">
-  <h2>Biggest mismatch: the take-over sentence lives once in Rust and six times in fixtures</h2>
+  <h2>Biggest remaining mismatch: the apps are offered an action they cannot take</h2>
   <p>
-    The action a Session offers travels on the wire as a label and a sentence. Pass 3 rewrote the
-    sentence for the <code>TakeOver</code> state:
+    The wire tells every surface what opening a Session will do. For a Session running in someone's
+    own terminal it says this:
   </p>
-  <div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/session.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/session.rs</span><span class="lf-codeblock-range">:343-349</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-hunk"><td colspan="4">@@ -344,7 +344,7 @@ pub(crate) fn opening(</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="344" data-line="344"><td class="lf-ln lf-ln-old">344</td><td class="lf-ln lf-ln-new">344</td><td class="lf-sign"> </td><td>        ),</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="345" data-line="345"><td class="lf-ln lf-ln-old">345</td><td class="lf-ln lf-ln-new">345</td><td class="lf-sign"> </td><td>        SessionResumeIntent::TakeOver =&gt; (</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="346" data-line="346"><td class="lf-ln lf-ln-old">346</td><td class="lf-ln lf-ln-new">346</td><td class="lf-sign"> </td><td>            &quot;Take over&quot;,</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="347"><td class="lf-ln lf-ln-old">347</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            &quot;Continue here; the client that has it ends, unsent text there is lost&quot;.into(),</td></tr>
-<tr class="lf-add lf-code-row" data-line="347"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">347</td><td class="lf-sign">+</td><td>            &quot;Use --take-over with lf resume to stop the other client and continue here. Unsent text there will be lost.&quot;.into(),</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="348" data-line="348"><td class="lf-ln lf-ln-old">348</td><td class="lf-ln lf-ln-new">348</td><td class="lf-sign"> </td><td>        ),</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="349" data-line="349"><td class="lf-ln lf-ln-old">349</td><td class="lf-ln lf-ln-new">349</td><td class="lf-sign"> </td><td>        SessionResumeIntent::Resume =&gt; (&quot;Open here&quot;, &quot;Open this Session in a terminal&quot;.into()),</td></tr>
-</tbody></table></div></div>
-  <p>The fixtures that pin that wire shape for Rust and Swift still say what the old build did:</p>
   <div class="lf-codeblock" data-path="tests/fixtures/dto/session_actions.json"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">tests/fixtures/dto/session_actions.json</span><span class="lf-codeblock-range">:9-15</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-code-row" data-line="9"><td class="lf-ln lf-ln-single">9</td><td>  {</td></tr>
 <tr class="lf-code-row" data-line="10"><td class="lf-ln lf-ln-single">10</td><td>    &quot;state&quot;: &quot;active&quot;,</td></tr>
 <tr class="lf-code-row" data-line="11"><td class="lf-ln lf-ln-single">11</td><td>    &quot;action&quot;: {</td></tr>
 <tr class="lf-code-row" data-line="12"><td class="lf-ln lf-ln-single">12</td><td>      &quot;label&quot;: &quot;Take over&quot;,</td></tr>
-<tr class="lf-code-row" data-line="13"><td class="lf-ln lf-ln-single">13</td><td>      &quot;help&quot;: &quot;Continue here; the client that has it ends, unsent text there is lost&quot;</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="2">Read by <code>ops/session/tests.rs</code> and <code>swift/LoopflowTests/SessionActionFixtures.swift</code>. The Rust test compares this to <code>session_action()</code> and fails.</td></tr>
+<tr class="lf-code-row" data-line="13"><td class="lf-ln lf-ln-single">13</td><td>      &quot;help&quot;: &quot;Use --take-over with lf resume to stop the other client and continue here. Unsent text there will be lost.&quot;</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="2">True in a terminal. In Desktop and Mobile there is nowhere to type the flag.</td></tr>
 <tr class="lf-code-row" data-line="14"><td class="lf-ln lf-ln-single">14</td><td>    }</td></tr>
 <tr class="lf-code-row" data-line="15"><td class="lf-ln lf-ln-single">15</td><td>  },</td></tr>
+</tbody></table></div></div>
+  <div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/session.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/session.rs</span><span class="lf-codeblock-range">:1236-1256</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -1210,13 +1210,61 @@ fn work_selector(session: &amp;LfSession) -&gt; Option&lt;String&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1236"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1236</td><td class="lf-sign">+</td><td>fn take_over_required(id: &amp;str) -&gt; crate::engine::Error {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1237"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1237</td><td class="lf-sign">+</td><td>    crate::engine::Error::new(</td></tr>
+<tr class="lf-add lf-code-row" data-line="1238"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1238</td><td class="lf-sign">+</td><td>        crate::engine::ErrorCode::Conflict,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1239"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1239</td><td class="lf-sign">+</td><td>        format!(&quot;Session {id} is running in another terminal. Run lf resume {id} --take-over to stop it and continue here, or lf resume {id} --fork to start a new Session.&quot;),</td></tr>
+<tr class="lf-add lf-code-row" data-line="1240"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1240</td><td class="lf-sign">+</td><td>    )</td></tr>
+<tr class="lf-add lf-code-row" data-line="1241"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1241</td><td class="lf-sign">+</td><td>    .with(serde_json::json!({&quot;reason&quot;: TAKE_OVER_REQUIRED, &quot;session_id&quot;: id}))</td></tr>
+<tr class="lf-add lf-code-row" data-line="1242"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1242</td><td class="lf-sign">+</td><td>}</td></tr>
+<tr class="lf-add lf-code-row" data-line="1243"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1243</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="1244"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1244</td><td class="lf-sign">+</td><td>/// Check under the launch lock, before Task setup or a fresh thread can</td></tr>
+<tr class="lf-add lf-code-row" data-line="1245"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1245</td><td class="lf-sign">+</td><td>/// replace the provider. A refusal is not a start attempt.</td></tr>
+<tr class="lf-add lf-code-row" data-line="1246"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1246</td><td class="lf-sign">+</td><td>fn admit_resume(</td></tr>
+<tr class="lf-add lf-code-row" data-line="1247"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1247</td><td class="lf-sign">+</td><td>    store: &amp;SharedStore,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1248"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1248</td><td class="lf-sign">+</td><td>    session: &amp;LfSession,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1249"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1249</td><td class="lf-sign">+</td><td>    request: Option&lt;&amp;str&gt;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1250"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1250</td><td class="lf-sign">+</td><td>    take_over: bool,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1251"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1251</td><td class="lf-sign">+</td><td>) -&gt; Result&lt;crate::session::SessionSummary&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1252"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1252</td><td class="lf-sign">+</td><td>    let summary = current_summary(store, &amp;session.id)?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="1253"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1253</td><td class="lf-sign">+</td><td>    if !take_over &amp;&amp; resume_intent(&amp;summary) == SessionResumeIntent::TakeOver {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1254"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1254</td><td class="lf-sign">+</td><td>        return Err(take_over_required(&amp;session.id).into());</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">The refusal every surface receives when consent is missing. Desktop and Mobile always send <code>take_over: false</code>.</td></tr>
+<tr class="lf-add lf-code-row" data-line="1255"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1255</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="1256"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1256</td><td class="lf-sign">+</td><td>    crate::ops::recovery::record_start(</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -1241,7 +1289,7 @@ pub async fn open(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1241" data-line="1289"><td class="lf-ln lf-ln-old">1241</td><td class="lf-ln lf-ln-new">1289</td><td class="lf-sign"> </td><td>    if let Some(refusal) = run_refusal(&amp;store.sqlite, &amp;target)? {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1242" data-line="1290"><td class="lf-ln lf-ln-old">1242</td><td class="lf-ln lf-ln-new">1290</td><td class="lf-sign"> </td><td>        bail!(refusal);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1243" data-line="1291"><td class="lf-ln lf-ln-old">1243</td><td class="lf-ln lf-ln-new">1291</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1244"><td class="lf-ln lf-ln-old">1244</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    if fork {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1245" data-line="1293"><td class="lf-ln lf-ln-old">1245</td><td class="lf-ln lf-ln-new">1293</td><td class="lf-sign"> </td><td>        drop(progress);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1246" data-line="1294"><td class="lf-ln lf-ln-old">1246</td><td class="lf-ln lf-ln-new">1294</td><td class="lf-sign"> </td><td>        return self::fork(store, &amp;target, resume, viewer).await;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1247" data-line="1295"><td class="lf-ln lf-ln-old">1247</td><td class="lf-ln lf-ln-new">1295</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -1254,11 +1302,12 @@ pub async fn open(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1254" data-line="1302"><td class="lf-ln lf-ln-old">1254</td><td class="lf-ln lf-ln-new">1302</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1255" data-line="1303"><td class="lf-ln lf-ln-old">1255</td><td class="lf-ln lf-ln-new">1303</td><td class="lf-sign"> </td><td>        return surface(store, &amp;target).await.map(Opening::Done);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1256" data-line="1304"><td class="lf-ln lf-ln-old">1256</td><td class="lf-ln lf-ln-new">1304</td><td class="lf-sign"> </td><td>    }</td></tr>
 </tbody></table></div></div>
 
   <div class="lf-before-after">
@@ -1304,48 +1333,82 @@ button.lf-mark-number {
     
       <h4>At HEAD</h4>
       <ul>
-        <li><code>opening()</code>: "Use --take-over with lf resume to stop the other client and continue here. Unsent text there will be lost."</li>
-        <li><code>session_actions.json</code>, <code>session_memberships.json</code> (2), <code>sessions.json</code>, <code>session_page.json</code>, <code>task_concepts.json</code> (3): "Continue here; the client that has it ends, unsent text there is lost"</li>
-        <li>Two <code>ops::session::</code> tests fail. Readers in <code>rust/loopflow/tests/dto_fixtures.rs</code>, <code>machine_commands.rs</code>, <code>waves.rs</code> and <code>DTOFixtureTests.swift</code> were not run against the change.</li>
+        <li>CLI: <code>lf resume &lt;id&gt;</code> refuses and names <code>--take-over</code> and <code>--fork</code>. Running either works.</li>
+        <li>Desktop: the Session row reads "Take over". Opening it ends the pane with the refusal sentence.</li>
+        <li>Mobile: the same row; the terminal link shows the refusal sentence.</li>
+        <li>On <code>main</code>, both apps silently stopped the other terminal. That was the bug; the refusal is the fix. What is missing is the way through.</li>
       </ul>
     
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-      <h4>Proposed for the next pass</h4>
+      <h4>Separate outcome on the desktop and mobile flows</h4>
       <ul>
-        <li>All eight occurrences carry the sentence <code>opening()</code> returns.</li>
-        <li>The plan's acceptance command passes as written, with <code>LF_*</code> unset.</li>
-        <li>The fixture readers in the <code>loopflow</code> crate and the Swift fixture tests pass.</li>
+        <li>One confirm control per app that re-sends the existing operation with <code>takeOver: true</code>.</li>
+        <li>No wire change: protocol 75 already carries the field.</li>
+        <li>Until then the label could say what happens, but a relabel is a second wire string change for a state the confirm control settles.</li>
       </ul>
     
   </div>
 </div>
 
   <p>
-    No concept changes. The sentence is derived state with hand-kept copies, and the copies are the
-    contract the apps decode, so they must move with it.
+    Not this Task: it runs on the <code>code</code> flow, and Swift views need rendered screenshots.
+    The recorded direction ("an explicit confirmation / <code>--take-over</code> flag") is satisfied
+    by the CLI; the apps fail safe.
   </p>
 </section>
 
 <section data-region="host-rule">
-  <h2>What the host now decides</h2>
-  <div class="lf-codeblock" data-path="rust/loopflow-execution/src/transport/hosted.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/transport/hosted.rs</span><span class="lf-codeblock-range">:780-813</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-hunk"><td colspan="4">@@ -753,8 +777,9 @@ impl Hosted {</td></tr>
-<tr class="lf-add lf-code-row" data-line="780"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">780</td><td class="lf-sign">+</td><td>        let viewed = self.viewed();</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="756" data-line="781"><td class="lf-ln lf-ln-old">756</td><td class="lf-ln lf-ln-new">781</td><td class="lf-sign"> </td><td>        let hold = viewer_hold(</td></tr>
-<tr class="lf-add lf-code-row" data-line="782"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">782</td><td class="lf-sign">+</td><td>            viewed,</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="758" data-line="783"><td class="lf-ln lf-ln-old">758</td><td class="lf-ln lf-ln-new">783</td><td class="lf-sign"> </td><td>            self.observed_hold,</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="759" data-line="784"><td class="lf-ln lf-ln-old">759</td><td class="lf-ln lf-ln-new">784</td><td class="lf-sign"> </td><td>            time::OffsetDateTime::now_utc().unix_timestamp(),</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="760" data-line="785"><td class="lf-ln lf-ln-old">760</td><td class="lf-ln lf-ln-new">785</td><td class="lf-sign"> </td><td>        );</td></tr>
+  <h2>What the last pass pinned</h2>
+  <div class="lf-codeblock" data-path="rust/loopflow/tests/transport_tests.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/tests/transport_tests.rs</span><span class="lf-codeblock-range">:6450-6483</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -6270,6 +6424,93 @@ fn server_threads_do_not_grow_with_held_terminals() {</td></tr>
+<tr class="lf-add lf-code-row" data-line="6450"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">6450</td><td class="lf-sign">+</td><td>    let mut viewer = shell.attach(&amp;owner);</td></tr>
+<tr class="lf-add lf-code-row" data-line="6451"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">6451</td><td class="lf-sign">+</td><td>    fixture.wait_recorded_hold(&amp;owner, &quot;viewed&quot;);</td></tr>
+<tr class="lf-add lf-code-row" data-line="6452"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">6452</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="6453"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">6453</td><td class="lf-sign">+</td><td>    // Only the host knows this idle shell still has a viewer.</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">The stored copy is made wrong on purpose. Everything after this line is the host's <code>Busy</code> doing the work.</td></tr>
+<tr class="lf-add lf-code-row" data-line="6454"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">6454</td><td class="lf-sign">+</td><td>    sql.execute(</td></tr>
+<tr class="lf-add lf-code-row" data-line="6455"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">6455</td><td class="lf-sign">+</td><td>        &quot;UPDATE held_terminals SET viewer_hold=&#39;absent&#39;,viewed=0,viewer_hold_at=1 WHERE id=?1&quot;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="6456"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">6456</td><td class="lf-sign">+</td><td>        [&amp;owner],</td></tr>
+<tr class="lf-add lf-code-row" data-line="6457"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">6457</td><td class="lf-sign">+</td><td>    )</td></tr>
+<tr class="lf-add lf-code-row" data-line="6458"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">6458</td><td class="lf-sign">+</td><td>    .unwrap();</td></tr>
+<tr class="lf-add lf-code-row" data-line="6459"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">6459</td><td class="lf-sign">+</td><td>    sql.execute(&quot;UPDATE tasks SET abandoned_at=1 WHERE id=?1&quot;, [task])</td></tr>
+<tr class="lf-add lf-code-row" data-line="6460"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">6460</td><td class="lf-sign">+</td><td>        .unwrap();</td></tr>
+<tr class="lf-add lf-code-row" data-line="6461"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">6461</td><td class="lf-sign">+</td><td>    let sweep = || {</td></tr>
+<tr class="lf-add lf-code-row" data-line="6462"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">6462</td><td class="lf-sign">+</td><td>        fixture</td></tr>
+<tr class="lf-add lf-code-row" data-line="6463"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">6463</td><td class="lf-sign">+</td><td>            .command(&amp;[&quot;machine&quot;, &quot;cleanup&quot;, task])</td></tr>
+<tr class="lf-add lf-code-row" data-line="6464"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">6464</td><td class="lf-sign">+</td><td>            .env(&quot;PATH&quot;, &amp;path)</td></tr>
+<tr class="lf-add lf-code-row" data-line="6465"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">6465</td><td class="lf-sign">+</td><td>            .output()</td></tr>
+<tr class="lf-add lf-code-row" data-line="6466"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">6466</td><td class="lf-sign">+</td><td>            .unwrap()</td></tr>
+<tr class="lf-add lf-code-row" data-line="6467"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">6467</td><td class="lf-sign">+</td><td>    };</td></tr>
+<tr class="lf-add lf-code-row" data-line="6468"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">6468</td><td class="lf-sign">+</td><td>    let held = sweep();</td></tr>
+<tr class="lf-add lf-code-row" data-line="6469"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">6469</td><td class="lf-sign">+</td><td>    assert!(</td></tr>
+<tr class="lf-add lf-code-row" data-line="6470"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">6470</td><td class="lf-sign">+</td><td>        String::from_utf8_lossy(&amp;held.stderr).contains(&quot;Retained by an open Task terminal viewer&quot;),</td></tr>
+<tr class="lf-add lf-code-row" data-line="6471"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">6471</td><td class="lf-sign">+</td><td>        &quot;{held:?}&quot;</td></tr>
+<tr class="lf-add lf-code-row" data-line="6472"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">6472</td><td class="lf-sign">+</td><td>    );</td></tr>
+<tr class="lf-add lf-code-row" data-line="6473"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">6473</td><td class="lf-sign">+</td><td>    fixture.assert_held_hosted(&amp;owner);</td></tr>
+<tr class="lf-add lf-code-row" data-line="6474"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">6474</td><td class="lf-sign">+</td><td>    assert!(checkout.is_dir());</td></tr>
+<tr class="lf-add lf-code-row" data-line="6475"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">6475</td><td class="lf-sign">+</td><td>    let retained: bool = sql</td></tr>
+<tr class="lf-add lf-code-row" data-line="6476"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">6476</td><td class="lf-sign">+</td><td>        .query_row(</td></tr>
+<tr class="lf-add lf-code-row" data-line="6477"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">6477</td><td class="lf-sign">+</td><td>            &quot;SELECT due_at IS NULL AND retry_at IS NULL AND failures=0</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">A hold is a wait: no failure count, no retry delay.</td></tr>
+<tr class="lf-add lf-code-row" data-line="6478"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">6478</td><td class="lf-sign">+</td><td>             FROM task_retirements WHERE task_id=?1&quot;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="6479"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">6479</td><td class="lf-sign">+</td><td>            [task],</td></tr>
+<tr class="lf-add lf-code-row" data-line="6480"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">6480</td><td class="lf-sign">+</td><td>            |r| r.get(0),</td></tr>
+<tr class="lf-add lf-code-row" data-line="6481"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">6481</td><td class="lf-sign">+</td><td>        )</td></tr>
+<tr class="lf-add lf-code-row" data-line="6482"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">6482</td><td class="lf-sign">+</td><td>        .unwrap();</td></tr>
+<tr class="lf-add lf-code-row" data-line="6483"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">6483</td><td class="lf-sign">+</td><td>    assert!(retained);</td></tr>
+</tbody></table></div></div>
+  <div class="lf-codeblock" data-path="rust/loopflow-execution/src/transport/hosted.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/transport/hosted.rs</span><span class="lf-codeblock-range">:788-813</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-hunk"><td colspan="4">@@ -763,24 +788,28 @@ impl Hosted {</td></tr>
 <tr class="lf-ctx lf-code-row" data-old-line="763" data-line="788"><td class="lf-ln lf-ln-old">763</td><td class="lf-ln lf-ln-new">788</td><td class="lf-sign"> </td><td>            self.observed_hold = hold;</td></tr>
 <tr class="lf-ctx lf-code-row" data-old-line="764" data-line="789"><td class="lf-ln lf-ln-old">764</td><td class="lf-ln lf-ln-new">789</td><td class="lf-sign"> </td><td>            self.viewing.send(hold);</td></tr>
 <tr class="lf-ctx lf-code-row" data-old-line="765" data-line="790"><td class="lf-ln lf-ln-old">765</td><td class="lf-ln lf-ln-new">790</td><td class="lf-sign"> </td><td>        }</td></tr>
 <tr class="lf-add lf-code-row" data-line="791"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">791</td><td class="lf-sign">+</td><td>        if let Some((requester, answers, cause)) = self.close_notice.take() {</td></tr>
 <tr class="lf-add lf-code-row" data-line="792"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">792</td><td class="lf-sign">+</td><td>            let busy = cause.yields_to_viewers() &amp;&amp; viewed;</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="4">The whole rule. <code>viewed</code> was computed a few lines up from the same predicate that writes the recorded hold.</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">The whole rule.</td></tr>
 <tr class="lf-add lf-code-row" data-line="793"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">793</td><td class="lf-sign">+</td><td>            if !busy {</td></tr>
 <tr class="lf-add lf-code-row" data-line="794"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">794</td><td class="lf-sign">+</td><td>                self.close_reason = CloseReason::Retired;</td></tr>
 <tr class="lf-add lf-code-row" data-line="795"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">795</td><td class="lf-sign">+</td><td>                self.deliver(</td></tr>
@@ -1362,38 +1425,11 @@ button.lf-mark-number {
 <tr class="lf-add lf-code-row" data-line="806"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">806</td><td class="lf-sign">+</td><td>                viewer.reply(answers, if busy { Reply::Busy } else { Reply::Accepted });</td></tr>
 <tr class="lf-ctx lf-code-row" data-old-line="779" data-line="807"><td class="lf-ln lf-ln-old">779</td><td class="lf-ln lf-ln-new">807</td><td class="lf-sign"> </td><td>                let _ = viewer.flush();</td></tr>
 <tr class="lf-ctx lf-code-row" data-old-line="780" data-line="808"><td class="lf-ln lf-ln-old">780</td><td class="lf-ln lf-ln-new">808</td><td class="lf-sign"> </td><td>            }</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="781"><td class="lf-ln lf-ln-old">781</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            // A held terminal has no process to signal: the notice ends it.</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="782"><td class="lf-ln lf-ln-old">782</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            self.leave_on_worker(worker);</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="783"><td class="lf-ln lf-ln-old">783</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            child.retire();</td></tr>
 <tr class="lf-add lf-code-row" data-line="809"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">809</td><td class="lf-sign">+</td><td>            if !busy {</td></tr>
 <tr class="lf-add lf-code-row" data-line="810"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">810</td><td class="lf-sign">+</td><td>                self.leave_on_worker(worker);</td></tr>
 <tr class="lf-add lf-code-row" data-line="811"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">811</td><td class="lf-sign">+</td><td>                child.retire();</td></tr>
 <tr class="lf-add lf-code-row" data-line="812"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">812</td><td class="lf-sign">+</td><td>            }</td></tr>
 <tr class="lf-ctx lf-code-row" data-old-line="784" data-line="813"><td class="lf-ln lf-ln-old">784</td><td class="lf-ln lf-ln-new">813</td><td class="lf-sign"> </td><td>        }</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="785" data-line="814"><td class="lf-ln lf-ln-old">785</td><td class="lf-ln lf-ln-new">814</td><td class="lf-sign"> </td><td>        self.publish_screen(child);</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="786" data-line="815"><td class="lf-ln lf-ln-old">786</td><td class="lf-ln lf-ln-new">815</td><td class="lf-sign"> </td><td>        Ok(Pass::Continue)</td></tr>
-</tbody></table></div></div>
-  <div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/task/lifecycle.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/task/lifecycle.rs</span><span class="lf-codeblock-range">:140-158</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-hunk"><td colspan="4">@@ -144,6 +144,17 @@ pub(super) async fn cleanup_abandoned(</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="144" data-line="144"><td class="lf-ln lf-ln-old">144</td><td class="lf-ln lf-ln-new">144</td><td class="lf-sign"> </td><td>    intent: Option&lt;&amp;TaskRetirement&gt;,</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="145" data-line="145"><td class="lf-ln lf-ln-old">145</td><td class="lf-ln lf-ln-new">145</td><td class="lf-sign"> </td><td>    force: bool,</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="146" data-line="146"><td class="lf-ln lf-ln-old">146</td><td class="lf-ln lf-ln-new">146</td><td class="lf-sign"> </td><td>) -&gt; OpsResult&lt;()&gt; {</td></tr>
-<tr class="lf-add lf-code-row" data-line="147"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">147</td><td class="lf-sign">+</td><td>    let retained = super::retirement::close_shells(</td></tr>
-<tr class="lf-add lf-code-row" data-line="148"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">148</td><td class="lf-sign">+</td><td>        &amp;store.sqlite,</td></tr>
-<tr class="lf-add lf-code-row" data-line="149"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">149</td><td class="lf-sign">+</td><td>        &amp;task.id,</td></tr>
-<tr class="lf-add lf-code-row" data-line="150"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">150</td><td class="lf-sign">+</td><td>        crate::transport::wire::CloseCause::TaskAbandoned,</td></tr>
-<tr class="lf-add lf-code-row" data-line="151"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">151</td><td class="lf-sign">+</td><td>    )?;</td></tr>
-<tr class="lf-add lf-code-row" data-line="152"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">152</td><td class="lf-sign">+</td><td>    if retained || intent.is_some_and(|i| i.phase != &quot;retired&quot; &amp;&amp; i.due_at.is_none()) {</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="4">After <code>reconcile</code>, <code>due_at</code> is empty only while a viewer holds the Task, so this reads the Session-viewer hold without a second query.</td></tr>
-<tr class="lf-add lf-code-row" data-line="153"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">153</td><td class="lf-sign">+</td><td>        return Err(task_error(&quot;Retained by an open Task terminal viewer&quot;));</td></tr>
-<tr class="lf-add lf-code-row" data-line="154"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">154</td><td class="lf-sign">+</td><td>    }</td></tr>
-<tr class="lf-add lf-code-row" data-line="155"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">155</td><td class="lf-sign">+</td><td>    if !crate::desktop::shells::jobs_settled(&amp;store.sqlite, &amp;task.id).map_err(task_error)? {</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="4">New on this branch and reached by no test.</td></tr>
-<tr class="lf-add lf-code-row" data-line="156"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">156</td><td class="lf-sign">+</td><td>        return Err(task_error(&quot;Waiting for Workspace shell jobs to settle&quot;));</td></tr>
-<tr class="lf-add lf-code-row" data-line="157"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">157</td><td class="lf-sign">+</td><td>    }</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="147" data-line="158"><td class="lf-ln lf-ln-old">147</td><td class="lf-ln lf-ln-new">158</td><td class="lf-sign"> </td><td>    let cleanup = abandon_delivery(repo, store, task, intent, force).await;</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="148" data-line="159"><td class="lf-ln lf-ln-old">148</td><td class="lf-ln lf-ln-new">159</td><td class="lf-sign"> </td><td>    let Some(intent) = intent.filter(|intent| intent.phase != &quot;retired&quot;) else {</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="149" data-line="160"><td class="lf-ln lf-ln-old">149</td><td class="lf-ln lf-ln-new">160</td><td class="lf-sign"> </td><td>        return cleanup;</td></tr>
 </tbody></table></div></div>
 </section>
 
@@ -1402,14 +1438,15 @@ button.lf-mark-number {
 
   <div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">1. Shared fixtures still pin the retired take-over sentence</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">1. Desktop and Mobile offer Take over and cannot do it</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-    <p><em>This work, blocks the outcome.</em> Recorded as a review target. Data only: eight string
-      replacements across six files, then the fixture readers in both languages. Reversible.</p>
+    <p><em>Separate outcome</em>, carried. One confirm control per app on the
+      <code>desktop</code>/<code>mobile</code> flow plus <code>takeOver: true</code> on the existing
+      operation. Small: no protocol, storage or Rust change.</p>
   </div>
-  <div data-choice="f1" data-label="1. Shared fixtures still pin the retired take-over sentence">
+  <div data-choice="f1" data-label="1. Desktop and Mobile offer Take over and cannot do it">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1419,16 +1456,16 @@ button.lf-mark-number {
 
   <div class="lf-decision" data-decision-id="f2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">2. A viewed shell on an abandoned Task has no test</span>
+    <span class="lf-decision-title">2. Server protocol floor is 75</span>
     <span class="lf-decision-rec">Recommended: Fix here</span>
   </div>
   <div class="lf-decision-body">
-    <p><em>This work.</em> Recorded as a review target because the pass is happening anyway and the
-      code it covers deletes checkouts. One test: a viewed Workspace shell, its record forced to
-      <code>absent</code>, survives <code>finish_abandon</code> and a sweep with its checkout; after the viewer
-      leaves the shell ends, jobs settle and the checkout goes.</p>
+    <p><em>This work, irreversible once released.</em> Older Desktop, Mobile and CLI builds stop
+      talking to an upgraded server. Follows from the no-defaults wire rule and the recorded
+      take-over direction; the release note is written. Proceeding as recorded in
+      <code>questions.md</code>. Unchanged since the last review.</p>
   </div>
-  <div data-choice="f2" data-label="2. A viewed shell on an abandoned Task has no test">
+  <div data-choice="f2" data-label="2. Server protocol floor is 75">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1438,16 +1475,16 @@ button.lf-mark-number {
 
   <div class="lf-decision" data-decision-id="f3">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">3. The sweep counts a viewer hold on an abandoned shell as a failure</span>
+    <span class="lf-decision-title">3. A viewer hold on an abandoned shell exits lf machine cleanup non-zero</span>
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-    <p><em>Note, deferred.</em> Only when the record lags: the host answers <code>Busy</code>, cleanup records
-      <code>Viewed</code>, then <code>fail_retirement</code> adds a failure and a retry time and
-      <code>lf machine cleanup</code> exits non-zero for that pass. The next pass reads the hold and waits
-      quietly. Nothing is lost; the row briefly reads as a failure that is a wait.</p>
+    <p><em>Note.</em> Smaller than first read: the new test shows the row keeps
+      <code>failures=0</code> and no retry time, because the host's answer clears the deadline
+      before <code>fail_retirement</code> looks. What remains is the exit code and a warning line for
+      a pass that was a wait. Right for <code>lf abandon</code>, which prints it.</p>
   </div>
-  <div data-choice="f3" data-label="3. The sweep counts a viewer hold on an abandoned shell as a failure">
+  <div data-choice="f3" data-label="3. A viewer hold on an abandoned shell exits lf machine cleanup non-zero">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1457,33 +1494,16 @@ button.lf-mark-number {
 
   <div class="lf-decision" data-decision-id="f4">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">4. Desktop and Mobile offer Take over and cannot do it</span>
-    <span class="lf-decision-rec">Recommended: File Task</span>
+    <span class="lf-decision-title">4. lf abandon with a viewed terminal is covered through the sweep only</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-    <p><em>Separate outcome</em>, carried from the plan review. The wire action is labelled "Take over"
-      and its help now names a CLI flag; both apps send <code>take_over: false</code> and show the refusal.
-      One confirm control per app on the <code>desktop</code>/<code>mobile</code> flow.</p>
+    <p><em>Note.</em> The direct path adds one shortcut the sweep never reaches: an empty deadline
+      after <code>reconcile</code> returns the retained sentence before asking about delivery. No test
+      runs <code>lf abandon</code> itself against a viewed terminal. The shared function and the host
+      refusal are covered; the shortcut only changes which sentence a person reads.</p>
   </div>
-  <div data-choice="f4" data-label="4. Desktop and Mobile offer Take over and cannot do it">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-  <div class="lf-decision" data-decision-id="f5">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">5. Server protocol floor is 75</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-    <p><em>This work, irreversible once released.</em> Older Desktop, Mobile and CLI builds stop talking
-      to an upgraded server. Follows from the no-defaults wire rule and the recorded take-over
-      direction; the release note is written. Proceeding as recorded in <code>questions.md</code>.</p>
-  </div>
-  <div data-choice="f5" data-label="5. Server protocol floor is 75">
+  <div data-choice="f4" data-label="4. lf abandon with a viewed terminal is covered through the sweep only">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1495,13 +1515,14 @@ button.lf-mark-number {
 <section data-region="notes">
   <h2>Notes</h2>
   <ul>
-    <li><code>SessionResumeIntent::TakeOver</code> is a state and <code>ResumeMode::TakeOver</code> is a consent. Same word, two meanings, and they read correctly side by side in <code>admit_resume</code>. Left alone.</li>
-    <li>The plan says a <code>Busy</code> return is the only thing keeping a checkout under an idle watched shell. A running shell's unsettled jobs row blocks deletion too. The plan is more cautious than the code needs.</li>
-    <li>Running the acceptance command from an <code>lf</code>-launched zsh with the <code>LF_*</code> names saved in a variable leaves them set (zsh does not split <code>$U</code>) and fails eleven transport tests on <code>LF_CAPTURE_KEY</code>. Use the inline <code>$(…)</code> form from <code>AGENTS.md</code>.</li>
+    <li>The abandoned-shell test accepts two orders for the closing sweep (shell jobs settled before or after the command checks). Both end at the same assertions; it is the real race, not a retry.</li>
+    <li><code>SessionResumeIntent::TakeOver</code> is a state and <code>ResumeMode::TakeOver</code> is a consent. Same word, two meanings, read correctly side by side in <code>admit_resume</code>. Left alone.</li>
+    <li>A steer sent to a Session running in a person's own terminal stays pending and records no start failure. That matches "leave it alone"; whether the sender should be told is a question for the steer surface, not this Task.</li>
+    <li>Two close notices in one host pass leave the first requester without a reply (1s timeout, retried next pass). Unchanged.</li>
   </ul>
 </section>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"ae6928"},"steer":{"kind":"work","work_id":"ae69280d-8b2f-8baa-a385-e4a86c667700"},"operations":[],"images":[],"base":"7422822139d5a3ea6e74ab653b6f750f0606cb21","head":"e1c2a5dc8f","path":".lf/scratch/concept-review.html","build_id":"226004c2d9376f22","controls":[{"kind":"choice","id":"f1","label":"1. Shared fixtures still pin the retired take-over sentence","reference":"`.lf/scratch/concept-review.html` § 1. Shared fixtures still pin the retired take-over sentence: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"2. A viewed shell on an abandoned Task has no test","reference":"`.lf/scratch/concept-review.html` § 2. A viewed shell on an abandoned Task has no test: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"3. The sweep counts a viewer hold on an abandoned shell as a failure","reference":"`.lf/scratch/concept-review.html` § 3. The sweep counts a viewer hold on an abandoned shell as a failure: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"4. Desktop and Mobile offer Take over and cannot do it","reference":"`.lf/scratch/concept-review.html` § 4. Desktop and Mobile offer Take over and cannot do it: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f5","label":"5. Server protocol floor is 75","reference":"`.lf/scratch/concept-review.html` § 5. Server protocol floor is 75: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":74,"min_revision":73}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"ae6928"},"steer":{"kind":"work","work_id":"ae69280d-8b2f-8baa-a385-e4a86c667700"},"operations":[],"images":[],"base":"e8413aa540bddd1e322760bb471ab15a73d0e093","head":"6985b52485","path":".lf/scratch/concept-review.html","build_id":"52c04d334b1bcd7a","controls":[{"kind":"choice","id":"f1","label":"1. Desktop and Mobile offer Take over and cannot do it","reference":"`.lf/scratch/concept-review.html` § 1. Desktop and Mobile offer Take over and cannot do it: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"2. Server protocol floor is 75","reference":"`.lf/scratch/concept-review.html` § 2. Server protocol floor is 75: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"3. A viewer hold on an abandoned shell exits lf machine cleanup non-zero","reference":"`.lf/scratch/concept-review.html` § 3. A viewer hold on an abandoned shell exits lf machine cleanup non-zero: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"4. lf abandon with a viewed terminal is covered through the sweep only","reference":"`.lf/scratch/concept-review.html` § 4. lf abandon with a viewed terminal is covered through the sweep only: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":74,"min_revision":73}}</script>
 <script>
 (function () {
   "use strict";

@@ -967,7 +967,9 @@ earlier settlement error.
 
 | Recorded state | `status` | `word` | `sentence` |
 |---|---|---|---|
-| PR publishing or open | `waiting` | `"Completes on merge"` | `Completes when PR #<n> merges` (or `Completes when its pull request opens and merges`, or `Completes when its pull request merges`) |
+| PR publishing | `waiting` | `"Completes on merge"` | `Completes when its pull request opens and merges` |
+| PR open, number unknown | `waiting` | `"Completes on merge"` | `Completes when its pull request merges` |
+| PR open, number known | `waiting` | `"Completes on merge"` | `Completes when PR #<n> merges` |
 | PR closed without merging | `failed` | `"Completion failed"` | `PR #<n> was closed without merging; publish again or abandon the Task` |
 | No blocking PR, recorded error | `failed` | `"Completion failed"` | `Could not complete: <error>. Retry: lf work complete <label>` |
 | No blocking PR, no error | `waiting` | `"Completion queued"` | `Completion is queued. Finish now: lf work complete <label>` |

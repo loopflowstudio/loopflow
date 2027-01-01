@@ -1446,8 +1446,8 @@ fi
         assert!(output.stderr.is_empty(), "{output:?}");
         String::from_utf8(output.stdout).unwrap()
     };
-    let reply = "INF-123: Completes when PR #912 merges";
     let sentence = "Completes when PR #912 merges";
+    let reply = format!("INF-123: {sentence}");
     assert_eq!(work(&["complete", "INF-123"]).trim(), reply);
     let store = &task.store.sqlite;
     let pending = store

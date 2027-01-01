@@ -1,0 +1,19 @@
+warning: ignoring `registry.global-min-publish-age` without `-Zmin-publish-age`
+   Compiling loopflow-storage v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/dad2c0-add-desktop-and/rust/loopflow-storage)
+   Compiling loopflow-model v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/dad2c0-add-desktop-and/rust/loopflow-model)
+   Compiling loopflow-definitions v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/dad2c0-add-desktop-and/rust/loopflow-definitions)
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/dad2c0-add-desktop-and/rust/loopflow-execution)
+   Compiling loopflow-terminal v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/dad2c0-add-desktop-and/rust/loopflow-terminal)
+   Compiling loopflow-harness v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/dad2c0-add-desktop-and/rust/loopflow-harness)
+   Compiling loopflow-test-support v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/dad2c0-add-desktop-and/rust/loopflow-test-support)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2m 12s
+     Running unittests src/lib.rs (target/debug/deps/loopflow_execution-a875ce42a99a1668)
+
+running 4 tests
+test transport::connection::tests::closing_a_waiting_pane_cancels_take_over ... ok
+test transport::connection::tests::desktop_status_requires_nullable_fields ... ok
+test transport::connection::tests::only_the_offered_action_can_resume_a_pane ... ok
+test ops::session::tests::opening_an_admitted_holder_of_unknown_liveness_requires_take_over ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 2109 filtered out; finished in 14.05s
+

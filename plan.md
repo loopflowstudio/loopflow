@@ -37,8 +37,9 @@ Run with `LF_*` unset and `< /dev/null`:
 cargo test -p loopflow-execution --lib transport::connection::
 cargo test -p loopflow-execution --lib ops::session::
 cargo test -p loopflow --test transport_tests unshared_pty_requires_take_over
+cargo test -p loopflow --test integration -- machine_commands::remote_pane_waits_for_take_over machine_commands::open_remote_workspace --test-threads=1
 cargo test -p loopflow --lib lf::commands::ssh::tests::
-./scripts/test_desktop.sh --filter 'ServerConnectionTests|ServerProtocolTests|DTOFixtureTests|WorkDesktopTerminalTests|DesignDisciplineTests|DesignRatchetTests'
+./scripts/test_desktop.sh --filter 'ServerConnectionTests|ServerProtocolTests|DTOFixtureTests|WorkDesktopTests.sessionTerminalPostConnectReattach|DesignDisciplineTests|DesignRatchetTests'
 uv run python scripts/test_ios.py -only-testing:LoopflowiOSTests/SessionTerminalTests
 ```
 
@@ -294,32 +295,7 @@ Migration-only pieces: none (no SQLite migration, no protocol revision).
 
 ## Passes
 
-1. **Rust status/refusal + Desktop end-to-end (local & remote).**
-   - `rust/loopflow-execution/src/ops/session.rs`: add `RUNNING_ELSEWHERE`,
-     `TAKE_OVER_COST`, include `"summary"` and `"cost"` in `take_over_required`,
-     add `pub fn take_over_cost(&anyhow::Error) -> Option<&str>`.
-   - `rust/loopflow-execution/src/transport/connection.rs` & `transport.rs`: add
-     required-nullable `take_over_cost: Option<String>` on `Reading`,
-     `Action::TakeOver`, `Status::awaits_take_over(&mut self, cost: &str) -> bool`,
-     `Status::session_open_failed(&mut self, error: &anyhow::Error)`,
-     `pub fn desktop_take_over(error: &anyhow::Error) -> bool`, and
-     `pub fn report_session_open_failed(error: &anyhow::Error)`. Wire
-     `transport::open_held_session` and `open/conversation.rs`
-     (`routed_terminal(target, take_over)`), each repeating its own open once.
-   - Update `tests/fixtures/dto/server_connection_reading_ended_replaced.json`
-     (`"take_over_cost": null`) and add
-     `tests/fixtures/dto/server_connection_reading_take_over.json`.
-   - Rust tests in `transport::connection::`: a `take_over` line while waiting
-     returns `true` and clears the cost; a `retry` line while waiting is
-     ignored; a `take_over` line outside waiting is ignored; a removed status
-     directory returns `false`.
-   - Swift Desktop: `TakeOverConfirmation` constants,
-     `ServerConnectionReading.takeOverCost`, `ServerConnection.takeOver()`,
-     `GhosttySurfacePool.takeOver(_:)`, `GhosttyTerminalView.Recovery.takeOver`,
-     `TakeOverConfirmationSheet`, and `WorkSessionPane` sheet wiring.
-   - Verify with Rust `transport::connection::`, `ops::session::`,
-     `transport_tests::unshared_pty_requires_take_over`, and Swift
-     `ServerConnectionTests`, `WorkDesktopTerminalTests`.
+1. **Built Desktop local + remote in `47257b21b1`.** 8 Rust and 13 Swift tests passed. Both routes use `transport::open_with_confirmation` with exact Session ID and no lock during consent. The sheet confirms `ServerConnection.TakeOver` directly to reject stale offers. Reuse `swift/Loopflow/Design/TakeOverConfirmation.swift` on Mobile. Screenshots remain in pass 4.
 2. **Mobile end-to-end.**
    - `ServerError.takeOverRefusal`,
      `RemoteMobileClient.start(_:work:size:takeOver:progress:)`,

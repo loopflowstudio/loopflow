@@ -53,3 +53,15 @@
 
 9. **Mobile shows Rust's `RUNNING_ELSEWHERE` sentence** from the refusal's
    `data.summary` rather than a Swift-owned shorter title.
+
+10. **One opener handles confirmation for both Desktop routes.** Both use
+    `transport::open_with_confirmation`. Remote `Opening::lock` covers each
+    attempt separately, so the sheet cannot hold the lock. A refusal can
+    prompt only for the exact Session ID selected by the pane, with both
+    summary and cost. The remote status stream now hands off from opener
+    to relay just like a local pane.
+
+11. **An open sheet remembers the refusal itself.** `ServerConnection.TakeOver`
+    weakly references its connection. Confirming a stale sheet after the
+    relay or surface was replaced sends nothing, even if the new connection
+    offers the same action for the same address. No surface pool lookup.

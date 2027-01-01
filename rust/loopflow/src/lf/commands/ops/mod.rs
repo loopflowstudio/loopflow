@@ -471,6 +471,9 @@ fn ws_list(repo: &Path, json: bool, sync: bool) -> Result<()> {
     }
     for workspace in list.workspaces {
         println!("{}  {}", workspace.branch, workspace.path);
+        if let Some(retirement) = workspace.retirement {
+            println!("  {}", retirement.sentence);
+        }
     }
     Ok(())
 }

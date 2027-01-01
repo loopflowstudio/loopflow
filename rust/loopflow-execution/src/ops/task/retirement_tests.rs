@@ -9,7 +9,7 @@ use rusqlite::params;
 use super::{advance, now, sweep, NullProgress, SqliteStore};
 use crate::store::{SharedStore, StorageConfig};
 
-use loopflow_model::contract::RetirementCause;
+use loopflow_model::contract::{RetirementCause, WorkspaceRetirement};
 use loopflow_model::id::{LfProcessId, TerminalId, WorkId};
 use loopflow_storage::sqlite::{machine_state::RetirementFacts, ViewerHold};
 use loopflow_storage::work::task::Task;
@@ -66,12 +66,10 @@ fn live_checkout_defers_retirement_for_an_unrelated_terminal() {
         fixture.due();
         advance(&fixture.store, &fixture.task).await.unwrap();
         fixture.assert_retained();
-        assert_eq!(fixture.retirement().cause, Some(RetirementCause::Running));
-        assert!(fixture
-            .retirement()
-            .detail
-            .unwrap()
-            .contains("Session visitor"));
+        let running = fixture.projected_retirement();
+        assert_eq!(running.cause, Some(RetirementCause::Running));
+        assert!(!running.needs_person);
+        assert!(running.sentence.contains("Session visitor"));
         store.end_terminal(&terminal, Some(0)).unwrap();
         advance(&fixture.store, &fixture.task).await.unwrap();
         assert!(!fixture.checkout.exists());
@@ -95,9 +93,15 @@ fn retirement_open_viewers_hold_completed_checkout_and_an_ordinary_shell_does_no
         let second = fixture.session_terminal("second", Some(ViewerHold::Viewed(now())));
         advance(&fixture.store, &fixture.task).await.unwrap();
         let intent = fixture.intent();
+        let viewed = fixture.projected_retirement();
         assert_eq!(
-            (intent.due_at, fixture.retirement().cause),
+            (intent.due_at, viewed.cause),
             (None, Some(RetirementCause::Viewed))
+        );
+        assert!(!viewed.needs_person);
+        assert_eq!(
+            viewed.sentence,
+            "Checkout stays while a terminal for this Work is open."
         );
         // A passive or hidden viewer is still an attached viewer: its exit alone releases.
         fixture
@@ -603,6 +607,16 @@ impl Workspace {
             .unwrap()
     }
 
+    fn projected_retirement(&self) -> WorkspaceRetirement {
+        crate::ops::machine_state::execution(&self.store.sqlite, &self.task.id)
+            .unwrap()
+            .workspaces
+            .pop()
+            .unwrap()
+            .retirement
+            .unwrap()
+    }
+
     fn listed(&self) -> bool {
         crate::ops::machine_state::machine_state(&self.store.sqlite)
             .unwrap()
@@ -887,8 +901,8 @@ fn abandon_reports_retained_checkout_for_a_merged_pr() {
     assert_eq!(
         outcome.retained,
         Some(format!(
-            "{} is canceled, but cleanup didn’t finish. Its checkout, branch or PR may remain.",
-            outcome.label
+            "{} is canceled. Checkout was kept because its PR state is incomplete. Remove it: lf worktree rm {}",
+            outcome.label, fixture.branch
         ))
     );
     assert!(fixture.checkout.is_dir());
@@ -1342,6 +1356,7 @@ fn persistent_checkout_ends_a_failure_streak_and_stays_visible() {
             .unwrap_err();
         let facts = fixture.retirement();
         assert_eq!(facts.cause, Some(RetirementCause::Persistent));
+        assert!(!fixture.projected_retirement().needs_person);
         assert_eq!((facts.failures, facts.retry_at), (0, None));
         fixture.assert_retained();
         assert!(fixture.listed());
@@ -1384,6 +1399,16 @@ fn settling_children_records_dirty_checkout_before_the_first_sweep() {
         let facts = fixture.retirement();
         assert_eq!(facts.cause, Some(RetirementCause::UncommittedChanges));
         assert_eq!((facts.failures, facts.retry_at), (0, None));
+        let state = crate::ops::machine_state::machine_state(store).unwrap();
+        let child = state
+            .works
+            .iter()
+            .find(|work| work.work_id == fixture.task.id)
+            .unwrap();
+        let retirement = child.workspaces[0].retirement.as_ref().unwrap();
+        assert!(retirement.needs_person);
+        assert_eq!(retirement.cause, facts.cause);
+        assert_eq!(child.sentence, retirement.sentence);
         assert_eq!(
             facts.selector,
             &fixture.task.id.as_str().trim_start_matches("task_")[..6]

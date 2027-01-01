@@ -1008,7 +1008,7 @@ ended Work still has a live checkout on a Machine, Rust projects its
 | `uncommitted_changes` | `true` | Dirty canceled checkout; `sentence` names `lf work abandon <short-id> --force`. |
 | `unsettled_delivery` | `true` | PR-less completion, unresolved PR, changed checkout/branch, or unmerged commits; `sentence` names the action (such as `lf worktree rm <branch>` or merging/closing the PR). |
 | `unreadable_pr` | `true` | Linked PR is still open or unreadable; `sentence` explains whether to close the PR or check `gh auth status`. |
-| `other` | `false` for 1–2 failures; `true` from 3 failures | Unexpected cleanup failure; retries with backoff, then names the path to delete once three consecutive failures occur. |
+| `other` | `false` for 1–2 failures; `true` from 3 failures | Unexpected cleanup failure; retries with backoff, then asks you to inspect the path and save any work before deciding whether to remove it. |
 
 `needs_person` is true only when `sentence` names the action that clears the
 checkout. When `WorkExecution.sentence` would otherwise fall back to the

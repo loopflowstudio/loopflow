@@ -33,9 +33,10 @@ use loopflow_storage::work::task::{
 };
 
 use loopflow_model::contract::{
-    CiIncident, Landing, PullRequest, UnixSeconds, Workspace, WorkspaceList,
+    CiIncident, Landing, PullRequest, RetirementCause, UnixSeconds, Workspace, WorkspaceList,
+    WorkspaceRetirement,
 };
-use loopflow_storage::sqlite::machine_state::WorkspaceFacts;
+use loopflow_storage::sqlite::machine_state::{RetirementFacts, WorkspaceFacts};
 
 /// A live Workspace on this Machine: the checkout its ID names.
 pub fn live(id: &WorkspaceId) -> anyhow::Result<WorkspaceRecord> {
@@ -95,12 +96,83 @@ fn repair_sentence(facts: &WorkspaceFacts) -> Option<String> {
     Some(format!("PR #{} {message}.", landing.pr_number))
 }
 
+fn project_retirement(facts: RetirementFacts, path: &Path) -> anyhow::Result<WorkspaceRetirement> {
+    use crate::observe::deadline;
+    use crate::output::format_time;
+    use RetirementCause::*;
+
+    const REPEATED_FAILURES: u32 = 3;
+    let RetirementFacts {
+        cause,
+        detail,
+        due_at,
+        retry_at,
+        failures,
+        selector,
+    } = facts;
+    let (needs_person, sentence) = match (cause, detail) {
+        (None, None) => (
+            false,
+            match due_at.filter(|due| !deadline(*due)) {
+                Some(due) => format!("Checkout is removed after {}.", format_time(due)),
+                None => "Checkout is queued for removal on the next cleanup pass.".into(),
+            },
+        ),
+        (Some(Viewed), _) => (
+            false,
+            "Checkout stays while a terminal for this Work is open.".into(),
+        ),
+        (Some(Running), Some(detail)) => (
+            false,
+            format!(
+                "Checkout stays while work runs in it: {}.",
+                detail.trim_end_matches('.')
+            ),
+        ),
+        (Some(Persistent), _) => (
+            false,
+            "Checkout is kept because its branch is marked persistent.".into(),
+        ),
+        (Some(UncommittedChanges), _) => (
+            true,
+            format!(
+                "Checkout has uncommitted changes. Discard them: lf work abandon {selector} --force"
+            ),
+        ),
+        (Some(UnsettledDelivery | UnreadablePr), Some(detail)) => (true, detail),
+        (Some(Other), Some(detail)) => {
+            let detail = detail.trim_end().trim_end_matches('.');
+            if failures >= REPEATED_FAILURES {
+                (true, format!(
+                    "Cleanup failed {failures} times: {detail}. Inspect {} and save any work. Delete the directory only if it is safe to remove.",
+                    path.display()
+                ))
+            } else {
+                let retry = match retry_at.filter(|retry| !deadline(*retry)) {
+                    Some(retry) => format!("after {}", format_time(retry)),
+                    None => "on the next cleanup pass".into(),
+                };
+                (
+                    false,
+                    format!("Cleanup failed: {detail}. Retrying {retry}."),
+                )
+            }
+        }
+        _ => anyhow::bail!("Invalid checkout retirement for {}", path.display()),
+    };
+    Ok(WorkspaceRetirement {
+        cause,
+        needs_person,
+        sentence,
+    })
+}
+
 pub(super) fn project_with_repair(
     facts: WorkspaceFacts,
 ) -> anyhow::Result<(Workspace, Option<String>)> {
     let repair = repair_sentence(&facts);
     let WorkspaceFacts {
-        retirement: _,
+        retirement,
         workspace,
         pr,
         landing,
@@ -134,7 +206,11 @@ pub(super) fn project_with_repair(
             failed_head_sha: incident.failed_head_sha,
             failing_checks: incident.failing_checks,
         });
+    let retirement = retirement
+        .map(|facts| project_retirement(facts, &workspace.path))
+        .transpose()?;
     let workspace = Workspace {
+        retirement,
         id: workspace.id,
         work_id: workspace.work_id,
         repository: WorkId::from(&workspace.repo_id),

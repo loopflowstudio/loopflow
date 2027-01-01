@@ -1315,41 +1315,100 @@ fn cli_creation_follows_named_remote_default_and_its_tracking_branch() {
     assert_eq!(git_stdout(next, &["rev-parse", "HEAD"]), expected);
 }
 
-#[test]
-fn completed_work_without_a_pr_can_be_removed_with_the_printed_command() {
-    let repo = TestRepo::new();
-    let home = tempfile::tempdir().unwrap();
-    let run = |args: &[&str]| lf_stdout(home.path(), repo.path(), args);
+fn machine_workspace(home: &Path, repo: &Path, id: &str) -> Option<serde_json::Value> {
+    let fleet: serde_json::Value =
+        serde_json::from_str(&lf_stdout(home, repo, &["machine", "state", "--json"])).unwrap();
+    let reading = &fleet["machines"][0]["reading"];
+    assert_eq!(reading["kind"], "live");
+    reading["value"]["works"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|work| work["work_id"] == id)
+        .and_then(|work| work["workspaces"].as_array().unwrap().first().cloned())
+}
+
+fn completed_checkout(home: &Path, repo: &Path) -> (String, PathBuf, String) {
+    let run = |args: &[&str]| lf_stdout(home, repo, args);
     let created: serde_json::Value =
         serde_json::from_str(&run(&["task", "create", "Retire notes", "--json"])).unwrap();
     let id = created["task"]["id"].as_str().unwrap();
     let placed: serde_json::Value =
         serde_json::from_str(&run(&["task", "checkout", id, "--json"])).unwrap();
-    let checkout = Path::new(placed["worktree"].as_str().unwrap());
+    let checkout = PathBuf::from(placed["worktree"].as_str().unwrap());
+    let branch = placed["branch"].as_str().unwrap();
+    let workspace = || machine_workspace(home, repo, id).unwrap();
+    assert_eq!(workspace()["retirement"], serde_json::Value::Null);
     run(&["work", "complete", id]);
-    let db = rusqlite::Connection::open(home.path().join("loopflow.db")).unwrap();
-    db.execute(
-        "UPDATE task_retirements SET due_at=0 WHERE task_id=?1",
-        [id],
-    )
-    .unwrap();
-    let error = lf_error(home.path(), repo.path(), &["machine", "cleanup", id]);
-    let (_, command) = error
-        .split_once("Remove it: lf ")
-        .expect("checkout recovery command");
-    let args = command.split_whitespace().collect::<Vec<_>>();
-    assert_eq!(args, ["worktree", "rm", placed["branch"].as_str().unwrap()]);
-    assert!(checkout.exists());
-    run(&args);
-    assert!(!checkout.exists());
-    let live: bool = db
-        .query_row(
-            "SELECT EXISTS(SELECT 1 FROM workspaces WHERE work_id=?1 AND ended_at IS NULL)",
+    let scheduled = &workspace()["retirement"];
+    assert_eq!(scheduled["cause"], serde_json::Value::Null);
+    assert_eq!(scheduled["needs_person"], false);
+    assert!(scheduled["sentence"]
+        .as_str()
+        .unwrap()
+        .starts_with("Checkout is removed after "));
+    rusqlite::Connection::open(home.join("loopflow.db"))
+        .unwrap()
+        .execute(
+            "UPDATE task_retirements SET due_at=0 WHERE task_id=?1",
             [id],
-            |row| row.get(0),
         )
         .unwrap();
-    assert!(!live);
+    (id.to_owned(), checkout, branch.to_owned())
+}
+
+#[test]
+fn completed_work_without_a_pr_can_be_removed_with_the_printed_command() {
+    let repo = TestRepo::new();
+    let home = tempfile::tempdir().unwrap();
+    let (id, checkout, branch) = completed_checkout(home.path(), repo.path());
+    let workspace = || machine_workspace(home.path(), repo.path(), &id);
+    let error = lf_error(home.path(), repo.path(), &["machine", "cleanup", &id]);
+    let retirement = &workspace().unwrap()["retirement"];
+    assert_eq!(retirement["cause"], "unsettled_delivery");
+    assert_eq!(retirement["needs_person"], true);
+    let sentence = retirement["sentence"].as_str().unwrap();
+    assert!(error.contains(sentence), "{error}");
+    let (_, command) = sentence.split_once("Remove it: lf ").unwrap();
+    let args = command.split_whitespace().collect::<Vec<_>>();
+    assert_eq!(args, ["worktree", "rm", &branch]);
+    assert!(checkout.exists());
+    lf_stdout(home.path(), repo.path(), &args);
+    assert!(!checkout.exists());
+    assert!(workspace().is_none());
+}
+
+#[test]
+fn repeated_cleanup_failure_names_the_broken_directory_until_removed() {
+    let repo = TestRepo::new();
+    let home = tempfile::tempdir().unwrap();
+    let (id, checkout, _) = completed_checkout(home.path(), repo.path());
+    let workspace = || machine_workspace(home.path(), repo.path(), &id);
+    fs::remove_file(checkout.join(".git")).unwrap();
+    let db = rusqlite::Connection::open(home.path().join("loopflow.db")).unwrap();
+    let cleanup = ["machine", "cleanup", &id];
+    for attempt in 1..=3 {
+        db.execute(
+            "UPDATE task_retirements SET retry_at=0 WHERE task_id=?1",
+            [&id],
+        )
+        .unwrap();
+        lf_error(home.path(), repo.path(), &cleanup);
+        let retirement = &workspace().unwrap()["retirement"];
+        let sentence = retirement["sentence"].as_str().unwrap();
+        assert!(checkout.exists());
+        assert_eq!(retirement["cause"], "other");
+        assert_eq!(retirement["needs_person"], attempt == 3);
+        if attempt == 3 {
+            assert!(sentence.contains(checkout.to_str().unwrap()), "{sentence}");
+            assert!(sentence.contains("only if it is safe"), "{sentence}");
+        } else {
+            assert!(sentence.contains("Retrying after"), "{sentence}");
+        }
+    }
+    fs::remove_dir_all(checkout).unwrap();
+    lf_stdout(home.path(), repo.path(), &cleanup);
+    assert!(workspace().is_none());
 }
 
 #[test]
@@ -1382,24 +1441,25 @@ cat "$HOME/prs"
         .unwrap();
         created["task"]["id"].as_str().unwrap().to_owned()
     };
-    let abandon = |id: &str, extra: &[&str], expected: &str| {
+    let abandon = |args: &[&str]| {
         let output = lf_command(home)
             .current_dir(repo.path())
             .env("PATH", &path)
-            .args(["work", "abandon", id])
-            .args(extra)
+            .args(args)
             .output()
             .unwrap();
         assert!(output.status.success(), "{output:?}");
+        assert!(output.stderr.is_empty(), "{output:?}");
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let cancel = |id: &str| {
         let label = &id.trim_start_matches("task_")[..6];
         assert_eq!(
-            String::from_utf8_lossy(&output.stdout),
-            format!("{label}{expected}\n")
+            abandon(&["work", "abandon", id]),
+            format!("{label}: canceled\n")
         );
-        String::from_utf8(output.stderr).unwrap()
     };
-    let canceled = ": canceled";
-    assert!(abandon(&create("Unstarted"), &[], canceled).is_empty());
+    cancel(&create("Unstarted"));
     assert!(!home.join("gh.log").exists());
 
     for blocked in [false, true] {
@@ -1456,26 +1516,41 @@ cat "$HOME/prs"
                 "headRepository": {"nameWithOwner": owner.as_str()}
             }]);
             fs::write(home.join("prs"), merged.to_string()).unwrap();
-            let retained =
-                " is canceled, but cleanup didn’t finish. Its checkout, branch or PR may remain.";
-            let error = abandon(&id, &[], retained);
-            assert!(
-                error.contains("retained checkout/PR:")
-                    && error.contains("merged outside Loopflow"),
-                "{error}"
-            );
+            let error = abandon(&["work", "abandon", &id]);
+            assert!(error.contains("merged outside Loopflow"), "{error}");
+            assert!(error.contains("Retrying after"), "{error}");
             assert_present(true);
             fs::write(checkout.join("dirty"), "pending").unwrap();
-            let error = abandon(&id, &[], retained);
-            assert!(error.contains("uncommitted changes"), "{error}");
-            assert_present(true);
-        }
-        fs::write(home.join("prs"), "[]").unwrap();
-        if blocked {
+            let output = abandon(&["work", "abandon", &id]);
             let selector = &id.trim_start_matches("task_")[..6];
-            abandon(selector, &["--force"], canceled);
+            let sentence = format!(
+                "Checkout has uncommitted changes. Discard them: lf work abandon {selector} --force"
+            );
+            assert_eq!(output, format!("{selector} is canceled. {sentence}\n"));
+            assert_present(true);
+            let workspace = machine_workspace(home, repo.path(), &id).unwrap();
+            assert_eq!(
+                workspace["retirement"],
+                serde_json::json!({
+                    "cause": "uncommitted_changes", "needs_person": true, "sentence": sentence
+                })
+            );
+            for args in [
+                &["work", "show", selector][..],
+                &["machine", "state"],
+                &["worktree", "ls"],
+            ] {
+                let report = lf_stdout(home, repo.path(), args);
+                assert_eq!(report.matches(&sentence).count(), 1, "{args:?}: {report}");
+            }
+            fs::write(home.join("prs"), "[]").unwrap();
+            let (_, command) = output.split_once("Discard them: lf ").unwrap();
+            let args = command.split_whitespace().collect::<Vec<_>>();
+            assert_eq!(abandon(&args), format!("{selector}: canceled\n"));
+            assert!(machine_workspace(home, repo.path(), &id).is_none());
         } else {
-            abandon(&id, &[], canceled);
+            fs::write(home.join("prs"), "[]").unwrap();
+            cancel(&id);
         }
         assert_present(false);
         let db = rusqlite::Connection::open(home.join("loopflow.db")).unwrap();
@@ -1491,7 +1566,7 @@ cat "$HOME/prs"
         assert!(retired);
         // Retry can still find the pinned branch after the Workspace has ended.
         git_stdout(repo.path(), &["push", "origin", &format!("HEAD:{scratch}")]);
-        abandon(&id, &[], canceled);
+        cancel(&id);
         assert_present(false);
     }
 }

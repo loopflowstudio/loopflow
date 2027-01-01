@@ -181,6 +181,13 @@ fn print_state(
         let attended = if work.attended { " (attended)" } else { "" };
         if !ready {
             println!("  {label}{attended}: {}", super::work::execution_line(work));
+            for workspace in &work.workspaces {
+                if let Some(retirement) = &workspace.retirement {
+                    if retirement.sentence != work.sentence {
+                        println!("    {}: {}", workspace.branch, retirement.sentence);
+                    }
+                }
+            }
             continue;
         }
         for checkpoint in work

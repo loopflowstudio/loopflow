@@ -4,7 +4,7 @@ use std::path::Path;
 use crate::git::worktrees::main_repo_root;
 use crate::ops::{NullProgress, OpsError, OpsResult, Progress};
 use crate::store::SharedStore;
-use loopflow_model::contract::{RetirementCause, WorkEnding};
+use loopflow_model::contract::{RetirementCause, WorkEnding, WorkspaceRetirement};
 use loopflow_model::durable::{WorkRef, WorkStatus};
 use loopflow_storage::sqlite::children::ChildChoice;
 use loopflow_storage::sqlite::TaskRetirement;
@@ -133,15 +133,35 @@ async fn abandon(
     let retained = match finish_abandon(&store, &task, force).await {
         Ok(()) => None,
         Err(error) => {
-            crate::journal::request::diagnostic(format_args!(
-                "{label} is canceled; retained checkout/PR: {error}"
-            ));
-            Some(format!(
-                "{label} is canceled, but cleanup didn’t finish. Its checkout, branch or PR may remain."
-            ))
+            let retirement = retained_checkout(&store, &task).unwrap_or_else(|error| {
+                tracing::warn!(%error, work = %task.id, "could not read checkout retirement");
+                None
+            });
+            if let Some(retirement) = retirement {
+                Some(format!("{label} is canceled. {}", retirement.sentence))
+            } else {
+                crate::journal::request::diagnostic(format_args!(
+                    "{label} is canceled; retained checkout/PR: {error}"
+                ));
+                Some(format!(
+                    "{label} is canceled, but cleanup didn’t finish. Its checkout, branch or PR may remain."
+                ))
+            }
         }
     };
     Ok(AbandonOutcome { label, retained })
+}
+
+fn retained_checkout(
+    store: &SharedStore,
+    task: &Task,
+) -> anyhow::Result<Option<WorkspaceRetirement>> {
+    for facts in store.sqlite.live_workspace_facts(Some(&task.id))? {
+        if facts.retirement.is_some() {
+            return Ok(crate::ops::workspace::project(facts)?.retirement);
+        }
+    }
+    Ok(None)
 }
 
 pub(super) async fn cleanup_abandoned(

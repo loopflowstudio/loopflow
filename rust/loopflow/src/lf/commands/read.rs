@@ -544,6 +544,12 @@ pub enum Read {
         from: String,
         before: String,
     },
+    /// The resolved launch order and deciding layer for each catalog Skill.
+    #[serde(rename = "config.routes")]
+    #[schemars(extend("x-result" = (generator.subschema_for::<std::collections::BTreeMap<String, loopflow_model::contract::SkillRoute>>())))]
+    ConfigRoutes {
+        destination: loopflow_execution::config::files::Destination,
+    },
     /// `lf config explain <key> <destination flags> --json`: every source's
     /// candidate and the value a launch there resolves.
     #[serde(rename = "config.explain")]
@@ -792,7 +798,7 @@ impl Read {
             | Self::WorkspaceFilesWatch { .. } => return None,
             Self::RunShow { run_id, .. } => words(&["run", "show", run_id.as_str(), "--json"]),
             Self::ConfigCatalog {} => words(&["config", "catalog", "--json"]),
-            Self::ConfigScope { .. } => return None,
+            Self::ConfigScope { .. } | Self::ConfigRoutes { .. } => return None,
             Self::ConfigGet { destination, key } => {
                 destination_argv(destination, &["config", "get", key, "--json"])
             }
@@ -1377,6 +1383,9 @@ impl Read {
                     before,
                 )?)
             }
+            Self::ConfigRoutes { destination } => {
+                value(&loopflow_execution::engine::config::routes(destination)?.routes)
+            }
             Self::ConfigExplain { destination, key } => value(
                 &loopflow_execution::engine::config::explain(destination, key)?,
             ),
@@ -1473,6 +1482,7 @@ impl Read {
             | Self::ConfigCatalog {}
             | Self::ConfigGet { .. }
             | Self::ConfigExplain { .. }
+            | Self::ConfigRoutes { .. }
             | Self::RepositoriesGet {}
             | Self::UsageRepositories { .. }
             | Self::UsageReport { .. }

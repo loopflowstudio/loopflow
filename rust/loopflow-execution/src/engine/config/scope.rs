@@ -275,7 +275,8 @@ impl EffectiveSettings {
                 }
             });
         if group {
-            effective.value = serde_yaml_ng::to_value(self.resolved.config.agent_order())?;
+            effective.value =
+                serde_yaml_ng::to_value(self.resolved.config.agent_entries().collect::<Vec<_>>())?;
         }
         if key == "planning" {
             effective.value = crate::config::keys::tracker_value(&self.values);

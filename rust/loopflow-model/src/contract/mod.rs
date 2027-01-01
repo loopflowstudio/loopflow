@@ -51,8 +51,8 @@ pub use session_transcript::{
 };
 pub use session_turn_diffs::{ChangedLines, SessionTurnDiff, SessionTurnFile, TurnSide};
 pub use system::{
-    ConfigExplain, ConfigLayer, ConfigLayerSource, ConfigValue, MachineReading,
-    MachineReadingValue, SyncChannelStatus, SyncScope, SyncStatus,
+    AgentOrder, ConfigExplain, ConfigLayer, ConfigLayerSource, ConfigValue, MachineReading,
+    MachineReadingValue, SkillRoute, SyncChannelStatus, SyncScope, SyncStatus,
 };
 pub use time::{ProviderTimestamp, UnixMillis, UnixSeconds};
 pub use usage::{

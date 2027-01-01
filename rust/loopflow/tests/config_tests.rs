@@ -110,6 +110,7 @@ fn git_config_stays_byte_unchanged_across_mutating_cli() {
         json!({"kind": "config.preview", "destination": shared, "key": key, "expected": expected, "change": change}),
         json!({"kind": "config.set", "destination": shared, "key": key, "value": "true"}),
         json!({"kind": "config.unset", "destination": shared, "key": key}),
+        json!({"kind": "config.prefer", "destination": shared, "skill": "implement", "agent": "pi"}),
         json!({"kind": "config.promote", "destination": personal, "key": key, "work_id": null, "action": {"kind": "preview"}}),
         json!({"kind": "config.promote", "destination": shared, "key": key, "work_id": null, "action": {"kind": "preview"}}),
     ] {
@@ -117,6 +118,40 @@ fn git_config_stays_byte_unchanged_across_mutating_cli() {
         assert!(error.to_string().contains(refused), "{operation}: {error}");
     }
     assert_eq!(fs::read(local).unwrap(), before);
+}
+
+#[test]
+fn config_prefer_replaces_only_the_private_skill_pin_and_preserves_yaml_strings() {
+    use loopflow_execution::machine::{client::Connection, socket_path_at};
+    use serde_json::json;
+
+    let repo = TestRepo::new();
+    repo.create_file(
+        ".lf/config.local.yaml",
+        "# retained\nskills:\n  implement:\n    agent: pi\n  design:\n    agent: codex\n",
+    );
+    let home = tempfile::tempdir_in("/tmp").unwrap();
+    let _server = MachineServer::start(env!("CARGO_BIN_EXE_lf"), home.path());
+    let mut client = Connection::open_at(&socket_path_at(home.path()).unwrap()).unwrap();
+    let path = repo.path().join(".lf/config.local.yaml");
+    let prefer = |agent: serde_json::Value| {
+        json!({
+            "kind": "config.prefer", "destination": {"kind":"personal_repo","repo":repo.path()},
+            "skill":"implement", "agent":agent
+        })
+    };
+    let agent = "pi:model # literal";
+    let saved = client.request(prefer(json!(agent))).unwrap().result;
+    assert_eq!(saved["value"], agent);
+    let text = fs::read_to_string(&path).unwrap();
+    assert!(text.contains("# retained"));
+    let file: serde_json::Value = serde_yaml_ng::from_str(&text).unwrap();
+    assert_eq!(file["skills"]["implement"], json!({"default_agent":agent}));
+    assert_eq!(file["skills"]["design"]["agent"], "codex");
+    assert!(client.request(prefer(json!(null))).unwrap().result["value"].is_null());
+    let file: serde_json::Value =
+        serde_yaml_ng::from_str(&fs::read_to_string(path).unwrap()).unwrap();
+    assert!(file["skills"].get("implement").is_none());
 }
 
 // =============================================================================
@@ -902,6 +937,9 @@ fn config_matrix_joins_scoped_rollups_and_edits_the_same_route_in_a_terminal() {
         .as_object_mut()
         .unwrap()
         .retain(|skill, _| skill == "aaa-matrix");
+    let source = &mut wire["routes"]["aaa-matrix"]["source"];
+    assert!(source["work_id"].as_str().unwrap().starts_with("repo_"));
+    source["work_id"] = "repo_00000000000040008000000000000001".into();
     wire["scope"] = "Work (00000000-0000-4000-8000-000000000004)".into();
     wire["usage"]["top_works"][0]["work_id"] = "00000000-0000-4000-8000-000000000004".into();
     let expected: serde_json::Value = serde_json::from_str(include_str!(
@@ -997,10 +1035,13 @@ fn config_matrix_joins_scoped_rollups_and_edits_the_same_route_in_a_terminal() {
         let key = "skill.aaa-matrix.agent";
         let explanation = || json(&["config", "explain", "--work", id, key, "--json"]);
         assert_eq!(explanation()["value"], "claude:opus");
-        beside("x", "agent = claude:opus");
+        assert!(read(&["config", "--work", id]).contains("claude:opus (pinned)"));
+        beside("x", "claude:opus (pinned)");
         beside("\r", "> aaa-matrix");
         beside("\r", "Prefer agent for aaa-matrix");
         beside("claude:fable\r", "Saved agent preference");
+        beside("x", "claude:haiku\r\n(preferred)");
+        beside("\r", "> aaa-matrix");
         let preferred = show();
         assert!(
             preferred.contains(

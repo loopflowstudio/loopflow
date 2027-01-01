@@ -1,0 +1,4 @@
+{
+  "order": ["claude:fable", "claude:opus", "claude:sonnet", "claude:haiku"],
+  "pinned": false
+}

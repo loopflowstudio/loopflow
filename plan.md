@@ -131,16 +131,7 @@ Pass 1 built in bc810ee399. Interactive startup, standalone fallback, stable hoo
 
 Pass 2 built in 514a669b75. Server reach, timer eligibility, PTY submission and failure recovery passed focused checks. A timer can grow the transcript, so admission matches the submitted USER_INPUT or an early Stop before rows arrive. The fixture handles status, stripped env and PTY pressure, but Pass 4 still needs a turn that outlives the transient client. Test hosted drafts via a viewer (registry_tests.rs), since direct holder writes bypass the relay.
 
-### Pass 3: Wake every non-holder `agy` launch, and fix two chat-wake rules every harness shares
-
-Only the first bullet is Antigravity's. `claim_chat_wake` already claims a Task primary's Task steers and a conductor's notices through `names_session()`; what kept them from a non-holder `agy` WorkSession was the missing `ChatWake`. The other two bullets change what wakes an idle chat in every harness, so their tests go in `every_harness_wakes_its_idle_chat_on_named_steers` across `HarnessKind::ALL`, with the delivery sentence each reader sees, not in Antigravity-only tests.
-- `rust/loopflow-execution/src/harness/native_session.rs`:
-  - Widen `ChatWake::listen()` condition in `run_client()` to all interactive reporting non-holder `agy` launches (`launch.kind.mode() == Mode::Interactive && launch.kind.reports_turns() && launch.config.conversation_context.is_some()`), including `LaunchKind::WorkSession` and launches with opening steers.
-- `rust/loopflow/src/server/wake.rs` & `rust/loopflow-execution/src/harness/antigravity.rs`:
-  - Call `task_updates::write(store, session)?` unconditionally in `wake.rs::wake()` and in `ChatWake::poll()`.
-- `rust/loopflow-storage/src/sqlite/steers.rs`:
-  - Widen `TASK_CONVERSATION` to match Wave primary (`primary_scope='wave'` on `p.wave_id`) and Repository primary (`primary_scope='repository'` on `p.repo`) alongside Task primary and child Task notices, preserving non-primary chat isolation and query plans (`query_plans::growing_scans`).
-- Verify: `cargo test -p loopflow-storage --lib -- sqlite::steers:: query_plans::` and `cargo test -p loopflow --lib server::wake::`. `an_idle_chat_hears_task_updates_at_its_next_prompt` must pass unchanged: the unconditional write also saves passive `update:` steers for idle chats, and those still wait.
+Pass 3 built in 0b4f395ab0. Non-holder agy listeners, Work direction and child notice discovery passed 10 focused checks including all five harnesses and the standalone CLI. ADDRESSES_SESSION keeps Wave and repository receipts free of the Task label. Test a real pending WorkSession opening steer in Pass 4, since Antigravity::open claims it internally (questions.md).
 
 ### Pass 4: Fixture & integration tests covering `--server` wake and standalone fallback
 - `rust/loopflow-execution/tests/support/agy_cli.py`:

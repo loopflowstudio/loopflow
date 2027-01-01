@@ -20,3 +20,9 @@ Keep the hook folder stable by Session and name the private env file by AgentPro
 ## 3. Pass 2 choices
 
 A timer can append a SYSTEM_MESSAGE while the wake client is still starting. Look for this prompt in new USER_INPUT rows, or a quick Stop before any rows arrive. Use the same bounded prompt and complete source files as terminal restarts. An inactive status keeps input queued. Failure after reserving the turn restores the same AgentProcess's yielded state without resetting open_tools.
+
+## 4. Pass 3 choices
+
+A Wave or repository receipt should keep the Session title. Widen ADDRESSES_SESSION because TASK_CONVERSATION prints “Task conversation” in engine/steer.rs. Match the live primary by its own repository or named Work key, including named Work stored in task_id as well as released Waves in wave_id. Keep the stopped-Session start rules unchanged.
+
+LaunchContext::current always starts with steers=None. Antigravity::open claims a WorkSession's pending opening steers itself. Only an in-terminal replacement sets next_context.steers, reusing the listener. Exercise an actual pending WorkSession steer in Pass 4 separately from a typed initial prompt.

@@ -1,6 +1,7 @@
 //! Read retained Session inputs and observe provider conversations.
 
 use anyhow::{anyhow, Result};
+use loopflow_storage::sqlite::work_tree::WorkAccess;
 
 use crate::lf::commands::WorkFilter;
 pub use loopflow_execution::session_record::SessionHistory;
@@ -36,18 +37,10 @@ pub(crate) fn work_scope(
     }
     if filter.current_repository {
         if let Some(repo) = loopflow_execution::repository::current()? {
-            let scope = super::work_route::checkout_owner(store, &std::env::current_dir()?)?;
-            let id = filter
-                .work
-                .map(|address| {
-                    store
-                        .work_at_from(&repo.to_string(), address, scope.as_ref())?
-                        .ok_or_else(|| anyhow!("unknown Work {address:?}"))
-                })
-                .transpose()?;
             return Ok(Some(store.work_history_scope(
                 &repo.to_string(),
-                id.as_ref().map(|work| work.id.as_str()),
+                filter.work,
+                Some(&std::env::current_dir()?),
             )?));
         }
     }
@@ -57,12 +50,16 @@ pub(crate) fn work_scope(
     let mut matches = Vec::new();
     for path in store.repository_paths()? {
         let repo = path.to_string_lossy();
-        if let Some(work) = store.work_at(&repo, address)? {
+        if let Some(work) = store.work_in_checkout(&repo, address, None, WorkAccess::Read)? {
             matches.push((repo.into_owned(), work.id));
         }
     }
     match matches.as_slice() {
-        [(repo, id)] => Ok(Some(store.work_history_scope(repo, Some(id.as_str()))?)),
+        [(repo, id)] => Ok(Some(store.work_history_scope(
+            repo,
+            Some(id.as_str()),
+            None,
+        )?)),
         [] => Err(anyhow!("unknown Work {address:?}")),
         _ => Err(anyhow!(
             "Work {address:?} matches several repositories: {}",

@@ -221,7 +221,9 @@ pub(super) fn saved_owner(
 ) -> StoreResult<WorkId> {
     match owner {
         Some(owner) => Ok(owner),
-        None => super::work_tree::selected(conn, repo, None)?.ok_or(StoreError::NotFound),
+        None => super::repositories::repository_id_in(conn, repo)?
+            .map(WorkId::from)
+            .ok_or(StoreError::NotFound),
     }
 }
 

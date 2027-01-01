@@ -1536,24 +1536,24 @@ impl SqliteStore {
         &self,
         repo: &str,
         address: Option<&str>,
+        checkout: Option<&Path>,
     ) -> StoreResult<WorkHistoryScope> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let conn = conn.savepoint()?;
-        let Some(root) = super::work_tree::selected(&conn, repo, address)? else {
-            return if let Some(address) = address {
-                Err(invalid(format!("unknown Work {address:?}")))
-            } else {
-                Ok(WorkHistoryScope {
-                    members: HashSet::new(),
-                    root_repository: Some(repo.to_owned()),
-                })
-            };
-        };
-        let subtree = crate::work::ancestry::subtree("?1");
-        let root_repository = root.to_repository_id().map(|_| repo.to_owned());
+        let root = address
+            .map(|address| {
+                let plans = super::repositories::repository_ids_in(&conn, repo)?;
+                super::work_tree::require_in_repo(&conn, &plans, address, checkout)
+            })
+            .transpose()?;
+        let root_repository = root
+            .as_ref()
+            .is_none_or(|id| id.to_repository_id().is_some())
+            .then(|| repo.to_owned());
+        let (subtree, scope) = super::work_tree::checkout_subtree(repo, root.as_ref());
         let mut query = conn.prepare_cached(&format!("{subtree} SELECT id FROM subtree"))?;
         let members = query
-            .query_map([root], |row| row.get(0))?
+            .query_map([scope], |row| row.get(0))?
             .collect::<rusqlite::Result<_>>()?;
         Ok(WorkHistoryScope {
             members,

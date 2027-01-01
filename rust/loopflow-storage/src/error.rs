@@ -19,6 +19,11 @@ pub enum StoreError {
     Stale(String),
     #[error("{0}")]
     OpenChildren(String),
+    #[error("{address} belongs to earlier ID {repository}. Run `lf repo --bind {repository}` to edit it here.")]
+    EarlierPlan {
+        address: String,
+        repository: loopflow_model::durable::RepositoryId,
+    },
     #[error("invalid data: {0}")]
     InvalidData(String),
     #[error("invalid data: this Loopflow database requires a build that knows migration `{floor}` {detail}")]

@@ -1,276 +1,352 @@
-# Queued completion as one standing state
+# Queued completion as one standing state — 482414
 
-Task 482414. Follow-up to #2515 (queue leaf completion) and #2522 (settle on observed merge).
-Indivisible change, one PR, `desktop` flow: the wire type, the Rust sentence rule and the
-Desktop rows only make sense together.
+Follow-up to #2515 (queue leaf completion), #2522 (settle on observed merge), and #2527
+(re-sync settles hand merges/closures). One indivisible PR on the `desktop` flow: wire
+contract, Rust sentence projection, and Desktop rows ship together.
 
-## The problem, in plain words
+## Outcome & demo
 
-Someone asks to complete a Task whose PR has not merged. Loopflow keeps the request and
-finishes the Task when the merge is seen. Between the ask and the merge the Task carries one
-more fact — *completion is queued* — and today that fact is told badly:
+When completion is queued on an open Task (waiting on a PR merge, ready to finish, or stuck
+after a closed PR / failed settlement), that state is one typed fact (`QueuedCompletion`)
+owned by Rust and shown consistently everywhere the Task's state appears:
 
-- **Desktop forgets it.** The only sign is a transient Notice
-  (`WorkWindow.write`, `Notice(pending, key: "complete-…")`). Once it expires the row looks
-  like every other open Task. Nothing stops a second Complete, and nothing says which Tasks
-  are already taken care of.
-- **A stuck request is silent.** When the queued request fails (PR closed without merging, a
-  stacked Task blocks it, the write failed) `work_local.completion_error` is recorded and
-  shown nowhere on Desktop.
-- **At Run end the Task says two things.** A held leaf at `end` with an open PR reads
-  `Task is at the end. PR #42 has not merged; merge it or abandon the Task.`
-  (`paused_task_reason` + `completion_refusal`) while the same snapshot carries
-  `INF-123 will complete when PR #42 merges` (`completion_pending`). One is a refusal, the
-  other a promise, about the same PR. On the Machine row the pair is
-  `Reached the end of desktop.` with the queued fact missing entirely.
+- **Desktop sidebar & outliner rows** keep the standing state after the transient Notice
+  expires: **Completes on merge** (neutral `textSecondary`), **Ready to complete** (neutral), or
+  **Completion failed** (`warning` ink). Hovering shows the full Rust sentence; narrow
+  sidebars drop the fact whole before truncating the title.
+- **At Run end** (both `WorkExecution.sentence` on Machine state / Desktop Workflow facet
+  and `paused_task_reason` / `Finished::reason` on `TaskSnapshot` and roadmap), a queued
+  leaf carries one sentence — the queued completion sentence — instead of pairing a refusal
+  (`merge it or abandon the Task`) or `Reached the end of <flow>.` beside it.
+- **`lf work show`, `lf work status --json`, `lf task status --json`, `lf roadmap --json`,
+  Desktop, and Mobile** read the same `QueuedCompletion` type from Rust.
 
-## Desired experience
+### Demo
 
-A queued completion is a standing state of the Task, said once, everywhere the Task's state
-is said:
+1. `lf work complete LOO-12` on a leaf with open PR #1979 →
+   `LOO-12 will complete when PR #1979 merges` (unchanged receipt + Notice).
+2. In Desktop, after the Notice expires, LOO-12's sidebar row still shows
+   `Completes on merge` (and its outliner State cell and parent's Brief children list show
+   it too); hovering shows `LOO-12 will complete when PR #1979 merges · <machine>`; the
+   Workflow facet shows that sentence instead of `Reached the end of desktop.`.
+3. Close PR #1979 on GitHub without merging and observe it via re-sync → the row updates to
+   **Completion failed** in `warning` ink and the sentence reads
+   `PR #1979 was closed without merging; publish again or abandon the Task`.
+4. `lf work reopen LOO-12` → the queued word disappears and the sentence returns to Run end.
 
-- The row keeps a quiet word after the Notice is gone: **Completes on merge**.
-- If the request gets stuck the word changes to **Completion failed** in warning ink, and
-  the sentence says why and what to do.
-- The Task's state sentence at Run end *is* the queued sentence. No refusal beside it.
-- `lf work show`, `lf work status --json`, Desktop and Mobile read the same words from Rust.
+### Concrete headless acceptance check
 
-## Observations (from the code at bd6597cd41)
+```bash
+# Rust: model, sentence rules, indexed machine_facts query plan, wire fixtures, server schema
+env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow-model delivery:: contract:: < /dev/null
+env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow-storage machine_facts_cover_live_work_and_unowned_workspaces_by_search < /dev/null
+env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow-execution --lib ops::task_actions:: ops::machine_state:: < /dev/null
+env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow --lib server::schema:: < /dev/null
+env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow --test integration dto_fixtures:: < /dev/null
+uv run python scripts/check_repo_rules.py
 
-- Desktop rows render `WorkExecution` (`rust/loopflow-model/src/contract/machine_state.rs`),
-  built by `ops::machine_state::project_execution` from `WorkFacts`. It knows nothing of
-  `completion_request`. `work_facts_in` already joins `work_local l`.
-- `completion_pending: Option<String>` exists on `TaskSnapshot` and `TaskRuntimeSnapshot`
-  (roadmap JSON). No Swift code decodes it.
-- `completion_pending_text(label, pr, error)` (`ops/task.rs:2800`) already has three outcomes
-  hiding in one `String`: waiting on a PR hold, failed with a stored error (or a closed PR),
-  and requested-but-not-yet-settled.
-- `work_local` update triggers already advance the `planning` revision on
-  `completion_request` / `completion_error` changes — the same path that makes a pause show
-  as `Held here.`. No migration.
-- An ended Run is `Idle`: no `status_word`, no dot, no tooltip (`sidebarStatus` only attaches
-  help when a word exists). So at Run end a sidebar row currently shows nothing at all.
-- Wire protocol is exact-match at revision 76 (`machine/wire.rs`, `ServerProtocol.swift`);
-  `WorkExecution` is `deny_unknown_fields`.
-
-## What to build
-
-### 1. One type for the fact — `loopflow-model`
-
-```rust
-// rust/loopflow-model/src/delivery.rs, beside CompletionHold
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct QueuedCompletion {
-    pub status: QueuedCompletionStatus,
-    /// Short row word: "Completes on merge", "Completing", "Completion failed".
-    pub word: String,
-    /// Full state sentence, e.g. "LOO-12 will complete when PR #1979 merges".
-    pub sentence: String,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-#[non_exhaustive]
-pub enum QueuedCompletionStatus { Waiting, Failed }
-
-impl QueuedCompletion {
-    /// `hold` is the active PR's hold; `error` is `work_local.completion_error`.
-    pub fn of(label: &str, hold: Option<CompletionHold>, error: Option<&str>) -> Self
-}
+# Swift: strict contract fixtures, protocol 77, Desktop rows, chroma & discipline, screenshots
+swift test --disable-sandbox --package-path swift --filter 'ContractFixtureTests|ServerProtocolTests|WorkDesktopNavigationTests|WorkPortfolioTests|ChromaBudgetTests|DesignDisciplineTests'
+uv run python scripts/loopflow-dev.py screenshots
 ```
 
-| hold | error | status | word | sentence |
-|---|---|---|---|---|
-| `Opening` / `Open` | any | waiting | Completes on merge | `hold.wait(label)` (unchanged text) |
-| `Closed` | any | failed | Completion failed | `hold.refusal()` |
-| none | some | failed | Completion failed | `{label} could not complete: {error}. Retry: lf work complete {label}` |
-| none | none | waiting | Completing | `{label} is ready to complete; run lf work complete {label}` |
+## Noun inventory
 
-This is today's `completion_pending_text` with its outcome named. Sentences do not change.
+| Noun | Disposition | Role / target |
+|---|---|---|
+| `QueuedCompletion` (`status`, `word`, `sentence`) | **survives** (new in `loopflow-model::delivery`, re-exported in `contract`) | Single wire DTO for a standing queued completion across `WorkExecution`, `TaskSnapshot`, `TaskRuntimeSnapshot`, and `ops::work::local_status`. Carries typed `status` so clients pick ink without string matching. |
+| `QueuedCompletionStatus` (`waiting`, `failed`) | **survives** (new, `#[non_exhaustive]`) | Typed status driving `warning` ink on `failed` vs. neutral on `waiting`. |
+| `QueuedCompletionFacts` (`label`, `error`, `pr`) | **deleted before it is built** | Storage already depends on `loopflow-model`, so the one reader returns `QueuedCompletion` itself; `WorkFacts.completion: Option<QueuedCompletion>`. |
+| `queued_completions_in(conn, ids_json)` | **survives** (new, `sqlite/work_local.rs`) | The only place that joins request, error, label, and active PR. Replaces three hand-assembled reads that disagree on the label today. |
+| `TaskDetailFacts.completion_pending: HashMap<WorkId, Option<String>>` | **collapsed** into `completion: HashMap<WorkId, QueuedCompletion>` | Filled by `queued_completions_in` in the same snapshot. |
+| `CompletionHold` (`Opening`, `Open`, `Closed`) | **survives** | Owns PR-specific wait and refusal sentences (`wait`, `refusal`), reused verbatim by `QueuedCompletion::of` and un-queued `completion_refusal`. |
+| `WorkExecution.completion` | **survives** (new required-nullable field) | Delivers queued completion on Machine state without altering `status` / `failed` / `status_word` (which stay Run/checkpoint/CI state). |
+| `TaskSnapshot.completion` & `TaskRuntimeSnapshot.completion` | **collapsed** from `completion_pending: Option<String>` | Replaces unstructured string fields with `Option<QueuedCompletion>`. |
+| `completion_pending_text` | **deleted** | Replaced by `QueuedCompletion::of(label, hold, error)`. |
+| `TaskCompleted.pending: Option<String>` | **survives** | One-shot command receipt feeding the transient Notice and Mobile Undo path (always the waiting sentence; left unchanged). |
+| `WorkExecution.completionFact` | **survives** (new Swift computed helper in `WorkExecution+StatusMark.swift`) | Single Swift adapter turning `completion` into `MetaLine.Fact` (`warning` tone on `.failed`, priority `1`) for sidebar, summary, and detail child rows. |
+| `WorkExecution.completionPriority` | **deleted before it is built** | The request is Machine-local, so two Machines never both hold one for the same Work; `failed > waiting` orders nothing real. `strongestLive` breaks an equal `statusPriority` inline on `completion != nil`. |
+| `WorkSidebarRow` `ViewThatFits { Text(remote) … }` | **collapsed** into `ViewThatFits` over `MetaLine` tiers | Reuses `MetaLine` (preserving `.frameAnchor(.warningMark)` for `ChromaBudgetTests`) while dropping facts whole before the title truncates. |
 
-### 2. Replace the string everywhere it travels
+**Migration-only pieces:** None. No SQLite migration is needed: `work_local.completion_request`
+and `work_local.completion_error` already exist and already advance the `planning` revision
+via `store_revision_work_local_update`. Wire protocol bumps from `76` to `77` (exact-match
+`REVISION = 77`, `MIN_REVISION = 77` in Rust and Swift).
 
-- Delete `completion_pending_text`; callers build `QueuedCompletion::of(label, pr.and_then(TaskPr::completion_hold), error)`.
-- `TaskSnapshot.completion_pending: Option<String>` → `completion: Option<QueuedCompletion>`.
-- `TaskRuntimeSnapshot.completion_pending` → `completion` (same type).
-- `ops::work::local_status` returns `Option<QueuedCompletion>`; `lf work show` still prints
-  `  completion: {sentence}`.
-- `WorkExecution` gains a required-nullable key:
+## Source of truth & affected surfaces
 
-  ```rust
-  /// A completion request waiting to settle, or stuck.
-  #[serde(deserialize_with = "Option::deserialize")]
-  pub completion: Option<QueuedCompletion>,
-  ```
+### Canonical records & construction
 
-  Swift mirror in `MachineState.swift`: `completion = try fields.decode(QueuedCompletion?.self, forKey: .completion)`,
-  `QueuedCompletion` + `QueuedCompletionStatus` decoded with `contractFields`, no defaults.
-- Protocol revision 76 → 77 (Rust `REVISION`/`MIN_REVISION`, Swift `revision`/`minRevision`).
-- `TaskCompleted.pending: String?` (the command receipt that feeds the Notice) stays. It is
-  the answer to one command, always the waiting sentence; see questions.
+- **Storage truth:** `work_local(work_id, completion_request, completion_error)` (Machine-local)
+  joined with the Work's active PR (`pull_requests` where `historical = 0`, newest
+  `sequence`) and the Work label.
+- **One reader:** `queued_completions_in(conn, ids_json) -> StoreResult<HashMap<WorkId, QueuedCompletion>>`
+  in `rust/loopflow-storage/src/sqlite/work_local.rs`. Every surface gets its
+  `QueuedCompletion` from it: `work_facts_in` (Machine state), `TaskDetailFacts` (roadmap),
+  `ops/task/snapshot.rs` (`lf task status`), and `ops::work::local_status` (`lf work show`).
+  No caller assembles label + PR + error itself.
+- **One label rule:** `work_tree::label` (path name, else short ID) — the rule the
+  `lf work complete` receipt and `lf work show` already use. Today `snapshot.rs:215` and
+  `waves.rs:1902` pass `task.identifier` instead, so a named Work reads
+  `platform/sync will complete…` in one place and `LOO-12 will complete…` in another.
+- **Open Work only:** the reader returns nothing for a completed or abandoned Work. The
+  local store holds five queued requests; four sit on abandoned Tasks.
+- **Single constructor:** `QueuedCompletion::of(label: &str, hold: Option<CompletionHold>, error: Option<&str>) -> Self` in `rust/loopflow-model/src/delivery.rs`:
 
-### 3. Machine state reads the request — `loopflow-storage` + `ops/machine_state.rs`
+  | `hold` | `error` | `status` | `word` | `sentence` |
+  |---|---|---|---|---|
+  | `Opening` / `Open` | any | `waiting` | `Completes on merge` | `hold.wait(label)` (unchanged) |
+  | `Closed` | any | `failed` | `Completion failed` | `hold.refusal()` (unchanged) |
+  | `None` | `Some(err)` | `failed` | `Completion failed` | `{label} could not complete: {err}. Retry: lf work complete {label}` |
+  | `None` | `None` | `waiting` | `Ready to complete` | `{label} is ready to complete; run lf work complete {label}` |
 
-- `WorkFacts` gains `completion: Option<QueuedCompletionFacts>` with
-  `{ label: String, error: Option<String>, pr: Option<WorkspacePr> }`, filled in
-  `work_facts_in` from `l.completion_request IS NOT NULL`, `l.completion_error`, the Work
-  label, and `active_task_pr_on(conn, work)` — the same PR read `lf work show` uses, inside
-  the same savepoint. Only queued Works pay the extra reads.
-- `project_execution` sets `completion` and folds it into `sentence` at one rank:
+### Storage query design
 
-  held › person checkpoint › blocked landing › repair › **live or stopped Run sentence** ›
-  **queued completion** › Run ended / checked out / Session here / idle.
+- `pull_requests` carries `UNIQUE (task_id, sequence)`; its autoindex serves
+  `WHERE historical=0 AND task_id IN (SELECT value FROM json_each(?1))` as a SEARCH
+  (checked with `EXPLAIN QUERY PLAN` on the local store). `task_details.rs:154`
+  (`active_prs`) already runs exactly this. No `UNION ALL` through `workspaces`.
+- `queued_completions_in`:
+  1. `SELECT work_id,completion_error FROM work_local WHERE completion_request IS NOT NULL
+     AND work_id IN (SELECT value FROM json_each(?1))` (primary-key lookups). Empty → return.
+  2. For the queued IDs only: the `active_prs` query above (keep the newest `sequence` per
+     Work), and labels by the `work_tree::label` rule restricted to open Work. Batch the
+     label read if the statement-count assertion needs it.
+  3. `QueuedCompletion::of(label, pr.completion_hold(), error)`.
+- `work_facts_in` calls it once with the carried IDs inside its savepoint and sets
+  `WorkFacts.completion`. `machine_facts_cover_live_work_and_unowned_workspaces_by_search`
+  gains a queued Work: `query_plans::growing_scans` stays empty and statement count stays
+  constant.
+- In `ops::machine_state::observed_execution`: add `&& facts.completion.is_none()` so
+  `WorkDetail.execution` does not drop a Work whose only local state is a queued completion.
 
-  So `Reached the end of desktop.` gives way to
-  `LOO-12 will complete when PR #1979 merges`; `Running land on desktop.` does not, and the
-  row word still carries the queued fact. `status`, `failed`, `status_word` are untouched —
-  a queued completion is not a Run state (see questions for the stuck case).
+### Projection & sentence rules
 
-### 4. One sentence at Run end — `ops/task_actions.rs`
+1. **`ops/machine_state.rs::project_execution`:**
+   - Populates `WorkExecution.completion: Option<QueuedCompletion>`.
+   - Sentence precedence:
+     `held` › `person_checkpoint` / `blocked_landing` › `repair` › **non-ended Run sentence**
+     (`run_state != Some(RunState::Ended)`) › **`completion.sentence`** › **ended Run
+     sentence** (`Reached the end of <flow>.`) › `Checked out at …` › `A Session is here.` ›
+     `Attending here with nothing running.` › `Idle here.`.
+   - `status`, `failed`, and `status_word` are unchanged (Run/checkpoint/CI state only).
+2. **`ops/task_actions.rs`:**
+   - `TaskActionEvidence` gains `pub completion: Option<&'a QueuedCompletion>`.
+   - `paused_task_reason(identifier, at_end, refusal, completion)`: when `at_end` and
+     `completion` is `Some(c)`, returns `c.sentence.clone()`; otherwise unchanged.
+   - `Finished::reason(self, open_children, refusal, completion)`: when `completion` is
+     `Some(c)`, returns `c.sentence.clone()`; otherwise unchanged.
+   - Both callers (`ops/task/snapshot.rs` and `lf/commands/waves.rs`) read
+     `completion: Option<QueuedCompletion>` from `queued_completions_in` /
+     `TaskDetailFacts.completion` before `hold_reason` / `finished_reason` /
+     `TaskActionEvidence` and pass `completion.as_ref()`.
 
-- `TaskActionEvidence` gains `completion: Option<&'a QueuedCompletion>`.
-- `paused_task_reason(identifier, at_end, refusal, completion)`: at `end` with a queued
-  request it returns `completion.sentence`; otherwise unchanged.
-- `Finished::reason(open_children, refusal, completion)`: a queued request's sentence wins
-  over the refusal; otherwise unchanged.
-- Both callers (`ops/task/snapshot.rs`, `lf/commands/waves.rs::roadmap task`) already have
-  the pending read in hand; move it above the `hold_reason` computation and pass it in.
-- Result for the held-at-end leaf: `actions.reason`, `next_move.reason`, `completion.sentence`
-  are the same string from the same constructor. Without a queued request nothing changes
-  (`task_graph_launch_tests.rs:2749` keeps passing as written).
+### Every consumer & absent/error semantics
 
-### 5. Desktop rows — Swift
-
-One helper, used by every row that shows a Work's state:
-
-```swift
-// swift/Loopflow/Design/WorkExecution+StatusMark.swift
-public extension WorkExecution {
-    /// The queued-completion word for row metadata; warning ink when stuck.
-    var completionFact: MetaLine.Fact? {
-        completion.map { .init($0.word, tone: $0.status == .failed ? .warning : nil, priority: 1) }
-    }
-}
-```
-
-- **Sidebar `WorkRow`** (`WorkSidebarRow.row`, non-root): the `facts` slot becomes
-  `MetaLine([completionFact, remote])` (remote at priority 0, so it drops first). Help on the
-  fact: `"\(sentence) · \(workEvidence(report))"`. VoiceOver value includes the word.
-- **Root `WorkSummaryRow`**: `summaryFacts` appends `entry.execution?.value.completionFact`.
-- **Outliner State column** (`PortfolioRow.state`): `MetaLine.plainText([statusWord, completion?.word])`
-  where it returns `statusWord ?? ""` today.
-- **Detail child list** (`WorkDetailView`, ~l.375): same pair in the metadata text.
-- **Detail Workflow facet**: already prints `report.value.sentence`; it now reads the
-  unified sentence with no Swift change.
-- **Notice**: unchanged. It acknowledges the click; the row holds the state once the next
-  machine-state report lands.
-- **Complete action while queued**: unchanged. Re-running it is the documented
-  "check immediately" path.
-- Mobile: decodes the new key (shared contract) and renders nothing new in this Task.
+- **Rust wire & CLI:**
+  - `loopflow-model::contract::WorkExecution` (`completion: Option<QueuedCompletion>`,
+    `#[serde(deserialize_with = "Option::deserialize")]`), `MachineState`, `WorkAttendance`,
+    `WorkAutoChange`, `WorkDetail`.
+  - `TaskSnapshot` (`ops/task.rs`) and `TaskRuntimeSnapshot` (`lf/commands/waves.rs`):
+    `completion_pending` → `completion: Option<QueuedCompletion>`.
+  - `ops::work::local_status` returns `(Option<Auto>, Option<QueuedCompletion>)`.
+  - `lf work show` (`lf/commands/work.rs`) and `lf task status` (`bin/lf.rs`) continue
+    printing `  completion: {sentence}` (matching `pr_tests.rs:1467` and `docs/work.md`).
+  - `lf work show` / `lf work status` stay strictly offline (saved PR rows only).
+- **Wire fixtures & schema (all verified via ripgrep):**
+  - `tests/fixtures/dto/contract_work_executions.json` (pin `null`, `waiting`, and `failed`),
+    `contract_machine_state.json`, `contract_work_attendance.json`.
+  - `rust/loopflow-execution/tests/fixtures/dto/server/{machine_stated,work_attended,work_auto_answered}.json`.
+  - `tests/fixtures/dto/{work_first_entry,local_task,roadmap_snapshot,closed_task_page,task_condition_states,task_delivery_rows,task_lifecycle,task_checkout,task_concepts}.json`
+    (`completion_pending` → `completion`).
+  - `tests/fixtures/dto/server_schema.json` regenerated via `lf server describe --json`.
+  - `docs/server.md` example payloads updated; `docs/work.md` & `docs/surfaces.md` note the
+    inline Desktop row state.
+- **Swift contract & Desktop/Mobile consumers:**
+  - `swift/Loopflow/Services/ServerProtocol.swift`: `revision = 77`, `minRevision = 77`.
+  - `swift/Loopflow/Models/Contract/MachineState.swift`: `QueuedCompletion`,
+    `QueuedCompletionStatus`, `WorkExecution.completion: QueuedCompletion?` decoded via
+    `contractFields` + `decode(QueuedCompletion?.self, forKey: .completion)`.
+  - `swift/Loopflow/Design/WorkExecution+StatusMark.swift`: `WorkExecution.completionFact`.
+  - `swift/LoopflowMac/Work/WorkTreeProjection.swift`: `strongestLive` breaks an equal
+    `statusPriority` toward the report with `completion != nil` (an attending laptop and
+    the Machine holding the request both report Idle).
+  - `swift/LoopflowMac/Work/WorkSidebarView.swift`:
+    - Own-execution guard (`entry.execution?.value.workId == entry.id`) so collapsed parents
+      and `WorkSummaryRow` never inherit a child's `completionFact` from `rollup?.strongest`.
+    - `WorkRow` `facts` slot: `ViewThatFits(in: .horizontal)` over `MetaLine` tiers
+      (`[completionFact, remote]` → `[completionFact]` → `Color.clear`) so facts drop whole
+      before title truncation while preserving `MetaLine`'s `.frameAnchor(.warningMark)`.
+    - Row tooltip (`titleHelp` / help on facts) includes
+      `"\(completion.sentence) · \(workEvidence(report))"` so the full sentence stays
+      discoverable even when the sidebar is narrow; VoiceOver value includes the word.
+    - `WorkSummaryRow.summaryFacts` appends own `completionFact` before `remote`.
+  - `swift/LoopflowMac/Work/WorkOutlinerTable.swift` + `NativeTextPalette.swift`:
+    - Leaf `PortfolioRow.state` joins `[statusWord, completion?.word]` via `MetaLine.plainText`.
+    - `OutlinerTablePalette` adds `warning: NSColor` so `"Completion failed"` renders in
+      warning ink in the State cell, with `completion.sentence` in the cell `toolTip`.
+  - `swift/LoopflowMac/Work/WorkDetailView.swift`:
+    - `runFacet` renders when `primaryRun != nil || !checkpoints.isEmpty || completion != nil`
+      (gating `"View Workflow"` on `primaryRun != nil`).
+    - When `completion.sentence != report.value.sentence` (e.g., live Run or held Task),
+      renders `completion.sentence` right below `report.value.sentence`; when
+      `completion.status == .failed`, pairs warning wording + `warning` ink.
+    - `WorkChildrenView` renders `[statusWord, completionFact]` via `MetaLine` instead of
+      only `statusWord`.
+  - **Mobile (`LoopflowMobile` / `LoopflowiOS`):** decodes `WorkExecution.completion` via
+    shared `MachineState.swift`; no new Mobile UI rendering in this Task. Test helpers in
+    `swift/LoopflowiOSTests/WorkFeedTests.swift`, `WorkFixtureTransport.swift`, and
+    `WorkPortfolioTests.swift` add `"completion": NSNull()`.
+- **Absent / error meaning:**
+  - `completion: null` means no queued completion request is recorded on *that* Machine
+    (`work_local` is Machine-local). A missing key fails decoding in both Rust and Swift.
+  - `completion.status == "failed"` means the PR closed without merging or settlement
+    recorded `work_local.completion_error`; `sentence` tells what failed and the recovery
+    command.
 
 ## Visual Intent
 
-- **Chrome budget.** No new chrome. The word lands in the existing `WorkRow` facts slot and
-  existing State column; nothing is added to `WindowHeader` or any `PaneHeader`. Nothing is
-  folded; the Notice stays transient.
-- **Hierarchy.** Titles still dominate a one-second squint. The queued word is metadata
-  (`Typography.meta`, `textSecondary`), right of the title, and drops whole before the title
-  truncates further. Only **Completion failed** takes `warning` ink. No dot is added: an
-  ended Run stays dot-less, and an existing Run dot keeps its meaning.
+- **Chrome budget.** Zero new chrome. The queued word lives in the existing `WorkRow` facts
+  slot, `WorkSummaryRow` metadata line, Outliner `State` column, and `WorkChildrenView`
+  trailing metadata. Nothing is added to `WindowHeader` or any `PaneHeader`; the transient
+  Notice stays unchanged.
+- **Hierarchy.** Work titles still dominate a one-second squint (`Heading > Content >
+  Metadata`). The queued word is `Typography.meta` in `textSecondary`, placed right of the
+  title, and drops whole before the title truncates further. Only **Completion failed**
+  uses `warning` ink. No `StatusDot` is added for queued completion: an ended Run remains
+  dot-less, and an active Run dot keeps its Run-state meaning.
 - **Surfaces and themes.** Reuses `MetaLine`/`MetaLine.Fact`, `WorkRow`, `WorkSummaryRow`,
-  `DataTable`, `StatusDot` unchanged. No new primitive, no pill, chip, stripe or border.
-  Waiting-on-merge rows stay neutral in all 24 themes; `success` green is not used (nothing
-  has landed yet); `warning` follows Mobile's precedent for a refused request
-  (`WorkListRow` `.pending(_, reason)`), paired with wording.
-- **Visual verification.** Extend the offscreen fixture (`WorkFixtureTransport`,
-  `OffscreenSnapshotHarnessTests` — the existing "will complete when PR #1979 merges" case)
-  so one leaf is queued-waiting at Run end and one is queued-failed, then render
-  `uv run python scripts/loopflow-dev.py screenshots` and inspect sidebar, outliner and
-  detail PNGs in Loopflow Dark, Loopflow Light and Terracotta, Compact and Comfortable,
-  including a selected row (ink over `selectionFill`) and a narrow sidebar (fact drops,
-  title survives).
+  `OutlinerCell`/`OutlinerTablePalette`, `WorkFacet`, and `StatusDot` with zero new
+  primitives, pills, chips, stripes, or borders. Waiting-on-merge rows stay neutral across
+  all 24 bundled themes (`success` green is reserved for landed/completed states); `warning`
+  follows Mobile's precedent for a refused request (`WorkListRow` `.pending(_, reason)`),
+  always paired with explicit wording. `MetaLine`'s `.frameAnchor(.warningMark)` keeps
+  `ChromaBudgetTests` green.
+- **Visual verification.** Extend `OffscreenSnapshotHarnessTests` (building on
+  `workNoticeLeafWaiting` and dedicated queued-waiting / queued-failed leaf states in
+  sidebar, outliner, and detail — without mutating default `WorkWindowSnapshotFixture`
+  counts relied on by `ChromaBudgetTests`), run
+  `uv run python scripts/loopflow-dev.py screenshots`, and inspect every affected PNG across
+  `Loopflow Dark`, `Loopflow Light`, and `Terracotta` (including selected rows over
+  `selectionFill` and narrow sidebar dropping the fact whole).
 
-## The demo
+## Boundaries & security
 
-1. `lf work complete LOO-12` on a leaf with open PR #1979 →
-   `LOO-12 will complete when PR #1979 merges` (unchanged).
-2. Desktop: Notice shows, then expires. LOO-12's sidebar row still reads
-   `LOO-12 title … Completes on merge`; hovering gives the full sentence; the Workflow facet
-   reads that sentence instead of `Reached the end of desktop.`.
-3. Close the PR on GitHub without merging, let a re-sync observe it → the row reads
-   **Completion failed** in warning ink; the sentence reads
-   `PR #1979 was closed without merging; publish again or abandon the Task`.
-4. `lf work reopen LOO-12` → the word disappears.
+- **Latency / scale:** One primary-key `work_local` read per Machine-state read; only when
+  a Work is queued, the indexed PR and label reads for those IDs (zero table scans, verified
+  by `query_plans::growing_scans`). No network or GitHub calls on any read path.
+- **Recovery / compatibility:** Protocol bump `76 -> 77` is exact-match across CLI, Server,
+  Desktop, and Mobile (same as #2515); note simultaneous upgrade requirement in the PR body
+  (and check `release/unreleased/` convention). A Machine restart preserves `work_local`
+  rows and immediately re-projects `WorkExecution.completion`.
+- **Security:** No auth, secret, credential forwarding, outbound network, or untrusted input
+  surface changes. `lf security-review` is not required.
 
-## How to verify (headless)
+## What goes
 
-```bash
-# model + sentence rule
-env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow-model delivery:: < /dev/null
-env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow-execution --lib ops::task_actions:: < /dev/null
-env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow-execution --lib ops::machine_state:: < /dev/null
-# wire fixtures, both languages
-env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow-model contract:: < /dev/null
-# Swift: DTOFixtureTests, WorkDesktopNavigationTests, OffscreenSnapshotHarnessTests via the desktop flow's qa step
-uv run python scripts/test.py --list
-```
+- **Deleted symbols & fields:**
+  - `loopflow_execution::ops::task::completion_pending_text` and its three direct tests in
+    `rust/loopflow-execution/src/ops/task/tests.rs:3265-3277` (replaced by
+    `QueuedCompletion::of` unit tests in `rust/loopflow-model/src/delivery.rs`).
+  - `completion_pending: Option<String>` on `TaskSnapshot` and `TaskRuntimeSnapshot` (and
+    the `completion_pending: None` struct literals in `waves.rs` tests and 9 DTO fixture
+    files) → replaced by `completion: Option<QueuedCompletion>`.
+  - Standalone `ViewThatFits { Text(remote) … }` in `WorkSidebarRow` → replaced by
+    `ViewThatFits` over `MetaLine` tiers.
+- **Explicitly kept / excluded:**
+  - `CompletionHold::{wait, refusal}` wording stays unchanged.
+  - `SqliteStore::task_completion_pending` stays for settlement, which needs the request
+    ID and never a sentence.
+  - `TaskCompleted.pending: Option<String>` receipt, transient Desktop Notice, and Mobile
+    Undo path stay unchanged.
+  - `recorded_completion_refusal` for un-queued Tasks stays unchanged.
+  - `WorkExecutionStatus`, rollup counts, Next Waiting, and attention notifications stay
+    strictly about Run/checkpoint state (a stuck completion does not turn a row Waiting).
+  - No Mobile UI rendering changes in this Task (decoding only).
 
-Expected, as tests that break when the feature breaks:
+## Passes
 
-- `QueuedCompletion::of` — the four rows of the table above.
-- `paused_task_reason` / `derive_task_actions`: held, at end, open PR, queued →
-  reason equals `completion.sentence` and contains no `merge it or abandon`. Not queued →
-  today's refusal sentence.
-- `project_execution`: ended Run + queued → `sentence` is the queued sentence and
-  `completion.status == waiting`; running Run + queued → Run sentence kept, `completion`
-  set; closed PR → `failed`; no request → `completion == null` and sentence as today.
-- Fixtures under `tests/fixtures/dto/`: `contract_machine_state.json` /
-  `contract_work_executions.json` gain `completion` (null, waiting, failed) and round-trip in
-  Rust and Swift; a missing key fails to decode in both.
-- Swift: a queued fixture Work's sidebar row exposes `Completes on merge` after
-  `notices.current` is nil.
+Land as one coherent PR on the `desktop` flow, ordered riskiest-first:
 
-## Constraints
+1. **Model + Storage + Machine state projection (proves query plan & sentence rank).**
+   - Add `QueuedCompletion` / `QueuedCompletionStatus` + `QueuedCompletion::of` + unit tests
+     in `rust/loopflow-model/src/delivery.rs`; re-export in `contract`; add required-nullable
+     `completion: Option<QueuedCompletion>` to `WorkExecution`.
+   - Add `queued_completions_in` in `rust/loopflow-storage/src/sqlite/work_local.rs`
+     (tests: named Work uses its label; abandoned Work returns nothing; newest active PR
+     wins) and call it from `work_facts_in` for `WorkFacts.completion`; extend
+     `machine_facts_cover_live_work_and_unowned_workspaces_by_search` with a queued Work to
+     prove zero scans and constant query count.
+   - Update `ops/machine_state.rs::project_execution` (sentence rank + `completion`) and
+     `observed_execution`; add unit tests for ended+queued, running+queued, closed PR,
+     error+no PR, ready+no PR, and `planning` revision bump on queue/settle/reopen.
+2. **Unified Run-end sentence & retirement of `completion_pending` strings.**
+   - Update `ops/task_actions.rs` (`TaskActionEvidence.completion`, `paused_task_reason`,
+     `Finished::reason`) + unit tests.
+   - Move `ops/task/snapshot.rs`, `task_details.rs` + `lf/commands/waves.rs`, and
+     `ops/work.rs::local_status` onto `queued_completions_in`; update `lf/commands/work.rs`,
+     `bin/lf.rs`; delete `completion_pending_text`; update
+     `TaskSnapshot` / `TaskRuntimeSnapshot` and their Rust tests (`task_graph_launch_tests`,
+     `dto_fixtures`, `ops/task/tests.rs`) and 9 DTO fixture JSONs.
+3. **Wire protocol 77, Rust/Swift contract fixtures, and server schema.**
+   - Bump `REVISION = 77` / `MIN_REVISION = 77` in `wire.rs` and `ServerProtocol.swift`.
+   - Add `QueuedCompletion` / `QueuedCompletionStatus` / `WorkExecution.completion` in `swift/Loopflow/Models/Contract/MachineState.swift`.
+   - Update `contract_work_executions.json`, `contract_machine_state.json`,
+     `contract_work_attendance.json`, server DTO fixtures, `WorkFixtureTransport.swift`,
+     `WorkPortfolioTests.swift`, `WorkFeedTests.swift`, `docs/server.md`; regenerate
+     `tests/fixtures/dto/server_schema.json`; verify `ContractFixtureTests`,
+     `ServerProtocolTests`, `server::schema::`, `dto_fixtures::`, and `check_repo_rules.py`.
+4. **Desktop rows, detail view, tests, screenshots, and docs.**
+   - Add `WorkExecution.completionFact` in `WorkExecution+StatusMark.swift` and tie-break in
+     `WorkTreeProjection.strongestLive`.
+   - Update `WorkSidebarView.swift` (own-execution guard, `ViewThatFits` over `MetaLine`,
+     help/VoiceOver, `summaryFacts`), `WorkOutlinerTable.swift` + `NativeTextPalette.swift`
+     (State column + warning ink + tooltip), and `WorkDetailView.swift` (`runFacet` +
+     `WorkChildrenView`).
+   - Add Swift tests (queued row persists after `notices.current == nil`, failed row tone &
+     sentence, collapsed parent does not inherit child's `completionFact`, outliner state &
+     multi-Machine idle tie-break); extend `OffscreenSnapshotHarnessTests`, render and
+     inspect screenshots across Loopflow Dark, Loopflow Light, and Terracotta; run
+     `DesignDisciplineTests`, `DesignRatchetTests`, and `ChromaBudgetTests`; update
+     `docs/work.md` and `docs/surfaces.md`.
 
-- State words and sentences are made in Rust and travel verbatim; Swift picks ink from
-  `status`, never by matching text.
-- Zero-default DTOs; required-nullable key on both sides; protocol bumps together
-  (Desktop, Mobile, CLI, every connected Machine) — say so in the PR body as #2515 did.
-- `lf work show` / `lf work status` stay offline: the machine-state read uses saved PR rows
-  only.
-- Evidence boundaries: `completion: null` means no request on *this* Machine
-  (`work_local` is Machine-local). A report from another Machine speaks only for itself;
-  Desktop shows the fact from the report it is already rendering for that row.
-- Core Don'ts: no pill, chip, dot or stripe for the queued state.
+## Deferred findings
 
-## Delete — do not maintain
+For `ship-review`. None blocks the outcome.
 
-- `completion_pending_text` and its three `tests.rs` assertions (`ops/task/tests.rs:3265–3277`)
-  → replaced by `QueuedCompletion::of` tests in `loopflow-model`. The sentences survive.
-- `completion_pending: Option<String>` on `TaskSnapshot`, `TaskRuntimeSnapshot`, and the five
-  `completion_pending: None` literals in `waves.rs` tests → `completion`.
-- The `ViewThatFits { Text(remote) … Color.clear }` block in `WorkSidebarRow` → `MetaLine`,
-  which already drops facts whole.
-- Must survive: `CompletionHold::{wait, refusal}` text, `TaskCompleted.pending`, the Notice,
-  `recorded_completion_refusal` for un-queued Tasks.
+- **Challenged constraint: a stuck completion does not make the row Waiting.** A blocked
+  landing already does (`work_status(waiting_for_person = checkpoint || blocked_landing)`),
+  and it is the same kind of fact: delivery stopped and a person must decide. `lf work
+  complete` on an open PR is a promise to finish unattended; a closed PR breaks it with
+  warning ink on a row nobody was told to look at, no count and no notification. Kept as
+  recorded (questions.md 2). Alternative: pass `completion.status == failed` into
+  `work_status` as a third Waiting cause — a one-line Rust change that also moves rollup
+  counts, Next Waiting, and notifications.
+- **Abandoning a Task leaves its queued request behind.** Four of the five requests in the
+  local store sit on abandoned Tasks, one with the error `An abandoned Task cannot be
+  completed`. This Task hides them in the reader; clearing the request in the abandon
+  write (`durable.rs:316-342`) is the root fix. Separate outcome, small.
+- **Desktop compares two Rust sentences.** `WorkDetailView` shows `completion.sentence`
+  under `report.value.sentence` only when the strings differ. Deterministic, but it is a
+  predicate held in Swift. If it grows a second consumer, send the answer on the wire.
+- **`TaskCompleted.pending: String?`** is the waiting sentence of a `QueuedCompletion`.
+  Left as a string (questions.md 5); collapse it when Mobile renders the standing state.
+- **Rows only reach Desktop for Work this Machine carries** (live Workspace, unended
+  primary Run, open view, or hold). The one open queued Task in the local store has a live
+  Workspace. A queued Task whose Workspace was retired would show in `lf work show` and not
+  on a row; no real case found.
+- **Old errors read twice over.** Rows written before #2515 hold errors such as `Task
+  e2f657 cannot complete: its pull request has not merged…`, which the failed sentence
+  wraps in `could not complete: … Retry:`. Ages out as those requests settle.
+- **Note (speculative):** a Machine reporting Working outranks the Machine holding the
+  request, and the row then shows no queued word.
 
-## Slices (riskiest first, one PR)
+## Docs edited
 
-1. **Machine state carries it.** `QueuedCompletion` in the model, `WorkFacts.completion`,
-   `project_execution` sentence rank, Rust fixtures. Proves the row can know, and that a
-   queue/settle/reopen each produce a fresh report (assert via the `planning` revision).
-2. **One sentence at Run end.** `TaskActionEvidence.completion`, `paused_task_reason`,
-   `Finished::reason`, both callers; retire `completion_pending_text` and the string fields.
-3. **Swift contract + protocol 77.** Mirror, fixture round-trip, `WorkFixtureTransport`.
-4. **Rows.** `completionFact`, sidebar, summary row, outliner, detail child list.
-5. **Screenshots** across the three themes; `docs/work.md` gains one sentence on what
-   Desktop shows; check whether the protocol bump wants a `release/unreleased/` note.
+Pre-implementation user-facing docs updated in place:
 
-Size: roughly 250–350 lines of Rust with tests, 120–180 of Swift, fixtures. Under the split
-signal; kept whole because the wire key without the rows is dead weight and the rows
-without the key cannot exist.
-
-## Placement
-
-Wave `flow`, parent LOO-1270 (already filed there). No follow-ups filed by this design.
+- `docs/work.md`
+- `docs/surfaces.md`
+- `docs/server.md`
+- `docs/view-ontology.md`
+- `release/unreleased/protocol-77-queued-completion.md`

@@ -1,11 +1,13 @@
 # Open questions — 482414
 
-Design ran headless; each item names the assumption taken so implementation can proceed.
+Design and kickoff ran headless; each item names the assumption taken so implementation can
+proceed.
 
 1. **Ink for a stuck completion: warning or failure?**
-   Taken: `warning`. DESIGN.md reserves `failure` for genuine Run failure and `warning` for a
-   human decision; a closed PR or stacked blocker needs a decision, and Mobile already paints
-   a refused request in warning. The wire status is still named `failed` as the brief asked.
+   Taken: `warning`. `DESIGN.md` reserves `failure` for genuine Run failure and `warning`
+   for a human decision; a closed PR or stacked blocker needs a decision, and Mobile already
+   paints a refused request in warning. The wire status is still named `failed` as the brief
+   asked.
 
 2. **Should a stuck completion make the row Waiting?**
    Taken: no. `status`, `status_word`, the dot, rollup counts, Next Waiting and attention
@@ -14,9 +16,11 @@ Design ran headless; each item names the assumption taken so implementation can 
    If it should pull attention, that is a change to what Waiting means, not to this design.
 
 3. **Row word for the waiting state.**
-   Taken: `Completes on merge` (18 characters in a 244–268 pt sidebar; `MetaLine` drops it
-   whole when the title needs the room). Shorter candidates considered: `On merge`, `Queued`.
-   Screenshots at the narrow sidebar width decide.
+   Taken: `Completes on merge`; the no-PR, no-error state reads `Ready to complete`
+   (concept review: `Completing` claimed progress while the sentence asks for a command). (18 characters in a 244–268 pt sidebar; `WorkSidebarRow`
+   wraps `MetaLine` tiers in `ViewThatFits` so it drops whole when the title needs room,
+   because `MetaLine` alone truncates its last survivor). Shorter candidates considered:
+   `On merge`, `Queued`. Screenshots at the narrow sidebar width decide.
 
 4. **Does the sentence need the Task label on its own row?**
    Taken: keep `LOO-12 will complete when PR #1979 merges` everywhere — it is shipped, pinned
@@ -25,22 +29,45 @@ Design ran headless; each item names the assumption taken so implementation can 
 
 5. **`TaskCompleted.pending: String?` stays a string.**
    Taken: leave the command receipt alone; it is always the waiting sentence. Moving it to
-   `QueuedCompletion` would be tidier ("one concept, one type") at the cost of touching the
-   Mobile Undo path for no visible change.
+   `QueuedCompletion` would touch the Mobile Undo path for no visible change.
 
 6. **Queued Work that this Machine would not otherwise list.**
    `machine_facts` lists Work with an unended primary Run, a live Workspace, an open view or
    a hold. Assumed: a Task with an open PR always has a live Workspace here, so a queued
-   request never hides. If that is false, add
-   `UNION SELECT work_id FROM work_local WHERE completion_request IS NOT NULL` (and a partial
-   index, which is a migration).
+   request never hides, avoiding a migration for a partial index on
+   `work_local(completion_request)` (which `query_plans::growing_scans` would otherwise
+   require). `observed_execution` still checks `facts.completion.is_none()` so
+   `WorkDetail.execution` never hides it.
 
 7. **Non-held Task at `end` with an open PR.**
    `actions.reason` stays the PR's next move (`merge head … on GitHub`, `GitHub auto-merge is
-   settling head …`) and `completion.sentence` says what follows the merge. Read as two
-   different facts, not a duplicate; only the refusal (`merge it or abandon the Task`) is
-   replaced when a request is queued.
+   settling head …`) and `completion.sentence` says what follows the merge. Only the refusal
+   (`merge it or abandon the Task`) is replaced when a request is queued.
 
-8. **Source of "ship-review d2".** The f11dfe ship-review text was not recoverable (its
-   checkout is retired and the Task comment only names d1/d2). The design works from the
-   Task brief and the code.
+8. **Outliner State column ink & Detail facet without a primary Run.**
+   Taken: paint `"Completion failed"` in `warning` ink in `OutlinerCell` too (via
+   `OutlinerTablePalette`), with `completion.sentence` in the cell tooltip; and render
+   `WorkDetailView.runFacet` whenever `primaryRun != nil || !checkpoints.isEmpty ||
+   completion != nil` (displaying `completion.sentence` below `report.value.sentence` if a
+   live Run or hold owns the primary sentence).
+
+9. **Multi-Machine Idle tie-break & parent rows.**
+   Taken: in `WorkTreeProjection.strongestLive`, break an equal `statusPriority` toward the
+   report with a queued completion, inline (no `completionPriority`; the request is
+   Machine-local, so `failed > waiting` never orders two reports). On sidebar rows,
+   gate `completionFact` on `entry.execution?.value.workId == entry.id` so a collapsed parent
+   or `WorkSummaryRow` never inherits a child's queued completion from `rollup?.strongest`.
+
+10. **Source of "ship-review d2".** The f11dfe ship-review text was not recoverable (its
+    checkout is retired and the Task comment only names d1/d2). The plan works from the
+    Task brief and the code.
+
+11. **Which name does the sentence use for a named Work?** (concept review)
+    Taken: the `work_label` rule (path name, else short ID) everywhere, because the
+    `lf work complete` receipt and `lf work show` already use it. Consequence: `lf task
+    status --json` and `lf roadmap --json` stop printing the tracker identifier in this one
+    sentence for a Work that has a path name. Reversible in `queued_completions_in`.
+
+12. **Queued requests on abandoned Tasks.** (concept review)
+    Taken: the reader returns nothing for ended Work. The local store has four such rows.
+    Clearing the request when a Task is abandoned is recorded as a deferred finding.

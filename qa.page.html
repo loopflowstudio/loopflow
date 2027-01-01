@@ -1,0 +1,10 @@
+<h1>QA: held terminal viewers</h1>
+<p>Private server on the branch debug <code>lf</code> (protocol 75), stand-in <code>claude</code>, disposable repo.</p>
+<h2>Walked</h2>
+<ul><li>Opened a Task Session with <code>lf resume --work … -a claude</code> (one viewer on the PTY). While attached, ran <code>lf work abandon</code>: it answered "canceled; checkout and branches retained … live or unresolved execution". The provider stayed running and the checkout stayed in place.</li>
+<li>After the viewer detached the Session showed <code>detached</code>, still running; nothing was killed.</li>
+<li><code>lf resume --help</code> documents <code>--take-over</code> and <code>--fork</code>.</li></ul>
+<h2>Not reached</h2>
+<ul><li>Mac sleep/wake, server restart reconnect grace, Workspace-shell viewer hold, and the take-over refusal against a live non-holder PTY: need sleep or a non-holder client; covered only by the branch's transport tests.</li>
+<li>Desktop/Mobile UI not touched (no screenshots).</li></ul>
+<h2>Broken</h2><p>Nothing found. Bare <code>lf resume --work</code> without <code>-a</code> fails "No agent selected" when no harness default exists, as designed.</p>

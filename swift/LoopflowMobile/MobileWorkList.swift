@@ -347,7 +347,7 @@ public struct MobileWorkTree: Equatable, Sendable {
 
 extension PendingChanges {
     /// `rows` with the changes the reading at `readAt` does not show yet.
-    public func apply(to rows: [MobileWorkRow], readAt: Revisions?, machines: [String: Revisions] = [:]) -> [MobileWorkRow] {
+    public func apply(to rows: [MobileWorkRow], readAt: Revisions?, machines: [String: Revisions]) -> [MobileWorkRow] {
         var rows = rows
         for change in uncovered(at: readAt, machines: machines) {
             for index in rows.indices {

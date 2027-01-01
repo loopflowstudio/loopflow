@@ -96,12 +96,12 @@ struct PendingChangesTests {
             if first { return try await machine.send(write, key) }
             return response(saved[key])
         }
-        changes.read("tasks", reading(4))
+        changes.read("tasks", reading(4), machines: [:])
         let submit = self.complete(changes, children: choice)
         await machine.nextSend()
-        #expect(changes.apply(to: [row], readAt: at(4))[0].ended)
+        #expect(changes.apply(to: [row], readAt: at(4), machines: [:])[0].ended)
         let reopenTask = undo(changes)
-        #expect(!changes.apply(to: [row], readAt: at(4))[0].ended)
+        #expect(!changes.apply(to: [row], readAt: at(4), machines: [:])[0].ended)
         await machine.fail(URLError(.networkConnectionLost))
         await submit.value
         await reopenTask.value
@@ -110,13 +110,13 @@ struct PendingChangesTests {
         #expect(keys[0] == keys[1])
         #expect(keys[1] != keys[2])
         #expect(!row.ended)
-        #expect(!PendingChanges(send: machine.send).apply(to: [row], readAt: at(6))[0].ended)
+        #expect(!PendingChanges(send: machine.send).apply(to: [row], readAt: at(6), machines: [:])[0].ended)
 
         var delayed = row
         delayed.ended = true
-        changes.read("tasks", reading(5))
-        #expect(!changes.apply(to: [delayed], readAt: at(5))[0].ended)
-        changes.read("tasks", reading(6))
+        changes.read("tasks", reading(5), machines: [:])
+        #expect(!changes.apply(to: [delayed], readAt: at(5), machines: [:])[0].ended)
+        changes.read("tasks", reading(6), machines: [:])
         #expect(changes.changes.isEmpty)
     }
 
@@ -124,14 +124,14 @@ struct PendingChangesTests {
         let result = try #require(RawJSON(loadFixtureData("work_completed.json")).fields()["waiting"])
         let changes = PendingChanges { _, _ in ServerAnswer(result: result, revisions: at(5)) }
         let row = MobileWorkRow(id: work, title: "Review")
-        changes.read("tasks", reading(4))
+        changes.read("tasks", reading(4), machines: [:])
         var receipt: RawJSON?
         await changes.make(.workComplete(work: work, children: nil), subject: "Review", verb: "completed",
                            notices: notices, received: { receipt = $0 }).value
         #expect(receipt == result)
-        #expect(changes.apply(to: [row], readAt: at(4))[0].ended)
-        changes.read("tasks", reading(5))
-        #expect(!changes.apply(to: [row], readAt: at(5))[0].ended)
+        #expect(changes.apply(to: [row], readAt: at(4), machines: [:])[0].ended)
+        changes.read("tasks", reading(5), machines: [:])
+        #expect(!changes.apply(to: [row], readAt: at(5), machines: [:])[0].ended)
         #expect(changes.changes.isEmpty)
     }
 
@@ -140,7 +140,7 @@ struct PendingChangesTests {
         let id = "mem_11111111111111111111111111111111"
         let repository = WorkId("repo_33333333333333333333333333333333")
         let previous = at(4)
-        changes.read("memory", Reading.available(true, readAt: previous))
+        changes.read("memory", Reading.available(true, readAt: previous), machines: [:])
 
         func retire() -> Task<Void, Never> {
             changes.make(.memoryRetire(repository: repository, id: id), subject: "Note", verb: "retired", notices: notices)
@@ -157,7 +157,7 @@ struct PendingChangesTests {
         await machine.answer(at(5))
         await saved.value
         #expect(changes.memoryChange(id: id, readAt: previous) == true)
-        changes.read("memory", Reading.available(false, readAt: at(5)))
+        changes.read("memory", Reading.available(false, readAt: at(5)), machines: [:])
         #expect(changes.memoryChange(id: id, readAt: at(5)) == nil)
     }
 
@@ -252,11 +252,11 @@ struct PendingChangesTests {
         let changes = PendingChanges { _, _ in
             throw ServerError(code: "unavailable", failure: .sentence("Offline"), data: .null, revisions: at(6))
         }
-        changes.read("tasks", reading(5))
+        changes.read("tasks", reading(5), machines: [:])
         await changes.make(.workAttend(work: work, attended: false, machine: "mini"),
                            subject: "Review", verb: "left unattended on Mini", notices: notices).value
         #expect(changes.hasPendingAttendance(for: work))
-        changes.read("tasks", reading(6))
+        changes.read("tasks", reading(6), machines: [:])
         #expect(!changes.hasPendingAttendance(for: work))
     }
 
@@ -293,9 +293,9 @@ struct PendingChangesTests {
             changes.make(.workAttend(work: row.id, attended: false, machine: machine),
                          subject: row.title, verb: "left unattended", notices: notices)
         }
-        #expect(!changes.apply(to: [row], readAt: at(5))[0].attended)
+        #expect(!changes.apply(to: [row], readAt: at(5), machines: ["laptop": at(5)])[0].attended)
         for task in tasks { await task.value }
-        let preview = changes.apply(to: [row], readAt: at(5))[0]
+        let preview = changes.apply(to: [row], readAt: at(5), machines: ["laptop": at(5)])[0]
         #expect(preview.attended && preview.holders == ["mini"])
         #expect(changes.hasPendingAttendance(for: row.id))
         changes.read("tasks", reading(5), machines: ["laptop": at(6)])
@@ -312,7 +312,7 @@ struct PendingChangesTests {
         func preview(_ write: ServedWrite, on source: MobileWorkRow) -> MobileWorkRow {
             let changes = PendingChanges { _, _ in response(nil) }
             changes.make(write, subject: source.title, verb: "changed", notices: notices)
-            return changes.apply(to: [source], readAt: nil)[0]
+            return changes.apply(to: [source], readAt: nil, machines: [:])[0]
         }
 
         let predicted = preview(pause, on: row)
@@ -388,17 +388,18 @@ struct PendingChangesTests {
         let run = try #require(row.runningRun)
         let pause = changes.make(.runPause(work: row.id, run: run.status.id, machine: run.machine),
                                  subject: row.title, verb: "paused", notices: notices)
-        let predicted = try #require(changes.apply(to: [row], readAt: initial.readAt).first)
+        let initialMachines = initial.current?.machineRevisions ?? [:]
+        let predicted = try #require(changes.apply(to: [row], readAt: initial.readAt, machines: initialMachines).first)
         #expect(predicted.placements == row.placements)
         #expect(predicted.state == .working)
         #expect(predicted.runningRun?.status == run.status)
         #expect(predicted.status == .pending("Pausing…"))
         let cached = try #require(restored.rows[row.id])
-        #expect(changes.apply(to: [cached], readAt: nil) == [cached])
+        #expect(changes.apply(to: [cached], readAt: nil, machines: restored.machineRevisions) == [cached])
         await pause.value
         if reply == .refused {
             #expect(!changes.hasPendingRunControl(for: row.id))
-            #expect(changes.apply(to: [row], readAt: initial.readAt) == [row])
+            #expect(changes.apply(to: [row], readAt: initial.readAt, machines: initialMachines) == [row])
             return
         }
 
@@ -407,7 +408,7 @@ struct PendingChangesTests {
         let lagging = try await nextReading()
         #expect(lagging.readAt == at(fence - 1))
         #expect(changes.hasPendingRunControl(for: row.id))
-        #expect(changes.apply(to: [row], readAt: lagging.readAt) == [predicted])
+        #expect(changes.apply(to: [row], readAt: lagging.readAt, machines: lagging.current?.machineRevisions ?? [:]) == [predicted])
 
         machines.yield(try fleet(fence))
         let current = try await nextReading()
@@ -415,20 +416,20 @@ struct PendingChangesTests {
         #expect(!changes.hasPendingRunControl(for: row.id))
         let reported = try #require(current.current?.rows[row.id])
         #expect(reported.placements.first?.execution.status == .waiting)
-        #expect(changes.apply(to: [reported], readAt: current.readAt) == [reported])
+        #expect(changes.apply(to: [reported], readAt: current.readAt, machines: current.current?.machineRevisions ?? [:]) == [reported])
     }
 
     @Test func aChangeWaitsForEveryLiveReadingOfItsMachine() async {
         let changes = changes()
-        changes.read("sidebar", reading(4))
-        changes.read("board", reading(4))
+        changes.read("sidebar", reading(4), machines: [:])
+        changes.read("board", reading(4), machines: [:])
         changes.make(.workAbandon(work: work, children: nil), subject: "LOO-1", verb: "abandoned", notices: notices)
         await machine.answer(Revisions(["planning": 5]))
-        changes.read("sidebar", reading(5))
+        changes.read("sidebar", reading(5), machines: [:])
         #expect(changes.changes.count == 1)
         // The board's reading at 4 does not show it yet, the sidebar's at 5 does.
-        #expect(changes.uncovered(at: at(4)).map(\.write) == [.workAbandon(work: work, children: nil)])
-        #expect(changes.uncovered(at: at(5)).isEmpty)
+        #expect(changes.uncovered(at: at(4), machines: [:]).map(\.write) == [.workAbandon(work: work, children: nil)])
+        #expect(changes.uncovered(at: at(5), machines: [:]).isEmpty)
         changes.ended("board")
         #expect(changes.changes.isEmpty)
     }
@@ -436,7 +437,7 @@ struct PendingChangesTests {
     @Test(arguments: [false, true])
     func refusedCompleteDropsQueuedUndoEvenWithARevision(advanced: Bool) async {
         let changes = changes()
-        changes.read("tasks", reading(4))
+        changes.read("tasks", reading(4), machines: [:])
         var shown = false
         let submit = complete(changes, "LOO-3", show: Notice.Action("Show") { shown = true })
         let reopenTask = undo(changes, "LOO-3")
@@ -446,12 +447,12 @@ struct PendingChangesTests {
         await submit.value
         await reopenTask.value
         #expect(machine.sent.count == 1)
-        #expect(changes.uncovered(at: at(5)).map(\.write) == (advanced ? [.workComplete(work: work, children: nil)] : []))
+        #expect(changes.uncovered(at: at(5), machines: [:]).map(\.write) == (advanced ? [.workComplete(work: work, children: nil)] : []))
         #expect(notices.current?.text == "LOO-3 couldn't be completed: its PR #12 is open")
         #expect(notices.current?.action?.title == "Show")
         notices.current?.action?.perform()
         #expect(shown)
-        changes.read("tasks", reading(6))
+        changes.read("tasks", reading(6), machines: [:])
         #expect(changes.changes.isEmpty)
     }
 
@@ -550,7 +551,7 @@ struct PendingChangesTests {
             await machine.fail(ServerError(code: "conflict", failure: .sentence("Work changed"), data: .null))
         } else {
             await machine.answer(at(6))
-            changes.read("tasks", reading(6))
+            changes.read("tasks", reading(6), machines: [:])
         }
         await reopenTask.value
         if refused {
@@ -576,12 +577,12 @@ struct PendingChangesTests {
         }
         complete(changes)
         await machine.nextSend()
-        #expect(changes.apply(to: rows, readAt: at(4)).map(\.ended) == [true, false])
+        #expect(changes.apply(to: rows, readAt: at(4), machines: [:]).map(\.ended) == [true, false])
         let otherWrite = ServedWrite.workComplete(work: other, children: nil)
         let claim = ServedWrite.workClaim(work: work)
         await changes.make(otherWrite, subject: "LOO-2", verb: "completed", notices: notices).value
         await changes.make(claim, subject: "LOO-2", verb: "claimed", notices: notices).value
-        #expect(changes.apply(to: rows, readAt: at(4)).map(\.owned) == [true, false])
+        #expect(changes.apply(to: rows, readAt: at(4), machines: [:]).map(\.owned) == [true, false])
         #expect(independent == [otherWrite, claim])
         await machine.answer(at(6))
     }
@@ -596,7 +597,7 @@ struct PendingChangesTests {
                                 placements: [.init(machine: "Laptop", execution: held)], unread: "Offline")
         row.auto = true
         let submit = changes.make(.workUnassign(work: work), subject: row.title, verb: "unassigned", notices: notices)
-        let preview = changes.apply(to: [row], readAt: at(4))[0]
+        let preview = changes.apply(to: [row], readAt: at(4), machines: [:])[0]
         #expect(!preview.owned && !preview.auto && !preview.attended)
         #expect(preview.owner == nil && preview.status == nil)
         #expect(preview.displayName == "studio" && preview.openChildren == 3)
@@ -652,7 +653,7 @@ struct PendingChangesTests {
         let write: ServedWrite = auto ? .workAuto(work: work, auto: true, reason: nil, machine: nil)
                                        : .runContinue(work: work, from: "implement")
         let error = missingCheckout(revisions: at(6))
-        changes.read("tasks", reading(5))
+        changes.read("tasks", reading(5), machines: [:])
         var rolledBack = false
         var refreshed = false
         let submit = changes.make(write, subject: "LOO-2", verb: "started", notices: notices, inline: refusals,
@@ -664,7 +665,7 @@ struct PendingChangesTests {
         await submit.value
         #expect(notices.current == nil && refreshed && rolledBack)
         #expect(changes.changes.first?.answer == at(6))
-        changes.read("tasks", reading(6))
+        changes.read("tasks", reading(6), machines: [:])
         #expect(changes.changes.isEmpty)
         #expect(refusals.entries[work]?.refusal == error.checkoutRefusal)
         let retry = changes.make(write, subject: "LOO-2", verb: "started", notices: notices, inline: refusals)
@@ -688,12 +689,12 @@ struct PendingChangesTests {
 
     @Test func aRunWaitsForTheFirstPlanningReadingThatCoversIt() async {
         let changes = changes()
-        changes.read("tasks", reading(5))
+        changes.read("tasks", reading(5), machines: [:])
         let start = changes.make(.runContinue(work: work), subject: "LOO-1", verb: "started", notices: notices)
         await machine.answer(at(6))
         await start.value
         #expect(changes.hasPendingRunControl(for: work))
-        changes.read("tasks", reading(6))
+        changes.read("tasks", reading(6), machines: [:])
         #expect(!changes.hasPendingRunControl(for: work))
     }
 

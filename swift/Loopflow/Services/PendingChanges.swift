@@ -284,7 +284,7 @@ public final class PendingChanges {
     // MARK: Readings
 
     /// `subscription` delivered `reading`.
-    public func read<Value>(_ subscription: String, _ reading: Reading<Value>, machines: [String: Revisions] = [:]) {
+    public func read<Value>(_ subscription: String, _ reading: Reading<Value>, machines: [String: Revisions]) {
         readings[subscription] = ReadingSnapshot(readAt: reading.readAt, machines: machines)
         prune()
     }
@@ -296,14 +296,14 @@ public final class PendingChanges {
     }
 
     /// The changes a reading at `readAt` does not show yet.
-    public func uncovered(at readAt: Revisions?, machines: [String: Revisions] = [:]) -> [Change] {
+    public func uncovered(at readAt: Revisions?, machines: [String: Revisions]) -> [Change] {
         let reading = ReadingSnapshot(readAt: readAt, machines: machines)
         return changes.filter { !reading.covers($0) }
     }
 
     /// The entry's pending mutation and whether to hide it while retirement is confirmed.
     public func memoryChange(id: String, readAt: Revisions?) -> Bool? {
-        for change in uncovered(at: readAt).reversed() {
+        for change in uncovered(at: readAt, machines: [:]).reversed() {
             switch change.write {
             case .memoryRetire(_, id): return true
             case .memoryEdit(_, id, _), .memoryPromote(_, id, _): return false

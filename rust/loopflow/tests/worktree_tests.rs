@@ -1329,30 +1329,37 @@ fn machine_workspace(home: &Path, repo: &Path, id: &str) -> Option<Workspace> {
     work.workspaces.first().cloned()
 }
 
-fn completed_checkout(home: &Path, repo: &Path) -> (String, PathBuf, String) {
-    let run = |args: &[&str]| lf_stdout(home, repo, args);
+fn completed_checkout(repo: &Path) -> (tempfile::TempDir, String, Worktree) {
+    // Exercise shell quoting in the printed command.
+    let home = tempfile::Builder::new()
+        .prefix("Task's home ")
+        .tempdir()
+        .unwrap();
+    let run = |args: &[&str]| lf_stdout(home.path(), repo, args);
     let created: serde_json::Value =
         serde_json::from_str(&run(&["task", "create", "Retire notes", "--json"])).unwrap();
     let id = created["task"]["id"].as_str().unwrap();
-    let placed: serde_json::Value =
-        serde_json::from_str(&run(&["task", "checkout", id, "--json"])).unwrap();
-    let checkout = PathBuf::from(placed["worktree"].as_str().unwrap());
-    let branch = placed["branch"].as_str().unwrap();
-    let workspace = || machine_workspace(home, repo, id).unwrap();
+    run(&["task", "checkout", id]);
+    let workspace = || machine_workspace(home.path(), repo, id).unwrap();
     assert!(workspace().retirement.is_none());
     run(&["work", "complete", id]);
-    let scheduled = workspace().retirement.unwrap();
+    let checkout = workspace();
+    let scheduled = checkout.retirement.unwrap();
     assert_eq!(scheduled.cause, None);
     assert!(!scheduled.needs_person);
     assert!(scheduled.sentence.starts_with("Checkout is removed after "));
-    rusqlite::Connection::open(home.join("loopflow.db"))
+    rusqlite::Connection::open(home.path().join("loopflow.db"))
         .unwrap()
         .execute(
             "UPDATE task_retirements SET due_at=0 WHERE task_id=?1",
             [id],
         )
         .unwrap();
-    (id.to_owned(), checkout, branch.to_owned())
+    let worktree = Worktree {
+        path: checkout.path.into(),
+        branch: checkout.branch,
+    };
+    (home, id.to_owned(), worktree)
 }
 
 fn run_printed_removal(home: &Path, repo: &Path, id: &str) {
@@ -1386,31 +1393,23 @@ fn run_printed_removal(home: &Path, repo: &Path, id: &str) {
 #[test]
 fn completed_work_without_a_pr_can_be_removed_with_the_printed_command() {
     let repo = TestRepo::new();
-    let home = tempfile::Builder::new()
-        .prefix("Jack's home ")
-        .tempdir()
-        .unwrap();
-    let (id, checkout, branch) = completed_checkout(home.path(), repo.path());
+    let (home, id, checkout) = completed_checkout(repo.path());
     run_printed_removal(home.path(), repo.path(), &id);
-    assert!(!checkout.exists());
-    assert!(git_stdout(repo.path(), &["branch", "--list", &branch]).is_empty());
+    assert!(!checkout.path.exists());
+    assert!(git_stdout(repo.path(), &["branch", "--list", &checkout.branch]).is_empty());
     assert!(machine_workspace(home.path(), repo.path(), &id).is_none());
 }
 
 #[test]
 fn detached_checkout_removal_with_the_printed_command_preserves_both_branch_refs() {
     let repo = TestRepo::new();
-    let home = tempfile::Builder::new()
-        .prefix("Jack's home ")
-        .tempdir()
-        .unwrap();
-    let (id, checkout, branch) = completed_checkout(home.path(), repo.path());
-    repo.push_new_branch(&branch);
-    let reference = format!("refs/heads/{branch}");
-    let head = git_stdout(&checkout, &["rev-parse", "HEAD"]);
-    git_stdout(&checkout, &["switch", "--detach"]);
+    let (home, id, checkout) = completed_checkout(repo.path());
+    repo.push_new_branch(&checkout.branch);
+    let reference = format!("refs/heads/{}", checkout.branch);
+    let head = git_stdout(&checkout.path, &["rev-parse", "HEAD"]);
+    git_stdout(&checkout.path, &["switch", "--detach"]);
     run_printed_removal(home.path(), repo.path(), &id);
-    assert!(!checkout.exists());
+    assert!(!checkout.path.exists());
     lf_stdout(home.path(), repo.path(), &["machine", "cleanup", &id]);
     assert!(machine_workspace(home.path(), repo.path(), &id).is_none());
     for path in [repo.path(), repo.bare_path()] {
@@ -1421,10 +1420,10 @@ fn detached_checkout_removal_with_the_printed_command_preserves_both_branch_refs
 #[test]
 fn repeated_cleanup_failure_names_the_broken_directory_until_removed() {
     let repo = TestRepo::new();
-    let home = tempfile::tempdir().unwrap();
-    let (id, checkout, _) = completed_checkout(home.path(), repo.path());
+    let (home, id, checkout) = completed_checkout(repo.path());
+    let path = checkout.path;
     let workspace = || machine_workspace(home.path(), repo.path(), &id);
-    fs::remove_file(checkout.join(".git")).unwrap();
+    fs::remove_file(path.join(".git")).unwrap();
     let db = rusqlite::Connection::open(home.path().join("loopflow.db")).unwrap();
     let cleanup = ["machine", "cleanup", &id];
     for attempt in 1..=3 {
@@ -1436,17 +1435,17 @@ fn repeated_cleanup_failure_names_the_broken_directory_until_removed() {
         lf_error(home.path(), repo.path(), &cleanup);
         let retirement = workspace().unwrap().retirement.unwrap();
         let sentence = retirement.sentence;
-        assert!(checkout.exists());
+        assert!(path.exists());
         assert_eq!(retirement.cause, Some(RetirementCause::Other));
         assert_eq!(retirement.needs_person, attempt == 3);
         if attempt == 3 {
-            assert!(sentence.contains(checkout.to_str().unwrap()), "{sentence}");
+            assert!(sentence.contains(path.to_str().unwrap()), "{sentence}");
             assert!(sentence.contains("only if it is safe"), "{sentence}");
         } else {
             assert!(sentence.contains("Retrying after"), "{sentence}");
         }
     }
-    fs::remove_dir_all(checkout).unwrap();
+    fs::remove_dir_all(path).unwrap();
     lf_stdout(home.path(), repo.path(), &cleanup);
     assert!(workspace().is_none());
 }

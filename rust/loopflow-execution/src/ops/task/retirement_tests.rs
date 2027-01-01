@@ -435,12 +435,7 @@ fn merged_work_on_a_different_branch_offers_only_checkout_removal() {
     tokio::runtime::Runtime::new().unwrap().block_on(async {
         let fixture = Workspace::new().await;
         git(&fixture.checkout, &["switch", "-c", "new-work"]);
-        fixture.due();
-        sweep(&fixture.store, std::slice::from_ref(&fixture.task.id))
-            .await
-            .unwrap_err();
-        let retirement = fixture.projected_retirement();
-        assert_eq!(retirement.cause, Some(RetirementCause::UnsettledDelivery));
+        let retirement = fixture.blocked_delivery().await;
         assert!(retirement.sentence.ends_with(&format!(
             "git -C {} worktree remove .",
             fixture.checkout.display()
@@ -462,17 +457,8 @@ fn retirement_ends_a_pr_less_tasks_conversations_and_keeps_its_checkout() {
             )
             .unwrap();
         let terminal = fixture.session_terminal("pr-less", None);
-        fixture.due();
-        sweep(&fixture.store, std::slice::from_ref(&fixture.task.id))
-            .await
-            .unwrap_err();
-        let retirement = fixture.retirement();
-        assert_eq!(retirement.cause, Some(RetirementCause::UnsettledDelivery));
-        assert!(retirement.detail.unwrap().ends_with(&format!(
-            "lf --cwd {} worktree rm {}",
-            fixture.checkout.display(),
-            fixture.branch
-        )));
+        let retirement = fixture.blocked_delivery().await;
+        assert!(retirement.sentence.starts_with("Work ended without a PR"));
         assert_eq!(fixture.intent().phase, "closing");
         fixture
             .sql()
@@ -607,6 +593,17 @@ impl Workspace {
             .sqlite
             .reconcile_task_retirement(&self.task.id, now() - 901, None)
             .unwrap();
+    }
+
+    async fn blocked_delivery(&self) -> WorkspaceRetirement {
+        self.due();
+        sweep(&self.store, std::slice::from_ref(&self.task.id))
+            .await
+            .unwrap_err();
+        let retirement = self.projected_retirement();
+        assert_eq!(retirement.cause, Some(RetirementCause::UnsettledDelivery));
+        assert!(retirement.needs_person);
+        retirement
     }
 
     fn intent(&self) -> loopflow_storage::sqlite::TaskRetirement {

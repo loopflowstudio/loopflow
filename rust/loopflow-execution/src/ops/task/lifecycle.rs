@@ -2,7 +2,7 @@
 use std::path::Path;
 
 use crate::git::worktrees::main_repo_root;
-use crate::ops::{NullProgress, OpsError, OpsResult, Progress};
+use crate::ops::{wt, NullProgress, OpsError, OpsResult, Progress};
 use crate::store::SharedStore;
 use loopflow_model::contract::{RetirementCause, WorkEnding, WorkspaceRetirement};
 use loopflow_model::durable::{WorkRef, WorkStatus};
@@ -189,9 +189,10 @@ pub(super) async fn cleanup_abandoned(
     let released = super::retirement::retire_missing_checkout(&store.sqlite, intent);
     cleanup?;
     if !released? {
-        return Err(crate::ops::wt::incomplete_pr(
+        return Err(wt::retained_delivery(
             Path::new(&intent.checkout),
             &intent.branch,
+            wt::INCOMPLETE_PR,
         ));
     }
     Ok(())
@@ -241,7 +242,7 @@ async fn abandon_delivery(
             require_known_prs(repo, pr.as_ref(), issue.as_str()).await?;
         }
     }
-    let deletion = crate::ops::wt::prepare_delete(repo, branch, force)?;
+    let deletion = wt::prepare_delete(repo, branch, force)?;
     if let Some(intent) = intent {
         deletion.require_checkout(&intent.branch, Path::new(&intent.checkout))?;
     }
@@ -252,7 +253,7 @@ async fn abandon_delivery(
         pr.updated_at = now;
         store.settle_task_pr(&pr).await.map_err(task_error)?;
     }
-    crate::ops::wt::apply_delete(deletion, &NullProgress)
+    wt::apply_delete(deletion, &NullProgress)
 }
 
 async fn require_known_prs(repo: &Path, pr: Option<&TaskPr>, issue: &str) -> OpsResult<()> {

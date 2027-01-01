@@ -25,52 +25,37 @@ pub(crate) struct BranchDeletion {
     force: bool,
 }
 
-fn mismatched_checkout(checkout: &Path) -> OpsError {
-    let path = checkout.to_string_lossy();
-    let path = shlex::try_quote(&path).expect("Git paths cannot contain NUL");
-    OpsError::retained(
-        RetirementCause::UnsettledDelivery,
-        format!("Checkout no longer matches its branch. Save any work first. Remove it: git -C {path} worktree remove ."),
-    )
-}
+pub(super) const CHANGED_CHECKOUT: &str = "Checkout or branch changed after the Work ended.";
+pub(super) const INCOMPLETE_PR: &str = "Checkout was kept because its PR state is incomplete.";
 
-pub(super) fn retained_delivery(checkout: &Path, branch: &str, detail: &str) -> OpsError {
-    // A PR-less hold can precede prepare_delete. A branch selector alone can
-    // delete both refs while leaving a detached checkout in place.
-    match crate::git::current_branch(checkout) {
-        Ok(current) if current.as_deref() != Some(branch) => return mismatched_checkout(checkout),
-        Err(error) => return error.into(),
-        Ok(_) => {}
-    }
-    let command = shlex::try_join([
-        "lf",
-        "--cwd",
-        &checkout.to_string_lossy(),
-        "worktree",
-        "rm",
-        branch,
-    ])
-    .expect("Git paths and refs cannot contain NUL");
+fn removal_advice(detail: &str, argv: &[&str]) -> OpsError {
+    let command =
+        shlex::try_join(argv.iter().copied()).expect("Git paths and refs cannot contain NUL");
     OpsError::retained(
         RetirementCause::UnsettledDelivery,
         format!("{detail} Remove it: {command}"),
     )
 }
 
-pub(super) fn changed_checkout(checkout: &Path, branch: &str) -> OpsError {
-    retained_delivery(
-        checkout,
-        branch,
-        "Checkout or branch changed after the Work ended.",
+fn mismatched_checkout(checkout: &Path) -> OpsError {
+    let path = checkout.to_string_lossy();
+    removal_advice(
+        "Checkout no longer matches its branch. Save any work first.",
+        &["git", "-C", &path, "worktree", "remove", "."],
     )
 }
 
-pub(super) fn incomplete_pr(checkout: &Path, branch: &str) -> OpsError {
-    retained_delivery(
-        checkout,
-        branch,
-        "Checkout was kept because its PR state is incomplete.",
-    )
+pub(super) fn retained_delivery(checkout: &Path, branch: &str, detail: &str) -> OpsError {
+    // A PR-less hold can precede prepare_delete. A branch selector alone can
+    // delete both refs while leaving a detached checkout in place.
+    let path = checkout.to_string_lossy();
+    match crate::git::current_branch(checkout) {
+        Ok(Some(current)) if current == branch => {
+            removal_advice(detail, &["lf", "--cwd", &path, "worktree", "rm", branch])
+        }
+        Ok(_) => mismatched_checkout(checkout),
+        Err(error) => error.into(),
+    }
 }
 
 impl BranchDeletion {
@@ -279,7 +264,7 @@ pub(crate) fn apply_delete(deletion: BranchDeletion, progress: &impl Progress) -
     let current_head = ref_tip(&repo, &format!("refs/heads/{branch}"))?;
     if local_head.is_some() && current_head != local_head {
         return Err(match &worktree {
-            Some(path) => changed_checkout(path, &branch),
+            Some(path) => retained_delivery(path, &branch, CHANGED_CHECKOUT),
             None => OpsError::message(format!("Local branch {branch} changed during deletion.")),
         });
     }

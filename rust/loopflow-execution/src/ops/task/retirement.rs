@@ -5,7 +5,7 @@ use std::path::Path;
 
 use super::{block_on_task, task_error, task_store};
 use crate::error::GitError;
-use crate::ops::{NullProgress, OpsError, OpsResult};
+use crate::ops::{wt, NullProgress, OpsError, OpsResult};
 use crate::store::{
     sqlite::{SqliteStore, TaskRetirement, TerminalHold, ViewerHold},
     SharedStore,
@@ -336,8 +336,8 @@ async fn advance(store: &SharedStore, task: &Task) -> OpsResult<()> {
     }) {
         return Ok(());
     }
-    crate::ops::review_evidence::retain_from_checkout(&task.id, Path::new(&intent.checkout));
-    crate::ops::wt::apply_delete(deletion, &NullProgress)?;
+    crate::ops::review_evidence::retain_from_checkout(&task.id, checkout);
+    wt::apply_delete(deletion, &NullProgress)?;
     store
         .sqlite
         .retirement_progress(&intent, "retired", None)
@@ -351,22 +351,21 @@ async fn prepare_deletion(
     store: &SharedStore,
     task: &Task,
     intent: &TaskRetirement,
-) -> OpsResult<crate::ops::wt::BranchDeletion> {
+) -> OpsResult<wt::BranchDeletion> {
     let checkout = Path::new(&intent.checkout);
+    let retained = |detail| wt::retained_delivery(checkout, &intent.branch, detail);
     let Some(pr) = store
         .active_task_pr(&task.id)
         .await
         .map_err(task_error)?
         .filter(|pr| pr.phase() != PrPhase::Working)
     else {
-        return Err(crate::ops::wt::retained_delivery(
-            checkout,
-            &intent.branch,
+        return Err(retained(
             "Work ended without a PR, so its checkout was kept.",
         ));
     };
     if pr.branch != intent.branch {
-        return Err(crate::ops::wt::changed_checkout(checkout, &intent.branch));
+        return Err(retained(wt::CHANGED_CHECKOUT));
     }
     if pr.blocks_completion() {
         return Err(OpsError::retained(
@@ -375,11 +374,10 @@ async fn prepare_deletion(
         ));
     }
     let repo = crate::git::worktrees::main_repo_root(&super::repository_for_task(store, task)?)?;
-    crate::ops::wt::prepare_task_retirement(
+    wt::prepare_task_retirement(
         &repo,
         &intent.branch,
-        pr.head_sha()
-            .ok_or_else(|| crate::ops::wt::incomplete_pr(checkout, &intent.branch))?,
+        pr.head_sha().ok_or_else(|| retained(wt::INCOMPLETE_PR))?,
         checkout,
     )
 }

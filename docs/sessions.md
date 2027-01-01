@@ -38,13 +38,26 @@ support (`desktop`, `rex`, `cmux`, `herdr`, `tmux`, `terminal`).
 | Stopped, in a directory that is gone (a done Task's retired checkout or deleted worktree) | Continues it in the repository's main checkout |
 | Running in an unshared terminal (`lf <skill>` elsewhere) | Leaves the client running and asks you to choose `--take-over` or `--fork` |
 
-`lf open`, Desktop, and Mobile also leave unshared clients running, even
-after you bind the chat to a Task. Choose one of these commands in a terminal.
+`lf open`, Desktop, and Mobile also leave unshared clients running by default,
+even after you bind the chat to a Task.
+
+In a terminal (including external terminals opened with **Open in…**), choose
+whether to stop the other client or fork:
 
 ```bash
 lf resume <session> --take-over    # stop the other client and continue here, losing unsent text
 lf resume <session> --fork         # leave it running and start a new Session from its log
 ```
+
+In Loopflow Desktop (**TUI**, local or remote) and Loopflow Mobile (**Use
+terminal here**), opening an unshared `lf -i` Session shows `This Session is
+running in another terminal.` with **Take over…**. Choose **Take over…** to
+review the confirmation (`Take over this Session?` / `Taking over stops the
+client there. Unsent text there will be lost.`) and confirm **Take over** to
+stop the other client and attach in a held terminal, or **Cancel** to leave it
+running. Once taken over, later opens from Desktop, Mobile, or the CLI attach
+as shared views. To leave the other client running and branch off instead, run
+`lf resume <session> --fork` in a terminal.
 
 For a fresh provider thread seeded with what the last one knew, run
 `lf restart` (`lf session restart`).
@@ -680,6 +693,7 @@ The bar disappears when the terminal is live again.
 | Message | What to do |
 |---|---|
 | **Reconnecting…** | Leave the pane open. Desktop catches up on buffered output automatically. |
+| **This Session is running in another terminal.** | Click **Take over…** and confirm **Take over** to stop the other client (losing unsent text there) and attach here, or **Cancel** to leave it running. |
 | **Terminal unavailable** | Click **Reattach** to open a fresh Session viewer, or choose **Chat** or **Open in…** in the pane header. |
 | **Session unavailable** or **Shell unavailable** | Click **Retry connection** to try the same terminal again. |
 | **Session terminal replaced; reattach by Session.** | Click **Reattach** to join the new terminal after a restart, agent switch, or handoff. |

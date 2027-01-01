@@ -693,11 +693,38 @@ leaves its `creation_id` available for reuse. Replaying a completed
 requires a `take_over` boolean. Opening a shared terminal adds a viewer.
 For an unshared client that is running or whose status is unknown,
 `take_over: false` leaves the client alone and returns `conflict` with
-`data.reason = "take_over_required"` and `data.session_id`.
+`data.reason = "take_over_required"`, `data.session_id`, `data.summary`, and
+`data.cost`:
 
-Send `take_over: true` only after explicit confirmation, as in
-`lf resume <session> --take-over`. Desktop, Mobile, `lf open`, recovery,
-and wake always use `false`.
+```json
+{
+  "type": "error",
+  "id": "so-1",
+  "code": "conflict",
+  "sentence": "Session session_21fe0000000000000000000000000001 is running in another terminal. Run lf resume session_21fe0000000000000000000000000001 --take-over to stop it and continue here, or lf resume session_21fe0000000000000000000000000001 --fork to start a new Session.",
+  "machine": null,
+  "data": {
+    "reason": "take_over_required",
+    "session_id": "session_21fe0000000000000000000000000001",
+    "summary": "This Session is running in another terminal.",
+    "cost": "Taking over stops the client there. Unsent text there will be lost."
+  },
+  "revisions": null
+}
+```
+
+Send `take_over: true` only after explicit confirmation:
+`lf resume <session> --take-over` on the CLI, or confirming **Take over** in
+Loopflow Desktop or Loopflow Mobile after receiving `take_over_required`.
+Initial opens from Desktop, Mobile, and `lf open`, as well as recovery and
+wake, always use `false`.
+
+Consent is single-shot and never persisted: Desktop's pane process waits on
+its local status socket (`LF_SERVER_STATUS`) for one confirmed `take_over`
+action before repeating `session.open` with `take_over: true`, and Mobile sends
+one `session.open` request with `take_over: true` from the confirmation dialog.
+If the link drops mid-request (`outcome_unknown`), reattaching or reconnecting
+uses `take_over: false` rather than repeating the stop automatically.
 
 ### Previewing and settling open children
 

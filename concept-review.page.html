@@ -1,0 +1,98 @@
+<h1>LOO-1246 concept review: which native conversation a Session's callbacks follow</h1>
+
+<p>Area: the steer callback path from a provider hook to <code>agent_sessions.provider_thread</code>, for one laptop running <code>lf</code>-launched Claude and Codex Sessions that live through compaction, <code>/resume</code> and forks. Plan-stage review: <code>HEAD</code> is the checkout base and no code exists yet. Fixes below are already applied to <code>.lf/scratch/plan.md</code>.</p>
+
+<h2>Verdict</h2>
+<p>The plan's store rule is the right concept and makes the check smaller. Two things were wrong around it and are now in the plan: the hook-to-boundary decision had two owners, and the new rule rests on a Codex subagent filter nobody has watched work.</p>
+
+<h2>Domain vs code concepts</h2>
+<table>
+<thead><tr><th>Domain concept</th><th>Code</th><th>Aligned?</th></tr></thead>
+<tbody>
+<tr><td>Who may speak for a Session: its one live AgentProcess</td><td><code>steer_adapters</code> capability joined to <code>agent_sessions</code> with <code>agent_ended_at IS NULL</code></td><td>Yes. Unchanged, and it is the whole authority check once the plan lands.</td></tr>
+<tr><td>Where the Session is now: one native conversation</td><td><code>agent_sessions.provider_thread</code></td><td>Yes after the plan. Today the record can only be moved by <code>SessionStart</code>, so it goes stale and every later callback is refused forever.</td></tr>
+<tr><td>Where to reopen it</td><td><code>session_inputs.provider_thread</code></td><td>Yes. Lags the live selection until a turn confirms history; the plan keeps that.</td></tr>
+<tr><td>What a hook is allowed to do to the selection</td><td>Two string matches over <code>hook_event_name</code>, in <code>read_news</code> and in <code>server/boundary.rs</code></td><td><strong>No.</strong> One fact, two owners, already disagreeing. See the biggest mismatch.</td></tr>
+<tr><td>"This callback is not the main conversation"</td><td>Per harness, before the store: <code>agent_id</code> (Claude, Codex), empty <code>lastUserInput</code> (Antigravity), <code>sessionID !== owner</code> (OpenCode); plus <code>Activate</code> in the store for OpenCode and Pi</td><td>Mostly. After the plan the store no longer backstops Claude or Codex, so the harness filter is the only guard. Verified for Claude by test, inferred for Codex.</td></tr>
+<tr><td>A wake lf starts itself</td><td><code>claim_work_session_wake</code> wrapped in <code>with_provider_context(.., Turn, ..)</code></td><td>No today; yes after the plan. A server-initiated wake is not a provider callback and must never move the selection. <code>claim_wake_steers</code> already checks <code>s.provider_thread=?4</code>.</td></tr>
+</tbody>
+</table>
+
+<h2>Biggest mismatch: two owners for one decision</h2>
+<p>The refusal people saw has two causes. The store arm is one. The other is that the hook process and the server each decide what an event may do, and <code>read_news</code> calls every tool hook <code>Activate</code> while the server calls it <code>Turn</code>. The original plan edited both matches until they agreed. They would drift again the next time a harness adds an event.</p>
+
+<lf-component name="before-after">
+<div slot="before">
+<p>Hook process: anything that is not a prompt or a start is <code>Activate</code>.</p>
+<lf-file path="rust/loopflow/src/lf/commands/context.rs" lines="453-461"></lf-file>
+<p>Server: anything that is not a start or a request transform is <code>Turn</code>.</p>
+<lf-file path="rust/loopflow/src/server/boundary.rs" lines="225-234"></lf-file>
+</div>
+<div slot="after">
+<p>Proposed, not yet written. One function beside the enum; both callers use it and keep no match.</p>
+<pre><code>// rust/loopflow-storage/src/steer.rs
+impl&lt;'a&gt; NativeBoundary&lt;'a&gt; {
+    /// What a provider hook named `event` may do to the selection.
+    pub fn of_hook(event: &amp;'a str, source: Option&lt;&amp;'a str&gt;) -&gt; Self {
+        match event {
+            "SessionStart" =&gt; Self::Select { source: source.unwrap_or("startup") },
+            "UserPromptSubmit" =&gt; Self::SavedTurn,
+            "OpenCodeMessagesTransform" | "PiContext" | "PiSteer" =&gt;
+                Self::Activate { source: event },
+            _ =&gt; Self::Turn,
+        }
+    }
+}</code></pre>
+<p>The server never reaches this with <code>UserPromptSubmit</code> or <code>Stop</code>, and <code>PiSteer</code> never reaches the server, so the union changes nothing there. One table test replaces per-call-site classification tests.</p>
+</div>
+</lf-component>
+
+<h2>The store rule itself</h2>
+<p>Four arms become three. The arm that produced all 126 logged refusals and the <code>selects none yet</code> arm both go; only a request callback that may be a subagent's still refuses.</p>
+<lf-file path="rust/loopflow-storage/src/sqlite/steers.rs" lines="151-169"></lf-file>
+<p>Proposed:</p>
+<pre><code>match (boundary, selected.as_deref()) {
+    (_, Some(current)) if current == thread =&gt; {}
+    (NativeBoundary::Activate { .. }, Some(current)) =&gt; return Err(/* names {thread}; selects {current} */),
+    _ =&gt; { /* UPDATE agent_sessions SET provider_thread=?2 WHERE id=?1 */ }
+}</code></pre>
+<p>I looked for anything else that could hold the capability and name another conversation. A <code>claude</code> or <code>codex</code> started from the agent's shell inherits <code>LF_PROVIDER_CONTEXT</code> but not the hooks, which arrive by <code>--settings</code> and app-server session flags. A nested <code>lf</code> launch scrubs the variable (<code>LOOPFLOW_SESSION_ENV</code>). That leaves subagents.</p>
+
+<h2>Review targets</h2>
+<p>None existed before this pass. Four are now recorded in <code>plan.md</code> for the built review:</p>
+<ol>
+<li>Neither <code>context.rs</code> nor <code>server/boundary.rs</code> keeps a <code>NativeBoundary</code> match; both call <code>of_hook</code>.</li>
+<li><code>with_provider_context</code> has one refusing arm for a named thread, and <code>selects none yet</code> is gone from <code>rust/</code>.</li>
+<li><code>claim_work_session_wake</code> has no <code>with_provider_context</code> around it, and a stale wake fails without reverting the selection.</li>
+<li>A captured Codex subagent <code>PostToolUse</code> payload shows a non-null <code>agent_id</code>.</li>
+</ol>
+
+<h2>Findings</h2>
+
+<lf-component name="decision" id="f1" title="1. Classify hook events in one place" recommendation="Fix here">
+<p><em>This work.</em> Applied to the plan as edit 4 and Pass 1 step 3. Cost: about 15 lines and one test, and it removes two matches.</p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2. Codex subagent filter is inferred, not observed" recommendation="Fix here">
+<p><em>This work, as a check.</em> Codex subagents are separate threads on the same app-server with the parent's capability (<code>codex_connection.rs</code>: "A subagent or fork may never have run a SessionStart hook of its own"). Today the store refusal stops their hooks. After the plan, only <code>agent_id</code> does. If it were missing, a subagent's tool hook would take the parent's steers and its <code>Stop</code> would point resume at the subagent thread.</p>
+<p>Evidence it is present: the installed Codex 0.180.0 binary's hook input struct lists <code>transcript_path</code>, <code>agent_id</code>, <code>agent_type</code> and declares <code>subagentStart</code>/<code>subagentStop</code>. No live payload has been captured. Cost: one Codex run with a subagent and a logging hook. If the field is null, Codex turn hooks must stay match-only and that blocks.</p>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="3. What changes Claude's ID without a select is still unknown" recommendation="Drop">
+<p><em>Separate outcome, about an hour.</em> <code>hook_settings</code> already matches <code>startup|resume|clear</code> and <code>compact</code>, and all reach <code>Select</code>. The laptop's <code>lf.log</code> has rotated past the refusals, so the preceding events are gone. The store rule delivers steers whatever the trigger is. Worth chasing only if <code>observed</code> transitions turn out to be common.</p>
+</lf-component>
+
+<lf-component name="decision" id="f4" title="4. Activate is now the only refusing boundary" recommendation="File Task">
+<p><em>Separate outcome, small.</em> It survives because Pi request callbacks carry no subagent marker. OpenCode's plugin already filters <code>sessionID !== owner</code>. Give Pi the same filter and <code>Activate</code> plus the last refusal arm can be deleted.</p>
+</lf-component>
+
+<lf-component name="decision" id="f5" title="5. Antigravity keeps a second record of the person's conversation" recommendation="Drop">
+<p><em>Separate outcome; needs an <code>agy</code> run.</em> <code>thread_file</code> exists to turn a changed <code>conversationId</code> into <code>SessionStart</code>. With <code>Turn</code> following, it may reduce to the store's selection. Unchanged here.</p>
+</lf-component>
+
+<h2>Notes</h2>
+<ul>
+<li>Speculative: two conversations alternating turn hooks under one live process would flap the selection and write a transition each time. No real case found.</li>
+<li>A crash between a following <code>Turn</code> and the next <code>SavedTurn</code> resumes the older conversation. <code>Select { source: "compact" }</code> already has the same window.</li>
+<li>Nothing here is irreversible: no schema, migration or wire change. <code>.lf/scratch/questions.md</code> gets no entry.</li>
+</ul>

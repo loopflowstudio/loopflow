@@ -40,6 +40,8 @@ As a result, once Claude's `session_id` changed without `SessionStart` updating 
 | `NativeBoundary::SavedTurn` | survives (reshaped) | Subagent-filtered turn start/end (`UserPromptSubmit`, `Stop`, persisted Pi event); selects a new or missing thread (`source: "observed"`) and publishes `session_inputs.provider_thread` (preserving `account_id`). |
 | `"this Session selects none yet"` refusal arm | deleted | Redundant once `Turn` and `SavedTurn` from the owned live process select a missing or changed thread. |
 | `with_provider_context` wrapper in `claim_work_session_wake` | collapsed | Collapses into direct `store.claim_wake_steers(adapter, Some(thread), false)`, matching `claim_chat_wake`. A wake is server-initiated from a previously read `provider_thread`, so it must verify `s.provider_thread = ?4` and never overwrite a newer selection. |
+| Hook event -> `NativeBoundary` classification | collapsed to one owner | Two string matches (`read_news` in `lf/commands/context.rs`, `record` in `server/boundary.rs`) decided the same fact and drifted, which is half the root cause. One `NativeBoundary::of_hook(event, source)` in `rust/loopflow-storage/src/steer.rs` replaces both. |
+| Antigravity `thread_file` (`reported_thread_path`) | survives, unchanged here | A second record of "the conversation the person is in", needed because `agy` names it only in `PreInvocation`; it turns a change into `SessionStart`. Collapsing it into `agent_sessions.provider_thread` is a separate outcome (see Deferred findings). |
 
 **Migration-only pieces:** None. No SQLite schema changes, no migrations, no wire DTO changes.
 
@@ -58,20 +60,31 @@ As a result, once Claude's `session_id` changed without `SessionStart` updating 
    Update the doc comment on `with_provider_context`.
 2. `rust/loopflow-storage/src/steer.rs`: update the `NativeBoundary` doc comment to reflect that `Turn` and `SavedTurn` from the owned live process follow a new conversation while `Activate` remains fill-when-empty.
 3. `rust/loopflow-execution/src/steer.rs`: remove the `with_provider_context(..., NativeBoundary::Turn, ...)` wrapper from `claim_work_session_wake`, calling `store.claim_wake_steers(adapter, Some(thread), false)` directly (matching `claim_chat_wake`). Otherwise a stale idle wake racing a conversation change would revert `agent_sessions.provider_thread` back to the old thread.
-4. `rust/loopflow/src/lf/commands/context.rs`: in `read_news`, align the `event` -> `NativeBoundary` match with `server/boundary.rs`:
-   - `"UserPromptSubmit"` -> `NativeBoundary::SavedTurn`
-   - `"SessionStart"` -> `NativeBoundary::Select { source }`
-   - `"OpenCodeMessagesTransform" | "PiContext" | "PiSteer"` -> `NativeBoundary::Activate { source: event }`
-   - `_` (`PostToolUse`, `PostToolUseFailure`, etc.) -> `NativeBoundary::Turn`
+4. One owner for the classification. Add to `rust/loopflow-storage/src/steer.rs`:
+   ```rust
+   impl<'a> NativeBoundary<'a> {
+       /// What a provider hook named `event` may do to the selection.
+       pub fn of_hook(event: &'a str, source: Option<&'a str>) -> Self
+   }
+   ```
+   - `"SessionStart"` -> `Select { source: source.unwrap_or("startup") }`
+   - `"UserPromptSubmit"` -> `SavedTurn`
+   - `"OpenCodeMessagesTransform" | "PiContext" | "PiSteer"` -> `Activate { source: event }`
+   - `_` (`PostToolUse`, `PostToolUseFailure`, ...) -> `Turn`
+
+   `read_news` (`rust/loopflow/src/lf/commands/context.rs`) and the tail of `record` (`rust/loopflow/src/server/boundary.rs`) both call it and keep no match of their own. The server never reaches it with `UserPromptSubmit` or `Stop` (those return through `record_native_turn`), and `PiSteer` never reaches the server, so the union changes no server behavior. One unit test beside `of_hook` pins the table; the two call sites need no classification tests of their own.
    Keep `PostToolUse` on `Turn` (not `SavedTurn`) so routine tool hooks stay on the read-only fast path without requiring `session_inputs.provider_thread` to be populated first (verified by `a_boundary_with_nothing_to_settle_does_not_wait_for_another_sessions_write`).
-5. `docs/dev/reference.md`: update the `Steer` row's sentence on native conversation selection to match the new rule.
+5. `docs/dev/reference.md`: update the `Steer` row's sentence on native conversation selection to match the new rule. *(Updated in place; no user-facing guide changes required because this fixes a bug to preserve existing documented steer and resume behavior.)*
+
+**Edited docs:**
+- `docs/dev/reference.md`
 
 **Cross-harness & launch-mode trace:**
 
 | Harness | Subagent filter | Hook / callback path | Chat vs WorkSession vs Worker vs Batch | Behavior on native conversation change |
 |---|---|---|---|---|
 | **Claude** | `Launcher::hook_callback` drops non-null `agent_id` before server/store | `lf __context-block` (`SessionStart`, `UserPromptSubmit`, `PostToolUse`, `PostToolUseFailure`, `Stop`) | Managed (`Chat`, `WorkSession`, `Worker`) report via `LF_PROVIDER_CONTEXT` -> `session.boundary` then `read_news`; `Batch` reads directly via `LF_BARE_STEER` (`unrecorded = true`). `Chat` wakes via `claim_chat_wake`; `WorkSession` via `claim_work_session_wake`; both use Claude's `open_inbox` (`sessions/<pid>.json` `sessionId`). | Now follows immediately on `PostToolUse`/`PostToolUseFailure` (`Turn`) and `UserPromptSubmit`/`Stop` (`SavedTurn`), updating `provider_thread`, `session_inputs.provider_thread`, `yielded`, and Claude inbox matching. |
-| **Codex** | `Launcher::hook_callback` drops non-null `agent_id` | Same `hook_settings` (`SessionStart`, `UserPromptSubmit`, `PostToolUse`, `Stop`) | Same `LF_PROVIDER_CONTEXT` vs `LF_BARE_STEER` split; wakes via Codex app-server endpoint (`claim_chat_wake` / `claim_work_session_wake`). | Same improvement as Claude when a Codex conversation switches without `SessionStart`. |
+| **Codex** | `Launcher::hook_callback` drops non-null `agent_id` | Same `hook_settings` (`SessionStart`, `UserPromptSubmit`, `PostToolUse`, `Stop`) | Same `LF_PROVIDER_CONTEXT` vs `LF_BARE_STEER` split; wakes via Codex app-server endpoint (`claim_chat_wake` / `claim_work_session_wake`). | Same improvement as Claude when a Codex conversation switches without `SessionStart`. The `agent_id` filter is now the only thing keeping a Codex subagent thread (its own thread ID, same app-server, same capability) from taking the selection and the parent's steers. Evidence it holds: the 0.180.0 binary's hook input struct carries `transcript_path`, `agent_id`, `agent_type` and declares `subagentStart`/`subagentStop`; no live subagent hook payload has been captured. The built review checks this (Review targets). |
 | **Antigravity (`agy`)** | `antigravity::hook_callback` drops empty `lastUserInput` | `lf __context-block --harness agy` (`PreInvocation` -> `SessionStart`/`UserPromptSubmit`/`PostToolUse`, `Stop`) | Uses `thread_file` (`follow_thread`) to emit `SessionStart` on conversation change; `Chat` wakes via `AntigravityChat` socket, `WorkSession` via `AntigravityServer`/terminal. | Already emits `SessionStart` on `PreInvocation`; now also recovers if `Stop` or a post-change tool hook arrives while `thread_file` is absent/stale. |
 | **OpenCode** | Plugin filters `input.sessionID !== owner` in JS + `NativeBoundary::Activate` in store | `context_opencode.js` -> `server.boundary` (`OpenCodeMessagesTransform`, `UserPromptSubmit`, `Stop`) + `ownNews` (`OpenCodeMessagesTransform`) | `Chat` & `WorkSession` listen on `wake` socket; `Worker` reports unnamed `Stop`; `Batch` skips server. | Unchanged: `OpenCodeMessagesTransform` stays `Activate`, preserving defense-in-depth against subagent transforms. |
 | **Pi** | `PiContext`, `PiSteer`, unpersisted `session_start` stay `Activate` | `context_pi.mjs` -> `server.boundary` (`event` -> `pi::observe_native`, `PiContext`) + `ownNews` (`PiSteer`) | `Chat` & `WorkSession` listen on `wake` socket; `Batch` skips server. | Unpersisted `session_start` stays `Activate`; persisted turn events (`SavedTurn`) can follow a moved file. Full Pi `/new` switching remains out of scope for this Task. |
@@ -110,7 +123,7 @@ As a result, once Claude's `session_id` changed without `SessionStart` updating 
 **Pass 1 (complete, shippable change):**
 1. Update `with_provider_context` in `rust/loopflow-storage/src/sqlite/steers.rs` and doc comment in `rust/loopflow-storage/src/steer.rs`.
 2. Simplify `claim_work_session_wake` in `rust/loopflow-execution/src/steer.rs` to call `store.claim_wake_steers` directly.
-3. Align `read_news` boundary classification in `rust/loopflow/src/lf/commands/context.rs` so `PostToolUse` / `PostToolUseFailure` use `NativeBoundary::Turn` and only `OpenCodeMessagesTransform | PiContext | PiSteer` use `NativeBoundary::Activate`.
+3. Add `NativeBoundary::of_hook` in `rust/loopflow-storage/src/steer.rs` and call it from `read_news` and `server/boundary.rs`, deleting both local matches, so `PostToolUse` / `PostToolUseFailure` are `Turn` and only `OpenCodeMessagesTransform | PiContext | PiSteer` are `Activate`.
 4. Update `docs/dev/reference.md` Steer row.
 5. Update obsolete test assertions and add tests for:
    - `Turn` and `SavedTurn` moving `provider_thread` (and `SavedTurn` updating `session_inputs.provider_thread`) with `ProviderTransition` recorded.
@@ -118,3 +131,22 @@ As a result, once Claude's `session_id` changed without `SessionStart` updating 
    - Stale `claim_work_session_wake` refusing the old thread without reverting `provider_thread`.
    - End-to-end Claude Session steer delivery after native ID changes without `SessionStart` (while `agent_id` subagent callbacks and replaced `AgentProcess` adapters stay refused).
 6. Run the headless acceptance check suites above plus `cargo fmt --check`.
+
+## Review targets
+
+Set by the plan-stage concept review; the built review marks each met or unmet.
+
+- `grep -n '"UserPromptSubmit" =>\|"SessionStart" =>' rust/loopflow/src/lf/commands/context.rs rust/loopflow/src/server/boundary.rs` finds no `NativeBoundary` match: both call `NativeBoundary::of_hook`.
+- `with_provider_context` has exactly one refusing arm for a named thread (`Activate` over `Some(current)`), and the `selects none yet` string is gone from `rust/`.
+- `claim_work_session_wake` calls `claim_wake_steers` with no `with_provider_context` around it, and a test shows a wake for the old thread fails while `agent_sessions.provider_thread` keeps the new one.
+- Codex subagent filter: one captured Codex (>= 0.180.0) subagent `PostToolUse` payload shows a non-null `agent_id`, recorded in `.lf/scratch/`. If it is null or absent, Codex `Turn`/`SavedTurn` must not move an existing selection, and that becomes a blocking finding, since a subagent's `Stop` would otherwise rewrite `session_inputs.provider_thread` to the subagent thread.
+
+## Deferred findings
+
+For `ship-review`; none blocks this Task.
+
+- **What still changes Claude's ID without a select is unknown.** `hook_settings` already matches `startup|resume|clear` and `compact`, and both reach `Select`. The laptop's `lf.log` has rotated past the 126 refusals, so which event preceded each is unrecoverable here. The store rule makes the trigger irrelevant to delivery; finding it is a separate outcome (an hour with a live compaction and `/resume`), worth doing only if transitions recorded as `observed` turn out to be common.
+- **`Activate` is now the only refusing boundary.** It exists because OpenCode and Pi request callbacks carry no subagent marker the store can see, though `context_opencode.js` already filters `sessionID !== owner`. If Pi gains the same upstream filter, `Activate` and the last refusal arm can go. Separate outcome, small.
+- **Antigravity keeps the person's conversation in a file beside `provider_thread`.** With `Turn` now following, `follow_thread` plus `thread_file` may be reducible to the store's selection. Separate outcome; needs an `agy` run to confirm `PreInvocation` ordering.
+- **Note (speculative):** two conversations alternating turn hooks under one live process would flap the selection and write a `ProviderTransition` each time. No real case found: Claude runs one main conversation per process and Codex forks run one active thread at a time.
+- **Note:** a crash between a `Turn` that follows and the next `SavedTurn` resumes the older conversation. Same window `Select { source: "compact" }` already has; accepted.

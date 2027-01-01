@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::path::Path;
 
 use serde_json::Value;
@@ -6,6 +7,8 @@ use loopflow_execution::config::catalog::{definition, Category};
 use loopflow_execution::config::settings::{SettingCandidate, SettingTarget};
 use loopflow_execution::config::ConfigSource;
 use loopflow_execution::output::{column_width, truncate, Colors};
+use loopflow_model::contract::{AgentOrder, ConfigLayerSource};
+use loopflow_model::id::WorkId;
 
 use super::setting::{self, DestinationArgs};
 use crate::lf::{Cli, ConfigCommand};
@@ -101,8 +104,34 @@ fn notice(file: &loopflow_execution::config::files::IgnoredPrivateFile) -> Strin
     format!("Notice: {}", matrix::safe(&file.message))
 }
 
+fn layer_label(
+    source: &ConfigLayerSource,
+    host_local: bool,
+    labels: &mut HashMap<WorkId, String>,
+) -> String {
+    let mut label = |id: &WorkId| {
+        labels
+            .entry(id.clone())
+            .or_insert_with(|| config::work_label(id))
+            .clone()
+    };
+    match source {
+        ConfigLayerSource::Invocation => "Invocation".into(),
+        ConfigLayerSource::WorkSetting { work_id } => label(work_id),
+        ConfigLayerSource::LocalWorkSetting { work_id } => {
+            format!("{} (local)", label(work_id))
+        }
+        ConfigLayerSource::RepoFile { .. } => ".lf/config.yaml".into(),
+        ConfigLayerSource::PersonalRoot if host_local => "~/.lf/config.yaml".into(),
+        ConfigLayerSource::PersonalRoot => "My Work".into(),
+        ConfigLayerSource::Builtin => "Built-in".into(),
+        _ => "—".into(),
+    }
+}
+
 fn render_explanation(explained: &loopflow_model::contract::ConfigExplain) -> String {
-    use loopflow_model::contract::{ConfigLayerSource, ConfigValue};
+    use loopflow_model::contract::ConfigValue;
+    let mut labels = HashMap::new();
     let effective = explained
         .value
         .as_ref()
@@ -115,18 +144,7 @@ fn render_explanation(explained: &loopflow_model::contract::ConfigExplain) -> St
             definition.portability == loopflow_execution::config::catalog::Portability::HostLocal
         });
     for layer in &explained.layers {
-        let source = match &layer.source {
-            ConfigLayerSource::Invocation => "Invocation".into(),
-            ConfigLayerSource::WorkSetting { work_id } => config::work_label(work_id),
-            ConfigLayerSource::LocalWorkSetting { work_id } => {
-                format!("{} (local)", config::work_label(work_id))
-            }
-            ConfigLayerSource::RepoFile { .. } => ".lf/config.yaml".into(),
-            ConfigLayerSource::PersonalRoot if host_local => "~/.lf/config.yaml".into(),
-            ConfigLayerSource::PersonalRoot => "My Work".into(),
-            ConfigLayerSource::Builtin => "Built-in".into(),
-            _ => continue,
-        };
+        let source = layer_label(&layer.source, host_local, &mut labels);
         let value = match &layer.value {
             ConfigValue::Inherited => "inherited".into(),
             ConfigValue::Cleared => "cleared · inherits below".into(),
@@ -265,6 +283,11 @@ fn short_path(locator: &str, repo: &Path) -> String {
     locator.to_owned()
 }
 
+fn format_agent_order(order: &AgentOrder) -> String {
+    let strength = if order.pinned { "pinned" } else { "preferred" };
+    format!("{} ({strength})", order.order.join(", then "))
+}
+
 fn render(
     output: &[config::Inspection],
     repo: &Path,
@@ -299,21 +322,10 @@ fn render(
         let mut rows = Vec::with_capacity(visible.len());
         for (key, setting) in &visible {
             let value = match key.as_str() {
-                "agent" if setting.value.is_null() => "Not selected".into(),
-                "agent" => {
-                    let (first, rest) = item.config.resolve_agents()?;
-                    let order = std::iter::once(first)
-                        .chain(rest)
-                        .map(|agent| agent.to_string())
-                        .collect::<Vec<_>>()
-                        .join(", then ");
-                    let strength = if item.config.agent.is_some() {
-                        "pinned"
-                    } else {
-                        "preferred"
-                    };
-                    format!("{order} ({strength})")
-                }
+                "agent" => item
+                    .agent_order
+                    .as_ref()
+                    .map_or_else(|| "Not selected".into(), format_agent_order),
                 _ => truncate(&setting_value(&setting.value)?, 36),
             };
             rows.push((key.as_str(), value, effective_source(&setting.candidates)));
@@ -350,10 +362,7 @@ fn render(
                 .filter(|key| settings.contains_key(**key))
                 .count()
             - visible.len();
-        if settings
-            .get("agent")
-            .is_some_and(|agent| agent.value.is_null())
-        {
+        if item.agent_order.is_none() {
             out.push_str(&format!(
                 "\n  {}\n",
                 loopflow_execution::error::LoadError::AgentSelection

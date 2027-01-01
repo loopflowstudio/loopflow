@@ -31,7 +31,7 @@ struct WorkRoutingMatrixView: View {
 private struct WorkRoutingScopeView: View {
     let window: WorkWindow
     let scope: WorkId
-    @State private var routes: [ConfigExplain] = []
+    @State private var routes: [String: SkillRoute] = [:]
     @State private var usage: UsageReport?
     @State private var routingError: FailureText?
     @State private var usageError: FailureText?
@@ -56,7 +56,11 @@ private struct WorkRoutingScopeView: View {
         .task(id: routingAttempt) {
             routingError = nil
             do { routes = try await window.store.transport.routing(for: scope) }
-            catch { if !Task.isCancelled { routingError = FailureText(error) } }
+            catch {
+                guard !Task.isCancelled else { return }
+                routes = [:]
+                routingError = FailureText(error)
+            }
         }
         .task(id: usageAttempt) {
             usageError = nil
@@ -64,11 +68,9 @@ private struct WorkRoutingScopeView: View {
             catch { if !Task.isCancelled { usageError = FailureText(error) } }
         }
         .sheet(isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } })) {
-            if let route = routes.first(where: { $0.key == editing }) {
-                WorkRoutingEditSheet(window: window, scope: scope, route: route) { updated in
-                    if let index = routes.firstIndex(where: { $0.key == updated.key }) {
-                        routes[index] = updated
-                    }
+            if let skill = editing, let route = routes[skill] {
+                WorkRoutingEditSheet(window: window, scope: scope, skill: skill, route: route) {
+                    routingAttempt += 1
                 }
             }
         }
@@ -77,21 +79,21 @@ private struct WorkRoutingScopeView: View {
 
 struct WorkRoutingTable: View {
     let window: WorkWindow
-    let routes: [ConfigExplain]
+    let routes: [String: SkillRoute]
     let usage: UsageReport?
     let edit: (String) -> Void
     @Environment(\.palette) private var palette
 
     var body: some View {
         let bySkill = Dictionary((usage?.skills ?? []).map { ($0.skill, $0) }, uniquingKeysWith: { first, _ in first })
-        let byKey = Dictionary(routes.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
-        let keys = Set(byKey.keys).union(bySkill.keys.map { "agents.\($0)" }).sorted()
-        if !keys.isEmpty {
+        let skills = Set(routes.keys).union(bySkill.keys).sorted()
+        if !skills.isEmpty {
             ScrollView(.horizontal) {
                 Grid(alignment: .leading, horizontalSpacing: Spacing.md, verticalSpacing: Spacing.sm) {
                     GridRow {
                         Text("Skill")
                         Text("Agent")
+                        Text("Then")
                         Text("Set by")
                         Text("Turns")
                         Text("Tokens")
@@ -102,9 +104,9 @@ struct WorkRoutingTable: View {
                     }
                     .font(Typography.meta)
                     .foregroundStyle(palette.textSecondary)
-                    ForEach(keys, id: \.self) { key in
-                        let skill = workSkillName(key)
-                        let route = byKey[key]
+                    ForEach(skills, id: \.self) { skill in
+                        let route = routes[skill]
+                        let cells = route.map { window.store.routingCells($0) }
                         let stats = bySkill[skill]
                         let tokens = stats.flatMap { stats -> UInt64? in
                             guard let input = stats.usage.inputTokens, let output = stats.usage.outputTokens else { return nil }
@@ -114,9 +116,9 @@ struct WorkRoutingTable: View {
                         let share = stats?.costShare.map { $0.formatted(.percent.precision(.fractionLength(0...1))) } ?? "—"
                         GridRow {
                             Text(skill).font(Typography.textStrong)
-                            Text(workAgent(route?.value)).font(Typography.mono)
-                            Text(route?.winningLayer
-                                .map { "Set by \(window.store.routingSource($0.source))" } ?? "—")
+                            Text(cells?.agent ?? "").font(Typography.mono)
+                            MetaText(cells?.then)
+                            MetaText(cells?.source)
                             Text(stats?.turns.formatted() ?? "—")
                             Text(tokens?.formatted() ?? "—")
                             Text(spend).accessibilityLabel("Spend: \(spend)")
@@ -124,7 +126,7 @@ struct WorkRoutingTable: View {
                             Text(stats?.fallbacks?.formatted() ?? "—")
                                 .accessibilityLabel("\(stats?.fallbacks?.formatted() ?? "—") fallbacks")
                             if route != nil {
-                                Button("Edit…") { edit(key) }
+                                Button("Edit…") { edit(skill) }
                                     .buttonStyle(LoopflowButtonStyle())
                                     .accessibilityLabel("Edit \(skill) routing")
                             } else {
@@ -175,7 +177,7 @@ struct WorkRoutingLayers: View {
                     switch layer.value {
                     case .inherited: Text("Inherited")
                     case .cleared: Text("Cleared · inherits")
-                    case .set(let token): Text(workAgent(token))
+                    case .set(let token): Text(token.settingsText)
                     }
                     if case .repoFile = layer.source {
                         Text("Read-only").foregroundStyle(palette.textSecondary)
@@ -187,29 +189,51 @@ struct WorkRoutingLayers: View {
     }
 }
 
-private struct WorkRoutingEditSheet: View {
+struct WorkRoutingEditSheet: View {
     let window: WorkWindow
     let scope: WorkId
-    let route: ConfigExplain
-    let updated: (ConfigExplain) -> Void
+    let skill: String
+    let route: SkillRoute
+    let updated: () -> Void
     @Environment(\.dismiss) private var dismiss
     @Environment(\.palette) private var palette
     @State private var draft = ""
     @State private var saving = false
-    @State private var error: String?
+    @State private var layers: ConfigExplain?
+    @State private var layerError: FailureText?
+    @State private var saveError: FailureText?
 
     private var agent: String { draft.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
         let title = window.store.projection.work(scope)?.title ?? scope.rawValue
         VStack(alignment: .leading, spacing: Spacing.md) {
-            Text("Route \(workSkillName(route.key))").font(Typography.lede)
+            Text("Route \(skill)").font(Typography.lede)
+            switch route {
+            case let .resolved(agents, source):
+                if agents.pinned {
+                    let by = source.map { " by \(window.store.routingSource($0))" } ?? ""
+                    Text("Pinned to \(agents.order[0])\(by).")
+                    let here = source == .workSetting(workId: scope)
+                        || (source == .personalRoot && window.store.projection.work(scope)?.kind == .personalRoot)
+                    Text(here ? "Saving replaces the pin here with a preference." : "A preference here waits behind that pin.")
+                        .foregroundStyle(palette.textSecondary)
+                } else {
+                    Text("Runs \(agents.order.joined(separator: ", then ")).")
+                }
+            case .unselected: Text("Not selected")
+            case .invalid(let error): Text(error).textSelection(.enabled)
+            }
             Text("Change the personal setting at \(title). It applies to future launches.")
                 .foregroundStyle(palette.textSecondary)
-            WorkRoutingLayers(window: window, route: route)
-            InputField("Agent (for example codex:sol)", text: $draft)
+            if let layers {
+                WorkRoutingLayers(window: window, route: layers)
+            } else if let layerError {
+                InlineCallout("Layers unavailable", failure: layerError)
+            }
+            InputField("Preferred agent (for example codex:sol)", text: $draft)
                 .disabled(saving)
-            if let error { Text(error).foregroundStyle(palette.failure) }
+            if let saveError { InlineCallout("Couldn’t save preference", failure: saveError) }
             HStack {
                 Button("Inherit") { save(nil) }.buttonStyle(LoopflowButtonStyle())
                     .disabled(saving)
@@ -217,7 +241,7 @@ private struct WorkRoutingEditSheet: View {
                 Button("Cancel") { dismiss() }.buttonStyle(LoopflowButtonStyle())
                     .keyboardShortcut(.cancelAction)
                     .disabled(saving)
-                Button(saving ? "Saving…" : "Save Agent") { save(agent) }.buttonStyle(LoopflowButtonStyle(.accent))
+                Button(saving ? "Saving…" : "Save Preference") { save(agent) }.buttonStyle(LoopflowButtonStyle(.accent))
                     .keyboardShortcut(.defaultAction)
                     .disabled(agent.isEmpty || saving)
             }
@@ -225,18 +249,23 @@ private struct WorkRoutingEditSheet: View {
         .padding(Spacing.xl)
         .frame(minWidth: 460)
         .interactiveDismissDisabled(saving)
+        .task {
+            do { layers = try await window.store.transport.setting("skill.\(skill).agent", in: scope) }
+            catch { if !Task.isCancelled { layerError = FailureText(error) } }
+        }
     }
 
     private func save(_ agent: String?) {
-        error = nil
+        saveError = nil
         saving = true
         Task {
             defer { saving = false }
             do {
-                updated(try await window.store.transport.setSetting(agent, for: route.key, in: scope))
+                try await window.store.transport.preferAgent(agent, for: skill, in: scope)
+                updated()
                 dismiss()
             } catch {
-                self.error = error.localizedDescription
+                saveError = FailureText(error)
             }
         }
     }
@@ -275,34 +304,27 @@ private struct WorkRoutingScopeSheet: View {
     }
 }
 
-extension ConfigExplain {
-    var winningLayer: ConfigLayer? {
-        layers.first { if case .set = $0.value { true } else { false } }
-    }
-}
-
 private extension WorkStore {
+    func routingCells(_ route: SkillRoute) -> (agent: String, then: String, source: String) {
+        switch route {
+        case let .resolved(agents, source):
+            (agents.order[0], agents.pinned ? "Pinned" : agents.order.dropFirst().joined(separator: ", "),
+             source.map(routingSource) ?? "")
+        case .unselected: ("Not selected", "", "")
+        case .invalid(let error): ("Invalid", error, "")
+        }
+    }
+
     func routingSource(_ source: ConfigLayerSource) -> String {
         switch source {
         case .invocation: "Invocation"
-        case .workSetting(let id), .localWorkSetting(let id):
+        case .localWorkSetting(let id): "\(projection.work(id)?.title ?? id.rawValue) (local)"
+        case .workSetting(let id):
             projection.work(id).map { $0.isRepository ? "\($0.title) personal" : $0.title } ?? id.rawValue
         case .personalRoot: "My Work"
         case .repoFile: ".lf/config.yaml"
         case .builtin: "Built-in"
         }
-    }
-}
-
-private func workSkillName(_ key: String) -> String {
-    String(key.dropFirst("agents.".count))
-}
-
-private func workAgent(_ value: JSONValue?) -> String {
-    switch value {
-    case .string(let text): return text
-    case .array(let agents): return agents.map(workAgent).joined(separator: " → ")
-    default: return "—"
     }
 }
 

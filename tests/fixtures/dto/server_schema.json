@@ -106,6 +106,26 @@
         }
       ]
     },
+    "AgentOrder": {
+      "additionalProperties": false,
+      "description": "Launch order including model fallbacks, before provider availability checks.",
+      "properties": {
+        "order": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "pinned": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "order",
+        "pinned"
+      ],
+      "type": "object"
+    },
     "AgentProcessId": {
       "type": "string"
     },
@@ -3690,6 +3710,16 @@
     "Inspection": {
       "description": "The effective settings of one selection: general, or a skill and its\nGraph occurrence, each with every source's candidate.",
       "properties": {
+        "agent_order": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AgentOrder"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "ignored_private_file": {
           "anyOf": [
             {
@@ -3724,6 +3754,7 @@
         }
       },
       "required": [
+        "agent_order",
         "ignored_private_file",
         "skill",
         "occurrence",
@@ -7762,7 +7793,7 @@
             ],
             "settings": [
               {
-                "key": "agents.implement",
+                "key": "skill.implement.agent",
                 "value": {
                   "kind": "cleared"
                 },
@@ -9745,6 +9776,47 @@
           "x-result-example": null,
           "x-runs": "here",
           "x-subscribable": true
+        },
+        {
+          "additionalProperties": false,
+          "description": "The resolved launch order and deciding layer for each catalog Skill.",
+          "examples": [
+            {
+              "destination": {
+                "kind": "work",
+                "work_id": "task_00000000000040008000000000000001"
+              },
+              "kind": "config.routes"
+            }
+          ],
+          "properties": {
+            "destination": {
+              "$ref": "#/$defs/Destination"
+            },
+            "kind": {
+              "const": "config.routes",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "destination"
+          ],
+          "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
+          "x-result": {
+            "additionalProperties": {
+              "$ref": "#/$defs/SkillRoute"
+            },
+            "type": "object"
+          },
+          "x-runs": "here",
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -15411,6 +15483,68 @@
             "kind",
             "graph",
             "id"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "SkillRoute": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "agent_order": {
+              "$ref": "#/$defs/AgentOrder"
+            },
+            "kind": {
+              "const": "resolved",
+              "type": "string"
+            },
+            "source": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ConfigLayerSource"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "agent_order",
+            "source"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "unselected",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "error": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "invalid",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "error"
           ],
           "type": "object"
         }
@@ -22585,6 +22719,57 @@
         },
         {
           "additionalProperties": false,
+          "description": "Save a Skill preference and remove its pin at this destination. Null clears both.",
+          "examples": [
+            {
+              "agent": "codex",
+              "destination": {
+                "kind": "work",
+                "work_id": "task_00000000000040008000000000000001"
+              },
+              "kind": "config.prefer",
+              "skill": "implement"
+            }
+          ],
+          "properties": {
+            "agent": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "destination": {
+              "$ref": "#/$defs/Destination"
+            },
+            "kind": {
+              "const": "config.prefer",
+              "type": "string"
+            },
+            "skill": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "destination",
+            "skill",
+            "agent"
+          ],
+          "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
+          "x-result": {
+            "$ref": "#/$defs/Declaration"
+          },
+          "x-runs": "here",
+          "x-subscribable": false
+        },
+        {
+          "additionalProperties": false,
           "description": "`lf config unset <key> <destination flags> --json`: remove that\ndeclaration so other sources choose.",
           "examples": [
             {
@@ -22856,7 +23041,7 @@
   ],
   "title": "Loopflow server protocol",
   "x-min-revision": 73,
-  "x-revision": 73,
+  "x-revision": 74,
   "x-terminal-close": {
     "payload": {
       "$ref": "#/$defs/Close"

@@ -184,6 +184,39 @@ struct LiveWorkTransportTests {
     }
 
     @Test(.timeLimit(.minutes(1)))
+    func routingReplacesAWorkPinAndInheritsAgain() async throws {
+        let fixture = try WorkCLIFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        try await fixture.prepare()
+        try Data("agents: [claude]\nclaude: {model: fable}\n".utf8)
+            .write(to: fixture.repo.appending(path: ".lf/config.yaml"))
+        let work = try await fixture.createWork("Tune routes")
+        try await withLiveWindow(fixture, showing: work) { window in
+            let transport = window.store.transport
+            let parent = try #require(window.store.projection.work(work)?.parentId)
+            try await transport.preferAgent("pi", for: "implement", in: parent)
+            let source = ConfigLayerSource.workSetting(workId: work)
+            _ = try await transport.setSetting("pi", for: "skill.implement.agent", in: work)
+            let pinned = try await transport.routing(for: work)
+            #expect(pinned["implement"] == .resolved(agentOrder: AgentOrder(order: ["pi"], pinned: true), source: source))
+
+            try await transport.preferAgent("codex", for: "implement", in: work)
+            let preferred = try await transport.routing(for: work)
+            let fallbacks = ["claude:fable", "claude:opus", "claude:sonnet", "claude:haiku"]
+            #expect(preferred["implement"] == .resolved(
+                agentOrder: AgentOrder(order: ["codex"] + fallbacks, pinned: false), source: source))
+            let layers = try await transport.setting("skill.implement.agent", in: work)
+            #expect(layers.layers.contains { $0.source == source && $0.value == .set(value: .string("codex")) })
+
+            try await transport.preferAgent(nil, for: "implement", in: work)
+            let inherited = try await transport.routing(for: work)
+            #expect(inherited["implement"] == .resolved(
+                agentOrder: AgentOrder(order: ["pi"] + fallbacks, pinned: false),
+                source: .workSetting(workId: parent)))
+        }
+    }
+
+    @Test(.timeLimit(.minutes(1)))
     func cachedPaintUpgradesToTheLiveTreeAndFollowsWorkOpen() async throws {
         let fixture = try WorkCLIFixture()
         defer { try? FileManager.default.removeItem(at: fixture.root) }

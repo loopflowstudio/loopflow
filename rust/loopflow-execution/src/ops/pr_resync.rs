@@ -13,11 +13,14 @@ use loopflow_storage::sqlite::{
 use loopflow_storage::work::task::{PrMergeMode, PrPhase, TaskPrId};
 use serde::{Deserialize, Serialize};
 
-use super::task::{block_on_task, task_error, task_store};
+use super::pr::{observe_pr_merge, PrMergeObservation};
+use super::task::{
+    block_on_task, delivery::reconcile_task_pr_from, lock_task_pr_mutation, task_error, task_store,
+};
 use super::workspace::WorkspaceDelivery;
 use super::{sync, NullProgress, OpsError, OpsResult, SyncOptions, SyncStrategy};
 use crate::git;
-use crate::store::ProcessIdentityEvidence;
+use crate::store::{ProcessIdentityEvidence, SharedStore};
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct ResyncReport {
@@ -62,7 +65,7 @@ pub fn run(issue: Option<&str>) -> OpsResult<Vec<ResyncReport>> {
         let (Some(work), Some(github)) = (&pr.task_id, pr.github()) else {
             continue;
         };
-        let outcome = attempt(db, &row, pr, work, github.number).unwrap_or_else(|error| {
+        let outcome = attempt(&store, &row, pr, work, github.number).unwrap_or_else(|error| {
             tracing::warn!(work = %work, %error, "PR re-sync failed");
             Outcome::Failed {
                 error: error.to_string(),
@@ -131,18 +134,22 @@ fn idle(db: &SqliteStore, work: &WorkId, pr: &TaskPrId, repo: &Path) -> OpsResul
     Ok(true)
 }
 
-fn observe(repo: &Path, number: u32, branch: &str, head: &str) -> OpsResult<Option<String>> {
-    let observation = super::pr::observe_pr_merge(repo, number.into())?;
-    let pr = observation.pr;
+fn open_unarmed_merge_state<'a>(
+    observation: &'a PrMergeObservation,
+    number: u32,
+    branch: &str,
+    head: &str,
+) -> Option<&'a str> {
+    let pr = &observation.pr;
     if pr.state != "open"
         || pr.number != u64::from(number)
         || pr.branch != branch
         || pr.head_sha.as_deref() != Some(head)
         || observation.request.is_some()
     {
-        return Ok(None);
+        return None;
     }
-    Ok(pr.merge_state)
+    pr.merge_state.as_deref()
 }
 
 /// Called with the PR mutation lock held, after any resolver has exited.
@@ -163,7 +170,8 @@ pub(super) fn require_unarmed(
         .github()
         .ok_or_else(|| task_error("PR unpublished"))?
         .number;
-    if observe(repo, number, &pr.branch, head)?.as_deref() != Some("dirty")
+    let observation = observe_pr_merge(repo, number.into())?;
+    if open_unarmed_merge_state(&observation, number, &pr.branch, head) != Some("dirty")
         || !idle(db, &pr.task_id, &pr.id, repo)?
     {
         return Err(task_error(
@@ -174,12 +182,13 @@ pub(super) fn require_unarmed(
 }
 
 fn attempt(
-    db: &SqliteStore,
+    store: &SharedStore,
     row: &WorkspaceFacts,
     pr: &WorkspacePr,
     work: &WorkId,
     number: u32,
 ) -> OpsResult<Outcome> {
+    let db = &store.sqlite;
     let repo = &row.workspace.path;
     if !unarmed(row, pr) || !repo.is_dir() || !idle(db, work, &pr.id, repo)? {
         return Ok(skip("ineligible"));
@@ -202,7 +211,26 @@ fn attempt(
     {
         return Ok(skip("already_handed_back"));
     }
-    match observe(repo, number, &pr.branch, &head)?.as_deref() {
+    let mutation = lock_task_pr_mutation(repo)?;
+    let observation = observe_pr_merge(repo, number.into())?;
+    if observation.pr.number == u64::from(number)
+        && matches!(observation.pr.state.as_str(), "merged" | "closed")
+    {
+        let reconciled = block_on_task(reconcile_task_pr_from(
+            store,
+            work,
+            repo,
+            observation.pr,
+            mutation,
+        ))?;
+        return Ok(match reconciled.map(|pr| pr.phase()) {
+            Some(PrPhase::Merged) => skip("merged"),
+            Some(PrPhase::Abandoned) => skip("closed"),
+            _ => skip("not_actionable"),
+        });
+    }
+    drop(mutation);
+    match open_unarmed_merge_state(&observation, number, &pr.branch, &head) {
         Some("dirty") => {}
         Some("clean" | "behind" | "has_hooks" | "unstable") => return Ok(Outcome::Clean),
         _ => return Ok(skip("not_actionable")),

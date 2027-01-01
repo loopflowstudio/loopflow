@@ -163,6 +163,8 @@ struct OffscreenSnapshotHarnessTests {
         case workflow = "LoopflowMac.WorkWindowView · Workflow"
         case queuedTUI = "LoopflowMac.WorkWindowView · Queued notes in TUI"
         case queuedCheckpointTUI = "LoopflowMac.WorkWindowView · Queued notes and checkpoint in TUI"
+        case routing = "LoopflowMac.WorkRoutingMatrixView · Resolved Skill routes"
+        case routingEdit = "LoopflowMac.WorkRoutingEditSheet · Shared pin"
         case routingFailure = "LoopflowMac.WorkRoutingMatrixView · Routing and spend unavailable"
         case paneFailures = "LoopflowMac.WorkWorkflowView + WorkShellDockView · Unavailable"
         case sessionTerminalFailure = "LoopflowMac.WorkPage · Terminal unavailable"
@@ -348,6 +350,8 @@ struct OffscreenSnapshotHarnessTests {
             Surface(group: "desktop", name: "work-notice-leaf-waiting", scene: .workNoticeLeafWaiting, viewports: [("narrow", 840, 560)]),
             Surface(group: "desktop", name: "work-notice-parent-pr", scene: .workNoticeParentPr, viewports: [("narrow", 840, 560)]),
             Surface(group: "desktop", name: "work-notice-refusal", scene: .workNoticeRefusal, viewports: [("narrow", 840, 560)]),
+            Surface(group: "desktop", name: "routing", scene: .routing, viewports: [("pane", 760, 440)]),
+            Surface(group: "desktop", name: "routing-edit", scene: .routingEdit, viewports: [("sheet", 480, 380)]),
             Surface(group: "desktop", name: "routing-failure", scene: .routingFailure, viewports: [("pane", 440, 380)]),
             Surface(group: "desktop", name: "pane-failures", scene: .paneFailures, viewports: [("pane", 440, 560)]),
             Surface(group: "desktop", name: "session-terminal-failure", scene: .sessionTerminalFailure, viewports: [("pane", 640, 620)]),
@@ -620,25 +624,16 @@ struct OffscreenSnapshotHarnessTests {
                     snapshots.append(try OffscreenSnapshot.write(bitmap, file: file, surface: surface.id,
                         group: surface.group, view: surface.scene.rawValue, theme: theme, density: density, in: directory))
                 }
-                if surface.scene == .routingFailure || surface.scene == .paneFailures {
+                if [.routing, .routingEdit, .routingFailure].contains(surface.scene) {
+                    try await routingSnapshots(surface.scene, size: size, themes: themes, density: density, save: save)
+                    continue
+                }
+                if surface.scene == .paneFailures {
                     try await withLiveFixture { window, transport in
-                        if surface.scene == .routingFailure {
-                            let view = try await failedRouting(window, transport)
-                                .transaction { transaction in
-                                    transaction.disablesAnimations = true
-                                    transaction.animation = nil
-                                }
-                            for theme in themes {
-                                try await save(renderMounted(view.padding(Spacing.lg), press: "Settings & Routing",
-                                    visible: "Routing unavailable", size: size, theme: theme, density: density,
-                                    alsoVisible: "Spend unavailable"), theme)
-                            }
-                        } else {
-                            let panes = try await failedWorkflowAndShell(window, transport)
-                            for theme in themes {
-                                try await save(renderMounted(panes, press: nil, visible: "rpc: stream reset",
-                                    size: size, theme: theme, density: density, alsoVisible: "chdir /src/fixture: ENOENT"), theme)
-                            }
+                        let panes = try await failedWorkflowAndShell(window, transport)
+                        for theme in themes {
+                            try await save(renderMounted(panes, press: nil, visible: "rpc: stream reset",
+                                size: size, theme: theme, density: density, alsoVisible: "chdir /src/fixture: ENOENT"), theme)
                         }
                     }
                     continue
@@ -988,6 +983,43 @@ struct OffscreenSnapshotHarnessTests {
         })
         if scene == .reviewHeld || scene == .reviewReadFailure { try await peer.reconnect() }
         return bitmap
+    }
+
+    private func routingSnapshots(_ scene: Scene, size: NSSize, themes: [ThemeDefinition], density: InterfaceDensity,
+                                  save: (NSBitmapImageRep, ThemeDefinition) throws -> Void) async throws {
+        try await withFixture { window, transport in
+            let matrix: WorkRoutingMatrixView
+            if scene == .routingFailure {
+                matrix = try await failedRouting(window, transport)
+            } else {
+                let tree = window.store.projection
+                let task = try #require(tree.catalog(matching: "record-run").last?.id)
+                if scene == .routingEdit {
+                    let routes = try await transport.routing(for: task)
+                    let route = try #require(routes["design"])
+                    let sheet = WorkRoutingEditSheet(window: window, scope: task, skill: "design", route: route) {}
+                    for theme in themes {
+                        try await save(renderMounted(sheet, press: nil, visible: "Read-only",
+                            size: size, theme: theme, density: density,
+                            alsoVisible: "A preference here waits behind that pin."), theme)
+                    }
+                    return
+                }
+                // The parent has both the shared pin and a spend report.
+                let parent = try #require(tree.ancestors(of: task).first)
+                matrix = WorkRoutingMatrixView(window: window, work: parent.id)
+            }
+            let view = matrix.padding(Spacing.lg).transaction { transaction in
+                transaction.disablesAnimations = true
+                transaction.animation = nil
+            }
+            let failed = scene == .routingFailure
+            for theme in themes {
+                try await save(renderMounted(view, press: "Settings & Routing",
+                    visible: failed ? "Routing unavailable" : "Pinned", size: size, theme: theme,
+                    density: density, alsoVisible: failed ? "Spend unavailable" : "Top 10 Work items by spend"), theme)
+            }
+        }
     }
 
     // Keep the same failed feed and viewer launch mounted while switching themes.

@@ -1620,21 +1620,11 @@ mod tests {
 
     #[test]
     fn antigravity_server_wakes_a_yielded_turn_with_timers_and_releases_refused_input() {
-        check_antigravity_server_wake(&fixture("server-agy"), "is set to wake");
-    }
-
-    #[test]
-    fn antigravity_server_reports_failed_chat_wakes_until_delivery() {
-        let fixture = fixture("server-agy-chat");
-        fixture.use_chat();
-        check_antigravity_server_wake(&fixture, "is set to wake in its terminal");
-    }
-
-    fn check_antigravity_server_wake(fixture: &Fixture, waiting: &str) {
         use std::fs;
         use std::os::unix::fs::PermissionsExt;
 
-        let session = fixture.adapter.session.as_str();
+        let session = "server-agy";
+        let fixture = fixture(session);
         let store = &fixture.store;
         let home = fixture.home.path();
         let _env = crate::test_ambient::EnvGuard::snapshot(&["HOME", "LF_HOME"]);
@@ -1687,52 +1677,44 @@ mod tests {
                 steer::SteerDeliveryMode::AfterTurn,
             )
             .unwrap();
-        let delivery = SteerDeliveryContext::Server(None);
         let assert_receipt = |expected: &str| {
-            let receipt = delivery.read(store, &steer.id).unwrap();
+            let receipt = SteerDeliveryContext::Server(None)
+                .read(store, &steer.id)
+                .unwrap();
             assert!(
                 receipt.sessions[0].sentence.ends_with(expected),
                 "{receipt:?}"
             );
         };
-        assert_receipt(waiting);
+        assert_receipt("is set to wake");
         let wake = || wake_idle(store, Some(session), None).unwrap();
+        let waiter = || store.session_steer_waiter(session).unwrap();
+        let assert_queued = || {
+            let reader = waiter();
+            assert!(
+                reader.idle && !reader.claimed && reader.start_failure.is_some(),
+                "{reader:?}"
+            );
+            assert_eq!(store.session_steers(session, 0, 8).unwrap().pending, 1);
+        };
         // Status inactive exits zero. Do not launch or reserve the input.
         wake();
         assert!(!home.join("wake-pid").exists());
-        let waiter = store.session_steer_waiter(session).unwrap();
-        assert!(waiter.idle && !waiter.claimed, "{waiter:?}");
-        assert_eq!(
-            waiter.start_failure.as_deref(),
-            Some("Antigravity server unavailable")
-        );
-        let failure = "could not start for the steer (Antigravity server unavailable)";
-        assert_receipt(failure);
-        let page = delivery.page(store, &session.into(), 0, 8).unwrap();
-        assert_eq!(page.pending, 1);
-        assert_eq!(page.waiting.as_deref(), Some(failure));
+        assert_queued();
+        assert_receipt("could not start for the steer (Antigravity server unavailable)");
 
         fs::write(home.join("agy-server-mode"), "").unwrap();
         fs::write(home.join("agy-refuse"), "").unwrap();
         wake();
-        let waiter = store.session_steer_waiter(session).unwrap();
-        assert!(
-            waiter.idle && !waiter.claimed && waiter.start_failure.is_some(),
-            "{waiter:?}"
-        );
-        assert_eq!(store.session_steers(session, 0, 8).unwrap().pending, 1);
+        assert_queued();
 
         // Retry immediately. A fresh claim should not have to wait for a lease.
         fs::remove_file(home.join("agy-refuse")).unwrap();
         wake();
         let page = store.session_steers(session, 0, 8).unwrap();
-        assert_eq!(page.pending, 0, "{:?}", store.session_steer_waiter(session));
+        assert_eq!(page.pending, 0, "{:?}", waiter());
         assert!(page.items[0].delivered_at.is_some());
-        assert!(store
-            .session_steer_waiter(session)
-            .unwrap()
-            .start_failure
-            .is_none());
+        assert!(waiter().start_failure.is_none());
         assert!(!store.has_yielded(&fixture.adapter).unwrap());
         let received: serde_json::Value =
             serde_json::from_slice(&fs::read(home.join("received.json")).unwrap()).unwrap();

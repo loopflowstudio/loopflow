@@ -338,6 +338,12 @@ elif os.path.basename(sys.argv[0]) == 'codex':
         self.received()
     }
 
+    fn stdout(&self, args: &[&str]) -> String {
+        let output = self.command().args(args).output().unwrap();
+        success(&output);
+        String::from_utf8(output.stdout).unwrap()
+    }
+
     fn received(&self) -> Value {
         let mut received: Value =
             serde_json::from_slice(&fs::read(self.home.path().join("received.json")).unwrap())
@@ -1574,11 +1580,6 @@ fn antigravity_server_wakes_a_direct_work_session_after_opening_steers() {
     );
     let store = &task.store.sqlite;
     let work = task.task.id.as_str();
-    let run = |args: &[&str]| {
-        let output = fixture.command().args(args).output().unwrap();
-        success(&output);
-        String::from_utf8(output.stdout).unwrap()
-    };
     fs::write(home.join("agy-server-mode"), "").unwrap();
     let resume = ["resume", "--task", work];
     fixture.run(&resume);
@@ -1588,8 +1589,8 @@ fn antigravity_server_wakes_a_direct_work_session_after_opening_steers() {
     let thread = old[0]["conversation"].as_str().unwrap();
     fs::remove_file(home.join("tui-heard.json")).unwrap();
     // Repository direction waits while this Task conversation is closed.
-    let repo = run(&["repo"]);
-    run(&["--work", repo.trim(), "steer", "OPENING_DIRECTION"]);
+    let repo = fixture.stdout(&["repo"]);
+    fixture.stdout(&["--work", repo.trim(), "steer", "OPENING_DIRECTION"]);
     fs::write(home.join("tui-hold"), "").unwrap();
     fs::write(home.join("agy-timer"), "").unwrap();
 
@@ -1620,7 +1621,7 @@ fn antigravity_server_wakes_a_direct_work_session_after_opening_steers() {
     };
     let pid = live_pid();
     fs::write(home.join("agy-check-wake"), "").unwrap();
-    run(&["work", "attend", work]);
+    fixture.stdout(&["work", "attend", work]);
 
     // The daemon was started inside another Session. Its tool must still
     // exclude the live conversation from its own Task direction.
@@ -1638,7 +1639,7 @@ LF_HOME="$HOME/machine" lf steer {work} FROM_TOOL --json > "$HOME/tool-receipt.j
         ),
     )
     .unwrap();
-    run(&["steer", &session, "PELICAN"]);
+    fixture.stdout(&["steer", &session, "PELICAN"]);
     let check = |count, expected| {
         let turn = wait_for_agy_turn(home, count, expected);
         assert_eq!(turn["conversation"], thread);
@@ -1657,7 +1658,7 @@ LF_HOME="$HOME/machine" lf steer {work} FROM_TOOL --json > "$HOME/tool-receipt.j
         )
         .unwrap_or_else(|error| panic!("{error}: {receipt}"));
     assert_eq!(sender, session);
-    run(&["steer", work, "TASK_DIRECTION"]);
+    fixture.stdout(&["steer", work, "TASK_DIRECTION"]);
     check(3, "TASK_DIRECTION");
 
     let child = store
@@ -1837,22 +1838,11 @@ fn antigravity_chat_wake(exit: ChatWakeExit) {
         assert_eq!(args(&fixture.received())[0], "--server");
         fs::write(home.join("agy-check-wake"), "").unwrap();
         fs::remove_file(home.join("agy-server-mode")).unwrap();
-        let saved = fixture
-            .command()
-            .args(["steer", &session, "Queued while offline"])
-            .output()
-            .unwrap();
-        success(&saved);
+        fixture.stdout(&["steer", &session, "Queued while offline"]);
         // The Machine watcher can attempt the wake after lf steer returns.
         let deadline = Instant::now() + Duration::from_secs(10);
         loop {
-            let page = fixture
-                .command()
-                .args(["session", "steers", &session])
-                .output()
-                .unwrap();
-            success(&page);
-            let text = String::from_utf8(page.stdout).unwrap();
+            let text = fixture.stdout(&["session", "steers", &session]);
             if text.contains(
                 "1 pending (could not start for the steer (Antigravity server unavailable))",
             ) {
@@ -1953,13 +1943,8 @@ fn antigravity_chat_wake(exit: ChatWakeExit) {
             .count(),
         1
     );
-    let page = fixture
-        .command()
-        .args(["session", "steers", &session, "--json"])
-        .output()
-        .unwrap();
-    success(&page);
-    let page: Value = serde_json::from_slice(&page.stdout).unwrap();
+    let page = fixture.stdout(&["session", "steers", &session, "--json"]);
+    let page: Value = serde_json::from_str(&page).unwrap();
     assert_eq!(page["pending"], 0);
     assert!(page["waiting"].is_null());
     assert!(page["items"].as_array().unwrap().iter().any(|item| {

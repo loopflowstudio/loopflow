@@ -163,10 +163,10 @@ providers keep their environment.
 Exports made only in the terminal you opened and per-checkout environment
 changes do not travel with `lf resume`. A direct chat normally inherits your
 shell environment. Under `agy --server`, Antigravity runs commands in the
-shared daemon's environment. Loopflow restores each conversation's own Session
-and holder terminal for agent-run `lf` commands, overriding any Session markers
-the daemon inherited. If you use a custom `LF_HOME`, set it on those commands
-so they can find that Machine's store.
+shared daemon's environment. For agent-run `lf` commands, Loopflow replaces
+inherited Session markers with the live conversation's Session and holder
+terminal. If you use a custom `LF_HOME`, set it on those commands so they can
+find that Machine's store.
 
 Run `doppler run` or `uv run` inside tool commands that need secrets or a
 virtual environment. Exports from the launching shell, including `direnv`
@@ -546,22 +546,15 @@ pending until delivery is recorded.
   interactive launches when available. Once the conversation has an ID,
   steers appear in the open terminal and leave drafts, toggles and timers
   intact. A [cold, large thread](#long-conversations-start-a-fresh-thread-when-the-cache-is-cold)
-  can still roll over after you submit your draft. If the server becomes
-  unreachable, steers stay queued. The first `lf steer` receipt can appear
-  before the Machine server tries to wake the conversation. After a failed
-  attempt, you can see the reason in `lf session steers`, Desktop, Mobile,
-  and subsequent `lf steer` receipts.
-
-  ```console
-  $ lf session steers session_b129…
-  1 pending (could not start for the steer (Antigravity server unavailable))
-  0199a304 pending
-  ```
-
-  The Machine server retries periodically. A successful wake or completed
-  manual turn clears the failure. To upgrade an existing
+  can still roll over after you submit your draft. To upgrade an existing
   terminal, quit `agy` and run `lf resume`. Attaching another viewer keeps the
   existing client.
+
+  If the server becomes unreachable, steers stay queued and the Machine
+  server retries periodically. The first `lf steer` receipt can precede the
+  wake attempt. After a failed wake, `lf session steers`, Desktop, Mobile,
+  and later receipts show the reason, such as `Antigravity server unavailable`.
+  A successful wake or completed manual turn clears the failure.
 
   Standalone sessions and sessions without a conversation ID wake by
   restarting `agy` in the same terminal. Active timers delay a restart.

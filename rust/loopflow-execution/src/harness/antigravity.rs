@@ -1083,6 +1083,7 @@ mod tests {
 
     #[test]
     fn server_hooks_and_tools_recover_only_the_live_launch() -> anyhow::Result<()> {
+        use super::server::{launch_markers, restore_tool_environment};
         use crate::harness::{
             native_session::prepare_held_provider, provider_launch::LaunchContext,
         };
@@ -1096,13 +1097,8 @@ mod tests {
         let home = ledger.home();
         let _path = stand_in(home);
         let _env = EnvGuard::clear(
-            &crate::agent::caller_session_env()
-                .chain([
-                    crate::transport::WITHIN_ENV,
-                    crate::config::USER_NAME_ENV,
-                    "LOOPFLOW_DIRECTIVE_FILE",
-                    "LF_FIXTURE_QUOTE",
-                ])
+            &launch_markers()
+                .chain(["LF_FIXTURE_QUOTE"])
                 .collect::<Vec<_>>(),
         );
         fs::write(home.join("agy-server-mode"), "")?;
@@ -1194,14 +1190,23 @@ printf '{"restored":true}'
             [&session.id],
         )?;
         std::env::set_var(AGENT_CALLER_ENV, "nested");
-        super::server::restore_tool_environment()?;
+        restore_tool_environment()?;
         assert_eq!(std::env::var(AGENT_CALLER_ENV)?, "nested");
 
-        std::env::set_var("ANTIGRAVITY_ROOT_CONVERSATION_ID", "root");
-        std::env::set_var(AGENT_CALLER_ENV, "daemon");
-        std::env::set_var("LF_HELD_TERMINAL", "foreign");
-        std::env::set_var("LOOPFLOW_DIRECTIVE_FILE", "foreign");
-        super::server::restore_tool_environment()?;
+        let inherited = [
+            AGENT_CALLER_ENV,
+            crate::journal::LF_CALLER_SESSION_ENV,
+            crate::transport::WITHIN_ENV,
+            "LOOPFLOW_DIRECTIVE_FILE",
+        ];
+        let daemon_tool = || {
+            std::env::set_var("ANTIGRAVITY_ROOT_CONVERSATION_ID", "root");
+            for key in inherited {
+                std::env::set_var(key, "foreign");
+            }
+            restore_tool_environment()
+        };
+        daemon_tool()?;
         assert_eq!(
             crate::journal::agent_caller(),
             Some(held.exit.attachment.caller(session.id.clone(), None))
@@ -1215,15 +1220,14 @@ printf '{"restored":true}'
         );
         held.exit.remove_launch_environment();
         assert!(!env.exists());
-        std::env::set_var("ANTIGRAVITY_ROOT_CONVERSATION_ID", "root");
-        std::env::set_var(AGENT_CALLER_ENV, "daemon");
-        assert!(super::server::restore_tool_environment().is_err());
-        assert!(std::env::var_os(AGENT_CALLER_ENV).is_none());
+        assert!(daemon_tool().is_err());
+        for key in inherited {
+            assert!(std::env::var_os(key).is_none(), "{key}");
+        }
 
         store.record_agent_process_exit(&held.exit.session, &held.exit.attachment, true)?;
-        std::env::set_var(AGENT_CALLER_ENV, "standalone");
-        super::server::restore_tool_environment()?;
-        assert_eq!(std::env::var(AGENT_CALLER_ENV)?, "standalone");
+        daemon_tool()?;
+        assert_eq!(std::env::var(AGENT_CALLER_ENV)?, "foreign");
         Ok(())
     }
 

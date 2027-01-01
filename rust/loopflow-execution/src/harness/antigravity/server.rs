@@ -87,6 +87,14 @@ pub(in crate::harness) fn remove_environment(home: &Path, agent: &AgentProcessId
     }
 }
 
+pub(super) fn launch_markers() -> impl Iterator<Item = &'static str> {
+    crate::agent::caller_session_env().chain([
+        crate::transport::WITHIN_ENV,
+        crate::config::USER_NAME_ENV,
+        "LOOPFLOW_DIRECTIVE_FILE",
+    ])
+}
+
 /// One shell declaration per binding. Only lf's additions go in the file,
 /// never the terminal's entire environment or the daemon's authentication.
 fn write_environment(
@@ -98,12 +106,7 @@ fn write_environment(
     let directory = path.parent().expect("launch environment has a parent");
     fs::create_dir_all(directory)?;
     let mut file = tempfile::NamedTempFile::new_in(directory)?;
-    let mut bindings: BTreeMap<&str, Option<&str>> = crate::agent::caller_session_env()
-        .chain([
-            crate::transport::WITHIN_ENV,
-            crate::config::USER_NAME_ENV,
-            "LOOPFLOW_DIRECTIVE_FILE",
-        ])
+    let mut bindings: BTreeMap<&str, Option<&str>> = launch_markers()
         .map(|name| (name, client.env.get(name).map(String::as_str)))
         .collect();
     for key in launch.config.env.keys() {
@@ -140,8 +143,10 @@ pub(crate) fn restore_tool_environment() -> Result<()> {
     let Some(agent) = store.sqlite.antigravity_server_agent(&thread)? else {
         return Ok(());
     };
-    // Never attribute the command to the daemon's caller if recovery fails.
-    std::env::remove_var(crate::process::AGENT_CALLER_ENV);
+    // The launch file can disappear before the registry records its exit.
+    for name in launch_markers() {
+        std::env::remove_var(name);
+    }
     // Parse the same declarations as hook.sh without running a shell.
     let source = fs::read_to_string(environment_path(&crate::store::lf_home_dir(), &agent))?;
     let words = shlex::split(&source).context("invalid Antigravity environment")?;

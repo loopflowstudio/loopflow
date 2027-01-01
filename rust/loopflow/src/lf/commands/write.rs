@@ -1431,6 +1431,7 @@ fn carry_checkpoint_reply(
                 .map_err(|_| Error::new(ErrorCode::Invalid, "The sender has an invalid Machine ID"))
         })
         .transpose()?;
+    loopflow_execution::ops::run::checkpoint::validate_reason(reply.reason.as_deref())?;
     let (generation, directory) = answer_target(work, reply)?;
     let decision = loopflow_execution::ops::run::checkpoint::decision(&reply.value)?;
     let args = [
@@ -1450,7 +1451,13 @@ fn carry_checkpoint_reply(
     Ok(launch::start_with(
         &directory,
         &args,
-        &[(super::graph::ANSWERED_FROM_ENV.into(), from)],
+        &[
+            (super::graph::ANSWERED_FROM_ENV.into(), from),
+            (
+                super::graph::ANSWERED_REASON_ENV.into(),
+                reply.reason.clone().unwrap_or_default(),
+            ),
+        ],
     )?)
 }
 
@@ -1946,6 +1953,7 @@ mod tests {
         let checkpoint = super::CheckpointReplyRequest {
             run_step_id: loopflow_model::id::RunStepId::new(),
             generation: Some(1),
+            reason: None,
             value: "continue".into(),
         };
         let pinned_reply = Write::RunAnswer {

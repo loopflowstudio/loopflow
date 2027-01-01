@@ -8352,6 +8352,7 @@ fn checkout_missing_refuses_before_launch_and_recovers_after_relocation() {
         reply: loopflow_model::contract::CheckpointReplyRequest {
             run_step_id: stop.run_step_id.clone(),
             generation: Some(stop.generation),
+            reason: None,
             value: "continue".into(),
         },
         session_id: None,
@@ -9351,6 +9352,7 @@ fn protocol_v2_gateway_runs_work_by_id() {
         reply: CheckpointReplyRequest {
             run_step_id: RunStepId::from_raw(stop["run_step_id"].as_str().expect("a waiting stop")),
             generation: Some(stop["generation"].as_u64().unwrap()),
+            reason: None,
             value: "continue".into(),
         },
         session_id: None,

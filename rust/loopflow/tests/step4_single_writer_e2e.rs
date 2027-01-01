@@ -175,6 +175,7 @@ fn two_replies_to_one_checkpoint_advance_the_run_once() {
             reply: CheckpointReplyRequest {
                 run_step_id: stop.clone(),
                 generation,
+                reason: None,
                 value: value.into(),
             },
             session_id: session,
@@ -978,6 +979,7 @@ fn a_closed_childs_checkpoint_is_its_open_parent_sessions_until_opened() {
             reply: CheckpointReplyRequest {
                 run_step_id: stop.clone(),
                 generation: Some(*generation),
+                reason: None,
                 value: "continue".into(),
             },
             session_id: session.cloned(),
@@ -1544,6 +1546,7 @@ exec {lf} server connect
     let reply = CheckpointReplyRequest {
         run_step_id: serde_json::from_value(checkpoint["run_step_id"].clone()).unwrap(),
         generation: Some(checkpoint["generation"].as_u64().unwrap()),
+        reason: None,
         value: "continue".into(),
     };
     let work_id = WorkId::parse(work).unwrap();
@@ -1944,6 +1947,15 @@ fn machines_state() -> Read {
 
 #[test]
 fn review_page_retains_arrival_reply_after_pruning() {
+    review_page_reply(false);
+}
+
+#[test]
+fn review_page_retains_generation_reply_after_pruning() {
+    review_page_reply(true);
+}
+
+fn review_page_reply(fenced: bool) {
     let home = tempfile::tempdir().unwrap();
     let _env = support::EnvGuard::with_home(&[], Some(home.path()));
     let home = home.path().canonicalize().unwrap();
@@ -2065,7 +2077,11 @@ fn review_page_retains_arrival_reply_after_pruning() {
         .split_whitespace()
         .next()
         .unwrap();
-    let command = ["run", label, "--at-arrival", arrival, "--reason", "-"];
+    let command = if fenced {
+        ["run", label, "--generation", "1", "--reason", "-"]
+    } else {
+        ["run", label, "--at-arrival", arrival, "--reason", "-"]
+    };
     let empty = rejected(
         isolated_lf(path, &home, &command)
             .wait_with_output()
@@ -2075,7 +2091,17 @@ fn review_page_retains_arrival_reply_after_pruning() {
     assert!(show().contains("--generation 1"));
     let answers =
         format!("{areas}\n{why}Keep retained answers complete.\nRationale on its own line.\n");
-    read(path, &home, &command, Some(&answers));
+    if fenced {
+        let mut command = command.to_vec();
+        command.push("--json");
+        let reply = read(path, &home, &command, Some(&answers));
+        assert_eq!(
+            serde_json::from_str::<Value>(&reply).unwrap()["kind"],
+            "accepted"
+        );
+    } else {
+        read(path, &home, &command, Some(&answers));
+    }
     let db = rusqlite::Connection::open(home.join("loopflow.db")).unwrap();
     let steers: i64 = db
         .query_row(

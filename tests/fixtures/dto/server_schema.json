@@ -20880,6 +20880,7 @@
               "generation": 2,
               "kind": "run.answer",
               "machine": "home_00000000000000000000000000000002",
+              "reason": null,
               "run_step_id": "step_00000000000000000000000000000001",
               "session_id": null,
               "value": "continue",
@@ -20901,6 +20902,13 @@
               "type": "string"
             },
             "machine": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "reason": {
+              "description": "Reply text delivered to the next step and saved on the Work.",
               "type": [
                 "string",
                 "null"
@@ -20942,6 +20950,7 @@
             "run_step_id",
             "generation",
             "value",
+            "reason",
             "session_id"
           ],
           "type": "object",
@@ -23065,8 +23074,8 @@
     }
   ],
   "title": "Loopflow server protocol",
-  "x-min-revision": 75,
-  "x-revision": 75,
+  "x-min-revision": 76,
+  "x-revision": 76,
   "x-terminal-close": {
     "payload": {
       "$ref": "#/$defs/Close"

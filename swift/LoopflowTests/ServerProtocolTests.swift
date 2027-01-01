@@ -982,7 +982,7 @@ struct ServerProtocolTests {
         let work = WorkId("task_00000000000040008000000000000001")
         let machine = "home_00000000000000000000000000000002"
         let reply = CheckpointReplyRequest(runStepId: RunStepId(rawValue: "step_00000000000000000000000000000001"),
-                                           generation: 2, value: "continue")
+                                           generation: 2, value: "continue", reason: nil)
         let samples: [(String, String, ServerOperation)] = [
             ("machines_state_request", "machines-state-1", .read(.machinesState())),
             ("work_ls", "work-tree-1", .read(.workLs(root: WorkId("repo_00000000000000000000000000000002"), depth: 1))),

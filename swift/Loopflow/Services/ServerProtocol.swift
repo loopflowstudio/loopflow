@@ -4,9 +4,9 @@ import Foundation
 /// and requests multiplexed by id. Mirrors `rust/loopflow-execution/src/machine/wire.rs`;
 /// carriers add no Work authority.
 public enum ServerProtocol {
-    /// Revision 75 removes echoed request fields from session.turn_patch.
-    public static let revision = 75
-    public static let minRevision = 75
+    /// Revision 76 adds required-nullable reason to run.answer.
+    public static let revision = 76
+    public static let minRevision = 76
     static func compatibleRevision(_ revision: Int, minimum: Int) throws -> Int {
         let selected = min(Self.revision, revision)
         guard selected >= minRevision, selected >= minimum else {

@@ -39,6 +39,18 @@ pub fn decision(value: &str) -> Result<Option<GraphDecision>, Error> {
         })
 }
 
+pub fn validate_reason(reason: Option<&str>) -> Result<(), Error> {
+    if let Some(text) = reason {
+        if text.trim().is_empty() || text.contains('\0') {
+            return Err(Error::new(
+                ErrorCode::Invalid,
+                "Checkpoint reason cannot be empty or contain NUL",
+            ));
+        }
+    }
+    Ok(())
+}
+
 pub(in crate::ops) async fn reply(
     store: &SharedStore,
     request: &CheckpointReplyRequest,
@@ -47,6 +59,7 @@ pub(in crate::ops) async fn reply(
     by: Option<&LfSessionId>,
     merges: fn(&[String]) -> bool,
 ) -> anyhow::Result<CheckpointReply> {
+    validate_reason(request.reason.as_deref())?;
     let sqlite = &store.sqlite;
     let answered = |answer| CheckpointReply {
         result: CheckpointReplyResult::AlreadyAnswered { answer },
@@ -85,7 +98,8 @@ pub(in crate::ops) async fn reply(
     };
     // A concurrent winner may already be carrying the Run this reply would
     // start, which refuses preparation: its answer is then the reply.
-    let (task, selection, next) = match prepare(store, &task, arrival, request, by, merges) {
+    let (task, selection, next) = match prepare(store, &task, arrival.clone(), request, by, merges)
+    {
         Ok(prepared) => prepared,
         Err(error) => match read(Some(generation))? {
             CheckpointReading::Answered(answer) => return Ok(answered(answer)),
@@ -96,8 +110,13 @@ pub(in crate::ops) async fn reply(
         Some(id) => id,
         None => crate::store::machines::local_machine(sqlite)?.id,
     };
+    let comment = request
+        .reason
+        .as_deref()
+        .map(|text| task::breakpoint_reply_comment(text, &arrival, by))
+        .transpose()?;
     let result = sqlite
-        .answer_checkpoint(request, &from, by, &next)
+        .answer_checkpoint(request, &from, by, comment.as_ref(), &next)
         .map_err(written)?;
     let start = match (&result, &next) {
         (CheckpointReplyResult::Accepted { .. }, InitialRun::Attempt { .. }) => {
@@ -137,6 +156,7 @@ fn prepare(
     let _admission = task::pause::admit_run(sqlite, &task)?;
     let options = TaskProcessOptions {
         at_arrival: Some(arrival),
+        reason: request.reason.clone(),
         decision: decision(&request.value)?,
         ..TaskProcessOptions::default()
     };

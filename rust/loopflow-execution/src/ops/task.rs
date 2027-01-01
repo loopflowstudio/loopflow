@@ -3095,6 +3095,16 @@ pub(crate) fn append_direction(
     Ok((comment.id, id))
 }
 
+pub(super) fn breakpoint_reply_comment(
+    message: &str,
+    arrival: &loopflow_model::id::LfProcessId,
+    sender: Option<&loopflow_model::id::LfSessionId>,
+) -> OpsResult<loopflow_model::comment::TaskComment> {
+    authored_comment(message, CommentKind::Breakpoint(arrival), sender, || {
+        crate::config::participant_name().map_err(task_error)
+    })
+}
+
 fn authored_comment(
     message: &str,
     kind: CommentKind<'_>,

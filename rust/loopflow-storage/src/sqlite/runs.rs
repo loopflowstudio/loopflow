@@ -156,6 +156,7 @@ impl SqliteStore {
         reply: &CheckpointReplyRequest,
         from: &MachineId,
         by: Option<&LfSessionId>,
+        comment: Option<&loopflow_model::comment::TaskComment>,
         next: &InitialRun,
     ) -> StoreResult<CheckpointReplyResult> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
@@ -166,7 +167,7 @@ impl SqliteStore {
             return Ok(CheckpointReplyResult::AlreadyAnswered { answer });
         }
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let result = answer_in(&tx, reply, from, by, next)?;
+        let result = answer_in(&tx, reply, from, by, comment, next)?;
         if matches!(result, CheckpointReplyResult::Accepted { .. }) {
             tx.commit()?;
         }
@@ -885,6 +886,7 @@ fn answer_in(
     reply: &CheckpointReplyRequest,
     from: &MachineId,
     by: Option<&LfSessionId>,
+    comment: Option<&loopflow_model::comment::TaskComment>,
     next: &InitialRun,
 ) -> StoreResult<CheckpointReplyResult> {
     let (task, run_id, arrival, generation) =
@@ -939,6 +941,9 @@ fn answer_in(
             by,
         },
     )?;
+    if let Some(comment) = comment {
+        super::task_comments::insert_authored_comment(tx, &task, comment)?;
+    }
     Ok(CheckpointReplyResult::Accepted { answer })
 }
 
@@ -1203,6 +1208,7 @@ mod tests {
             let reply_to = |checkpoint: Checkpoint| CheckpointReplyRequest {
                 run_step_id: checkpoint.run_step_id,
                 generation: Some(checkpoint.generation),
+                reason: None,
                 value: CONTINUE.into(),
             };
             let stale = |reply: &CheckpointReplyRequest| {
@@ -1211,6 +1217,7 @@ mod tests {
                         store.answer_checkpoint(
                             reply,
                             &machine,
+                            None,
                             None,
                             &InitialRun::At("next".into())
                         ),
@@ -1283,6 +1290,7 @@ mod tests {
                             .answer_checkpoint(
                                 &restored,
                                 &machine,
+                                None,
                                 None,
                                 &InitialRun::At("next".into())
                             )
@@ -1539,12 +1547,14 @@ mod tests {
             let reply = |stop: &Checkpoint, generation| CheckpointReplyRequest {
                 run_step_id: stop.run_step_id.clone(),
                 generation: Some(generation),
+                reason: None,
                 value: CONTINUE.into(),
             };
             let answer = |store: &SqliteStore, request: &CheckpointReplyRequest| {
                 store.answer_checkpoint(
                     request,
                     &MachineId::new(),
+                    None,
                     None,
                     &InitialRun::At("next".into()),
                 )
@@ -2006,6 +2016,7 @@ mod tests {
         let reply_to_unbound = CheckpointReplyRequest {
             run_step_id: unbound,
             generation: Some(1),
+            reason: None,
             value: CONTINUE.into(),
         };
         assert!(matches!(
@@ -2045,9 +2056,16 @@ mod tests {
             "released limit"
         );
 
+        let comment = |value: &str| loopflow_model::comment::TaskComment {
+            id: uuid::Uuid::new_v4().to_string(),
+            body: format!("{value}\n<!-- loopflow-breakpoint:{arrival} -->"),
+            author: loopflow_model::comment::TaskCommentAuthor::Person { name: None },
+            created_at: Some("2026-12-31T00:00:00Z".into()),
+        };
         let reply = |generation, value: &str| CheckpointReplyRequest {
             run_step_id: stop.clone(),
             generation,
+            reason: Some(value.into()),
             value: value.into(),
         };
         let start = ExecutionStart::reserved(4);
@@ -2060,6 +2078,7 @@ mod tests {
                 &reply(Some(2), "stale"),
                 &MachineId::new(),
                 None,
+                Some(&comment("stale")),
                 &prepare(&LfProcessId::new())
             ),
             Err(StoreError::Stale(_))
@@ -2079,7 +2098,13 @@ mod tests {
             let statements = crate::query_plans::statements(store, || {
                 result = Some(
                     store
-                        .answer_checkpoint(&reply(generation, value), from, None, &prepare(process))
+                        .answer_checkpoint(
+                            &reply(generation, value),
+                            from,
+                            None,
+                            Some(&comment(value)),
+                            &prepare(process),
+                        )
                         .unwrap(),
                 );
             });
@@ -2116,6 +2141,12 @@ mod tests {
             results => panic!("exactly one caller must advance: {results:?}"),
         };
         assert_eq!(answer, expected);
+        let comments = crate::sqlite::read_work_replies_at(&path, &task).unwrap();
+        assert_eq!(comments.len(), 1);
+        assert_eq!(
+            comments[0].lines().next(),
+            Some(answer.answered_value.as_str())
+        );
         assert_eq!(answer.answered_by, CheckpointParty::Person);
         let scans = crate::query_plans::growing_scans(&store, &[left_sql, right_sql].concat());
         assert!(scans.is_empty(), "{scans:#?}");
@@ -2131,6 +2162,7 @@ mod tests {
                         &reply(Some(1), "replayed"),
                         &MachineId::new(),
                         None,
+                        Some(&comment("replayed")),
                         &prepare(&loser)
                     )
                     .unwrap(),

@@ -1,4 +1,4 @@
-Read when the change touches Graph breakpoints: the review a Task conversation receives, `--at-arrival`/`--decision` continuation, worker verdicts or `lf run ls` / `lf run show` states.
+Read when the change touches Graph breakpoints: the review a Task conversation receives, `--generation`/`--decision` continuation, worker verdicts or `lf run ls` / `lf run show` states.
 
 # Graph breakpoints on a private Machine
 
@@ -10,9 +10,11 @@ Add a `LF_BIN` wrapper that fails one argv (`help doctor`, exit 3, when a flag
 file exists) to stop a run after a breakpoint and check the retry reruns that step.
 
 Read the review a Task conversation gets with `lf session steers <session> --json`
-(`.items[].steer.text`); it names the `lf task run --at-arrival <id>` command.
-That command finds its Task from the checkout cwd, like the conversation it is
-written for; from anywhere else name it: `lf task run <id> --at-arrival <arrival>`.
+(`.items[].steer.text`); it names `lf run <target> --generation <n>` (matching
+`lf work show <id>`). Inside the Task checkout you can also omit `<target>`
+(`lf run --generation <n>`). Answering prints `Answered <value>.`
+Replaying an answered generation prints
+`Already answered <value>.` without advancing a later visit.
 `lf task status <id> --json` shows `.graph.control` (`continue`/`pause`/`done`
 and its label), which the Mac and iPhone workflow bars render as-is. `lf run ls` and `lf run show <run>` show each
 Run and the steps it took or stopped at.

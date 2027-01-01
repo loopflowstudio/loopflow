@@ -32,6 +32,7 @@ use loopflow_model::contract::RunAdmitRequest;
 use loopflow_model::durable::WorkRef;
 use loopflow_model::id::LfProcessId;
 use loopflow_storage::graph_process::RunOwner;
+use loopflow_storage::sqlite::task_work::BreakpointHandoff;
 use loopflow_storage::sqlite::{AutoState, SqliteStore};
 use loopflow_storage::work::task::Task;
 use std::path::{Path, PathBuf};
@@ -428,7 +429,14 @@ pub fn reply_checkpoint(
         step,
         generation,
         work: resolved_work,
-    } = super::run_target::resolve(directory, &args.target, args.generation)?;
+    } = super::run_target::resolve(
+        directory,
+        args.target
+            .as_deref()
+            .or(cli.task.as_deref())
+            .context("No Work selected. Name the Work or run from its checkout.")?,
+        args.generation,
+    )?;
     let request = CheckpointReplyRequest {
         reason,
         run_step_id: step,
@@ -845,14 +853,13 @@ impl RunningGraph<'_> {
         let review = matches!(current, Some(ConcreteStep::Breakpoint(_)))
             .then(|| self.breakpoint_handoff(step, cursor))
             .transpose()?;
-        self.store.sqlite.arrive_task_graph(
-            &task.id,
-            &self.process,
-            step,
-            review
-                .as_ref()
-                .map(|(record, text)| (record.as_str(), text.as_str())),
-        )?;
+        if let Some(steer) =
+            self.store
+                .sqlite
+                .arrive_task_graph(&task.id, &self.process, step, review)?
+        {
+            eprintln!("{}", steer.text);
+        }
         let completed = matches!(outcome, GraphOutcome::Completed);
         report_outcome(outcome)?;
         // A later failure settling the Task cannot undo a successful Run.
@@ -1189,22 +1196,20 @@ impl RunningGraph<'_> {
         super::work::review_controls(work, self.cwd, &page)
     }
 
-    fn breakpoint_handoff(&self, step: &str, cursor: ExecutionCursor) -> Result<(String, String)> {
+    fn breakpoint_handoff(&self, step: &str, cursor: ExecutionCursor) -> Result<BreakpointHandoff> {
         let mut text = self.breakpoint_review(step, &cursor)?;
-        let (body, leaf) = cursor.current_body(self.steps);
-        let arrival_id = &self.process;
         text.push_str("\nPresent the result, links, proposed next action and questions in this conversation. Discuss questions here.");
-        if let Some(lines) = self.breakpoint_controls(&cursor) {
-            text.push_str(&format!("\n    Open review controls\n      {lines}\nWhen the person chooses, send the chosen lines with `lf run --at-arrival {arrival_id} --reason - <<'EOF'`. Put rationale on a separate line and close with EOF on its own line."));
+        let mut suffix = if let Some(lines) = self.breakpoint_controls(&cursor) {
+            text.push_str(&format!("\n    Open review controls\n      {lines}\nWhen the person chooses, send the chosen lines with `"));
+            String::from(" --reason - <<'EOF'`. Put rationale on a separate line and close with EOF on its own line.")
         } else {
-            text.push_str(&format!(" When the person chooses, continue with `lf run --at-arrival {arrival_id} --reason <their-reply-and-selected-option>`."));
-        }
+            text.push_str(" When the person chooses, continue with `");
+            String::from(" --reason <their-reply-and-selected-option>`.")
+        };
+        let (body, leaf) = cursor.current_body(self.steps);
         if return_target(body, leaf.index).is_some() {
-            text.push_str(
-                " To change the loop decision, include `--decision advance` or `--decision iterate`.",
-            );
+            suffix.push_str(" To change the loop decision, include `--decision advance` or `--decision iterate`.");
         }
-        eprintln!("{text}");
         let position = location(self.steps, &cursor)?;
         let arrival = loopflow_execution::store::task_work::BreakpointArrival {
             id: self.process.clone(),
@@ -1212,7 +1217,11 @@ impl RunningGraph<'_> {
             graph_process: Some(self.process.clone()),
             position: Some(position),
         };
-        Ok((serde_json::to_string(&arrival)?, text))
+        Ok(BreakpointHandoff {
+            record: serde_json::to_string(&arrival)?,
+            before_command: text,
+            after_command: suffix,
+        })
     }
 
     fn breakpoint_review(&self, name: &str, cursor: &ExecutionCursor) -> Result<String> {

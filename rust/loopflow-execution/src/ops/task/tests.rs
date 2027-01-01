@@ -2827,7 +2827,10 @@ fn park_task(
             task,
             &id,
             step,
-            Some((&serde_json::to_string(&arrival).unwrap(), "Review ready")),
+            Some(loopflow_storage::test_fixture::breakpoint_handoff(
+                serde_json::to_string(&arrival).unwrap(),
+                "Review ready",
+            )),
         )
         .unwrap();
     let reason = arrival
@@ -2869,14 +2872,13 @@ async fn breakpoint_edges_cover_launch_failure_terminal_auto_race_and_named_rest
     crate::store::task_work::take_up_task_graph(&fx.store.sqlite, &fx.task.id, &graph).unwrap();
 
     // 1. Launch failure after accepting a reply retains the reply and next step for retry.
-    let first = park_task(&fx, "after-a", None);
+    park_task(&fx, "after-a", None);
     let reply = "Use the compact variant";
     let selection = super::select_task_run(
         &fx.store,
         &fx.task,
         || Ok(super::definitions::DefinitionRoot::Checkout(&checkout)),
         &super::TaskProcessOptions {
-            at_arrival: Some(first.clone()),
             reason: Some(reply.into()),
             ..Default::default()
         },
@@ -2927,14 +2929,13 @@ async fn breakpoint_edges_cover_launch_failure_terminal_auto_race_and_named_rest
     assert_eq!(retry_start.cursor.progress.handoff.as_deref(), Some(reply));
     assert_eq!(retry_start.cursor.progress.direction, None);
 
-    // 2. Deliberate restart targeting a named occurrence with the arrival the primary saw.
-    let second = park_task(&fx, "after-a", None);
+    // 2. Deliberate restart targeting a named occurrence.
+    park_task(&fx, "after-a", None);
     let restart = super::select_task_run(
         &fx.store,
         &fx.task,
         || Ok(super::definitions::DefinitionRoot::Checkout(&checkout)),
         &super::TaskProcessOptions {
-            at_arrival: Some(second.clone()),
             from: Some("second_a".into()),
             reason: Some("Restart at second_a".into()),
             ..Default::default()
@@ -2951,27 +2952,7 @@ async fn breakpoint_edges_cover_launch_failure_terminal_auto_race_and_named_rest
     assert_eq!(restart_start.cursor.progress.direction, None);
 
     // 3. Auto racing a late reply at a repeated marker: only the winning transition claims it.
-    let visit_one = park_task(&fx, "after-a", None);
-    let visit_two = park_task(&fx, "after-a", None);
-    assert_ne!(visit_one, visit_two);
-    let late = super::select_task_run(
-        &fx.store,
-        &fx.task,
-        || Ok(super::definitions::DefinitionRoot::Checkout(&checkout)),
-        &super::TaskProcessOptions {
-            at_arrival: Some(visit_one.clone()),
-            reason: Some("Late reply for visit 1".into()),
-            ..Default::default()
-        },
-        |_| false,
-    );
-    assert!(
-        late.unwrap_err()
-            .to_string()
-            .contains("that review has ended"),
-        "stale arrival at repeated marker is refused"
-    );
-    // And if two callers read visit_two simultaneously, only one claim succeeds.
+    park_task(&fx, "after-a", None);
     let snapshot = crate::store::task_work::task_graph_row(&fx.store.sqlite, &fx.task.id)
         .unwrap()
         .unwrap();
@@ -3018,10 +2999,7 @@ async fn breakpoint_edges_cover_launch_failure_terminal_auto_race_and_named_rest
         &fx.store,
         &fx.task,
         || Ok(super::definitions::DefinitionRoot::Checkout(&checkout)),
-        &super::TaskProcessOptions {
-            at_arrival: Some(final_visit.clone()),
-            ..Default::default()
-        },
+        &super::TaskProcessOptions::default(),
         |_| false,
     )
     .unwrap();
@@ -3573,13 +3551,12 @@ async fn breakpoint_loop_decisions_follow_graph_topology_and_scope_replies() {
 
     // 1. CLI `--from after-ship-review` parks with `verdict: None`; `--decision iterate --reason`
     //    must still work because `after-ship-review` has a backward edge in the Graph topology.
-    let ship_arrival = park_task(&fx, "after-ship-review", None);
+    park_task(&fx, "after-ship-review", None);
     let missing_reason = super::select_task_run(
         &fx.store,
         &fx.task,
         || Ok(super::definitions::DefinitionRoot::Checkout(&checkout)),
         &super::TaskProcessOptions {
-            at_arrival: Some(ship_arrival.clone()),
             decision: Some(crate::graph::transitions::GraphDecision::Iterate),
             ..Default::default()
         },
@@ -3595,7 +3572,6 @@ async fn breakpoint_loop_decisions_follow_graph_topology_and_scope_replies() {
         &fx.task,
         || Ok(super::definitions::DefinitionRoot::Checkout(&checkout)),
         &super::TaskProcessOptions {
-            at_arrival: Some(ship_arrival.clone()),
             decision: Some(crate::graph::transitions::GraphDecision::Iterate),
             reason: Some("Fix the failing edge test".into()),
             ..Default::default()
@@ -3612,7 +3588,7 @@ async fn breakpoint_loop_decisions_follow_graph_topology_and_scope_replies() {
 
     // 2. `--decision advance --reason` at `after-ship-review` puts the reply into one-step
     //    `handoff` and clears `direction` so it never leaks past `deliver` into `verify`.
-    let ship_advance = park_task(
+    park_task(
         &fx,
         "after-ship-review",
         Some(crate::graph::transitions::GraphVerdict {
@@ -3625,7 +3601,6 @@ async fn breakpoint_loop_decisions_follow_graph_topology_and_scope_replies() {
         &fx.task,
         || Ok(super::definitions::DefinitionRoot::Checkout(&checkout)),
         &super::TaskProcessOptions {
-            at_arrival: Some(ship_advance.clone()),
             decision: Some(crate::graph::transitions::GraphDecision::Advance),
             reason: Some("Land with follow-up note".into()),
             ..Default::default()
@@ -3641,13 +3616,12 @@ async fn breakpoint_loop_decisions_follow_graph_topology_and_scope_replies() {
     );
 
     // 3. Non-loop breakpoint (`after-explore`) refuses `--decision iterate`.
-    let explore_arrival = park_task(&fx, "after-explore", None);
+    park_task(&fx, "after-explore", None);
     let non_loop = super::select_task_run(
         &fx.store,
         &fx.task,
         || Ok(super::definitions::DefinitionRoot::Checkout(&checkout)),
         &super::TaskProcessOptions {
-            at_arrival: Some(explore_arrival.clone()),
             decision: Some(crate::graph::transitions::GraphDecision::Iterate),
             reason: Some("nope".into()),
             ..Default::default()

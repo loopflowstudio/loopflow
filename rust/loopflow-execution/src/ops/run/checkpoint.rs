@@ -90,7 +90,7 @@ pub(in crate::ops) async fn reply(
     };
     // A concurrent winner may already be carrying the Run this reply would
     // start, which refuses preparation: its answer is then the reply.
-    let (task, selection, next) = match prepare(store, &task, &arrival, request, by, merges) {
+    let (mut task, selection, next) = match prepare(store, &task, request, by, merges) {
         Ok(prepared) => prepared,
         Err(error) => match read(Some(generation))? {
             CheckpointReading::Answered(answer) => return Ok(answered(answer)),
@@ -128,6 +128,12 @@ pub(in crate::ops) async fn reply(
                 .map_or(0, |event| event.id);
             Some((task, format!("{} from {at}", graph.name), cursor))
         }
+        (CheckpointReplyResult::Accepted { .. }, InitialRun::At(step))
+            if step == crate::task_graph::END =>
+        {
+            task::settle_pending_completion(store, &mut task).await?;
+            None
+        }
         _ => None,
     };
     Ok(CheckpointReply { result, start })
@@ -141,7 +147,6 @@ fn written(error: crate::store::StoreError) -> Error {
 fn prepare(
     store: &SharedStore,
     task: &WorkId,
-    arrival: &loopflow_model::id::LfProcessId,
     request: &CheckpointReplyRequest,
     by: Option<&LfSessionId>,
     merges: fn(&[String]) -> bool,
@@ -153,7 +158,6 @@ fn prepare(
     let repo = crate::repository::location::require_checkout(sqlite, &task.repository_id)?;
     let _admission = task::pause::admit_run(sqlite, &task)?;
     let options = TaskProcessOptions {
-        at_arrival: Some(arrival.clone()),
         reason: request.reason.clone(),
         decision: decision(&request.value)?,
         ..TaskProcessOptions::default()
@@ -179,6 +183,7 @@ fn prepare(
         &task,
         None,
     )?;
+    super::admission::validate_agents(&selection, &next, repo.as_path(), &task, None, None)?;
     Ok((task, selection, next))
 }
 

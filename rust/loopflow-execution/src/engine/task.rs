@@ -165,9 +165,6 @@ pub fn auto_on(directory: &Path, issue: &str, environment: &[(String, String)]) 
             from: None,
             agent: None,
             approve: false,
-            at_arrival: None,
-            decision: None,
-            reason: None,
         };
         run(directory, issue, &request, environment).map_err(Error::after_write)?;
     }
@@ -316,12 +313,6 @@ pub struct TaskRunRequest {
     #[serde(deserialize_with = "Option::deserialize")]
     pub agent: Option<String>,
     pub approve: bool,
-    #[serde(deserialize_with = "Option::deserialize")]
-    pub at_arrival: Option<LfProcessId>,
-    #[serde(deserialize_with = "Option::deserialize")]
-    pub decision: Option<crate::graph::transitions::GraphDecision>,
-    #[serde(deserialize_with = "Option::deserialize")]
-    pub reason: Option<String>,
 }
 
 impl TaskRunRequest {
@@ -329,18 +320,8 @@ impl TaskRunRequest {
         let mut args = run_flags(self.agent.as_deref(), self.approve);
         args.extend(["task", "run", issue].map(str::to_owned));
         args.extend(self.graph.iter().cloned());
-        for (flag, value) in [
-            ("--from", self.from.as_deref()),
-            (
-                "--at-arrival",
-                self.at_arrival.as_ref().map(LfProcessId::as_str),
-            ),
-            ("--decision", self.decision.map(|d| d.as_str())),
-            ("--reason", self.reason.as_deref()),
-        ] {
-            if let Some(value) = value {
-                args.extend([flag.into(), value.into()]);
-            }
+        if let Some(from) = &self.from {
+            args.extend(["--from".into(), from.clone()]);
         }
         args.push("--json".into());
         args

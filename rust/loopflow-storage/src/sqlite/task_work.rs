@@ -411,14 +411,53 @@ pub(super) fn set_task_auto_in(
     Ok(before)
 }
 
+#[derive(Debug)]
+pub struct BreakpointHandoff {
+    pub record: String,
+    pub before_command: String,
+    pub after_command: String,
+}
+
+impl BreakpointHandoff {
+    fn save_in(
+        self,
+        tx: &rusqlite::Transaction<'_>,
+        task: &WorkId,
+        attempt: &LfProcessId,
+        step: &str,
+    ) -> StoreResult<crate::steer::Steer> {
+        let (id, generation) = super::runs::park_in(tx, task, &self.record)?;
+        let label = super::work_tree::label(tx, task)?;
+        let command = super::runs::reply_command_in(tx, task, &id, generation, &label)?;
+        let mut review = self.before_command;
+        review.push_str(&command);
+        review.push_str(&self.after_command);
+        tx.execute(
+            "UPDATE run_attempts
+             SET parked=json_object('name',?2,'position',json_extract(?1,'$.position'))
+             WHERE lf_process_id=json_extract(?1,'$.graph_process') AND task_id=?3",
+            rusqlite::params![self.record, step, task.as_str()],
+        )?;
+        super::steers::save_in(
+            tx,
+            ("task", task.as_str()),
+            &format!("breakpoint:{task}"),
+            attempt.as_str(),
+            &loopflow_model::durable::Author::Named("Loopflow".into()),
+            crate::steer::SteerMessage::unkeyed(
+                &review,
+                crate::steer::SteerDeliveryMode::Immediate,
+            ),
+        )
+    }
+}
+
 /// Move the Task to the stop only while this attempt holds the cursor.
-/// Returns whether this put the Run at `end`.
 fn arrive_in(
     tx: &rusqlite::Transaction<'_>,
     task: &WorkId,
     attempt: &LfProcessId,
     step: &str,
-    breakpoint: Option<(&str, &str)>,
 ) -> StoreResult<bool> {
     let arrived = tx.execute(
         "UPDATE runs SET step=?2,run_start=NULL,lf_process_id=NULL,
@@ -431,28 +470,10 @@ fn arrive_in(
             attempt.as_str()
         ],
     )? > 0;
-    if let Some((record, review)) = breakpoint.filter(|_| arrived) {
-        super::runs::park_in(tx, task, record)?;
-        tx.execute(
-            "UPDATE run_attempts
-             SET parked=json_object('name',?2,'position',json_extract(?1,'$.position'))
-             WHERE lf_process_id=json_extract(?1,'$.graph_process') AND task_id=?3",
-            rusqlite::params![record, step, task.as_str()],
-        )?;
-        super::steers::save_in(
-            tx,
-            ("task", task.as_str()),
-            &format!("breakpoint:{task}"),
-            attempt.as_str(),
-            &loopflow_model::durable::Author::Named("Loopflow".into()),
-            crate::steer::SteerMessage::unkeyed(review, crate::steer::SteerDeliveryMode::Immediate),
-        )?;
-    }
-    let ended = arrived && step == END;
-    if ended {
+    if arrived && step == END {
         super::runs::complete_work_at_end(tx, task)?;
     }
-    Ok(ended)
+    Ok(arrived)
 }
 
 pub(super) fn set_step_in(
@@ -939,19 +960,23 @@ impl SqliteStore {
         Ok(())
     }
 
-    /// Move the Task to the stop and report whether the Run reached `end`.
+    /// Return the saved handoff only if this attempt parked the Run.
     pub fn arrive_task_graph(
         &self,
         task: &WorkId,
         attempt: &LfProcessId,
         step: &str,
-        breakpoint: Option<(&str, &str)>,
-    ) -> StoreResult<bool> {
+        breakpoint: Option<BreakpointHandoff>,
+    ) -> StoreResult<Option<crate::steer::Steer>> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction()?;
-        let ended = arrive_in(&tx, task, attempt, step, breakpoint)?;
+        let arrived = arrive_in(&tx, task, attempt, step)?;
+        let steer = breakpoint
+            .filter(|_| arrived)
+            .map(|handoff| handoff.save_in(&tx, task, attempt, step))
+            .transpose()?;
         tx.commit()?;
-        Ok(ended)
+        Ok(steer)
     }
 
     /// Finish from the saved stop after an explicit run finds no work left.
@@ -966,7 +991,7 @@ impl SqliteStore {
         let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let released = super::task_pause::clear_in(&tx, task)?;
         let ended = if let Some(attempt) = stopped {
-            arrive_in(&tx, task, attempt, END, None)?
+            arrive_in(&tx, task, attempt, END)?
         } else {
             let ended = tx.execute(
                 "UPDATE runs SET step=?2,updated_at=?3
@@ -1594,12 +1619,12 @@ mod tests {
             };
             {
                 let tx = conn.transaction().unwrap();
-                assert!(super::arrive_in(&tx, &task, &attempt, super::END, None).is_err());
+                assert!(super::arrive_in(&tx, &task, &attempt, super::END).is_err());
             }
             assert!(!at_end(&conn));
             conn.execute_batch("DROP TRIGGER refuse_request").unwrap();
             let tx = conn.transaction().unwrap();
-            assert!(super::arrive_in(&tx, &task, &attempt, super::END, None).unwrap());
+            assert!(super::arrive_in(&tx, &task, &attempt, super::END).unwrap());
             tx.commit().unwrap();
         }
         let (request, _) = store.task_completion_pending(&task).unwrap().unwrap();

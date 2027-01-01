@@ -7,13 +7,14 @@ Read when the change touches Loopflow Desktop, its terminal, server responses, o
 ```bash
 uv run python scripts/loopflow-dev.py screenshots
 uv run python scripts/loopflow-dev.py screenshots --catalog
+lf page show .lf/scratch/screenshots/catalog/index.html
 ```
 
 The harness renders 2x AppKit PNGs at narrow and wide Mac sizes and a phone-sized viewport with WindowServer and external network denied. The Settings capture opens Appearance, which can render without a configuration server. Use `.lf/scratch/screenshots/manifest.json` to find the current captures and compare them with the plan's Visual Intent across themes.
 
 Use `--skip-build` to reuse the Swift test build. If the full capture exceeds the test time limit, run once per theme with `--themes "$theme" --output ".lf/scratch/screenshots/$theme"` for `Loopflow Dark`, `Loopflow Light` and `Terracotta`. Each directory has its own manifest.
 
-Open `.lf/scratch/screenshots/catalog/index.html` to compare healthy and two-low-disk-Machine Work windows at both sizes, with the sidebar expanded and collapsed. The catalog captures Compact and Comfortable automatically and includes component specimens and a contact sheet of all bundled themes.
+`screenshots --catalog` writes `index.page.html` and compiles `.lf/scratch/screenshots/catalog/index.html` with `lf page build` (using `LF_BIN` or `lf` on `PATH`), so every PNG carries a `#lf-page` stamp. Open it in Desktop **Companion → Review**, Mobile **Review**, or a browser with `lf page show .lf/scratch/screenshots/catalog/index.html` to compare healthy and two-low-disk-Machine Work windows at both sizes, with the sidebar expanded and collapsed, and mark captures directly. Any custom `--output` for `--catalog` must stay inside `.lf/scratch/`. The catalog captures Compact and Comfortable automatically and includes component specimens and a contact sheet of all bundled themes.
 
 Set `LOOPFLOW_SNAPSHOT_DENSITY=comfortable` and choose a separate output directory to compare with the default Compact captures. The manifest records the density. The split TUI capture shows the focused and unfocused frames around empty terminal viewports. The native Ghostty checks exercise terminal content and input.
 

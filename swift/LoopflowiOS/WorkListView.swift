@@ -248,8 +248,8 @@ final class WorkFeed {
                 guard let self else { return }
                 do {
                     let outcome = try result.decode(AbandonOutcome.self)
-                    if !outcome.cleaned {
-                        notices.post(Notice(WorkEnding.retained([row.noticeName]), key: key, action: question.show))
+                    if let retained = outcome.retained {
+                        notices.post(Notice(retained, key: key, action: question.show))
                     }
                 } catch {
                     notices.post(Notice("Couldn’t read the abandon result", failure: FailureText(error), key: key))

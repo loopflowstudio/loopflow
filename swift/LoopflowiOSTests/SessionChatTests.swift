@@ -1269,9 +1269,9 @@ final class SessionChatTests: XCTestCase {
             (ThemeDefinition.light, DynamicTypeSize.large, 17, "Light"),
             (.dark, .large, 17, "Dark"),
             (terracotta, .large, 17, "Terracotta"),
-            // At .large, drawHierarchy with screen updates showed toolbar shadow
-            // changes past 4 s at a fixed offset. All 10 idle Simulator frames
-            // matched. .xLarge settles and keeps two columns with wrapped titles.
+            // At .large and a fixed offset, drawHierarchy captured toolbar shadow
+            // changes past 4 s. All 10 idle Simulator frames matched.
+            // .xLarge settles and keeps two columns with wrapped titles.
             (.light, .xLarge, 30, "last"),
             (.dark, .accessibility3, 17, "large"),
         ] {

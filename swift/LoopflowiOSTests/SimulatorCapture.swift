@@ -237,8 +237,7 @@ extension XCTestCase {
                 XCTFail("\(name) is still changing after 4 s. Freeze the animation or wait for it in interact.")
                 return image
             }
-            // Even 600 ms can miss a delayed glass update. At .large on iOS 26.5
-            // the Agents toolbar shadow held for at least 650 ms, then changed again.
+            // The iOS 26.5 Agents toolbar shadow changed after 651 ms of identical frames.
             if pixels != previous {
                 previous = pixels
                 unchangedSince = now

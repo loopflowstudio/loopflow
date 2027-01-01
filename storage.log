@@ -1,0 +1,217 @@
+   Compiling libc v0.2.190
+   Compiling proc-macro2 v1.0.106
+   Compiling cfg-if v1.0.4
+   Compiling quote v1.0.45
+   Compiling unicode-ident v1.0.24
+   Compiling version_check v0.9.5
+   Compiling generic-array v0.14.7
+   Compiling typenum v1.20.1
+   Compiling syn v3.0.3
+   Compiling getrandom v0.2.17
+   Compiling rand_core v0.6.4
+   Compiling shlex v1.3.0
+   Compiling crypto-common v0.1.7
+   Compiling find-msvc-tools v0.1.9
+   Compiling pkg-config v0.3.32
+   Compiling cc v1.2.56
+   Compiling vcpkg v0.2.15
+   Compiling zmij v1.0.23
+   Compiling serde_core v1.0.229
+   Compiling libsqlite3-sys v0.38.2
+   Compiling smallvec v1.15.1
+   Compiling foldhash v0.2.0
+   Compiling hashbrown v0.17.1
+   Compiling serde_derive v1.0.229
+   Compiling memchr v2.8.0
+   Compiling itoa v1.0.17
+   Compiling hashlink v0.12.0
+   Compiling block-buffer v0.10.4
+   Compiling fallible-iterator v0.3.0
+   Compiling fallible-streaming-iterator v0.1.9
+   Compiling getrandom v0.4.1
+   Compiling cpufeatures v0.2.17
+   Compiling serde_json v1.0.151
+   Compiling bitflags v2.11.0
+   Compiling serde v1.0.229
+   Compiling inout v0.1.4
+   Compiling utf8parse v0.2.2
+   Compiling ref-cast v1.0.27
+   Compiling rustix v1.1.4
+   Compiling subtle v2.6.1
+   Compiling parking_lot_core v0.9.12
+   Compiling once_cell v1.21.4
+   Compiling universal-hash v0.5.1
+   Compiling anstyle-parse v1.0.0
+   Compiling cipher v0.4.4
+   Compiling digest v0.10.7
+   Compiling ref-cast-impl v1.0.27
+   Compiling serde_derive_internals v0.30.0
+   Compiling errno v0.3.14
+   Compiling anstyle v1.0.14
+   Compiling opaque-debug v0.3.1
+   Compiling scopeguard v1.2.0
+   Compiling sha1_smol v1.0.1
+   Compiling colorchoice v1.0.4
+   Compiling thiserror v2.0.21
+   Compiling anstyle-query v1.1.5
+   Compiling is_terminal_polyfill v1.70.2
+   Compiling anstream v1.0.0
+   Compiling uuid v1.27.0
+   Compiling rusqlite v0.40.2
+   Compiling lock_api v0.4.14
+   Compiling polyval v0.6.2
+   Compiling schemars_derive v1.2.2
+   Compiling sha2 v0.10.9
+   Compiling deranged v0.5.8
+   Compiling thiserror-impl v2.0.21
+   Compiling syn v2.0.117
+   Compiling num-conv v0.2.2
+   Compiling clap_lex v1.0.0
+   Compiling powerfmt v0.2.0
+   Compiling time-core v0.1.9
+   Compiling fastrand v2.3.0
+   Compiling heck v0.5.0
+   Compiling dyn-clone v1.0.20
+   Compiling anyhow v1.0.104
+   Compiling strsim v0.11.1
+   Compiling clap_builder v4.6.7
+   Compiling clap_derive v4.6.7
+   Compiling schemars v1.2.2
+   Compiling tempfile v3.27.0
+   Compiling time v0.3.55
+   Compiling tracing-attributes v0.1.31
+   Compiling loopflow-storage v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-1246-steers-reach-a/rust/loopflow-storage)
+   Compiling parking_lot v0.12.5
+   Compiling ghash v0.5.1
+   Compiling ctr v0.9.2
+   Compiling aes v0.8.4
+   Compiling tracing-core v0.1.36
+   Compiling aead v0.5.2
+   Compiling base64 v0.23.1
+   Compiling linktime-proc-macro v0.2.3
+   Compiling pin-project-lite v0.2.17
+   Compiling link-section v0.19.3
+   Compiling tracing v0.1.44
+   Compiling ctor v1.0.13
+   Compiling loopflow-model v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-1246-steers-reach-a/rust/loopflow-model)
+   Compiling aes-gcm v0.10.3
+   Compiling loopflow-test-support v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-1246-steers-reach-a/rust/loopflow-test-support)
+   Compiling clap v4.6.7
+   Compiling fs2 v0.4.3
+   Compiling hex v0.4.3
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 18s
+     Running unittests src/lib.rs (target/debug/deps/loopflow_storage-b81d08d2aa041444)
+
+running 42 tests
+test sqlite::steers::tests::a_cleared_conversation_becomes_the_selection_and_receives_steers ... ok
+test sqlite::steers::tests::a_cleared_conversation_replaces_saved_history_on_its_first_turn ... ok
+test sqlite::steers::tests::a_conversation_on_an_app_server_records_its_turns_from_hooks ... ok
+test sqlite::steers::tests::a_new_task_session_skips_steers_an_earlier_session_read ... ok
+test sqlite::steers::tests::a_hook_check_after_the_marker_waits_for_the_steer_commit ... ok
+test sqlite::steers::tests::a_passive_update_needs_an_actionable_steer_to_wake_work_sessions ... ok
+test sqlite::steers::tests::a_child_notice_names_dormant_task_and_wave_conductors ... ok
+test sqlite::steers::tests::a_read_steer_is_not_replayed ... ok
+test sqlite::steers::tests::a_session_anywhere_inside_a_task_checkout_gets_its_steers ... ok
+test sqlite::steers::tests::a_steer_its_start_would_not_take_starts_nothing ... ok
+test sqlite::steers::tests::a_starting_conversation_takes_its_steers_when_one_names_it ... ok
+test sqlite::steers::tests::a_steer_retracts_only_before_any_session_claims_it ... ok
+test sqlite::steers::tests::a_child_notice_leaves_closed_and_auto_parents_asleep ... ok
+test sqlite::steers::tests::a_task_steer_receipt_reads_its_primary_and_worker_without_scanning_history ... ok
+test sqlite::steers::tests::activation_never_moves_an_existing_selection ... ok
+test sqlite::steers::tests::a_task_steer_skips_its_sender_without_claiming_or_waking_it ... ok
+test sqlite::steers::tests::a_turn_takes_its_steer_with_the_unread_ones_before_it ... ok
+test sqlite::steers::tests::a_task_steer_the_conversation_read_still_reaches_the_next_worker ... ok
+test sqlite::steers::tests::an_after_turn_steer_waits_for_the_turn_to_end ... ok
+test sqlite::steers::tests::an_unprinted_claim_hides_the_steer_then_lapses ... ok
+test sqlite::steers::tests::an_unopened_primary_leaves_task_direction_to_a_live_run ... ok
+test sqlite::steers::tests::breakpoint_arrival_scoping_lifecycle_and_query_plans ... ok
+test sqlite::steers::tests::claims_take_bounded_pages_oldest_first ... ok
+test sqlite::steers::tests::each_steer_wakes_the_session_it_names_once ... ok
+test sqlite::steers::tests::moves::a_move_skips_missing_and_unrelated_owners_without_widening_scope ... FAILED
+test sqlite::steers::tests::moves::a_linear_steer_skips_its_sender_even_after_a_move ... FAILED
+test sqlite::steers::tests::scopes_graph_downward_and_each_session_reads_for_itself ... FAILED
+test sqlite::steers::tests::source_revisions_supersede_unread_ones_and_keep_complete_sources ... FAILED
+test sqlite::steers::tests::moves::a_move_carries_unread_ancestor_direction ... FAILED
+test sqlite::steers::tests::startup_selects_a_live_thread_but_only_a_turn_saves_it ... FAILED
+test sqlite::steers::tests::named_work_direction_wakes_only_the_live_primary_for_that_work ... ok
+test sqlite::steers::tests::terminal_retention_names_the_graph_run_or_absence_that_holds_an_idle_terminal ... FAILED
+test sqlite::steers::tests::moves::a_siblings_read_leaves_each_existing_task_its_own_copy ... FAILED
+test sqlite::steers::tests::reading_steers_for_starts_scans_nothing_growing ... ok
+test steer::hook_selection_authority ... ok
+test sqlite::steers::tests::saving_a_steer_wakes_tool_hooks ... ok
+test sqlite::steers::tests::turns_follow_conversation_changes_without_a_provider_start ... FAILED
+test sqlite::steers::tests::work_replies_follow_ownership_and_keep_only_current_replies ... FAILED
+test sqlite::steers::tests::work_steer_preview_matches_wave_and_repository_delivery ... ok
+test sqlite::steers::tests::unwatched_and_auto_steers_wait_for_a_boundary_or_explicit_open ... ok
+test sqlite::steers::tests::migration_preserves_task_steers_interrupts_and_planning_receipts ... ok
+test sqlite::steers::tests::dropping_the_adapter_thread_keeps_capabilities ... ok
+
+failures:
+
+---- sqlite::steers::tests::moves::a_move_skips_missing_and_unrelated_owners_without_widening_scope stdout ----
+
+thread 'sqlite::steers::tests::moves::a_move_skips_missing_and_unrelated_owners_without_widening_scope' (185629487) panicked at rust/loopflow-storage/src/test_fixture.rs:325:74:
+called `Result::unwrap()` on an `Err` value: InvalidData("copy test store: unable to open database file: /var/folders/9y/l3mpfvy16wg4yfxlrv7l72000000gp/T/.tmpyyOdZv/.tmpJiAHw5")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- sqlite::steers::tests::moves::a_linear_steer_skips_its_sender_even_after_a_move stdout ----
+
+thread 'sqlite::steers::tests::moves::a_linear_steer_skips_its_sender_even_after_a_move' (185629448) panicked at rust/loopflow-storage/src/test_fixture.rs:220:52:
+called `Result::unwrap()` on an `Err` value: Sqlite(SqliteFailure(Error { code: CannotOpen, extended_code: 14 }, Some("unable to open database file")))
+
+---- sqlite::steers::tests::scopes_graph_downward_and_each_session_reads_for_itself stdout ----
+
+thread 'sqlite::steers::tests::scopes_graph_downward_and_each_session_reads_for_itself' (185629513) panicked at rust/loopflow-storage/src/test_fixture.rs:325:74:
+called `Result::unwrap()` on an `Err` value: InvalidData("copy test store: unable to open database file: /var/folders/9y/l3mpfvy16wg4yfxlrv7l72000000gp/T/.tmpxBmjIR/.tmpVJUblI")
+
+---- sqlite::steers::tests::source_revisions_supersede_unread_ones_and_keep_complete_sources stdout ----
+
+thread 'sqlite::steers::tests::source_revisions_supersede_unread_ones_and_keep_complete_sources' (185629514) panicked at rust/loopflow-storage/src/test_fixture.rs:325:74:
+called `Result::unwrap()` on an `Err` value: InvalidData("copy test store: Too many open files (os error 24) at path \"/var/folders/9y/l3mpfvy16wg4yfxlrv7l72000000gp/T/.tmpIPNZd2/.tmpx6OMsI\"")
+
+---- sqlite::steers::tests::moves::a_move_carries_unread_ancestor_direction stdout ----
+
+thread 'sqlite::steers::tests::moves::a_move_carries_unread_ancestor_direction' (185629476) panicked at rust/loopflow-storage/src/test_fixture.rs:363:10:
+called `Result::unwrap()` on an `Err` value: InvalidData("Too many open files (os error 24)")
+
+---- sqlite::steers::tests::startup_selects_a_live_thread_but_only_a_turn_saves_it stdout ----
+
+thread 'sqlite::steers::tests::startup_selects_a_live_thread_but_only_a_turn_saves_it' (185629515) panicked at rust/loopflow-storage/src/test_fixture.rs:325:74:
+called `Result::unwrap()` on an `Err` value: Sqlite(SqliteFailure(Error { code: CannotOpen, extended_code: 14 }, Some("unable to open database file")))
+
+---- sqlite::steers::tests::terminal_retention_names_the_graph_run_or_absence_that_holds_an_idle_terminal stdout ----
+
+thread 'sqlite::steers::tests::terminal_retention_names_the_graph_run_or_absence_that_holds_an_idle_terminal' (185629517) panicked at rust/loopflow-storage/src/test_fixture.rs:325:74:
+called `Result::unwrap()` on an `Err` value: InvalidData("copy test store: unable to open database file")
+
+---- sqlite::steers::tests::moves::a_siblings_read_leaves_each_existing_task_its_own_copy stdout ----
+
+thread 'sqlite::steers::tests::moves::a_siblings_read_leaves_each_existing_task_its_own_copy' (185629490) panicked at rust/loopflow-storage/src/test_fixture.rs:363:10:
+called `Result::unwrap()` on an `Err` value: Sqlite(SqliteFailure(Error { code: CannotOpen, extended_code: 14 }, Some("unable to open database file")))
+
+---- sqlite::steers::tests::turns_follow_conversation_changes_without_a_provider_start stdout ----
+
+thread 'sqlite::steers::tests::turns_follow_conversation_changes_without_a_provider_start' (185629521) panicked at rust/loopflow-storage/src/sqlite/steers_tests.rs:893:46:
+called `Option::unwrap()` on a `None` value
+
+---- sqlite::steers::tests::work_replies_follow_ownership_and_keep_only_current_replies stdout ----
+
+thread 'sqlite::steers::tests::work_replies_follow_ownership_and_keep_only_current_replies' (185629526) panicked at rust/loopflow-storage/src/sqlite/steers_tests.rs:113:52:
+called `Result::unwrap()` on an `Err` value: Sqlite(SqliteFailure(Error { code: CannotOpen, extended_code: 14 }, Some("unable to open database file")))
+
+
+failures:
+    sqlite::steers::tests::moves::a_linear_steer_skips_its_sender_even_after_a_move
+    sqlite::steers::tests::moves::a_move_carries_unread_ancestor_direction
+    sqlite::steers::tests::moves::a_move_skips_missing_and_unrelated_owners_without_widening_scope
+    sqlite::steers::tests::moves::a_siblings_read_leaves_each_existing_task_its_own_copy
+    sqlite::steers::tests::scopes_graph_downward_and_each_session_reads_for_itself
+    sqlite::steers::tests::source_revisions_supersede_unread_ones_and_keep_complete_sources
+    sqlite::steers::tests::startup_selects_a_live_thread_but_only_a_turn_saves_it
+    sqlite::steers::tests::terminal_retention_names_the_graph_run_or_absence_that_holds_an_idle_terminal
+    sqlite::steers::tests::turns_follow_conversation_changes_without_a_provider_start
+    sqlite::steers::tests::work_replies_follow_ownership_and_keep_only_current_replies
+
+test result: FAILED. 32 passed; 10 failed; 0 ignored; 0 measured; 630 filtered out; finished in 17.45s
+
+error: test failed, to rerun pass `-p loopflow-storage --lib`

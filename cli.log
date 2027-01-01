@@ -1,0 +1,21 @@
+   Compiling loopflow v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-1246-steers-reach-a/rust/loopflow)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 54.97s
+     Running tests/integration.rs (target/debug/deps/integration-e87bec2b40970d4a)
+
+running 13 tests
+test session_steers::a_prepared_task_resume_opens_managed_and_fails_naming_a_missing_server ... ok
+test session_steers::a_bare_skill_in_a_task_checkout_takes_a_steer_and_asks_no_server ... ok
+test session_steers::a_task_attributed_skill_launch_needs_no_machine_server ... ok
+test session_steers::an_interactive_task_attributed_launch_needs_no_machine_server ... ok
+test session_steers::a_task_pane_reopened_by_session_id_fails_naming_a_missing_server ... ok
+test session_steers::an_interactive_task_resume_with_no_machine_server_fails_naming_it ... ok
+test session_steers::a_steer_starts_a_stopped_conversation_on_the_machine_server ... ok
+test session_steers::public_commands_save_steers_without_launching_providers ... ok
+test session_steers::claude_startup_preserves_large_combined_seed_and_correlated_answer ... ok
+test session_steers::task_resume_opens_the_prepared_session_with_current_context_and_unread_updates ... ok
+test session_steers::claude_steers_follow_the_main_conversation_across_native_id_changes ... ok
+test session_steers::close_and_auto_on_retire_idle_task_conversations_without_completing_them ... ok
+test session_steers::work_steers_open_only_watched_manual_conversations ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 701 filtered out; finished in 28.75s
+

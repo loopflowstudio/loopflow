@@ -1,0 +1,113 @@
+   Compiling syn v3.0.3
+   Compiling stable_deref_trait v1.2.1
+   Compiling serde_derive v1.0.229
+   Compiling serde v1.0.229
+   Compiling yoke v0.8.1
+   Compiling siphasher v1.0.4
+   Compiling phf_shared v0.14.0
+   Compiling zerovec v0.11.5
+   Compiling fastrand v2.3.0
+   Compiling futures-macro v0.3.34
+   Compiling phf_generator v0.14.0
+   Compiling tinystr v0.8.2
+   Compiling ref-cast-impl v1.0.27
+   Compiling futures-util v0.3.34
+   Compiling icu_locale_core v2.1.1
+   Compiling ref-cast v1.0.27
+   Compiling potential_utf v0.1.4
+   Compiling zerotrie v0.2.3
+   Compiling icu_collections v2.1.1
+   Compiling icu_provider v2.1.1
+   Compiling thiserror-impl v2.0.21
+   Compiling tokio-util v0.7.19
+   Compiling phf_macros v0.14.0
+   Compiling serde_derive_internals v0.30.0
+   Compiling thiserror v2.0.21
+   Compiling new_debug_unreachable v1.0.6
+   Compiling rustls v0.23.37
+   Compiling h2 v0.4.13
+   Compiling schemars_derive v1.2.2
+   Compiling phf v0.14.0
+   Compiling icu_normalizer v2.1.1
+   Compiling icu_properties v2.1.2
+   Compiling string_cache_codegen v0.11.2
+   Compiling phf_codegen v0.14.0
+   Compiling precomputed-hash v0.1.1
+   Compiling hyper v1.8.1
+   Compiling schemars v1.2.2
+   Compiling loopflow-storage v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-1246-steers-reach-a/rust/loopflow-storage)
+   Compiling web_atoms v0.3.0
+   Compiling idna_adapter v1.2.1
+   Compiling hyper-util v0.1.20
+   Compiling idna v1.1.0
+   Compiling loopflow-model v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-1246-steers-reach-a/rust/loopflow-model)
+   Compiling tower v0.5.3
+   Compiling string_cache v0.11.0
+   Compiling dtoa v1.0.11
+   Compiling dtoa-short v0.3.5
+   Compiling ahash v0.8.12
+   Compiling tokio-rustls v0.26.4
+   Compiling url v2.5.8
+   Compiling tendril v0.5.1
+   Compiling clap_derive v4.6.7
+   Compiling cssparser-macros v0.7.1
+   Compiling derive_more-impl v2.1.1
+   Compiling serde_yaml_ng v0.10.0
+   Compiling clap v4.6.7
+   Compiling fluent-uri v0.4.1
+   Compiling derive_more v2.1.1
+   Compiling cssparser v0.38.0
+   Compiling markup5ever v0.40.0
+   Compiling tower-http v0.6.11
+   Compiling hyper-rustls v0.27.7
+   Compiling tungstenite v0.30.0
+   Compiling rustls-platform-verifier v0.6.2
+   Compiling serde_urlencoded v0.7.1
+   Compiling servo_arc v0.5.0
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-1246-steers-reach-a/rust/loopflow-execution)
+   Compiling referencing v0.60.2
+   Compiling tokio-tungstenite v0.30.0
+   Compiling jsonschema-value v0.60.2
+   Compiling axum v0.8.9
+   Compiling selectors v0.41.0
+   Compiling chrono v0.4.45
+   Compiling loopflow-harness v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-1246-steers-reach-a/rust/loopflow-harness)
+   Compiling reqwest v0.13.5
+   Compiling html5ever v0.40.1
+   Compiling loopflow-definitions v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-1246-steers-reach-a/rust/loopflow-definitions)
+   Compiling loopflow-test-support v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-1246-steers-reach-a/rust/loopflow-test-support)
+   Compiling loopflow-terminal v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-1246-steers-reach-a/rust/loopflow-terminal)
+   Compiling secrecy v0.8.0
+   Compiling email_address v0.2.9
+   Compiling async-trait v0.1.92
+   Compiling loopflow v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-1246-steers-reach-a/rust/loopflow)
+   Compiling ego-tree v0.11.1
+   Compiling scraper v0.29.0
+   Compiling jsonschema v0.60.2
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4m 14s
+     Running unittests src/lib.rs (target/debug/deps/loopflow-55aca114f41a1e97)
+
+running 20 tests
+test lf::commands::context::tests::missing_and_invalid_delivery_name_the_source_without_printing_contents ... ok
+test lf::commands::context::tests::callbacks_select_exact_session_after_other_tasks_and_resume ... ok
+test server::boundary::tests::a_boundary_with_nothing_to_settle_does_not_wait_for_another_sessions_write ... ok
+test server::boundary::tests::a_conversation_lf_did_not_start_still_refreshes_planning_at_its_turn_end ... ok
+test lf::commands::context::tests::a_wakeable_start_leaves_waiting_steers_to_the_wake ... ok
+test server::boundary::tests::a_moved_checkouts_delivery_follows_the_repository ... ok
+test lf::commands::context::tests::an_opening_steer_is_confirmed_even_after_its_claim_was_removed ... ok
+test server::boundary::tests::a_turn_end_naming_no_conversation_leaves_work_for_after ... ok
+test server::boundary::tests::a_reopened_conversation_is_idle_at_its_first_boundary_and_woken_once ... ok
+test server::boundary::tests::a_reopened_work_session_is_idle_after_its_terminal_status_moves_first ... ok
+test server::boundary::tests::a_turn_end_records_transcript_usage_once_without_a_hook_name ... ok
+test server::boundary::tests::a_first_boundary_that_is_a_prompt_leaves_the_conversation_working ... ok
+test server::boundary::tests::a_workers_boundaries_do_not_wait_for_another_sessions_write ... ok
+test server::boundary::tests::a_turn_end_records_the_yield_and_the_hooks_gap_then_leaves_work_for_after ... ok
+test server::boundary::tests::standalone_antigravity_waits_for_background_work_before_restarting ... ok
+test server::boundary::tests::start_and_compact_refresh_session_and_task_identity ... ok
+test server::boundary::tests::boundary_statements_never_scan_tables_that_grow_with_use ... ok
+test server::boundary::tests::turns_follow_the_live_conversation_but_request_transforms_cannot_move_it ... ok
+test server::boundary::tests::a_turn_end_settles_only_once_no_watch_or_wakeup_remains ... ok
+test server::boundary::tests::native_turns_capture_checkout_changes_without_tool_snapshots ... ok
+
+test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 793 filtered out; finished in 7.56s
+

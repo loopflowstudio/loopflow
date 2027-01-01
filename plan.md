@@ -4,13 +4,15 @@
 
 When an open Claude Session's native conversation ID changes without a `SessionStart` select (for example after compaction, `/resume`, `/fork`, or a transiently failed `SessionStart`), subsequent turn boundaries (`PostToolUse`, `PostToolUseFailure`, `UserPromptSubmit`, `Stop`) from the Session's live `AgentProcess` follow the new conversation instead of failing permanently with `invalid control authority: Context callback names native conversation <A>; this Session selects <B>`. Mid-turn steers, turn-end activity (`yielded = 1`), idle wakes (`open_inbox`), and resume (`session_inputs.provider_thread`) all keep working on the new conversation.
 
+**Implementation findings:** Cargo rejected `--test session_steers`. That file is a module of `tests/integration.rs`, so the command below filters the integration target. Set `RUST_TEST_THREADS=4` for this Machine's open-file limit. Claude's PostToolUse and PostToolUseFailure run `--moment steer` directly even in managed launches. The launched headless fixture verifies delivery and resume, while the interactive server fixture verifies Stop activity because the stream owns headless activity.
+
 **Headless acceptance check:**
 ```bash
 env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow-storage --lib sqlite::steers::tests:: < /dev/null
 env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow-execution --lib store::steer_lifecycle_tests:: < /dev/null
 env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow --lib server::boundary::tests:: < /dev/null
 env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow --lib lf::commands::context::tests:: < /dev/null
-env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow --test session_steers < /dev/null
+env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow --test integration session_steers:: < /dev/null
 ```
 Proves end-to-end that an `lf`-launched Claude Session whose native `session_id` changes without a `SessionStart` select receives a queued steer at its next turn boundary (`PostToolUse` and `UserPromptSubmit`), updates `agent_sessions.provider_thread` and `session_inputs.provider_thread`, records `Stop` idle state, and still rejects subagent callbacks (`agent_id`), `Activate` foreign threads, replaced `AgentProcess` capabilities, and stale idle wakes for the old thread.
 
@@ -120,17 +122,7 @@ As a result, once Claude's `session_id` changed without `SessionStart` updating 
 
 ## Passes
 
-**Pass 1 (complete, shippable change):**
-1. Update `with_provider_context` in `rust/loopflow-storage/src/sqlite/steers.rs` and doc comment in `rust/loopflow-storage/src/steer.rs`.
-2. Simplify `claim_work_session_wake` in `rust/loopflow-execution/src/steer.rs` to call `store.claim_wake_steers` directly.
-3. Add `NativeBoundary::of_hook` in `rust/loopflow-storage/src/steer.rs` and call it from `read_news` and `server/boundary.rs`, deleting both local matches, so `PostToolUse` / `PostToolUseFailure` are `Turn` and only `OpenCodeMessagesTransform | PiContext | PiSteer` are `Activate`.
-4. Update `docs/dev/reference.md` Steer row.
-5. Update obsolete test assertions and add tests for:
-   - `Turn` and `SavedTurn` moving `provider_thread` (and `SavedTurn` updating `session_inputs.provider_thread`) with `ProviderTransition` recorded.
-   - `PostToolUse`, `UserPromptSubmit`, and `Stop` in `context.rs` / `server/boundary.rs` following a changed native conversation ID and delivering steers.
-   - Stale `claim_work_session_wake` refusing the old thread without reverting `provider_thread`.
-   - End-to-end Claude Session steer delivery after native ID changes without `SessionStart` (while `agent_id` subagent callbacks and replaced `AgentProcess` adapters stay refused).
-6. Run the headless acceptance check suites above plus `cargo fmt --check`.
+Pass 1 complete in 5acfe108d. All 80 focused tests and cargo fmt --check passed. Live Codex subagent hook capture remains for built review.
 
 ## Review targets
 

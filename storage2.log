@@ -1,0 +1,50 @@
+   Compiling loopflow-storage v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-1246-steers-reach-a/rust/loopflow-storage)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 9.49s
+     Running unittests src/lib.rs (target/debug/deps/loopflow_storage-b81d08d2aa041444)
+
+running 42 tests
+test sqlite::steers::tests::a_cleared_conversation_becomes_the_selection_and_receives_steers ... ok
+test sqlite::steers::tests::a_cleared_conversation_replaces_saved_history_on_its_first_turn ... ok
+test sqlite::steers::tests::a_conversation_on_an_app_server_records_its_turns_from_hooks ... ok
+test sqlite::steers::tests::a_hook_check_after_the_marker_waits_for_the_steer_commit ... ok
+test sqlite::steers::tests::a_child_notice_names_dormant_task_and_wave_conductors ... ok
+test sqlite::steers::tests::a_child_notice_leaves_closed_and_auto_parents_asleep ... ok
+test sqlite::steers::tests::a_new_task_session_skips_steers_an_earlier_session_read ... ok
+test sqlite::steers::tests::a_read_steer_is_not_replayed ... ok
+test sqlite::steers::tests::a_passive_update_needs_an_actionable_steer_to_wake_work_sessions ... ok
+test sqlite::steers::tests::a_starting_conversation_takes_its_steers_when_one_names_it ... ok
+test sqlite::steers::tests::a_session_anywhere_inside_a_task_checkout_gets_its_steers ... ok
+test sqlite::steers::tests::a_steer_retracts_only_before_any_session_claims_it ... ok
+test sqlite::steers::tests::a_steer_its_start_would_not_take_starts_nothing ... ok
+test sqlite::steers::tests::a_task_steer_skips_its_sender_without_claiming_or_waking_it ... ok
+test sqlite::steers::tests::a_task_steer_receipt_reads_its_primary_and_worker_without_scanning_history ... ok
+test sqlite::steers::tests::a_turn_takes_its_steer_with_the_unread_ones_before_it ... ok
+test sqlite::steers::tests::a_task_steer_the_conversation_read_still_reaches_the_next_worker ... ok
+test sqlite::steers::tests::activation_never_moves_an_existing_selection ... ok
+test sqlite::steers::tests::an_after_turn_steer_waits_for_the_turn_to_end ... ok
+test sqlite::steers::tests::an_unprinted_claim_hides_the_steer_then_lapses ... ok
+test sqlite::steers::tests::an_unopened_primary_leaves_task_direction_to_a_live_run ... ok
+test sqlite::steers::tests::claims_take_bounded_pages_oldest_first ... ok
+test sqlite::steers::tests::breakpoint_arrival_scoping_lifecycle_and_query_plans ... ok
+test sqlite::steers::tests::each_steer_wakes_the_session_it_names_once ... ok
+test sqlite::steers::tests::moves::a_linear_steer_skips_its_sender_even_after_a_move ... ok
+test sqlite::steers::tests::moves::a_move_carries_unread_ancestor_direction ... ok
+test sqlite::steers::tests::moves::a_move_skips_missing_and_unrelated_owners_without_widening_scope ... ok
+test sqlite::steers::tests::named_work_direction_wakes_only_the_live_primary_for_that_work ... ok
+test sqlite::steers::tests::moves::a_siblings_read_leaves_each_existing_task_its_own_copy ... ok
+test sqlite::steers::tests::saving_a_steer_wakes_tool_hooks ... ok
+test sqlite::steers::tests::reading_steers_for_starts_scans_nothing_growing ... ok
+test sqlite::steers::tests::source_revisions_supersede_unread_ones_and_keep_complete_sources ... ok
+test sqlite::steers::tests::scopes_graph_downward_and_each_session_reads_for_itself ... ok
+test sqlite::steers::tests::startup_selects_a_live_thread_but_only_a_turn_saves_it ... ok
+test sqlite::steers::tests::turns_follow_conversation_changes_without_a_provider_start ... ok
+test sqlite::steers::tests::unwatched_and_auto_steers_wait_for_a_boundary_or_explicit_open ... ok
+test sqlite::steers::tests::migration_preserves_task_steers_interrupts_and_planning_receipts ... ok
+test sqlite::steers::tests::work_replies_follow_ownership_and_keep_only_current_replies ... ok
+test steer::hook_selection_authority ... ok
+test sqlite::steers::tests::terminal_retention_names_the_graph_run_or_absence_that_holds_an_idle_terminal ... ok
+test sqlite::steers::tests::work_steer_preview_matches_wave_and_repository_delivery ... ok
+test sqlite::steers::tests::dropping_the_adapter_thread_keeps_capabilities ... ok
+
+test result: ok. 42 passed; 0 failed; 0 ignored; 0 measured; 630 filtered out; finished in 18.32s
+

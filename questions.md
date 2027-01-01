@@ -1,0 +1,1 @@
+The launched Claude fixture runs headless, so the stream owns activity. Verify Stop and yielded in the interactive server fixture and verify tool delivery, prompt delivery and saved resume in the launched fixture. Use --moment steer for Claude tools as emitted by hook_settings, and --moment tool for prompt recording including the server outage.

@@ -1289,6 +1289,82 @@ struct WorkDesktopNavigationTests {
         }
     }
 
+    @Test(arguments: [false, true])
+    func abandonNoticeShowsRetainedCheckoutOutsideOpenWork(reportFirst: Bool) async throws {
+        try await withLiveFixture { window, fixture in
+            let machine = await fixture.localMachine()
+            let tree = window.store.projection
+            let work = try #require(tree.catalog.first { $0.work.shortName == "fixture-5" }?.id)
+            let other = try #require(tree.unboundWorkspaces.first { $0.machine != machine })
+            try await fixture.reportWorkspace(other.value, on: other.machine, for: work)
+            try await awaitWorkChange { window.store.projection.checkouts(for: .work(work)).count == 1 }
+            func report() async throws -> Workspace {
+                let checkout = try await fixture.reportRetirement(for: work, on: machine, needsPerson: true)
+                try await awaitWorkChange { window.store.projection.checkouts(for: .work(work)).count == 2 }
+                return checkout
+            }
+            await fixture.setRetainedAbandon(for: [work])
+            await window.triage(.abandon, works: [work])
+            let early = reportFirst ? try await report() : nil
+            await window.answer(try #require(window.asking), with: nil)
+            let show = try #require(window.notices.event?.action)
+            #expect(show.title == "Show")
+            let retained = if let early { early } else { try await report() }
+            try await awaitWorkChange { window.store.projection.work(work) == nil }
+            show.perform()
+            let checkout = WorkspaceAddress(workspace: retained.id, machine: machine)
+            #expect(window.canvas == checkout.place)
+            #expect(window.companion(for: checkout.place).target == .brief)
+            #expect(window.store.projection.checkouts(for: window.canvas) == [checkout])
+        }
+    }
+
+    @Test(arguments: [false, true])
+    func retiringWorkspaceShowsStatusInsteadOfActions(needsPerson: Bool) async throws {
+        try await withLiveFixture { window, fixture in
+            let machine = await fixture.localMachine()
+            let work = try #require(window.store.projection.catalog.first { $0.work.shortName == "fixture-5" }?.id)
+            try await fixture.setWorkEnded(work, reason: needsPerson ? .abandoned : .completed)
+            let checkout = try await fixture.reportRetirement(for: work, on: machine, needsPerson: needsPerson)
+            let place = ViewAddress.Place.workspace(machineId: machine, id: checkout.id)
+            try await awaitWorkChange { window.store.projection.workspace(place) != nil }
+            let brief = try WorkDetailView(window: window, selection: place).inspect()
+            _ = try brief.find(text: #require(checkout.retirement).sentence)
+            #expect(brief.findAll(WorkspaceActionsView.self).isEmpty)
+            #expect(!window.store.canOperateWorkspace(place))
+            await #expect(throws: (any Error).self) { try await window.perform(.sync, on: place) }
+        }
+    }
+
+    @Test(arguments: [false, true])
+    func abandonWithoutCheckoutOffersShowOnlyForListedWork(includeEnded: Bool) async throws {
+        try await withLiveFixture { window, fixture in
+            if includeEnded {
+                window.state.sidebarFilter.run = .done
+                try await awaitWorkChange { window.store.projection.catalog.contains { $0.work.ended != nil } }
+            }
+            let work = try #require(window.store.projection.catalog.first { $0.work.shortName == "fixture-5" }?.id)
+            await fixture.setRetainedAbandon(for: [work])
+            // Deliver the Work list change before the abandon receipt.
+            await fixture.handleTriageWrites { [weak fixture, weak window] _, id in
+                guard let window, let fixture else { return }
+                try await fixture.setWorkEnded(id, reason: .abandoned)
+                try await awaitWorkChange {
+                    let listed = window.store.projection.work(id)
+                    return includeEnded ? listed?.ended != nil : listed == nil
+                }
+            }
+            await window.triage(.abandon, works: [work])
+            await window.answer(try #require(window.asking), with: nil)
+            let notice = try #require(window.notices.event)
+            #expect((notice.action != nil) == includeEnded)
+            if let show = notice.action {
+                show.perform()
+                #expect(window.canvas == .work(work))
+            }
+        }
+    }
+
     @Test func abandonBatchCountsOnlyRetainedWork() async throws {
         try await withLiveFixture { window, fixture in
             let works = window.store.projection.catalog.filter {
@@ -1299,6 +1375,7 @@ struct WorkDesktopNavigationTests {
             await window.answer(try #require(window.asking), with: nil)
             #expect(await fixture.triageWrites.count == 3)
             #expect(window.notices.posted == 1)
+            #expect(window.notices.event?.action == nil)
             #expect(window.notices.event?.text == "Canceled, but cleanup didn’t finish for 2 Work. Checkouts, branches or PRs may remain.")
         }
     }

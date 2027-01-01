@@ -161,7 +161,7 @@ final class WorkWindow {
 
     private func write(_ action: WorkTriageAction, works: [WorkId], children: TaskChildChoice?) async {
         var undoable: [UndoAction] = []
-        var retained: [String] = []
+        var retained: [(work: WorkId, sentence: String)] = []
         var parents: [Work] = []
         var unanswered: [(work: Work, error: ServerError)] = []
         var failed = false
@@ -183,7 +183,7 @@ final class WorkWindow {
                     try await store.transport.pauseWork(id, run: run)
                 case .end(.abandon):
                     let (revisions, receipt) = try await store.transport.abandonWork(id, children: children)
-                    if let sentence = receipt.retained { retained.append(sentence) }
+                    if let sentence = receipt.retained { retained.append((id, sentence)) }
                     store.confirm(id, ended: true, at: revisions)
                 case .end(.complete):
                     guard let work else { throw Self.triageUnavailable }
@@ -233,12 +233,36 @@ final class WorkWindow {
             }
         }
         // Failed rows stay selected. A canceled row can already be gone from the open list.
-        if let first = retained.first {
-            let sentence = retained.count == 1
-                ? first
-                : "Canceled, but cleanup didn’t finish for \(retained.count) Work. Checkouts, branches or PRs may remain."
+        if retained.count == 1, let row = retained.first {
+            notices.post(Notice(row.sentence, key: "abandon-retained", action: showRetained(row.work)))
+        } else if retained.count > 1 {
+            let sentence = "Canceled, but cleanup didn’t finish for \(retained.count) Work. Checkouts, branches or PRs may remain."
             notices.post(Notice(sentence, key: "abandon-retained"))
         }
+    }
+
+    private func showRetained(_ id: WorkId) -> Notice.Action? {
+        guard retainedPlace(for: id) != nil else { return nil }
+        return Notice.Action("Show") { [weak self] in
+            guard let self else { return }
+            // The Work list and Machine reports can arrive on either side of the receipt.
+            guard let place = retainedPlace(for: id) else {
+                notices.post(Notice("The retained checkout is no longer reported."))
+                return
+            }
+            navigate(to: .init(place: place, target: .brief))
+        }
+    }
+
+    private func retainedPlace(for id: WorkId) -> ViewAddress.Place? {
+        let tree = store.projection
+        let live = tree.checkouts(for: .work(id)).filter { store.isLive($0.machine) }
+        if let retained = live.first(where: { tree.workspace($0.place)?.value.retirement != nil }) {
+            return retained.place
+        }
+        // Before the retirement report arrives, only a single checkout is unambiguous.
+        if live.count == 1 { return live.first?.place }
+        return tree.work(id) == nil ? nil : .work(id)
     }
 
     var canUndoTriage: Bool { canStartTriage && !undoBatches.isEmpty }

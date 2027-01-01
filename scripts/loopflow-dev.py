@@ -599,15 +599,15 @@ def cmd_bundle_control_tools(output: Path) -> int:
 # --- Screenshots ---
 
 
-def _catalog_page_source(staging: Path, pngs: list[Path]) -> str:
-    entries = json.loads((staging / "manifest.json").read_text(encoding="utf-8"))
+def _stage_catalog_page(manifest: Path, pngs: list[Path]) -> Path:
+    entries = json.loads(manifest.read_text(encoding="utf-8"))
     if sorted(entry["file"] for entry in entries) != [path.name for path in pngs]:
         raise ValueError("Catalog manifest does not match captured PNGs")
 
     groups: dict[str, dict[str, list[str]]] = {}
     for entry in entries:
         cards = groups.setdefault(entry["group"], {}).setdefault(entry["surface"], [])
-        file = html.escape(entry["file"], quote=True)
+        file = html.escape(entry["file"])
         theme = (
             entry["theme"] if entry["surface"] != "theme-contact-sheet" else "All bundled themes"
         )
@@ -618,7 +618,7 @@ def _catalog_page_source(staging: Path, pngs: list[Path]) -> str:
             f"<figcaption>{label} · {viewport}</figcaption></figure>"
         )
 
-    sections = []
+    sections = ["<h1>Loopflow Design Catalog</h1>"]
     for group, surfaces in groups.items():
         rows = [
             f"<h3>{html.escape(surface.replace('-', ' ').capitalize())}</h3>"
@@ -627,7 +627,9 @@ def _catalog_page_source(staging: Path, pngs: list[Path]) -> str:
         ]
         sections.append(f"<section><h2>{html.escape(group)}</h2>{''.join(rows)}</section>")
 
-    return "<h1>Loopflow Design Catalog</h1>\n" + "\n".join(sections)
+    page = manifest.with_name("index.page.html")
+    page.write_text("\n".join(sections), encoding="utf-8")
+    return page
 
 
 def cmd_screenshots(
@@ -637,15 +639,13 @@ def cmd_screenshots(
     catalog: bool = False,
 ) -> int:
     """Capture the Swift fixture views without opening an app or connecting to a Machine."""
+    scratch = REPO_ROOT / ".lf/scratch"
     if output is None:
-        output = REPO_ROOT / ".lf/scratch/screenshots"
-        if catalog:
-            output /= "catalog"
+        output = scratch / ("screenshots/catalog" if catalog else "screenshots")
 
-    lf = None
     if catalog:
         output = output.resolve()
-        if not output.is_relative_to(REPO_ROOT / ".lf/scratch"):
+        if not output.is_relative_to(scratch):
             print(
                 "--catalog requires --output inside .lf/scratch/ for lf page build.",
                 file=sys.stderr,
@@ -706,18 +706,17 @@ def cmd_screenshots(
             return result.returncode
 
         pngs = sorted(staging.glob("*.png"))
-        files = [*pngs, staging / "manifest.json"]
+        manifest = staging / "manifest.json"
+        files = [*pngs, manifest]
         if not pngs or any(not path.is_file() or path.stat().st_size == 0 for path in files):
             print("Screenshot capture did not produce PNGs and a manifest.", file=sys.stderr)
             return 1
-        if lf:
+        if catalog:
             try:
-                source = _catalog_page_source(staging, pngs)
+                page = _stage_catalog_page(manifest, pngs)
             except (KeyError, TypeError, ValueError) as error:
                 print(f"Invalid screenshot catalog manifest: {error}", file=sys.stderr)
                 return 1
-            page = staging / "index.page.html"
-            page.write_text(source, encoding="utf-8")
             files.append(page)
             (output / "index.html").unlink(missing_ok=True)
         for path in files:
@@ -725,9 +724,9 @@ def cmd_screenshots(
             path.replace(destination)
             print(destination, flush=True)
 
-    if lf:
+    if catalog:
         # The stamp records the final paths of the page and every capture.
-        command = [os.path.abspath(lf), "page", "build", str(output / "index.page.html")]
+        command = [os.path.abspath(lf), "page", "build", str(output / page.name)]
         return subprocess.run(command, cwd=REPO_ROOT).returncode
     return 0
 

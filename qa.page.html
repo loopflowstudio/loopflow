@@ -1,0 +1,18 @@
+<h1>QA: Session take-over confirmation (dad2c0)</h1>
+<h2>Walked</h2>
+<p>Headless real-path checks, all passing: <code>ops::session::</code> (62), <code>transport::connection::</code> (3), <code>unshared_pty_requires_take_over</code>, integration <code>remote_pane_waits_for_take_over</code> and <code>open_remote_workspace</code> (a failed stop is reported in the pane), Swift Desktop suites (118 tests incl. design discipline and ratchet).</p>
+<h2>Rendered</h2>
+<p>Desktop TUI bar with Take over… (Dark), confirmation sheet (Terracotta; Light/Dark also captured):</p>
+<img src="../../.lf/scratch/screenshots/desktop/desktop-take-over-tui-narrow-loopflow-dark.png" width="600">
+<img src="../../.lf/scratch/screenshots/desktop/desktop-take-over-confirmation-sheet-terracotta.png" width="480">
+<p>Mobile refusal state (Terracotta) and confirmation dialog (Light):</p>
+<img src="../../.lf/scratch/screenshots/mobile/terminal-take-over-Terracotta.png" width="240">
+<img src="../../.lf/scratch/screenshots/mobile/terminal-confirm-take-over-Loopflow-Light.png" width="240">
+<h2>Not reached</h2>
+<ul>
+<li>Live GUI click-through (<code>lf -i</code> then Take over in a running Desktop/Simulator): no display session in a headless run.</li>
+<li>The Mobile dialog capture shows the destructive <b>Take over</b> only; Cancel is present in source (<code>role: .cancel</code>) but the system sheet's cancel row falls outside the capture. Unverified visually.</li>
+<li>iOS screenshot run exported no PNG attachments for the UI test; the PNGs above come from the preview fixtures.</li>
+</ul>
+<h2>Fixes made</h2><p>None needed.</p>
+<h2>Still broken</h2><p>Nothing found.</p>

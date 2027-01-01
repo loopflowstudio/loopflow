@@ -59,17 +59,17 @@ from Desktop).
 |---|---|---|
 | `ServerOperation::SessionOpen.take_over` | survives | Existing protocol-76 wire consent flag; Desktop & Mobile now pass `true` only after confirmation. |
 | `ops::session::TAKE_OVER_COST` & `RUNNING_ELSEWHERE` | survives | Canonical Rust sentences, one wording each. Both ride the `conflict` error (`data.summary`, `data.cost`) and the Desktop status reading (`message`, `take_over_cost`); `TAKE_OVER_COST` also leads `SessionAction.help`. |
-| `ops::session::take_over_cost(&anyhow::Error)` | survives | Extracts `data.cost` from a `Conflict` error with `reason: "take_over_required"`. `is_take_over_required` stays for recovery, wake, and `session_runtime`. |
+| `ops::session::take_over_refusal(&error, session) -> Option<(summary, cost)>` | survives | One reader of the refusal's data. Answers only for the exact Session ID the pane asked for, with both sentences present; anything else stays an ordinary failure. `is_take_over_required` stays for recovery, wake, and `session_runtime`. |
 | `connection::Reading.take_over_cost` / `ServerConnectionReading.takeOverCost` | survives | Required-nullable `Option<String>` on `LF_SERVER_STATUS`, named for what it holds: the cost sentence, present only while the pane process waits for consent (`state: unavailable`). |
-| `connection::Action::TakeOver` / `ServerConnection.takeOver()` | survives | Second action on the status socket beside `Retry` (`{"kind":"take_over"}`). Accepted only while the reading carries `take_over_cost`; `Retry` only while it does not. |
-| `connection::Status::awaits_take_over(cost) -> bool` & `transport::desktop_take_over(&error) -> bool` | survives | Publish the refusal and park until the action arrives (`true`) or the pane closes (`false`), polling `refresh()` and `closed()` like the `Unavailable`/Retry wait. Shared by local (`open_held_session`) and remote (`open/conversation.rs`) panes, which then repeat their own `session.open` with `take_over: true`. |
-| `transport::report_session_open_failed` / `connection::Status::session_open_failed` | survives | Publishes `ended(None, Some(err))` for every other open failure, so remote panes stop dropping open errors into `"Terminal disconnected."`. |
-| `ServerError.takeOverRefusal` | survives | Typed Swift accessor on `ServerError` (`code == .conflict`, `reason == "take_over_required"`, string `data["summary"]` and `data["cost"]`), mirroring `openChildren` and `draftAlreadySent`. Mobile only. |
+| `connection::Action::TakeOver` / `ServerConnection.Action` (`.retry`, `.takeOver(TakeOver)`) | survives | Second action on the status socket beside `Retry` (`{"kind":"take_over"}`). Swift's `Action` replaces `canRetry`: one value says which action the current reading offers. Rust's `take_action(expected)` consumes only the action the current prompt offered. |
+| `transport::open_with_confirmation(session, take_over, open)` & `connection::Status::await_take_over(summary, cost) -> bool` | survives | The one opener for both Desktop routes: reports progress, parks on a matching refusal until the action arrives (`true`) or the pane closes (`false`), repeats `open(true, …)`, and publishes `ended` for any other failure. Local `open_held_session` and remote `open/conversation.rs::present` both call it; the remote closure takes `Opening::lock` per attempt, so the sheet never holds it. |
+| `transport::report_session_open_failed`, `connection::Status::session_open_failed`, `transport::desktop_take_over` | deleted (not built) | Folded into `open_with_confirmation`, which publishes `ended` itself. |
+| `ServerError.takeOverRefusal(for: session)` | survives | Swift mirror of `take_over_refusal`: same Session ID match, same two strings, pinned by the shared fixture `error_take_over_required.json`. Mobile only. |
 | `TakeOverConfirmation` (`swift/Loopflow/`) | survives | Shared app chrome used once by both apps: `title`, `actionLabel`, `confirmLabel`, `cancelLabel`. No sentence about the Session's state lives here. |
 | `TakeOverConfirmationSheet` (`swift/LoopflowMac/`) | survives | macOS `.sheet` using `SheetSurface()` + `LoopflowButtonStyle`. Required by `swift/README.md` (macOS `.confirmationDialog` with `.destructive` paints Cancel red too) and renderable in offscreen screenshots. |
 | `WorkTransport.takeOver`, `LiveWorkTransport.takeOver`, `WorkStore.takeOver`, `pendingTakeOver`, `SessionOpeningView.step`, `GhosttySurfacePool.gridSize(for:)` | deleted (not built) | Concept review: the pane process is the opener that was refused, so it takes the consent and reopens with its real size and its existing progress line. The app never opens a Session for a Desktop pane. |
-| `GhosttyTerminalView.Recovery.takeOver` & `GhosttySurfacePool.takeOver(_:)` | survives | Bar callback that asks `WorkSessionPane` to present the sheet, and the pool method the sheet's confirm calls to reach that surface's `ServerConnection.takeOver()`. |
-| `TerminalLink.State.takeOverRequired(summary:cost:)` & `TerminalLink.takeOver()` | survives | Mobile terminal refusal state and one-shot consent method; the phone has no pane process, so here the app is the opener. `TerminalView` presents `.confirmationDialog`. |
+| `GhosttyTerminalView.Recovery.takeOver` & `ServerConnection.TakeOver` | survives | Bar callback that hands `WorkSessionPane` the offer for its sheet. The offer is one refusal on one connection (weak reference, identity-checked in `confirm()`), so a stale sheet sends nothing. `GhosttySurfacePool.takeOver(_:)` was not built: no pool lookup is needed. |
+| `TerminalLink.State.takeOverRequired(TakeOver)` & `TerminalLink.takeOver(_:)` | survives | Mobile terminal refusal state and one-shot consent; the phone has no pane process, so here the app is the opener. `TerminalLink.TakeOver` is one refusal (identity equality) and carries the dialog's `isConfirming`, so a replacement refusal retires the old dialog. |
 | `SessionAction` (`label`, `help`) | survives | Existing row action DTO; `help` adopts `TAKE_OVER_COST` without embedding `lf resume <id>` so `ssh::localize_remote_session` never rewrites it into invalid `lf open ... --take-over`. |
 | Generic refusal loop for `take_over_required` in Desktop bar & Mobile `TerminalView` | deleted | Replaced by typed `takeOver` reading on Desktop and `.takeOverRequired(cost)` on Mobile. |
 | Desktop `.confirmationDialog` | deleted (not built) | Rejected by `swift/README.md` macOS destructive-Cancel rule; replaced by `TakeOverConfirmationSheet`. |
@@ -335,3 +335,18 @@ For `ship-review`. None of these block the outcome.
   app-side `session.open(take_over: true)` followed by a pane remount. It made
   a second opener that had to guess the grid and route remote Machines in
   Swift. Alternative kept: the status-socket action.
+- **Two per-refusal offer types.** `ServerConnection.TakeOver` (Desktop) and
+  `TerminalLink.TakeOver` (Mobile) both mean "this one refusal". They differ
+  because the openers differ (pane process vs app); Mobile's also holds the
+  dialog's `isConfirming`, where Desktop keeps that in the pane's `@State`.
+  Merging them would need a shared opener; not worth it for two call sites.
+- **A status stream that reconnects while the Desktop sheet is open** makes
+  the pane republish its reading, which mints a new offer; confirming the old
+  sheet then sends nothing and the bar still shows **Take over…**. Safe
+  direction, one extra click. Speculative; no case observed.
+- **`open_held_session` reads `LF_SERVER_STATUS` twice** (its own branch, then
+  `Status::from_env` inside `open_with_confirmation`). Cosmetic.
+- **Built concept review (pass 1):** code matches the model; no Review
+  targets raised. Remote `session.open` moved from `request` to
+  `request_reporting(PeerScope::Resident, …)`; equivalent for `lf open`, whose
+  connection has no sender.

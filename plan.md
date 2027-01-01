@@ -129,18 +129,7 @@ No SQLite schema changes or migrations. All server-mode state derives from exist
 
 Pass 1 built in bc810ee399. Interactive startup, standalone fallback, stable hooks, per-AgentProcess private environment and tool caller lookup passed focused tests. See questions.md for custom LF_HOME. Reach moves with its consumer in Pass 2.
 
-### Pass 2: Transient `--server --conversation <id> -i <steers>` wake delivery & detach
-- Wire the route with delivery in this pass. Reuse existing `AGY_SERVER_ATTACHED` in `rust/loopflow-storage/src/sqlite/steers.rs` for the idle predicate and candidate argv. Add `Endpoints.agy_server: Option<Vec<String>>` in storage `steer.rs`, `Reach::AntigravityServer(Vec<String>)` in execution `steer.rs`, prefer it in `harness/antigravity.rs::reach`, and verify `engine/steer.rs::idle_delivery` bypasses drafts. Keep standalone and missing-thread guards.
-- Add focused delivery and eligibility tests in this pass. The fixture accepts `server start` when `agy-server-mode` exists. Extend it to handle status, a throwaway PTY and a stripped daemon environment. Keep the held fixture's server commands out of its TUI launch log.
-- `rust/loopflow-execution/src/harness/antigravity.rs` (or `wake` helper in `loopflow-execution`):
-  - Implement `server_running(program, env)` (`agy server status` check, 2s timeout) and `deliver_server_turn(wake, cwd, thread, text, transcript_home, store, adapter)` using a throwaway PTY (`libc::openpty`, `setsid`/`TIOCSCTTY`, non-blocking master drained during poll):
-    - Replay the recorded argv without its `-i`, `--conversation` and `--settings` pairs, then append `--conversation <thread>`, `--settings '{"trustedWorkspaces":[<cwd>,<canonical_cwd>]}'` and `-i <text>`.
-    - Wait up to `TURN_START_DEADLINE` (15s) for `transcript_full.jsonl` to grow past `before_len` or `session_activity.yielded` to return to `1` (super-fast turn).
-    - Close PTY master FD, send `SIGTERM` to child process group, wait up to 2s with `SIGKILL` fallback, reap child.
-- `rust/loopflow/src/server/wake.rs` & `rust/loopflow/src/server/session_runtime.rs`:
-  - Wire `Reach::AntigravityServer` in `wake.rs::wake()`: verify `server_running` before claiming, validate prompt, claim steers, call `record_woken` before spawn (restoring `yielded=1` and releasing claim on pre-admission failure), run `deliver_server_turn`, stamp `delivered`.
-  - Confirm `session_runtime::wake()` leaves `Reach::AntigravityServer` alive in place unless cold-thread rollover is due AND `CycleReadiness::Ready`.
-- Verify: `cargo test -p loopflow --lib -- server::boundary:: server::wake::`.
+Pass 2 built in 514a669b75. Server reach, timer eligibility, PTY submission and failure recovery passed focused checks. A timer can grow the transcript, so admission matches the submitted USER_INPUT or an early Stop before rows arrive. The fixture handles status, stripped env and PTY pressure, but Pass 4 still needs a turn that outlives the transient client. Test hosted drafts via a viewer (registry_tests.rs), since direct holder writes bypass the relay.
 
 ### Pass 3: Wake every non-holder `agy` launch, and fix two chat-wake rules every harness shares
 

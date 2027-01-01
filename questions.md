@@ -16,3 +16,7 @@ Reversible either way: the mode is one launch argument. Taken: default on, with 
 Keep automatic startup without adding a config flag. The brief requires startup. Limit the daemon environment to shell basics, locale and platform directories so later conversations cannot inherit arbitrary credentials from the first shell. Tool caller lookup uses the selected Machine store. For a custom `LF_HOME` absent from a daemon tool shell, set it on agent-run `lf` commands. Do not store a global directory of other Machines or discover authority from a checkout.
 
 Keep the hook folder stable by Session and name the private env file by AgentProcess. A late exit cannot delete a successor's file. Move the Reach variant and its idle predicate to Pass 2 with the actual transient delivery consumer so the interim build cannot choose an unimplemented transport.
+
+## 3. Pass 2 choices
+
+A timer can append a SYSTEM_MESSAGE while the wake client is still starting. Look for this prompt in new USER_INPUT rows, or a quick Stop before any rows arrive. Use the same bounded prompt and complete source files as terminal restarts. An inactive status keeps input queued. Failure after reserving the turn restores the same AgentProcess's yielded state without resetting open_tools.

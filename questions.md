@@ -19,3 +19,6 @@
 
 ## Repository lookup
 The full Task projection reads workspace, tracker and identifier data. Reused the exact peer membership lookup as `work_repository_id` on both sides and verified its query plan.
+
+## Swift CI repair
+Keep PNG contract checks on Desktop Settings and mobile Chat. The opt-in screenshot command still renders every catalog surface.

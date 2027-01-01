@@ -59,7 +59,7 @@ struct Capture {
 }
 
 impl Capture {
-    fn tree(&self) -> Option<&str> {
+    fn commit(&self) -> Option<&str> {
         self.record
             .missed_reason
             .is_none()
@@ -547,8 +547,8 @@ fn interval<'a>(
         .missed_reason
         .clone()
         .or_else(|| first.record.missed_reason.clone());
-    let before_oid = first.tree();
-    let after_oid = last.tree();
+    let before_oid = first.commit();
+    let after_oid = last.commit();
     let (files, added, removed) = if let Some((before, after)) = before_oid.zip(after_oid) {
         stats(
             repo.context("snapshot comparison has no checkout")?,
@@ -658,7 +658,7 @@ pub fn retained_pair<'a>(
     // Two intervals can share an End commit. Match both before diffing.
     let retained = pairs(&snapshots)
         .into_iter()
-        .any(|(first, last)| first.tree() == Some(before) && last.tree() == Some(after));
+        .any(|(first, last)| first.commit() == Some(before) && last.commit() == Some(after));
     Ok(retained.then_some(RetainedPair {
         repo,
         before,
@@ -707,7 +707,7 @@ pub(crate) fn latest_edit(
         if end.sequence <= after.unix_timestamp_nanos() {
             break;
         }
-        let Some((base, head)) = before.tree().zip(end.tree()) else {
+        let Some((base, head)) = before.commit().zip(end.commit()) else {
             continue;
         };
         let args = diff_args(base, head, &["--quiet"], None);
@@ -793,7 +793,7 @@ pub(crate) fn fork_point(
         return Ok(None);
     };
     for (_, end) in pairs(&snapshots) {
-        if end.tree() == Some(after_oid) {
+        if end.commit() == Some(after_oid) {
             let parent = format!("{}^", end.oid);
             let head = git_command_text(&repo, &["rev-parse", "--verify", "--quiet", &parent])
                 .context("the snapshot has no recorded HEAD")?;

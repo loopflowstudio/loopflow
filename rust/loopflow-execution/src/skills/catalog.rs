@@ -33,6 +33,9 @@ pub struct SkillOrigin {
     pub path: PathBuf,
     pub dialect: SkillDialect,
     pub frontmatter: Option<String>,
+    /// Only the file's addition when the captured base follows the installed builtin.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub body: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -42,7 +45,70 @@ pub struct SkillSource {
     pub dialect: SkillDialect,
 }
 
+impl Skill {
+    /// Resolve a captured binding without consulting the launch checkout.
+    pub fn resolved(&self) -> Result<Self, LoadError> {
+        if self.content.is_some() {
+            return Ok(self.clone());
+        }
+        let builtin = |name: &str| {
+            builtins::get_builtin_skill(name)
+                .ok_or_else(|| LoadError::SkillNotFound(name.to_string()))
+        };
+        let mut skill = if let Some(origin) = &self.source {
+            let mut meta: serde_yaml_ng::Mapping =
+                serde_yaml_ng::from_str(origin.frontmatter.as_deref().unwrap_or_default())
+                    .map_err(|error| LoadError::InvalidSkill(error.to_string()))?;
+            let parent = meta.remove("extends");
+            let parent = parent
+                .as_ref()
+                .and_then(Value::as_str)
+                .and_then(|name| name.strip_prefix("lf:"))
+                .ok_or_else(|| {
+                    LoadError::InvalidSkill(format!("{}: missing captured builtin", self.name))
+                })?;
+            let body = origin.body.as_deref().ok_or_else(|| {
+                LoadError::InvalidSkill(format!("{}: missing captured addendum", self.name))
+            })?;
+            let text = merge_extension(builtin(parent)?, SkillDialect::Loopflow, meta, body)?;
+            let mut skill = SkillSource {
+                name: self.name.clone(),
+                path: Some(origin.path.clone()),
+                dialect: origin.dialect,
+            }
+            .parse_skill(&text)?;
+            if let Some(source) = &mut skill.source {
+                source.config_source.clone_from(&origin.config_source);
+            }
+            skill
+        } else {
+            SkillSource {
+                name: self.name.clone(),
+                path: None,
+                dialect: SkillDialect::Loopflow,
+            }
+            .parse_skill(builtin(&self.name)?)?
+        };
+        skill.occurrence.clone_from(&self.occurrence);
+        skill.settings.extend(self.settings.clone());
+        skill.agent = self.agent.clone().or(skill.agent);
+        skill.docs = self.docs.clone().or(skill.docs);
+        skill.action_style = self.action_style.clone().or(skill.action_style);
+        Ok(skill)
+    }
+}
+
 impl SkillSource {
+    fn origin(&self, frontmatter: Option<String>) -> Option<SkillOrigin> {
+        self.path.as_ref().map(|path| SkillOrigin {
+            config_source: Some(crate::config::settings::definition_source(Some(path))),
+            path: path.clone(),
+            dialect: self.dialect,
+            frontmatter,
+            body: None,
+        })
+    }
+
     fn parse_skill(&self, content: &str) -> Result<Skill, LoadError> {
         let (frontmatter, body) = match split_frontmatter(content) {
             Some((frontmatter, body)) => (Some(frontmatter), body),
@@ -90,12 +156,7 @@ impl SkillSource {
             });
         Ok(Skill {
             name: self.name.clone(),
-            source: self.path.as_ref().map(|path| SkillOrigin {
-                config_source: Some(crate::config::settings::definition_source(Some(path))),
-                path: path.clone(),
-                dialect: self.dialect,
-                frontmatter: frontmatter.map(str::to_string),
-            }),
+            source: self.origin(frontmatter.map(str::to_string)),
             // Claude's `agent: Explore` describes its subagent, not an lf harness.
             agent: loopflow.then(|| field("agent")).flatten(),
             occurrence: None,
@@ -266,15 +327,34 @@ impl SkillCatalog {
     }
 
     pub fn load_skill(&self, name: &str) -> Result<Skill, LoadError> {
-        let source = self
-            .resolve(name)?
-            .ok_or_else(|| LoadError::SkillNotFound(name.to_string()))?;
-        self.load_source(source)
+        self.load_source(self.require_source(name)?)
+    }
+
+    fn require_source(&self, name: &str) -> Result<&SkillSource, LoadError> {
+        self.resolve(name)?
+            .ok_or_else(|| LoadError::SkillNotFound(name.into()))
     }
 
     pub fn load_source(&self, source: &SkillSource) -> Result<Skill, LoadError> {
         let content = self.read_source(source)?;
         source.parse_skill(&content)
+    }
+
+    pub(crate) fn capture_skill(&self, name: &str) -> Result<Skill, LoadError> {
+        self.capture_source(self.require_source(name)?)
+    }
+
+    pub(crate) fn capture_source(&self, source: &SkillSource) -> Result<Skill, LoadError> {
+        let mut origin = source.origin(None);
+        let text = self.read_source_with(source, &mut Vec::new(), origin.as_mut())?;
+        let skill = source.parse_skill(&text)?;
+        if let Some(extension) = origin.filter(|source| source.body.is_some()) {
+            return Ok(Skill {
+                source: Some(extension),
+                ..Skill::named(&source.name)
+            });
+        }
+        Ok(skill)
     }
 
     /// The skill's resolved text. A Loopflow file with `extends:` inherits its
@@ -286,13 +366,14 @@ impl SkillCatalog {
     /// - `extends: builtin` is a temporary compatibility alias for released lf
     ///   0.16.0 (LOO-1107 removes it).
     pub fn read_source(&self, source: &SkillSource) -> Result<String, LoadError> {
-        self.read_source_with(source, &mut Vec::new())
+        self.read_source_with(source, &mut Vec::new(), None)
     }
 
     fn read_source_with<'a>(
         &'a self,
         source: &'a SkillSource,
         visiting: &mut Vec<&'a str>,
+        capture: Option<&mut SkillOrigin>,
     ) -> Result<String, LoadError> {
         let Some(path) = &source.path else {
             return Ok(builtins::get_builtin_skill(&source.name)
@@ -319,8 +400,22 @@ impl SkillCatalog {
                 path.display()
             )));
         };
+        let parent = self.resolve_extends_target(source, path, target)?;
+        let builtin = match parent {
+            ExtendsTarget::Builtin(name) => Some(name),
+            ExtendsTarget::Catalog(parent) if parent.path.is_none() => Some(parent.name.as_str()),
+            _ => None,
+        };
+        if let (Some(origin), Some(name)) = (capture, builtin) {
+            child_meta.insert("extends".into(), format!("lf:{name}").into());
+            let meta = serde_yaml_ng::to_string(&child_meta)
+                .map_err(|error| LoadError::InvalidSkill(error.to_string()))?;
+            child_meta.remove("extends");
+            origin.frontmatter = Some(meta);
+            origin.body = Some(addition.to_string());
+        }
         let (parent_content, parent_dialect) =
-            self.resolve_parent(source, path, target, visiting)?;
+            self.resolve_parent(source, path, parent, visiting)?;
         merge_extension(&parent_content, parent_dialect, child_meta, addition)
     }
 
@@ -368,10 +463,10 @@ impl SkillCatalog {
         &'a self,
         source: &'a SkillSource,
         path: &Path,
-        target: &str,
+        target: ExtendsTarget<'a>,
         visiting: &mut Vec<&'a str>,
     ) -> Result<(String, SkillDialect), LoadError> {
-        match self.resolve_extends_target(source, path, target)? {
+        match target {
             ExtendsTarget::Builtin(canonical) => Ok((
                 builtins::get_builtin_skill(canonical)
                     .expect("resolved builtin exists")
@@ -392,7 +487,7 @@ impl SkillCatalog {
                         path.display()
                     )));
                 }
-                let content = self.read_source_with(parent, visiting)?;
+                let content = self.read_source_with(parent, visiting, None)?;
                 visiting.pop();
                 Ok((content, parent.dialect))
             }

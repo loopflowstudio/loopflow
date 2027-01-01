@@ -174,11 +174,30 @@ conflicts, verifies the result, and pushes. Running
 `lf machine resync LOO-12 --json` does the same check immediately and can
 also push.
 
-Loopflow skips drafts, PRs that are only `BEHIND`, and Tasks that are paused,
-closed, or unassigned (which have no local checkout). The checkout must be clean, including
-untracked files, with no unpushed commits. The Task conversation must be
-idle and no other Session or Flow Run can be working in the checkout.
-Uncertain activity blocks the merge. Re-sync leaves arming unchanged and
+If GitHub reports a hand merge or closure, Loopflow records it and stops
+polling the PR. In the report, `skipped` means no checkout sync was needed.
+
+```text
+$ lf machine resync LOO-12 --json
+[{"work":"0199a2f1-7c2b-4a8e-9b10-3e4f5a6b7c8d","number":1972,"status":"skipped","reason":"merged"}]
+```
+
+- **Merged** PRs retain their review pages. If
+  [`lf work complete LOO-12`](work.md#finish) was queued, Loopflow completes the
+  Task, syncs the tracker and hub, and schedules checkout cleanup. It keeps the
+  checkout if local commits differ from the merged head. Without a queued
+  completion, the Task stays open.
+- **Closed** PRs (`"reason":"closed"`) become abandoned and the Task stays open.
+  Closing alone leaves the base tip unchanged, so the timer may miss it until
+  the base tip or checkout head moves.
+
+Loopflow checks GitHub only for an idle, unpaused, locally assigned Task with a
+clean checkout (including untracked files). Any active Session or Run, uncertain
+activity, or unresolved conflict handed back for review blocks the check.
+After a hand merge, `lf work complete LOO-12` checks GitHub immediately.
+
+Loopflow skips drafts and PRs that are only `BEHIND`. Syncing a `DIRTY` PR
+requires all local commits to be pushed. Re-sync leaves arming unchanged and
 creates no CI incidents. `lf land` handles armed PRs and active landings.
 
 If a conflict needs a decision or the resolver fails, Loopflow aborts any

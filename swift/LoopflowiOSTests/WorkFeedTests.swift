@@ -29,6 +29,7 @@ actor HeldServer: ServerCarrier {
         case offline
     }
     private var peer: Peer?
+    private var peerPlanning = 4
     private var answered = false
     private(set) var checkpointWrites = 0
     private var listReaders: [String: String] = [:]
@@ -60,8 +61,23 @@ actor HeldServer: ServerCarrier {
         archiveSource = source
     }
 
-    func setPeerOnline(_ online: Bool) {
-        peer = online ? .online(executions[0]) : .offline
+    func setPeerOnline(_ online: Bool, attended: Bool? = nil) {
+        var execution = executions[0]
+        if let attended { execution["attended"] = attended }
+        peer = online ? .online(execution) : .offline
+        for (id, kind) in listReaders where kind == "machines.state" { listReading(id, kind: kind, answers: nil) }
+    }
+
+    func confirmPeerUnattend() throws {
+        let id = try XCTUnwrap(heldWrites.first)
+        heldWrites.removeFirst()
+        peerPlanning += 1
+        var execution = executions[0]
+        execution["attended"] = false
+        peer = .online(execution)
+        deliver(["type": "response", "id": id, "trace_id": "fixture",
+                 "result": ["machine_id": "mini", "execution": execution] as [String: Any],
+                 "revisions": ["planning": peerPlanning]])
         for (id, kind) in listReaders where kind == "machines.state" { listReading(id, kind: kind, answers: nil) }
     }
 
@@ -309,6 +325,7 @@ actor HeldServer: ServerCarrier {
         var machines = [machine]
         if case .online(let peerExecution) = peer, kind == "machines.state" {
             var peer = state
+            peer["read_at"] = ["planning": peerPlanning]
             peer["works"] = [peerExecution]
             peer["repositories"] = []
             machines.append(["machine": "mini", "label": "Mini",

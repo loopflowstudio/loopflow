@@ -227,6 +227,84 @@ struct PendingChangesTests {
         #expect(resumed?.readAt == at(5))
     }
 
+    @Test(arguments: [Int64(2), 100])
+    func pinnedWritesWaitOnlyForTheirMachinesLiveRevision(paired: Int64) async {
+        let changes = PendingChanges { _, _ in response(at(6)) }
+        let mini = "home_00000000000000000000000000000009"
+        let pause = ServedWrite.runPause(work: work, run: RunId(rawValue: "run_fixture"), machine: mini)
+        let unattend = ServedWrite.workAttend(work: work, attended: false, machine: mini.uppercased())
+        changes.read("tasks", reading(paired), machines: ["laptop": at(paired)])
+        for write in [pause, unattend] {
+            await changes.make(write, subject: "Review", verb: "changed", notices: notices).value
+        }
+        #expect(changes.hasPendingAttendance(for: work))
+        #expect(!changes.hasPendingAttendance(for: WorkId("other")))
+        changes.read("tasks", reading(paired), machines: [mini: at(5)])
+        #expect(changes.hasPendingAttendance(for: work))
+        #expect(changes.hasPendingRunControl(for: work))
+        #expect(changes.uncovered(at: at(paired), machines: [mini: at(6)]).isEmpty)
+        changes.read("tasks", reading(paired), machines: [mini: at(6)])
+        #expect(!changes.hasPendingAttendance(for: work))
+        #expect(!changes.hasPendingRunControl(for: work))
+    }
+
+    @Test func offlinePeerRefusalCanReportPairedPlanningProgress() async {
+        let changes = PendingChanges { _, _ in
+            throw ServerError(code: "unavailable", failure: .sentence("Offline"), data: .null, revisions: at(6))
+        }
+        changes.read("tasks", reading(5))
+        await changes.make(.workAttend(work: work, attended: false, machine: "mini"),
+                           subject: "Review", verb: "left unattended on Mini", notices: notices).value
+        #expect(changes.hasPendingAttendance(for: work))
+        changes.read("tasks", reading(6))
+        #expect(!changes.hasPendingAttendance(for: work))
+    }
+
+    @Test func unpinnedAttendWaitsForTheMachineInTheReceipt() async throws {
+        var fixture = try loadFixture("contract_work_attendance.json")
+        var execution = try #require(fixture["execution"] as? [String: Any])
+        execution["attended"] = true
+        fixture["execution"] = execution
+        let result = RawJSON(try JSONSerialization.data(withJSONObject: fixture))
+        let receipt = try result.decode(WorkAttendance.self)
+        let changes = PendingChanges { _, _ in ServerAnswer(result: result, revisions: at(6)) }
+        let row = MobileWorkRow(id: receipt.execution.workId, title: "Review")
+        changes.read("tasks", reading(100), machines: [receipt.machineId: at(5)])
+        await changes.make(.workAttend(work: row.id, attended: true, machine: nil),
+                           subject: row.title, verb: "attended", notices: notices).value
+        #expect(changes.hasPendingAttendance(for: row.id))
+        #expect(changes.apply(to: [row], readAt: at(100), machines: [receipt.machineId: at(5)])[0].attended)
+        changes.read("tasks", reading(100), machines: [receipt.machineId: at(6)])
+        #expect(!changes.hasPendingAttendance(for: row.id))
+    }
+
+    @Test func oneRefusalRestoresAttendanceWhileTheOtherHolderIsPending() async throws {
+        let receipt = try RawJSON(loadFixtureData("contract_work_attendance.json")).decode(WorkAttendance.self)
+        let held = try WorkFixtureTransport.editing(receipt.execution) { $0["attended"] = true }
+        let row = MobileWorkRow(id: held.workId, title: "Review", owner: "laptop", placements: [
+            .init(machine: "mini", execution: held, cachedAt: UnixSeconds(rawValue: 1)),
+            .init(machine: "laptop", execution: held),
+            .init(machine: "studio", execution: receipt.execution),
+        ])
+        #expect(row.holders == ["laptop", "mini"])
+        let changes = PendingChanges { write, _ in
+            if write.machine == "mini" {
+                throw ServerError(code: "unavailable", failure: .sentence("Offline"), data: .null)
+            }
+            return response(at(6))
+        }
+        let tasks = row.holders.map { machine in
+            changes.make(.workAttend(work: row.id, attended: false, machine: machine),
+                         subject: row.title, verb: "left unattended", notices: notices)
+        }
+        #expect(!changes.apply(to: [row], readAt: at(5))[0].attended)
+        for task in tasks { await task.value }
+        #expect(changes.apply(to: [row], readAt: at(5))[0].attended)
+        #expect(changes.hasPendingAttendance(for: row.id))
+        changes.read("tasks", reading(5), machines: ["laptop": at(6)])
+        #expect(!changes.hasPendingAttendance(for: row.id))
+    }
+
     @Test func pauseOnlyLabelsTheVisibleRun() throws {
         let attendance = try JSONDecoder().decode(WorkAttendance.self, from: loadFixtureData("contract_work_attendance.json"))
         let execution = attendance.execution
@@ -261,7 +339,7 @@ struct PendingChangesTests {
     }
 
     @Test(.timeLimit(.minutes(1)), arguments: PauseReply.allCases)
-    func pauseRollsBackOrWaitsForBothPartsOfThePhoneReading(reply: PauseReply) async throws {
+    func pauseRollsBackOrWaitsForTheRunningMachinesReading(reply: PauseReply) async throws {
         let (answer, fence) = try workAnswerRevisions()
         let changes = PendingChanges { _, _ in
             if reply == .accepted { return response(answer) }
@@ -279,7 +357,7 @@ struct PendingChangesTests {
         var readings = joined.makeAsyncIterator()
         func nextReading() async throws -> Reading<MobileWorkTree> {
             let reading = try #require(try await readings.next(isolation: MainActor.shared))
-            changes.read("tasks", reading)
+            changes.read("tasks", reading, machines: reading.current?.machineRevisions ?? [:])
             return reading
         }
 
@@ -306,6 +384,7 @@ struct PendingChangesTests {
         let row = try #require(initial.current?.agents(under: nil).first)
         let restored = try #require(RemoteWorkObservation.restore(saved)?.value)
         #expect(restored == initial.current?.cached)
+        #expect(restored.machineRevisions.isEmpty)
         #expect(restored.agents(under: nil).isEmpty)
         #expect(restored.rows[row.id]?.unread != nil)
         #expect(restored.rows[row.id]?.primarySession == row.primarySession)

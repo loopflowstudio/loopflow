@@ -25,7 +25,8 @@ final class WorkActionsTests: XCTestCase {
         return try XCTUnwrap(commands.first)
     }
 
-    private func tap(_ button: String, in feed: WorkFeed) async throws {
+    @discardableResult
+    private func tap(_ button: String, in feed: WorkFeed) async throws -> MobileDeckView {
         let root = MobileDeckView(feed: feed, machineMenu: .fixture)
         try root.inspect().find(button: "Work").tap()
         await feed.start()
@@ -33,6 +34,7 @@ final class WorkActionsTests: XCTestCase {
         let row = try XCTUnwrap(feed.row(WorkId(HeldServer.task(1))))
         root.deck.select(MobileWork(row))
         try root.inspect().find(WorkPanelsView.self).find(button: button).tap()
+        return root
     }
 
     func testNoticeBodyFitsThreeLinesWithOrWithoutDiagnostic() {
@@ -382,6 +384,58 @@ final class WorkActionsTests: XCTestCase {
             XCTAssertEqual(operation["kind"], .string("work.attend"))
             XCTAssertEqual(operation["work_id"], .string(HeldServer.task(1)))
             XCTAssertEqual(operation["attended"], .bool(!attended))
+            if attended {
+                XCTAssertNotEqual(operation["machine"], .null)
+            } else {
+                XCTAssertEqual(operation["machine"], .null)
+            }
+        }
+    }
+
+    func testUnattendTargetsOnlyHoldersAndDisablesAttendanceWhilePending() async throws {
+        for local in [false, true] {
+            let paired = "home_\(UUID().uuidString.lowercased())"
+            let server = try HeldServer(machineID: paired, attended: local)
+            await server.setPeerOnline(true, attended: true)
+            let feed = WorkFeed(client: server.client())
+            defer { try? feed.forget() }
+            let root = try await tap("Unattend", in: feed)
+            let targets: Set<JSONValue> = local ? [.string(paired), .string("mini")] : [.string("mini")]
+            try await Self.until { await server.commands.count >= targets.count }
+            let commands = await server.commands
+            XCTAssertEqual(commands.count, targets.count)
+            XCTAssertEqual(Set(commands.map { $0["machine"] }), targets)
+            for command in commands {
+                XCTAssertEqual(command["kind"], .string("work.attend"))
+                XCTAssertEqual(command["work_id"], .string(HeldServer.task(1)))
+                XCTAssertEqual(command["attended"], .bool(false))
+            }
+            let menu = try root.inspect().find(WorkPanelsView.self)
+            XCTAssertTrue(try menu.find(button: "Attend").isDisabled())
+            if !local {
+                try await server.confirmPeerUnattend()
+                let work = WorkId(HeldServer.task(1))
+                try await Self.until { !feed.pendingChanges.hasPendingAttendance(for: work) }
+                XCTAssertEqual(feed.row(work)?.holders, [])
+                XCTAssertFalse(try root.inspect().find(WorkPanelsView.self).find(button: "Attend").isDisabled())
+            }
+        }
+    }
+
+    func testRefusedUnattendNamesThePeerAndOffersRetryAcrossThemes() async throws {
+        let server = try HeldServer(machineID: "home_\(UUID().uuidString.lowercased())")
+        await server.setPeerOnline(true, attended: true)
+        await server.refuse("Machine offline.", code: "unavailable")
+        let feed = WorkFeed(client: server.client())
+        defer { try? feed.forget() }
+        let root = try await tap("Unattend", in: feed)
+        try await Self.until { feed.notices.event != nil }
+        let notice = try XCTUnwrap(feed.notices.event)
+        XCTAssertEqual(notice.text, "LOO-1 couldn't be left unattended on Mini: Machine offline.")
+        XCTAssertFalse(try root.inspect().find(WorkPanelsView.self).find(button: "Unattend").isDisabled())
+        for theme in try themes() {
+            feed.notices.post(notice)
+            try await capture(root.scene(theme), name: "notice-unattend-\(theme.name)")
         }
     }
 }

@@ -68,6 +68,8 @@ public struct MobileWorkRow: Equatable, Identifiable, Sendable {
     public var owned: Bool
     public var auto: Bool
     public var attended: Bool
+    /// Include cached holders so Unattend can retry them.
+    public var holders: [String] { placements.compactMap { $0.execution.attended ? $0.machine : nil } }
     private var pausing = false
 
     public init(id: WorkId, identifier: String? = nil, title: String, owner: String? = nil,
@@ -264,6 +266,14 @@ public struct MobileWorkTree: Equatable, Sendable {
         }
     }
 
+    public var machineRevisions: [String: Revisions] {
+        var revisions: [String: Revisions] = [:]
+        for (machine, report) in machines where report.stateReach.isLive {
+            revisions[StructuredIdentity.prefixed(machine, "home_")] = report.state?.readAt
+        }
+        return revisions
+    }
+
     /// Keep the last-read Work and Run identities, including placement order.
     public var cached: Self {
         guard machines.values.contains(where: \.stateReach.isLive) else { return self }
@@ -337,22 +347,29 @@ public struct MobileWorkTree: Equatable, Sendable {
 
 extension PendingChanges {
     /// `rows` with the changes the reading at `readAt` does not show yet.
-    public func apply(to rows: [MobileWorkRow], readAt: Revisions?) -> [MobileWorkRow] {
+    public func apply(to rows: [MobileWorkRow], readAt: Revisions?, machines: [String: Revisions] = [:]) -> [MobileWorkRow] {
+        let pending = uncovered(at: readAt, machines: machines)
+        guard !pending.isEmpty else { return rows }
         var rows = rows
-        for change in uncovered(at: readAt) {
-            for index in rows.indices {
-                let work = rows[index].id
+        for index in rows.indices {
+            let work = rows[index].id
+            var cleared = Set<String>()
+            for change in pending {
                 switch change.write {
                 case .workComplete(work, _), .workAbandon(work, _): rows[index].ended = true
                 case .workReopen(work): rows[index].ended = false
                 case .workClaim(work): rows[index].owned = true
                 case .workUnassign(work): rows[index].unassign()
                 case .workAuto(work, let on, _, _): rows[index].auto = on
-                case .workAttend(work, let on, _): rows[index].attended = on
+                case .workAttend(work, true, _): rows[index].attended = true
+                case .workAttend(work, false, let machine?): cleared.insert(machine)
                 case .runPause(work, let run, false, let machine):
                     rows[index].markPausing(run: run, machine: machine)
                 default: break
                 }
+            }
+            if !cleared.isEmpty {
+                rows[index].attended = rows[index].holders.contains { !cleared.contains($0) }
             }
         }
         return rows

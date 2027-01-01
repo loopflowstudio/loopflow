@@ -70,9 +70,9 @@ impl BranchDeletion {
             return Err(retained_delivery(
                 &self.branch,
                 &format!(
-                "{} has commits its merged PR does not. Save them before removing the checkout.",
-                self.branch
-            ),
+                    "{} has commits its merged PR does not. Save them before removing the checkout.",
+                    self.branch
+                ),
             ));
         }
         Ok(())

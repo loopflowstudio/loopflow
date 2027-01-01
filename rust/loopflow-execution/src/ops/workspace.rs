@@ -96,7 +96,10 @@ fn repair_sentence(facts: &WorkspaceFacts) -> Option<String> {
     Some(format!("PR #{} {message}.", landing.pr_number))
 }
 
-fn project_retirement(facts: RetirementFacts, path: &Path) -> anyhow::Result<WorkspaceRetirement> {
+pub(super) fn project_retirement(
+    facts: RetirementFacts,
+    path: &Path,
+) -> anyhow::Result<WorkspaceRetirement> {
     use crate::observe::deadline;
     use crate::output::format_time;
     use RetirementCause::*;

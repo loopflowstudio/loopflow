@@ -652,25 +652,21 @@ actor WorkFixtureTransport: WorkTransport {
         publishSession(bound, on: machine)
     }
 
-    func reportWorkspace(_ workspace: Workspace, on machine: String, for work: WorkId) throws {
+    @discardableResult
+    func reportWorkspace(_ workspace: Workspace, on machine: String, for work: WorkId) throws -> Workspace {
         let state = try stateForBinding(on: machine, to: work)
         var fields = try Self.fields(workspace)
         fields["work_id"] = work.rawValue
         try publishBinding(state, collection: "workspaces", id: workspace.id.rawValue, bound: fields, work: work, on: machine)
+        return try Self.decode(fields)
     }
 
-    @discardableResult
     func reportRetirement(for work: WorkId, on machine: String, needsPerson: Bool) throws -> Workspace {
-        let state = try stateForBinding(on: machine, to: work)
         let list = try JSONDecoder().decode(WorkspaceList.self, from: loadFixtureData("contract_workspace.json"))
         guard let checkout = list.workspaces.first(where: { $0.retirement?.needsPerson == needsPerson }) else {
             throw FixtureError.invalidFixture
         }
-        var fields = try Self.fields(checkout)
-        fields["work_id"] = work.rawValue
-        let bound: Workspace = try Self.decode(fields)
-        publish(try replacingWorkspace(bound.id, in: state, with: bound), on: machine)
-        return bound
+        return try reportWorkspace(checkout, on: machine, for: work)
     }
 
     private func stateForBinding(on machine: String, to work: WorkId) throws -> MachineState {

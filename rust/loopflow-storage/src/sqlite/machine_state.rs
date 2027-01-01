@@ -136,37 +136,34 @@ fn workspace_retirements_in(
     let mut rows = query.query([ids])?;
     let mut matched = Vec::new();
     while let Some(row) = rows.next()? {
-        matched.push((
-            WorkspaceId::from_raw(row.get::<_, String>(0)?),
-            row.get::<_, WorkId>(1)?,
-            row.get::<_, Option<String>>(2)?
+        let id = WorkspaceId::from_raw(row.get::<_, String>(0)?);
+        let work: WorkId = row.get(1)?;
+        let facts = RetirementFacts {
+            selector: work.to_string(),
+            cause: row
+                .get::<_, Option<String>>(2)?
                 .map(|value| serde_json::from_value(value.into()))
                 .transpose()?,
-            row.get(3)?,
-            row.get(4)?,
-            row.get(5)?,
-            row.get(6)?,
-        ));
+            detail: row.get(3)?,
+            due_at: row.get(4)?,
+            retry_at: row.get(5)?,
+            failures: row.get(6)?,
+        };
+        matched.push((id, work, facts));
     }
-    let mut selectors =
-        super::children::short_task_prefixes(conn, matched.iter().map(|row| &row.1))?;
-    Ok(matched
-        .into_iter()
-        .map(|(id, work, cause, detail, due_at, retry_at, failures)| {
-            let selector = selectors.remove(&work).unwrap_or_else(|| work.to_string());
-            (
-                id,
-                RetirementFacts {
-                    cause,
-                    detail,
-                    due_at,
-                    retry_at,
-                    failures,
-                    selector,
-                },
-            )
-        })
-        .collect())
+    // Only the discard command needs a short, unambiguous Work selector.
+    let dirty = matched.iter().filter_map(|(_, work, facts)| {
+        (facts.cause == Some(RetirementCause::UncommittedChanges)).then_some(work)
+    });
+    let mut prefixes = super::children::short_task_prefixes(conn, dirty)?;
+    let mut retirements = HashMap::new();
+    for (id, work, mut facts) in matched {
+        if let Some(prefix) = prefixes.remove(&work) {
+            facts.selector = prefix;
+        }
+        retirements.insert(id, facts);
+    }
+    Ok(retirements)
 }
 
 /// Read delivery and Run facts only for the selected Workspaces, preserving

@@ -1590,27 +1590,21 @@ branch, or PR skips Git and GitHub and prints the same `<label>: canceled` line.
 **Save commits you want to keep on another branch first.** A clean checkout
 can be removed even if its commits were never pushed.
 
-If cleanup is blocked, cancellation still takes effect. When the Task has a
-checkout, the CLI prints one sentence naming what held it and how to clear it:
+Cancellation still takes effect if cleanup is blocked. The CLI explains why
+it kept the checkout.
 
 ```text
 $ lf abandon LOO-19
 LOO-19 is canceled. Checkout has uncommitted changes. Discard them: lf work abandon 9c4e12 --force
 ```
 
-If no checkout remains (for example, only a PR or remote branch failed to
-clean up), it prints `LOO-19 is canceled, but cleanup didn’t finish. Its checkout, branch or PR may remain.`
+Save the changes or run the printed command to discard them. `--force`
+only bypasses the dirty checkout check. Running Sessions and held terminals
+still keep the checkout. If only a branch or PR remains, the CLI prints a
+generic warning and writes the cause to stderr.
 
-Save any changes you want to keep, or run the printed `lf work abandon <id> --force`
-command to discard them. `--force` only bypasses the dirty checkout check;
-running Sessions and held terminals still hold the checkout until you stop or
-detach them.
-
-Retained checkouts for ended Work (completed, canceled, or settled with
-`--children abandon`) keep showing their cleanup status sentence in
-`lf work show <WORK>`, `lf machine state`, and `lf worktree ls` until removed.
-The hourly background sweep retries automatically once you close a blocking
-terminal, finish a PR, or fix `gh` access.
+Use `lf machine state` to [check pending cleanup](workspaces.md#failure-and-worktree-cleanup),
+including checkouts of descendants canceled with `--children abandon`.
 
 ```bash
 lf abandon platform/sync --children rehome --reason "Fold into platform"
@@ -1633,11 +1627,9 @@ click **Abandon…** in the triage bar.
 In Loopflow Mobile, choose **Abandon Work…** in `···`. Both apps always ask
 for confirmation and offer the same choices for open children.
 
-If cleanup can’t finish for one selected Work, both apps show that sentence
-in a Notice. Desktop’s **Show** button opens the retained Workspace so you can
-inspect its files even when the sidebar hides ended Work, and the top-bar
-Machine health popover keeps checkouts that need action listed after the Notice
-fades.
+If cleanup is blocked for one selected Work, both apps show the CLI warning
+in a Notice. In Desktop, click **Show** to inspect a retained checkout or
+open Machine health after the Notice fades.
 
 ## Memory
 

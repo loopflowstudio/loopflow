@@ -221,14 +221,14 @@ pub(super) fn record_retained(
     task: &WorkId,
     error: &OpsError,
 ) -> OpsResult<()> {
-    match error {
-        OpsError::Retained { cause, detail } => store.hold_retained(task, *cause, detail),
-        OpsError::Git(GitError::RunningSession { .. }) => {
-            store.hold_retained(task, RetirementCause::Running, &error.to_string())
-        }
-        _ => store.fail_retirement(task, now(), &error.to_string()),
-    }
-    .map_err(task_error)
+    let cause = match error {
+        OpsError::Retained { cause, .. } => *cause,
+        OpsError::Git(GitError::RunningSession { .. }) => RetirementCause::Running,
+        _ => RetirementCause::Other,
+    };
+    store
+        .record_retirement_blocker(task, cause, &error.to_string(), now())
+        .map_err(task_error)
 }
 
 async fn sweep(store: &SharedStore, tasks: &[WorkId]) -> OpsResult<()> {
@@ -284,8 +284,7 @@ async fn advance(store: &SharedStore, task: &Task) -> OpsResult<()> {
         return Ok(());
     }
     if intent.abandoned {
-        let repo = super::repository_for_task(store, task)?;
-        return super::lifecycle::cleanup_abandoned(&repo, store, task, Some(&intent), false).await;
+        return super::lifecycle::cleanup_abandoned(store, task, Some(&intent), false).await;
     }
     let checkout = Path::new(&intent.checkout);
     let _mutation = checkout
@@ -295,11 +294,7 @@ async fn advance(store: &SharedStore, task: &Task) -> OpsResult<()> {
     if let Some(reason) = unsettled_work(&store.sqlite, &task.id, Some(checkout))? {
         store
             .sqlite
-            .retirement_progress(
-                &intent,
-                &intent.phase,
-                Some((RetirementCause::Running, &reason)),
-            )
+            .retirement_progress(&intent, &intent.phase, Some(&reason))
             .map_err(task_error)?;
         return Ok(());
     }
@@ -318,11 +313,7 @@ async fn advance(store: &SharedStore, task: &Task) -> OpsResult<()> {
     if !blockers.is_empty() {
         store
             .sqlite
-            .retirement_progress(
-                &intent,
-                "closing",
-                Some((RetirementCause::Running, &blockers.join("; "))),
-            )
+            .retirement_progress(&intent, "closing", Some(&blockers.join("; ")))
             .map_err(task_error)?;
         return Ok(());
     }

@@ -1473,15 +1473,13 @@ original refusal and stops.
 Abandoning Work cancels it even if [cleanup](work.md#end-work) can’t finish.
 Desktop and Mobile post a Notice only when cleanup is incomplete for selected
 Work. The Notice excludes descendants abandoned through the parent. For one
-affected Work, both apps show the Machine’s sentence
-with the short name, tracker key, or ID prefix. On Desktop, that Notice
-includes **Show** to open the retained Workspace (even when the **Open**
-sidebar filter hides ended Work) so you can inspect uncommitted edits in
-**Changes** and **Files**.
+affected Work, both apps show the Machine’s sentence with the short name,
+tracker key, or ID prefix. In Desktop, **Show** opens the retained Workspace
+or the listed Work if no checkout can be identified. If neither is available,
+the Notice has no action.
 
-After the Notice fades, checkouts that need action—including descendants
-settled with **Abandon Children** and completed Work whose cleanup is
-blocked—stay listed in the top-bar Machine health popover on live Machines.
+Machine health keeps listing checkouts that need action after the Notice
+fades, including completed Work and descendants settled with **Abandon Children**.
 
 Desktop counts multiple affected rows in one Notice, for example
 `Canceled, but cleanup didn’t finish for 2 Work. Checkouts, branches or PRs may remain.`

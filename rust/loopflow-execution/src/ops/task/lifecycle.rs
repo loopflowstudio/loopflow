@@ -130,25 +130,17 @@ async fn abandon(
         tracing::warn!(%error, "could not sync abandoned Task");
     }
     // Failed cleanup cannot undo the decision or grant control over live work.
-    let retained = match finish_abandon(&store, &task, force).await {
-        Ok(()) => None,
-        Err(error) => {
-            let retirement = retained_checkout(&store, &task).unwrap_or_else(|error| {
-                tracing::warn!(%error, work = %task.id, "could not read checkout retirement");
-                None
-            });
-            if let Some(retirement) = retirement {
-                Some(format!("{label} is canceled. {}", retirement.sentence))
-            } else {
-                crate::journal::request::diagnostic(format_args!(
-                    "{label} is canceled; retained checkout/PR: {error}"
-                ));
-                Some(format!(
-                    "{label} is canceled, but cleanup didn’t finish. Its checkout, branch or PR may remain."
-                ))
-            }
+    let retained = finish_abandon(&store, &task, force).await.err().map(|error| {
+        match retained_checkout(&store, &task) {
+            Ok(Some(retirement)) => return format!("{label} is canceled. {}", retirement.sentence),
+            Ok(None) => {}
+            Err(error) => tracing::warn!(%error, work = %task.id, "could not read checkout retirement"),
         }
-    };
+        crate::journal::request::diagnostic(format_args!(
+            "{label} is canceled; retained checkout/PR: {error}"
+        ));
+        format!("{label} is canceled, but cleanup didn’t finish. Its checkout, branch or PR may remain.")
+    });
     Ok(AbandonOutcome { label, retained })
 }
 
@@ -157,20 +149,21 @@ fn retained_checkout(
     task: &Task,
 ) -> anyhow::Result<Option<WorkspaceRetirement>> {
     for facts in store.sqlite.live_workspace_facts(Some(&task.id))? {
-        if facts.retirement.is_some() {
-            return Ok(crate::ops::workspace::project(facts)?.retirement);
+        if let Some(retirement) = facts.retirement {
+            return crate::ops::workspace::project_retirement(retirement, &facts.workspace.path)
+                .map(Some);
         }
     }
     Ok(None)
 }
 
 pub(super) async fn cleanup_abandoned(
-    repo: &Path,
     store: &SharedStore,
     task: &Task,
     intent: Option<&TaskRetirement>,
     force: bool,
 ) -> OpsResult<()> {
+    let repo = repository_for_task(store, task)?;
     let retained = super::retirement::close_shells(
         &store.sqlite,
         &task.id,
@@ -188,7 +181,7 @@ pub(super) async fn cleanup_abandoned(
             "Waiting for Workspace shell jobs to settle",
         ));
     }
-    let cleanup = abandon_delivery(repo, store, task, intent, force).await;
+    let cleanup = abandon_delivery(&repo, store, task, intent, force).await;
     let Some(intent) = intent.filter(|intent| intent.phase != "retired") else {
         return cleanup;
     };
@@ -209,11 +202,7 @@ pub(super) async fn finish_abandon(store: &SharedStore, task: &Task, force: bool
     }
     let close = super::retirement::close_conversations(&store.sqlite, &task.id);
     let intent = super::retirement::reconcile(&store.sqlite, &task.id)?;
-    let cleanup = match repository_for_task(store, task) {
-        Ok(repo) => cleanup_abandoned(&repo, store, task, intent.as_ref(), force).await,
-        Err(error) => Err(error),
-    };
-    let result = close.and(cleanup);
+    let result = close.and(cleanup_abandoned(store, task, intent.as_ref(), force).await);
     if let Err(error) = &result {
         super::retirement::record_retained(&store.sqlite, &task.id, error)?;
     }
@@ -278,11 +267,12 @@ async fn require_known_prs(repo: &Path, pr: Option<&TaskPr>, issue: &str) -> Ops
         {
             continue;
         }
-        let invalid =
-            || {
-                OpsError::retained(RetirementCause::UnreadablePr,
-            "Linked PR URL does not identify a pull request. Correct the link on the issue.")
-            };
+        let invalid = || {
+            OpsError::retained(
+                RetirementCause::UnreadablePr,
+                "Linked PR URL does not identify a pull request. Correct the link on the issue.",
+            )
+        };
         let parsed = reqwest::Url::parse(&url).map_err(|_| invalid())?;
         let parts = parsed
             .path()
@@ -308,9 +298,10 @@ async fn require_known_prs(repo: &Path, pr: Option<&TaskPr>, issue: &str) -> Ops
             .current_dir(repo)
             .output()?;
         if !output.status.success() {
-            return Err(OpsError::retained(RetirementCause::UnreadablePr, format!(
-                "Linked PR {url} could not be read. Check gh auth status. Cleanup retries on the next pass."
-            )));
+            return Err(OpsError::retained(
+                RetirementCause::UnreadablePr,
+                format!("Linked PR {url} could not be read. Check gh auth status. Cleanup retries on the next pass."),
+            ));
         }
         #[derive(serde::Deserialize)]
         struct PullRequest {

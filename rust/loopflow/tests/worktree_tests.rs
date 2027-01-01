@@ -10,6 +10,7 @@ use loopflow_execution::git::worktrees::{
     WorktreePruneReason, WorktreePruneReport, WorktreePruneTarget,
 };
 use loopflow_execution::git::{is_clean, origin_branch, worktree_remove};
+use loopflow_model::contract::{FleetState, MachineReadingValue, RetirementCause, Workspace};
 use loopflow_test_support::TestRepo;
 
 fn new_worktree(repo: &Path, name: &str, base: Option<&str>) -> Worktree {
@@ -1315,17 +1316,17 @@ fn cli_creation_follows_named_remote_default_and_its_tracking_branch() {
     assert_eq!(git_stdout(next, &["rev-parse", "HEAD"]), expected);
 }
 
-fn machine_workspace(home: &Path, repo: &Path, id: &str) -> Option<serde_json::Value> {
-    let fleet: serde_json::Value =
+fn machine_workspace(home: &Path, repo: &Path, id: &str) -> Option<Workspace> {
+    let fleet: FleetState =
         serde_json::from_str(&lf_stdout(home, repo, &["machine", "state", "--json"])).unwrap();
-    let reading = &fleet["machines"][0]["reading"];
-    assert_eq!(reading["kind"], "live");
-    reading["value"]["works"]
-        .as_array()
-        .unwrap()
+    let MachineReadingValue::Live { value } = &fleet.machines[0].reading else {
+        panic!("expected a live Machine report");
+    };
+    let work = value
+        .works
         .iter()
-        .find(|work| work["work_id"] == id)
-        .and_then(|work| work["workspaces"].as_array().unwrap().first().cloned())
+        .find(|work| work.work_id.as_str() == id)?;
+    work.workspaces.first().cloned()
 }
 
 fn completed_checkout(home: &Path, repo: &Path) -> (String, PathBuf, String) {
@@ -1338,15 +1339,12 @@ fn completed_checkout(home: &Path, repo: &Path) -> (String, PathBuf, String) {
     let checkout = PathBuf::from(placed["worktree"].as_str().unwrap());
     let branch = placed["branch"].as_str().unwrap();
     let workspace = || machine_workspace(home, repo, id).unwrap();
-    assert_eq!(workspace()["retirement"], serde_json::Value::Null);
+    assert!(workspace().retirement.is_none());
     run(&["work", "complete", id]);
-    let scheduled = &workspace()["retirement"];
-    assert_eq!(scheduled["cause"], serde_json::Value::Null);
-    assert_eq!(scheduled["needs_person"], false);
-    assert!(scheduled["sentence"]
-        .as_str()
-        .unwrap()
-        .starts_with("Checkout is removed after "));
+    let scheduled = workspace().retirement.unwrap();
+    assert_eq!(scheduled.cause, None);
+    assert!(!scheduled.needs_person);
+    assert!(scheduled.sentence.starts_with("Checkout is removed after "));
     rusqlite::Connection::open(home.join("loopflow.db"))
         .unwrap()
         .execute(
@@ -1364,11 +1362,11 @@ fn completed_work_without_a_pr_can_be_removed_with_the_printed_command() {
     let (id, checkout, branch) = completed_checkout(home.path(), repo.path());
     let workspace = || machine_workspace(home.path(), repo.path(), &id);
     let error = lf_error(home.path(), repo.path(), &["machine", "cleanup", &id]);
-    let retirement = &workspace().unwrap()["retirement"];
-    assert_eq!(retirement["cause"], "unsettled_delivery");
-    assert_eq!(retirement["needs_person"], true);
-    let sentence = retirement["sentence"].as_str().unwrap();
-    assert!(error.contains(sentence), "{error}");
+    let retirement = workspace().unwrap().retirement.unwrap();
+    assert_eq!(retirement.cause, Some(RetirementCause::UnsettledDelivery));
+    assert!(retirement.needs_person);
+    let sentence = retirement.sentence;
+    assert!(error.contains(&sentence), "{error}");
     let (_, command) = sentence.split_once("Remove it: lf ").unwrap();
     let args = command.split_whitespace().collect::<Vec<_>>();
     assert_eq!(args, ["worktree", "rm", &branch]);
@@ -1394,11 +1392,11 @@ fn repeated_cleanup_failure_names_the_broken_directory_until_removed() {
         )
         .unwrap();
         lf_error(home.path(), repo.path(), &cleanup);
-        let retirement = &workspace().unwrap()["retirement"];
-        let sentence = retirement["sentence"].as_str().unwrap();
+        let retirement = workspace().unwrap().retirement.unwrap();
+        let sentence = retirement.sentence;
         assert!(checkout.exists());
-        assert_eq!(retirement["cause"], "other");
-        assert_eq!(retirement["needs_person"], attempt == 3);
+        assert_eq!(retirement.cause, Some(RetirementCause::Other));
+        assert_eq!(retirement.needs_person, attempt == 3);
         if attempt == 3 {
             assert!(sentence.contains(checkout.to_str().unwrap()), "{sentence}");
             assert!(sentence.contains("only if it is safe"), "{sentence}");
@@ -1528,13 +1526,13 @@ cat "$HOME/prs"
             );
             assert_eq!(output, format!("{selector} is canceled. {sentence}\n"));
             assert_present(true);
-            let workspace = machine_workspace(home, repo.path(), &id).unwrap();
-            assert_eq!(
-                workspace["retirement"],
-                serde_json::json!({
-                    "cause": "uncommitted_changes", "needs_person": true, "sentence": sentence
-                })
-            );
+            let retirement = machine_workspace(home, repo.path(), &id)
+                .unwrap()
+                .retirement
+                .unwrap();
+            assert_eq!(retirement.cause, Some(RetirementCause::UncommittedChanges));
+            assert!(retirement.needs_person);
+            assert_eq!(retirement.sentence, sentence);
             for args in [
                 &["work", "show", selector][..],
                 &["machine", "state"],

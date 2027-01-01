@@ -128,6 +128,7 @@ impl SqliteStore {
         {
             return Ok(());
         }
+        let viewed = matches!(hold, Some(ViewerHold::Viewed(_)));
         let tx = conn.transaction()?;
         if viewer_hold_changes(&tx, terminal, hold)? {
             tx.execute(
@@ -136,11 +137,10 @@ impl SqliteStore {
                     terminal,
                     hold.map(ViewerHold::as_str),
                     hold.map(ViewerHold::at),
-                    matches!(hold, Some(ViewerHold::Viewed(_))),
+                    viewed,
                 ],
             )?;
         }
-        let viewed = matches!(hold, Some(ViewerHold::Viewed(_)));
         for task in viewer_retirements(&tx, terminal, hold)? {
             hold_retirement(&tx, &task, viewed)?;
         }
@@ -206,25 +206,20 @@ impl SqliteStore {
         Ok(tasks)
     }
 
-    pub fn fail_retirement(&self, task: &WorkId, now: i64, reason: &str) -> StoreResult<()> {
-        self.conn.lock().expect("store mutex poisoned").execute(
-            "UPDATE task_retirements SET cause='other',reason=?3,retry_at=?2+MIN(3600,60*(1 << MIN(failures,6))),failures=failures+1
-             WHERE task_id=?1 AND phase!='retired' AND due_at IS NOT NULL",
-            params![task.as_str(), now, reason])?;
-        Ok(())
-    }
-
-    /// Known holds can be rechecked immediately and interrupt a failure streak.
-    pub fn hold_retained(
+    /// Only unexpected failures back off. A known hold ends the failure streak.
+    pub fn record_retirement_blocker(
         &self,
         task: &WorkId,
         cause: RetirementCause,
         reason: &str,
+        now: i64,
     ) -> StoreResult<()> {
         self.conn.lock().expect("store mutex poisoned").execute(
-            "UPDATE task_retirements SET cause=?2,reason=?3,retry_at=NULL,failures=0
+            "UPDATE task_retirements SET cause=?2,reason=?3,
+               retry_at=CASE WHEN ?2='other' THEN ?4+MIN(3600,60*(1 << MIN(failures,6))) END,
+               failures=CASE WHEN ?2='other' THEN failures+1 ELSE 0 END
              WHERE task_id=?1 AND phase!='retired' AND due_at IS NOT NULL",
-            params![task.as_str(), cause.as_str(), reason],
+            params![task.as_str(), cause.as_str(), reason, now],
         )?;
         Ok(())
     }
@@ -315,11 +310,12 @@ impl SqliteStore {
         &self,
         intent: &TaskRetirement,
         phase: &str,
-        hold: Option<(RetirementCause, &str)>,
+        running: Option<&str>,
     ) -> StoreResult<bool> {
         // A deadline authorizes cleanup, but cannot hold a path already gone.
         Ok(self.conn.lock().expect("store mutex poisoned").execute(
-            "UPDATE task_retirements SET phase=?5,cause=?6,reason=?7,
+            "UPDATE task_retirements SET phase=?5,reason=?6,
+               cause=CASE WHEN ?6 IS NOT NULL THEN 'running' END,
                failures=CASE WHEN ?6 IS NULL AND ?5!='retired' THEN failures ELSE 0 END,
                retry_at=NULL
              WHERE task_id=?1 AND completion=?2 AND checkout=?3 AND branch=?4
@@ -330,8 +326,7 @@ impl SqliteStore {
                 intent.checkout,
                 intent.branch,
                 phase,
-                hold.map(|(cause, _)| cause.as_str()),
-                hold.map(|(_, reason)| reason)
+                running
             ],
         )? == 1)
     }
@@ -401,7 +396,7 @@ fn hold_retirement(conn: &Connection, task: &WorkId, viewed: bool) -> StoreResul
 
 #[cfg(test)]
 mod tests {
-    use super::{SqliteStore, TerminalId, ViewerHold, WorkId, WORKSPACE_GRACE};
+    use super::{RetirementCause, SqliteStore, TerminalId, ViewerHold, WorkId, WORKSPACE_GRACE};
     use rusqlite::params;
 
     #[test]
@@ -534,7 +529,12 @@ mod tests {
                     .unwrap();
                 store.retirement_progress(&intent, "closing", None).unwrap();
                 store
-                    .fail_retirement(&task, 1100, "owner not settled")
+                    .record_retirement_blocker(
+                        &task,
+                        RetirementCause::Other,
+                        "owner not settled",
+                        1100,
+                    )
                     .unwrap();
                 // The recorder may see only the departure after a brief return.
                 store.record_viewer_hold(&viewer, Some(hold)).unwrap();
@@ -879,7 +879,9 @@ mod tests {
             .into_iter()
             .enumerate()
         {
-            store.fail_retirement(&task, 2000, "offline").unwrap();
+            store
+                .record_retirement_blocker(&task, RetirementCause::Other, "offline", 2000)
+                .unwrap();
             let failed = store
                 .reconcile_task_retirement(&task, 2000, None)
                 .unwrap()

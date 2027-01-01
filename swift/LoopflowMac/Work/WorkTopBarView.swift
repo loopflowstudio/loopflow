@@ -13,7 +13,7 @@ struct WorkTopBarView: View {
                     if !window.store.projection.waiting.isEmpty {
                         WaitingPopover(window: window)
                     }
-                    if window.store.projection.health.machineCount > 0 {
+                    if !window.store.projection.health.rows.isEmpty {
                         MachineHealthPopover(window: window)
                     }
                 }
@@ -170,18 +170,19 @@ struct MachineHealthPopover: View {
 
     var body: some View {
         let summary = window.store.projection.health
+        let machineCount = summary.machineCount
         Button { presented.toggle() } label: {
             HStack(spacing: Spacing.xs) {
                 Image(systemName: "exclamationmark.triangle")
                     .font(Typography.text)
                     .foregroundStyle(summary.tone?.ink(in: palette) ?? palette.textTertiary)
-                Text(summary.machineCount.formatted())
+                Text(machineCount.formatted())
                     .font(Typography.meta.monospacedDigit())
                     .foregroundStyle(palette.text)
             }
         }
         .buttonStyle(LoopflowButtonStyle(.quiet))
-        .accessibilityLabel("Machine health, \(summary.machineCount) affected")
+        .accessibilityLabel("Machine health, \(machineCount) affected")
         .accessibilityIdentifier("work-machine-health")
         .help("Show Machine Health")
         .popover(isPresented: $presented) {

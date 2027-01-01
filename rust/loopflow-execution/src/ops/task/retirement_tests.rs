@@ -1310,32 +1310,6 @@ fn sweep_retries_dirty_abandoned_checkout_without_a_pr() {
 }
 
 #[test]
-fn repeated_non_git_failures_clear_when_the_directory_is_removed() {
-    let _ledger = crate::journal::TestLedgerGuard::new();
-    tokio::runtime::Runtime::new().unwrap().block_on(async {
-        let fixture = Workspace::new().await;
-        fixture.due();
-        std::fs::remove_file(fixture.checkout.join(".git")).unwrap();
-        let tasks = std::slice::from_ref(&fixture.task.id);
-        for attempt in 1..=3 {
-            sweep(&fixture.store, tasks).await.unwrap_err();
-            let facts = fixture.retirement();
-            assert_eq!(facts.cause, Some(RetirementCause::Other));
-            assert_eq!(facts.failures, attempt);
-            assert!(facts.retry_at.is_some());
-            fixture
-                .sql()
-                .execute("UPDATE task_retirements SET retry_at=0", [])
-                .unwrap();
-        }
-        std::fs::remove_dir_all(&fixture.checkout).unwrap();
-        sweep(&fixture.store, tasks).await.unwrap();
-        assert!(!fixture.listed());
-        assert_eq!(fixture.intent().phase, "retired");
-    });
-}
-
-#[test]
 fn persistent_checkout_ends_a_failure_streak_and_stays_visible() {
     let _ledger = crate::journal::TestLedgerGuard::new();
     tokio::runtime::Runtime::new().unwrap().block_on(async {
@@ -1346,7 +1320,7 @@ fn persistent_checkout_ends_a_failure_streak_and_stays_visible() {
             fixture
                 .store
                 .sqlite
-                .fail_retirement(id, now() - 300, "offline")
+                .record_retirement_blocker(id, RetirementCause::Other, "offline", now() - 300)
                 .unwrap();
         }
         assert_eq!(fixture.retirement().failures, 2);

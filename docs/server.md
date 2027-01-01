@@ -772,9 +772,9 @@ lives on [`WorkExecution.completion`](#work-and-agent-fields).
 for the named Work, excluding descendants. Both keys are required and extra
 keys are rejected. For example, `{ "label": "LOO-18", "retained": null }`
 means [cleanup](work.md#end-work) finished or there was nothing to retire.
-When a checkout retirement record exists, `retained` holds
-`{label} is canceled. {retirement.sentence}`; otherwise it falls back to the
-generic cleanup warning for PR- or branch-only leftovers.
+When cleanup is blocked, `retained` holds
+`{label} is canceled. {retirement.sentence}` for a [retained checkout](#workspace-retirement)
+or a generic warning if only branches or PRs remain.
 
 The Machine checks the choice inside the transaction that settles the
 parent and its children. Completion also rechecks the PR. A missing choice
@@ -985,11 +985,12 @@ and `lf work status <ID> --json` at `runtime.completion` when those objects
 are present. At Run end the queued sentence replaces a paused Task’s
 completion refusal or a finished Task’s prompt to complete.
 
+#### Workspace retirement
+
 Every `Workspace` in `machine.state`, `workspace.ls`, and `work.show` requires
-a `retirement` key (`WorkspaceRetirement | null`). It is `null` for open Work,
-unbound Workspaces, and ended Work with no pending retirement record. When
-ended Work still has a live checkout on a Machine, Rust projects its
-`task_retirements` row into one status object:
+a `retirement` key. It is `null` unless the Machine has a pending cleanup
+record for that Work ID and checkout path. A dirty canceled checkout has
+this `WorkspaceRetirement` value.
 
 ```json
 {
@@ -1005,21 +1006,16 @@ ended Work still has a live checkout on a Machine, Rust projects its
 | `viewed` | `false` | Held open by a Task terminal or Workspace shell viewer. |
 | `running` | `false` | Held by a running Session, Flow, or shell job. |
 | `persistent` | `false` | Branch is marked persistent and stays on disk. |
-| `uncommitted_changes` | `true` | Dirty canceled checkout; `sentence` names `lf work abandon <short-id> --force`. |
-| `unsettled_delivery` | `true` | PR-less completion, unresolved PR, changed checkout/branch, or unmerged commits; `sentence` names the action (such as `lf worktree rm <branch>` or merging/closing the PR). |
-| `unreadable_pr` | `true` | Linked PR is still open or unreadable; `sentence` explains whether to close the PR or check `gh auth status`. |
-| `other` | `false` for 1–2 failures; `true` from 3 failures | Unexpected cleanup failure; retries with backoff, then asks you to inspect the path and save any work before deciding whether to remove it. |
+| `uncommitted_changes` | `true` | Save the edits or discard them with the printed command. |
+| `unsettled_delivery` | `true` | Resolve the PR or review the retained branch before removal. |
+| `unreadable_pr` | `true` | Close the linked PR, correct its URL, or check GitHub access. |
+| `other` | `true` after 3 consecutive failures | Cleanup retries with backoff. Inspect the checkout before removing it. |
 
-`needs_person` is true only when `sentence` names the action that clears the
-checkout. When `WorkExecution.sentence` would otherwise fall back to the
-checkout path, it uses `retirement.sentence`; `lf work show`, `lf machine state`,
-and `lf worktree ls` print `retirement.sentence` on the Workspace. Desktop
-displays `retirement.sentence` in the Workspace **Brief** and indexes
-`needs_person: true` checkouts from live Machine readings in the Machine health
-popover.
-
-The retirement cause is updated when Work is abandoned and during each hourly
-cleanup sweep; served reads report the stored state without re-probing Git.
+`WorkExecution.sentence` uses `retirement.sentence` when it would otherwise
+show the checkout path. Desktop lists live checkouts with `needs_person: true`
+in Machine health. Reads use the last recorded cause without probing Git.
+Abandonment and the hourly [cleanup pass](workspaces.md#failure-and-worktree-cleanup)
+refresh the cause.
 
 #### Answering a checkpoint
 

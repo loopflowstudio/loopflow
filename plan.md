@@ -33,11 +33,8 @@ Headless acceptance checks (run one Cargo command at a time, `LF_*` unset, `< /d
 
 ```bash
 cargo test -p loopflow-model --lib delivery::
-cargo test -p loopflow-storage --lib sqlite::work_local::
-cargo test -p loopflow-execution --lib ops::machine_state::
-cargo test -p loopflow-execution --lib ops::task::tests::
-cargo test -p loopflow --test dto_fixtures
-cargo test -p loopflow --lib server::schema::
+cargo test -p loopflow --test integration dto_fixtures::work_completed_requires_pending_even_when_done
+LOOPFLOW_TEST_LF="$PWD/target/debug/lf" cargo test -p loopflow -p loopflow-storage -p loopflow-execution --lib -- --test-threads=1 task_complete_queues_an_open_leaf_and_reports_it_on_show the_checked_in_schema_is_what_describe_prints queued_completion_follows_the_newest_current_pr_while_open queued_completion_replaces_run_end_until_reopened queued_completion_follows_publication_without_a_retry queued_completion_at_paused_end_agrees_across_task_and_roadmap_until_reopened
 rg -n "will complete when" rust swift docs tests   # expect zero matches
 ```
 
@@ -68,7 +65,7 @@ Migration-only pieces: none (no SQLite schema, DTO key, or `release/unreleased/`
   - Mobile: `MobileReadyView.swift:154` renders `completion.sentence` only for `failedCompletion` (untouched).
 - **Canonical standalone reply:** `task_complete` (`rust/loopflow-execution/src/ops/task.rs:2472–2481`) calls `let wait = hold.wait().ok_or_else(|| refused(hold.refusal()))?;` and returns `Ok(TaskCompletion::Waiting { task, reply: format!("{label}: {wait}") })`. Consumed verbatim by:
   - `lf work complete <label>` stdout (`rust/loopflow/src/lf/commands/mutation.rs:174`).
-  - `lf work complete <label> --json` (`mutation.rs:169` → `waves.rs:1219`) and server RPC `work.complete` (`write.rs:1365` → `waves.rs:1219`), producing `TaskCompleted { pending: Some(wait) }`.
+  - `lf work complete <label> --json` (`mutation.rs:169` → `waves.rs:1219`) and server RPC `work.complete` (`write.rs:1365` → `waves.rs:1219`), producing `TaskCompleted { pending: Some(reply) }`.
   - Desktop Notice (`swift/LoopflowMac/Work/WorkWindow.swift:193`) and Mobile Notice (`swift/LoopflowiOS/WorkListView.swift:238`), which post `receipt.pending` verbatim. No Swift production code changes.
 - **Absent / error states:** `CompletionHold::Closed(_)` returns `None` from `wait()`, so `QueuedCompletion::of` emits `Failed` with `hold.refusal()` and `task_complete` refuses with `hold.refusal()`. Mixed client/server versions degrade cleanly because both old and new strings are opaque display text.
 
@@ -91,35 +88,7 @@ Exclusions:
 
 ## Passes
 
-Single end-to-end pass (change is ~40 lines and every fixture/test pins the same strings):
-
-1. **Rust model & completion op:**
-   - `rust/loopflow-model/src/delivery.rs`: drop `label: &str` from `CompletionHold::wait`, return bare `"Completes when …"` sentences; update `QueuedCompletion::of` to call `hold.wait()`; update unit tests (lines 186–205) and add a `CompletionHold::Open(None)` assertion so all three wait variants are pinned.
-   - `rust/loopflow-execution/src/ops/task.rs`: rename `TaskCompletion::Waiting.wait` to `reply` (`:2412`); call `hold.wait()` at line 2473 and compose `reply: format!("{label}: {wait}")` at line 2480.
-   - `rust/loopflow/src/lf/commands/mutation.rs:174` and `waves.rs:1219`: destructure `reply` instead of `wait`; no formatting at either site.
-   - `rust/loopflow/src/lf/commands/waves.rs:1170`: the `pending` doc comment says "Waiting sentence for a queued request", which is now `completion.sentence`, not this field. Reword to "Reply naming the Work for a queued request, null once completed." and regenerate the pinned description with `cargo run -p loopflow --bin lf -- server describe --json > tests/fixtures/dto/server_schema.json` (`:16853`; annotation only, no wire-shape or revision change).
-2. **Rust tests & DTO fixtures:**
-   - `rust/loopflow-storage/src/sqlite/work_local.rs:205, 222`: rename test; expect `"Completes when PR #2 merges"`.
-   - `rust/loopflow-execution/src/ops/machine_state.rs:1220`: expect `"Completes when PR #1979 merges"`.
-   - `rust/loopflow-execution/src/ops/task/tests.rs:3153, 3176`: destructure `reply` at `:3146`; expect `"WORK-1: Completes when its pull request opens and merges"` (reply) and `"Completes when PR #1979 merges"` (snapshot sentence).
-   - `rust/loopflow/tests/work/pr_tests.rs:1449–1482`: split `waiting` into `reply = "INF-123: Completes when PR #912 merges"` (for `complete` stdout and `receipt["pending"]`) and `sentence = "Completes when PR #912 merges"` (for `detail[field]["completion"]["sentence"]`, `  completion: {sentence}`, and `status.matches(sentence).count() == 1`).
-   - `rust/loopflow/tests/work/task_graph_launch_tests.rs:225, 3854, 3936`: labelled reply at `:225` (`"INF-123: Completes when its pull request opens and merges"`), bare wire sentence at `:3854` and `:3936` (`"Completes when PR #42 merges"`).
-   - `tests/fixtures/dto/contract_work_executions.json:47, 60`: bare `"Completes when PR #1979 merges"`.
-   - `tests/fixtures/dto/work_completed.json:30`: labelled `"INF-123: Completes when PR #912 merges"`.
-3. **Swift test pins (no Swift production changes):**
-   - `swift/LoopflowTests/DTOFixtureTests.swift:22` (`"INF-123: Completes when PR #912 merges"`).
-   - `swift/LoopflowTests/WorkFixtureTransport.swift:438` (`"\(node.displayName): Completes when \(wait)"`).
-   - `swift/LoopflowTests/WorkPortfolioTests.swift:32, 37` (`"LOO-12: Completes when PR #1979 merges"`, `"Completes when PR #1979 merges · Desk"`).
-   - `swift/LoopflowTests/WorkDesktopNavigationTests.swift:1069` (`"fixture-6: Completes when PR #1979 merges"`).
-   - `swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:529` (`"Resume after sleep: Completes when PR #1979 merges"`).
-   - `swift/LoopflowiOSTests/WorkFeedTests.swift:1488, 1715` (`"LOO-1: Completes when PR #912 merges"`, `"LOO-2: Completes when PR #912 merges"`).
-4. **Docs (edited in place):**
-   - `docs/server.md`: clarified `TaskCompleted.pending` (`:765–769`) as the `<label>: <sentence>` reply; removed the PR-wait `<label>` exception sentence and updated the `QueuedCompletion` table row to the bare `"Completes when …"` variants (`:961–970`).
-   - `docs/work.md`: updated the `lf work complete` example reply to `LOO-12: Completes when PR #1979 merges` and updated the `lf work show` sentence to quote `Completes when PR #1979 merges` directly (`:619–629`).
-   - `docs/surfaces.md`: updated the Desktop Notice example to `LOO-12: Completes when PR #1979 merges` (`:1410–1412`).
-5. **Verify:**
-   - Focused Rust tests listed in Outcome & demo (`cargo test -p loopflow-model --lib delivery::`, `loopflow-storage`, `loopflow-execution`, `dto_fixtures`), plus empty `rg -n "will complete when" rust swift docs tests`.
-   - CLI suites under `rust/loopflow/tests/work/` and Swift suites (`DTOFixtureTests`, `WorkPortfolioTests`, `WorkDesktopNavigationTests`, `OffscreenSnapshotHarnessTests`, iOS `WorkFeedTests`) run via `gate`/CI (and focused `scripts/test_desktop.sh` / screenshot check on Desktop).
+Implemented in `4852cfebba` with existing docs from `59b87165b7`. All nine focused Rust tests passed, including the CLI demo. Rust formatting and Swift parsing passed. Desktop and Mobile tests and screenshot inspection remain for gate and review.
 
 ## Visual Intent
 

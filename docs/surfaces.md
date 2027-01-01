@@ -586,13 +586,20 @@ workflow alongside it.
 
     Expand **Settings & Routing** to see each Skill’s route and spend. Use
     **Scope · …** to inspect another Work or **My Work**. **Agent** shows the
-    first choice, **Then** lists fallbacks or says `Pinned`, and **Set by**
-    names the deciding layer.
+    first choice, **Then** lists what launches after it—including the remaining
+    models of a pinned harness—and **Set by** names the deciding layer. For
+    example, `agent: claude` in `.lf/config.yaml` shows `claude` in **Agent**,
+    `claude:opus, claude:sonnet, claude:haiku` in **Then**, and
+    `.lf/config.yaml` in **Set by**; an exact pin such as `claude:opus` leaves
+    **Then** blank.
 
-    Click **Edit…** to inspect the layers. **Save Preference** sets
-    `default_agent` and replaces a pin at this scope. Pins from other layers
-    still take precedence. **Inherit** clears both settings here. To pin an
-    exact model, press `p` in [`lf config`](config.md) or edit YAML.
+    Click **Edit…** to see the full launch order, whether a layer pins the
+    route (for example,
+    `Runs claude, then claude:opus, then claude:sonnet, then claude:haiku. Pinned by .lf/config.yaml.`),
+    and each layer’s value. **Save Preference** sets `default_agent` and
+    replaces a pin at this scope. Pins from other layers still take precedence.
+    **Inherit** clears both settings here. To pin a harness or exact model,
+    press `p` in [`lf config`](config.md) or edit YAML.
   - **Changes (⌥⌘2)** compares any live Workspace—bound or unbound—to its base.
     It shows edits to tracked files and new files Git does not ignore, even
     under `.lf/`. **Open in Changes** pins a Chat turn’s snapshots so you can

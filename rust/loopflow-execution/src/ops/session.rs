@@ -1217,16 +1217,29 @@ pub enum ResumeMode {
 }
 
 const TAKE_OVER_REQUIRED: &str = "take_over_required";
+const RUNNING_ELSEWHERE: &str = "This Session is running in another terminal.";
+const TAKE_OVER_COST: &str = "Taking over stops the client there. Unsent text there will be lost.";
+
+fn take_over_data(error: &anyhow::Error) -> Option<&serde_json::Value> {
+    let error = error.downcast_ref::<crate::engine::Error>()?;
+    let data = error.data.as_ref()?;
+    (error.code == crate::engine::ErrorCode::Conflict && data["reason"] == TAKE_OVER_REQUIRED)
+        .then_some(data)
+}
 
 pub fn is_take_over_required(error: &anyhow::Error) -> bool {
-    matches!(
-        error.downcast_ref::<crate::engine::Error>(),
-        Some(crate::engine::Error {
-            code: crate::engine::ErrorCode::Conflict,
-            data: Some(data),
-            ..
-        }) if data["reason"] == TAKE_OVER_REQUIRED
-    )
+    take_over_data(error).is_some()
+}
+
+pub(crate) fn take_over_refusal<'a>(
+    error: &'a anyhow::Error,
+    session: &str,
+) -> Option<(&'a str, &'a str)> {
+    let data = take_over_data(error)?;
+    if data["session_id"] != session {
+        return None;
+    }
+    Some((data["summary"].as_str()?, data["cost"].as_str()?))
 }
 
 fn take_over_required(id: &str) -> crate::engine::Error {
@@ -1234,7 +1247,12 @@ fn take_over_required(id: &str) -> crate::engine::Error {
         crate::engine::ErrorCode::Conflict,
         format!("Session {id} is running in another terminal. Run lf resume {id} --take-over to stop it and continue here, or lf resume {id} --fork to start a new Session."),
     )
-    .with(serde_json::json!({"reason": TAKE_OVER_REQUIRED, "session_id": id}))
+    .with(serde_json::json!({
+        "reason": TAKE_OVER_REQUIRED,
+        "session_id": id,
+        "summary": RUNNING_ELSEWHERE,
+        "cost": TAKE_OVER_COST,
+    }))
 }
 
 fn take_over_client(

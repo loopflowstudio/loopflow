@@ -966,9 +966,9 @@ struct WorkDesktopTests {
         }
     }
 
-    enum TerminalLoss { case relayExit, statusLoss, ended(ServerConnectionReading.Close?) }
+    enum TerminalLoss { case relayExit, statusLoss, takeOver, ended(ServerConnectionReading.Close?) }
 
-    @Test(arguments: [TerminalLoss.relayExit, .statusLoss, .ended(nil), .ended(.replaced), .ended(.retired)])
+    @Test(arguments: [TerminalLoss.relayExit, .statusLoss, .takeOver, .ended(nil), .ended(.replaced), .ended(.retired)])
     func sessionTerminalPostConnectReattach(loss: TerminalLoss) async throws {
         _ = NSApplication.shared
         GhosttyManager.shared.initialize()
@@ -1010,6 +1010,17 @@ struct WorkDesktopTests {
                 }
                 #expect(terminalViewport(view).contains("retained"))
                 await transport.publishState(.live(value: state), to: address.machine)
+            case .takeOver:
+                let refusal = try roundTrip(ServerConnectionReading.self, loadFixture("server_connection_reading_take_over.json"))
+                try relay.publish(generation: 2, state: .unavailable, nativeReady: false,
+                                  message: refusal.message, takeOverCost: refusal.takeOverCost)
+                try await waitForTerminal(view) { view.connectionReading.state == .unavailable }
+                #expect(view.connectionLabel.stringValue == refusal.message)
+                #expect(!view.retryConnection.isHidden && view.retryConnection.title == "Take over…")
+                #expect(!view.connectionAcceptsInput)
+                #expect(try relay.pendingAction() == nil)
+                try fixture.exitRelay()
+                try await waitForTerminal(view) { view.childExited }
             case .statusLoss:
                 try relay.publish(generation: 2, state: .unavailable, nativeReady: false)
                 try await waitForTerminal(view) { view.connectionReading.state == .unavailable }

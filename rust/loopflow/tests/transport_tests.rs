@@ -4,6 +4,7 @@
 #![cfg(unix)]
 
 mod support;
+use support::connection::ConnectionStatus;
 #[path = "support/tailscale.rs"]
 mod tailscale;
 
@@ -3252,77 +3253,6 @@ impl Drop for ServerProof<'_> {
     }
 }
 
-struct ConnectionStatus {
-    path: PathBuf,
-    listener: UnixListener,
-    state: std::cell::RefCell<ConnectionStatusState>,
-}
-
-#[derive(Default)]
-struct ConnectionStatusState {
-    socket: Option<UnixStream>,
-    received: Vec<u8>,
-    reading: Option<Value>,
-}
-
-impl ConnectionStatus {
-    fn new(path: PathBuf) -> Self {
-        let listener = UnixListener::bind(&path).unwrap();
-        listener.set_nonblocking(true).unwrap();
-        Self {
-            path,
-            listener,
-            state: Default::default(),
-        }
-    }
-
-    fn reading(&self) -> Option<Value> {
-        let mut state = self.state.borrow_mut();
-        if state.socket.is_none() {
-            if let Ok((stream, _)) = self.listener.accept() {
-                stream.set_nonblocking(true).unwrap();
-                state.socket = Some(stream);
-            }
-        }
-        let mut bytes = [0; 8192];
-        while let Some(socket) = &mut state.socket {
-            match socket.read(&mut bytes) {
-                Ok(0) => {
-                    state.socket = None;
-                    break;
-                }
-                Ok(n) => state.received.extend_from_slice(&bytes[..n]),
-                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => break,
-                Err(error) => panic!("status: {error}"),
-            }
-        }
-        while let Some(end) = state.received.iter().position(|b| *b == b'\n') {
-            let line: Vec<_> = state.received.drain(..=end).collect();
-            state.reading = Some(serde_json::from_slice(&line).unwrap());
-        }
-        state.reading.clone()
-    }
-
-    fn wait_for(&self, state: &str, generation: u64) -> Value {
-        let deadline = Instant::now() + Duration::from_secs(30);
-        loop {
-            match self.reading() {
-                Some(reading)
-                    if reading["state"] == state
-                        && reading["generation"].as_u64().unwrap() >= generation =>
-                {
-                    return reading
-                }
-                reading => assert!(
-                    Instant::now() < deadline,
-                    "Expected {state}, got {reading:?}"
-                ),
-            }
-            std::thread::sleep(Duration::from_millis(20));
-        }
-    }
-}
-
 #[test]
 fn custom_home_ensure_starts_replaces_and_exits_on_home_removal() {
     let fixture = Fixture::new();
@@ -4573,6 +4503,15 @@ printf 'still=%s\n' "${LOOPFLOW_QA_SNAPSHOT-unset}"
 
 #[test]
 fn unshared_pty_requires_take_over_before_resume_or_handoff() {
+    confirm_unshared_pty(false);
+}
+
+#[test]
+fn unshared_pty_requires_take_over_from_desktop() {
+    confirm_unshared_pty(true);
+}
+
+fn confirm_unshared_pty(desktop: bool) {
     let fixture = Fixture::new();
     let path = fixture.waiting_provider();
     let service = ServerProof::start(&fixture, false);
@@ -4647,16 +4586,37 @@ fn unshared_pty_requires_take_over_before_resume_or_handoff() {
     assert_eq!(code, loopflow_execution::engine::ErrorCode::Conflict);
     assert_eq!(
         data,
-        json!({"reason":"take_over_required","session_id":session})
+        json!({
+            "reason": "take_over_required",
+            "session_id": session,
+            "summary": "This Session is running in another terminal.",
+            "cost": "Taking over stops the client there. Unsent text there will be lost."
+        })
     );
     assert_eq!(attachment(), before);
     original.assert_viewing("unshared client");
     assert!(alive(pid));
 
-    // The CLI forwards explicit permission to session.open for a bound chat.
-    let mut confirm = service.command(&["resume", &session, "--take-over"]);
+    let mut confirm = service.command(&["resume", &session]);
     confirm.env("PATH", &path);
+    let status =
+        desktop.then(|| ConnectionStatus::new(fixture.home.path().join("connection.sock")));
+    if let Some(status) = &status {
+        confirm.env("LF_SERVER_STATUS", &status.path);
+    } else {
+        confirm.arg("--take-over");
+    }
     let mut viewer = Terminal::spawn_with_placement(confirm, Some(false));
+    if let Some(status) = &status {
+        let refused = status.wait_for("unavailable", 0);
+        assert_eq!(refused["message"], data["summary"]);
+        assert_eq!(refused["take_over_cost"], data["cost"]);
+        assert_eq!(attachment(), before);
+        assert!(alive(pid));
+        status.take_over();
+        let connected = status.wait_for("connected", 1);
+        assert_eq!(connected.get("take_over_cost"), Some(&Value::Null));
+    }
     viewer.wait_text("ready for");
     original.wait_exit();
     assert!(!alive(pid));

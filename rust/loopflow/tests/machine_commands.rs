@@ -8669,6 +8669,63 @@ fn available_reading(
     }
 }
 
+#[test]
+fn remote_pane_waits_for_take_over_and_reports_a_failed_stop() {
+    let fixture = preview_machines();
+    let remote = fixture.root.path().join("remote");
+    let _peer = served_mini(&fixture);
+    let (_server, _) = served(&fixture);
+    let session = import_claude_conversation(
+        &remote,
+        &remote,
+        "0199a213-81c0-7800-8aa1-bbab2a035a61",
+        mini_command(&fixture, &[]),
+    );
+    // The owner has admitted a launcher but has no provider PID yet. It
+    // needs consent, then must still refuse to stop an unidentified client.
+    let db = remote.join("store/loopflow.db");
+    let launcher = loopflow_model::id::LfProcessId::new();
+    rusqlite::Connection::open(&db)
+        .unwrap()
+        .execute(
+            "INSERT INTO processes(id,trace_id,started_at) VALUES(?1,?1,?2)",
+            rusqlite::params![&launcher, loopflow_storage::rows::now_unix()],
+        )
+        .unwrap();
+    let store = loopflow_execution::store::open_sqlite(&db).unwrap();
+    let holder = loopflow_execution::process::attachment::claim_session_attachment(
+        &store, &session, None, &launcher,
+    )
+    .unwrap();
+
+    let status = support::connection::ConnectionStatus::new(fixture.root.path().join("pane.sock"));
+    let _pane = Child(
+        fixture
+            .command(&["open", "--machine", "mini", "--session", &session, "--here"])
+            .env("LF_SERVER_STATUS", &status.path)
+            .stdin(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
+    let refused = status.wait_for("unavailable", 0);
+    assert_eq!(
+        refused["message"],
+        "This Session is running in another terminal."
+    );
+    assert!(refused["take_over_cost"].is_string());
+    status.take_over();
+    let failed = status.wait_for("ended", 0);
+    assert_eq!(failed["take_over_cost"], Value::Null);
+    assert!(
+        failed["message"]
+            .as_str()
+            .unwrap()
+            .contains("cannot stop AgentProcess with unknown identity"),
+        "{failed}"
+    );
+    assert_eq!(store.session_attachment(&session).unwrap(), Some(holder));
+}
+
 /// The local host runs the pane command and keeps its stdin open. Only the
 /// peer has the provider threads whose output and input we see in those tabs.
 #[test]
@@ -8873,44 +8930,32 @@ echo %local-tab
     // A Desktop pane on mini's terminal reads its readiness from the bridged
     // viewer, as it does from a local one; without it the pane takes no input.
     let short = tempfile::tempdir_in("/tmp").unwrap();
-    let status = short.path().join("status.sock");
-    let listener = std::os::unix::net::UnixListener::bind(&status).unwrap();
-    let (ready, readings) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        use std::io::BufRead as _;
-        let (stream, _) = listener.accept().unwrap();
-        for line in std::io::BufReader::new(stream).lines() {
-            let reading: Value = serde_json::from_str(&line.unwrap()).unwrap();
-            let usable = reading["state"] == "connected" && reading["native_ready"] == true;
-            if usable && ready.send(reading).is_err() {
-                return;
-            }
-        }
-    });
+    let status = support::connection::ConnectionStatus::new(short.path().join("status.sock"));
     let pane = fixture
         .command(&["open", "--work", task.as_str(), "--here"])
         .current_dir(&plan.local_path)
-        .env("LF_SERVER_STATUS", &status)
+        .env("LF_SERVER_STATUS", &status.path)
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
         .unwrap();
     let _pane = Child(pane);
-    let ready = || {
-        readings
-            .recv_timeout(std::time::Duration::from_secs(30))
-            .expect("the bridged viewer reports a connected, ready terminal")
+    let ready = |generation| {
+        status.wait_until("a connected, ready terminal", |reading| {
+            reading["state"] == "connected"
+                && reading["native_ready"] == true
+                && reading["generation"].as_u64().unwrap() >= generation
+        })
     };
-    let first = ready();
+    let first = ready(0);
     let held = client
         .session_ticket(&primary, None, None, None)
         .unwrap()
         .terminal_id;
     drop(server);
     let (_replacement, _) = served(&fixture);
-    let recovered = ready();
-    assert!(recovered["generation"].as_u64() > first["generation"].as_u64());
+    ready(first["generation"].as_u64().unwrap() + 1);
     assert_eq!(
         client
             .session_ticket(&primary, None, None, None)

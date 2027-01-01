@@ -2,6 +2,7 @@
 import Darwin
 import Foundation
 import Testing
+import ViewInspector
 @testable import LoopflowMac
 
 @Suite(.serialized)
@@ -12,7 +13,7 @@ struct ServerConnectionTests {
         let reading = try roundTrip(ServerConnectionReading.self, fixture)
         #expect(reading.state == .ended)
         #expect(reading.close == .replaced)
-        try requireKeys(ServerConnectionReading.self, in: fixture, ["message", "close"])
+        try requireKeys(ServerConnectionReading.self, in: fixture, ["message", "close", "take_over_cost"])
     }
 
     @Test func statusSocketFitsTheUnixAddressIncludingItsTerminator() {
@@ -134,7 +135,7 @@ struct ServerConnectionTests {
         defer { connection.stop() }
         try connection.start { _ in }
         let relay = try Relay(connection)
-        let reading = ServerConnectionReading(generation: 1, state: .connected, nativeReady: true, message: nil, close: nil)
+        let reading = ServerConnectionReading(generation: 1, state: .connected, nativeReady: true, message: nil, close: nil, takeOverCost: nil)
         var bytes = try JSONEncoder().encode(reading)
         bytes.append(10)
         try relay.write(bytes.prefix(10))
@@ -145,6 +146,52 @@ struct ServerConnectionTests {
         try relay.write(Data("{\n".utf8))
         try await wait { connection.reading.state == .unavailable }
         #expect(!connection.reading.acceptsInput)
+    }
+
+    @Test func onlyConfirmingTheCurrentRefusalSendsTakeOver() async throws {
+        let fixture = try loadFixture("server_connection_reading_take_over.json")
+        let refusal = try roundTrip(ServerConnectionReading.self, fixture)
+        let connection = ServerConnection()
+        defer { connection.stop() }
+        try connection.start { _ in }
+        let relay = try Relay(connection)
+        try relay.write(try JSONEncoder().encode(refusal) + Data([10]))
+        try await wait { connection.takeOver != nil }
+        #expect(!connection.canRetry)
+        #expect(!connection.reading.acceptsInput)
+        #expect(connection.reading.title == refusal.message)
+        connection.retry()
+        let offer = try #require(connection.takeOver)
+        #expect(offer.cost == refusal.takeOverCost)
+        let sheet = TakeOverConfirmationSheet(cost: offer.cost, confirm: offer.confirm)
+        try sheet.inspect().find(button: "Cancel").tap()
+        #expect(try relay.pendingAction() == nil)
+        try sheet.inspect().find(button: "Take over").tap()
+        #expect(try relay.action() as? [String: String] == ["kind": "take_over"])
+        offer.confirm()
+        #expect(try relay.pendingAction() == nil)
+        try relay.publish(generation: 1, state: .connected)
+        try await wait { connection.reading.acceptsInput }
+        #expect(connection.takeOver == nil)
+    }
+
+    @Test func replacementRelayCannotReceiveAnOldConfirmation() async throws {
+        let connection = ServerConnection()
+        defer { connection.stop() }
+        try connection.start { _ in }
+        let first = try Relay(connection)
+        let refusal = try JSONSerialization.data(withJSONObject: loadFixture("server_connection_reading_take_over.json")) + Data([10])
+        try first.write(refusal)
+        try await wait { connection.takeOver != nil }
+        let offer = try #require(connection.takeOver)
+        let next = try Relay(connection)
+        try next.write(refusal)
+        try await wait { connection.takeOver != nil && connection.takeOver !== offer }
+        offer.confirm()
+        #expect(try next.pendingAction() == nil)
+        connection.relayExited()
+        #expect(connection.takeOver == nil)
+        withExtendedLifetime(first) {}
     }
 
     @Test func retryIsDeliberateAndNeverReplayed() async throws {
@@ -207,9 +254,10 @@ struct ServerConnectionTests {
         deinit { close(fd) }
 
         func publish(generation: UInt64, state: ServerConnectionReading.State, nativeReady: Bool = true,
-                     message: String? = nil, close: ServerConnectionReading.Close? = nil) throws {
+                     message: String? = nil, close: ServerConnectionReading.Close? = nil,
+                     takeOverCost: String? = nil) throws {
             let reading = ServerConnectionReading(generation: generation, state: state, nativeReady: nativeReady,
-                                                  message: message, close: close)
+                                                  message: message, close: close, takeOverCost: takeOverCost)
             var bytes = try JSONEncoder().encode(reading)
             bytes.append(10)
             try write(bytes)

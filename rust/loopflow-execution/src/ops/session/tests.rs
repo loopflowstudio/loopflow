@@ -1431,6 +1431,11 @@ fn opening_an_admitted_holder_of_unknown_liveness_requires_take_over() {
         .unwrap_err();
         assert!(super::is_take_over_required(&rollover));
         assert_eq!(
+            super::take_over_refusal(&rollover, &session.id),
+            Some((super::RUNNING_ELSEWHERE, super::TAKE_OVER_COST))
+        );
+        assert!(super::take_over_refusal(&rollover, "another-session").is_none());
+        assert_eq!(
             store.session(&session.id).await.unwrap().unwrap().captured,
             session.captured
         );

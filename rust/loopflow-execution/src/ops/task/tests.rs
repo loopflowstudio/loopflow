@@ -3210,9 +3210,9 @@ async fn completion_on_a_saved_merge_respects_abandonment_and_new_children() {
         pr.publication = Some(publication(Some(1979)));
         store.update_task_pr(&pr).unwrap();
         store.request_task_completion(&id, None).unwrap().unwrap();
-        let pending = store.task_completion_pending(&id).unwrap();
         if abandoned {
             store.abandon_task_now(&id, "cancelled", None).unwrap();
+            assert_eq!(store.task_completion_pending(&id).unwrap(), None);
         } else {
             store.seed_open_child(&fx.task, "WORK-2");
         }
@@ -3227,15 +3227,14 @@ async fn completion_on_a_saved_merge_respects_abandonment_and_new_children() {
                 fx.store.work_status(&fx.work).await.unwrap(),
                 WorkStatus::Abandoned
             );
-            assert_eq!(store.task_completion_pending(&id).unwrap(), pending);
         } else {
             assert_eq!(
                 fx.store.work_status(&fx.work).await.unwrap(),
                 WorkStatus::Ready
             );
             assert_eq!(store.open_task_child_count(&id).unwrap(), 1);
-            assert_eq!(store.task_completion_pending(&id).unwrap(), None);
         }
+        assert_eq!(store.task_completion_pending(&id).unwrap(), None);
     }
 }
 

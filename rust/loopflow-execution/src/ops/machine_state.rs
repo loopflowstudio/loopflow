@@ -1217,7 +1217,7 @@ mod tests {
         assert_eq!(ended.status, WorkExecutionStatus::Idle);
         assert_eq!(ended.status_word, None);
         assert_eq!(ended.completion, queued.completion);
-        assert_eq!(ended.sentence, "LOO-12 will complete when PR #1979 merges");
+        assert_eq!(ended.sentence, "Completes when PR #1979 merges");
         assert_eq!(ended.sentence, ended.completion.unwrap().sentence);
 
         set_abandoned_at(Some(3));

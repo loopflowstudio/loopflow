@@ -1446,8 +1446,9 @@ fi
         assert!(output.stderr.is_empty(), "{output:?}");
         String::from_utf8(output.stdout).unwrap()
     };
-    let waiting = "INF-123 will complete when PR #912 merges";
-    assert_eq!(work(&["complete", "INF-123"]).trim(), waiting);
+    let reply = "INF-123: Completes when PR #912 merges";
+    let sentence = "Completes when PR #912 merges";
+    assert_eq!(work(&["complete", "INF-123"]).trim(), reply);
     let store = &task.store.sqlite;
     let pending = store
         .task_completion_pending(&task.task.id)
@@ -1457,14 +1458,14 @@ fi
 
     let json = work(&["complete", "INF-123", "--json"]);
     let receipt: serde_json::Value = serde_json::from_str(&json).unwrap();
-    assert_eq!(receipt["pending"], waiting);
+    assert_eq!(receipt["pending"], reply);
     assert_eq!(receipt["children"], serde_json::json!([]));
     assert!(receipt["completed_at"].is_null());
     assert_eq!(
         store.task_completion_pending(&task.task.id).unwrap(),
         Some(pending)
     );
-    let completion = format!("  completion: {waiting}");
+    let completion = format!("  completion: {sentence}");
     for (command, field) in [("show", "execution"), ("status", "runtime")] {
         let json = work(&[command, "INF-123", "--json"]);
         let detail: serde_json::Value = serde_json::from_str(&json).unwrap();
@@ -1473,12 +1474,12 @@ fi
             serde_json::json!({
                 "status": "waiting",
                 "word": "Completes on merge",
-                "sentence": waiting,
+                "sentence": sentence,
             })
         );
         let status = work(&[command, "INF-123"]);
         assert!(status.lines().any(|line| line == completion), "{status}");
-        assert_eq!(status.matches(waiting).count(), 1, "{status}");
+        assert_eq!(status.matches(sentence).count(), 1, "{status}");
         assert!(!status.contains("  error:"), "{status}");
     }
 

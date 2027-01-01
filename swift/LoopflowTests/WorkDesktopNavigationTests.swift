@@ -1066,7 +1066,7 @@ struct WorkDesktopNavigationTests {
             } else {
                 await window.answer(try #require(window.asking), with: .rehome)
                 #expect(window.sidebarSelection == [leaf])
-                #expect(window.notices.current?.text == "fixture-6 will complete when PR #1979 merges")
+                #expect(window.notices.current?.text == "fixture-6: Completes when PR #1979 merges")
             }
             #expect(await fixture.triageWrites.map(\.work) == (blocked ? [leaf] : [leaf, parent]))
             #expect(window.store.projection.work(leaf)?.isOpen == true)

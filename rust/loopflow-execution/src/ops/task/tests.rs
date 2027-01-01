@@ -3143,14 +3143,14 @@ fn queued_completion_follows_publication_without_a_retry() {
     std::env::set_var("LF_HOME", fx._database.path());
     ledger.set_db_path(fx.database_path.clone());
 
-    let super::TaskCompletion::Waiting { wait, .. } =
+    let super::TaskCompletion::Waiting { reply, .. } =
         super::task_complete(repo.path(), fx.task.id.as_str(), None, None).unwrap()
     else {
         panic!("publication should queue completion")
     };
     assert_eq!(
-        wait,
-        "WORK-1 will complete when its pull request opens and merges"
+        reply,
+        "WORK-1: Completes when its pull request opens and merges"
     );
     let store = &fx.store.sqlite;
     let (request, error) = store.task_completion_pending(&fx.task.id).unwrap().unwrap();
@@ -3173,7 +3173,7 @@ fn queued_completion_follows_publication_without_a_retry() {
     let snapshot = super::task_snapshot(&fx.task, |_| false).unwrap();
     assert_eq!(
         snapshot.completion.unwrap().sentence,
-        "WORK-1 will complete when PR #1979 merges"
+        "Completes when PR #1979 merges"
     );
 }
 

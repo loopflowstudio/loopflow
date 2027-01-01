@@ -2409,7 +2409,7 @@ pub enum TaskCompletion {
     },
     Waiting {
         task: Task,
-        wait: String,
+        reply: String,
     },
 }
 
@@ -2470,14 +2470,17 @@ pub fn task_complete(
             return Err(refused(reason));
         }
         if let Some(hold) = pr.as_ref().and_then(TaskPr::completion_hold) {
-            let wait = hold.wait(&label).ok_or_else(|| refused(hold.refusal()))?;
+            let wait = hold.wait().ok_or_else(|| refused(hold.refusal()))?;
             // The write checks for open children even when a choice was supplied.
             store
                 .sqlite
                 .request_task_completion(&task.id, note)
                 .map_err(task_error)?
                 .ok_or_else(|| refused(hold.refusal()))?;
-            return Ok(TaskCompletion::Waiting { task, wait });
+            return Ok(TaskCompletion::Waiting {
+                task,
+                reply: format!("{label}: {wait}"),
+            });
         }
         check_child_choice(&store, &task, WorkEnding::Complete, children)?;
         let settled = store

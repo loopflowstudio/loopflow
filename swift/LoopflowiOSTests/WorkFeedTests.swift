@@ -1485,7 +1485,7 @@ final class WorkFeedTests: XCTestCase {
         await feed.refresh()
         let held = await server.writes
         XCTAssertEqual(held.count, 1, "Undo waits for the command answer even across a fresh reading")
-        try await server.queueCompletion("LOO-1 will complete when PR #912 merges")
+        try await server.queueCompletion("LOO-1: Completes when PR #912 merges")
         try await Self.until { await server.writes.count == 2 }
         XCTAssertNil(feed.notices.event, "A late answer must not offer Undo a second time")
         let commands = await server.commands
@@ -1712,7 +1712,7 @@ final class WorkFeedTests: XCTestCase {
         feed.end(leaf, .complete)
         let key = try XCTUnwrap(feed.notices.event?.key)
         try await Self.until { await server.heldWrites.count == 1 }
-        let pending = "LOO-2 will complete when PR #912 merges"
+        let pending = "LOO-2: Completes when PR #912 merges"
         try await server.queueCompletion(pending)
         try await Self.until { feed.pendingChanges.changes.isEmpty }
         XCTAssertEqual(feed.row(leaf.id)?.ended, false)

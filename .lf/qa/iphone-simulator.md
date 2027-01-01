@@ -34,10 +34,10 @@ uv run python scripts/diff_screenshots.py .lf/scratch/base .lf/scratch/head --wr
 ```
 
 `interact` runs after first layout while SwiftUI may still be mounting views.
-Use `Self.mounted(_:in:matching:)` for view lookups and `Self.until` for state;
-both poll every 10 ms for 10 s by default, then fail at the call site and throw
-`UntilTimeout`. When `MobileDeckView` becomes active, it starts the feed.
-Wait for `feed.reading` to advance.
+Use `Self.mounted(_:in:matching:)` for views and `Self.until` for state (10 ms
+poll, 10 s default, throws `UntilTimeout`). For `MobileDeckView`, wait for
+`feed.reading` to advance. `self.reviewPage(in:)` allows 30 s and logs
+`review-page-timing` from wait start (`0` = under 1 ms, `-` = never observed).
 
 `HeldServer` starts with no snapshots; call `showTurnDiffs(joining: turnKey)` to
 attach a patch (without a key, only the skipped row appears), toggle the returned

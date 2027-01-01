@@ -1,3 +1,4 @@
+import Loopflow
 import LoopflowDesign
 import SwiftUI
 import UIKit
@@ -69,9 +70,26 @@ extension XCTestCase {
         return try XCTUnwrap(found, file: file, line: line)
     }
 
-    static func reviewPage(in window: UIWindow) async throws -> WKWebView {
-        // A cold WebContent/GPU/Networking launch can take several seconds late in a full run.
-        try await Self.mounted(WKWebView.self, in: window, for: .seconds(30)) { $0.url != nil && !$0.isLoading }
+    func reviewPage(in window: UIWindow) async throws -> WKWebView {
+        let at = Date.now
+        let start = ContinuousClock.now
+        var mounted, url, loaded: Int?
+        defer {
+            let time = at.formatted(Date.ISO8601FormatStyle(timeZone: .current).time(includingFractionalSeconds: true))
+            func ms(_ value: Int?) -> String { value.map(String.init) ?? "-" }
+            print("review-page-timing at=\(time) test=\"\(name)\" mounted_ms=\(ms(mounted)) url_ms=\(ms(url)) loaded_ms=\(ms(loaded))")
+        }
+        // One cold iOS 26.5 Simulator load took 14.5 s. The view mounted at
+        // 369 ms and WebKit reported the Networking process launch at 11 s.
+        return try await Self.mounted(WKWebView.self, in: window, for: .seconds(30)) { page in
+            let elapsed = Int(start.elapsedMs)
+            if mounted == nil { mounted = elapsed }
+            guard page.url != nil else { return false }
+            if url == nil { url = elapsed }
+            guard !page.isLoading else { return false }
+            loaded = elapsed
+            return true
+        }
     }
 
     private var savesScreenshots: Bool {
@@ -219,7 +237,7 @@ extension XCTestCase {
                 XCTFail("\(name) is still changing after 4 s. Freeze the animation or wait for it in interact.")
                 return image
             }
-            // Glass shadows can pause between updates even after navigation completes.
+            // The iOS 26.5 Agents toolbar shadow changed after 651 ms of identical frames.
             if pixels != previous {
                 previous = pixels
                 unchangedSince = now

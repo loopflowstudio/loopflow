@@ -512,13 +512,24 @@ fn prune_context_deliveries(
     for entry in entries(&dir) {
         let path = entry.path();
         // `.thread` and `.store-gap` markers carry state and stay.
-        if path.extension().and_then(|ext| ext.to_str()) != Some("json") {
+        let agent = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .and_then(|name| name.strip_prefix("agy-")?.strip_suffix(".env"));
+        if agent.is_none() && path.extension().and_then(|ext| ext.to_str()) != Some("json") {
             continue;
         }
         let Some(mtime) = modified_unix(&path) else {
             continue;
         };
         if now.saturating_sub(mtime) < DELIVERY_MAX_AGE_SECS {
+            continue;
+        }
+        if let Some(agent) = agent {
+            // A crash may leave a private launch environment behind.
+            if !owners.active_process_ids.contains(agent) && cleanup.remove(&path, false) {
+                removed += 1;
+            }
             continue;
         }
         let launch_active = fs::read(&path)
@@ -1021,6 +1032,12 @@ mod tests {
             Some(active_session),
             now - DELIVERY_MAX_AGE_SECS - 60,
         );
+        let active_env = deliveries.join(format!("agy-{active_agent}.env"));
+        let ended_env = deliveries.join(format!("agy-{}.env", AgentProcessId::new()));
+        for path in [&active_env, &ended_env] {
+            fs::write(path, "").unwrap();
+            set_mtime(path, now - DELIVERY_MAX_AGE_SECS - 60);
+        }
         let thread_marker = deliveries.join("ended.thread");
         let gap_marker = deliveries.join("ended.store-gap");
         fs::write(&thread_marker, "thread-1").unwrap();
@@ -1079,7 +1096,7 @@ mod tests {
         let report = prune(&db, now, super::HistoryRetention::Days(30), false).unwrap();
         assert_eq!(preview, report);
         assert_eq!(report.process_logs_removed, 2);
-        assert_eq!(report.deliveries_removed, 1);
+        assert_eq!(report.deliveries_removed, 2);
         assert_eq!(report.backups_removed, 1);
         assert_eq!(report.lock_files_removed, 4);
 
@@ -1091,6 +1108,8 @@ mod tests {
 
         assert!(!old_ended_delivery.exists());
         assert!(old_active_delivery.exists());
+        assert!(active_env.exists());
+        assert!(!ended_env.exists());
         assert!(thread_marker.exists());
         assert!(gap_marker.exists());
 

@@ -94,7 +94,7 @@ managed by the local server vs. bare:
 |---|---|---|---|
 | **Work session** | `lf resume <WORK>`, interactive Flow steps, area/repo sessions, Desktop panes | Runs in a **holder** process; outlives windows and `lf install` | Records turns and wakes idle conversations for direction, breakpoint reviews, and conductor notices |
 | **Worker** | Headless steps of `lf run` | Headless; runs in its own process | Records turns; keeps running if server stops |
-| **Chat** | `lf`, `lf <skill>`, `lf : <prompt>`, `lf -i` | Runs directly in your terminal (`Ctrl+C`/`Ctrl+Z` go straight to the agent); ends with the terminal | Inside Git: optional (reports turns and wakes on direct steers while running; reads transcript at exit). Outside Git: none (zero server or SQLite writes). |
+| **Chat** | `lf`, `lf <skill>`, `lf : <prompt>`, `lf -i` | Runs directly in your terminal (`Ctrl+C`/`Ctrl+Z` go straight to the agent); ends with the terminal | Inside Git: optional (reports turns and wakes on steers and notices while running; reads transcript at exit). Outside Git: none (zero server or SQLite writes). |
 | **Batch** | `lf -b <skill>`, `lf -b : <prompt>` | Headless child of its caller; prints output and exits | Inside Git: reads transcript at exit. Outside Git: none. |
 
 ### Bare `lf` outside Git
@@ -152,7 +152,16 @@ to pick up changes to startup files for future launches. Already-running
 providers keep their environment.
 
 Exports made only in the terminal you opened and per-checkout environment
-changes do not travel with `lf resume`. A chat runs in the shell that opens it.
+changes do not travel with `lf resume`. A direct chat normally inherits your
+shell environment. Under `agy --server`, Antigravity runs commands in the
+shared daemon's environment. Loopflow restores the Session and holder
+terminal for agent-run `lf` commands. If you use a custom `LF_HOME`, set it on
+those commands so they can find that Machine's store.
+
+Run `doppler run` or `uv run` inside tool commands that need secrets or a
+virtual environment. Exports from the launching shell, including `direnv`
+settings, may be missing. Stopping the daemon does not opt out. The next
+interactive Antigravity launch tries to start it again.
 
 Launch flags (`-a`, `--yolo`, `--docs`, `--clipboard`) apply
 when the open starts a provider, and `--docs` and `--clipboard` shape the first
@@ -185,10 +194,11 @@ Some updates require a newer build of `lf` to read the database. When an
 update sets this reader floor, the [server stops before migration](server.md#updates-and-disabled-background-access).
 The holder keeps the agent running and pending steers stay queued.
 
-In a direct Antigravity chat (`lf -a agy`), the next steer wakes the same
-thread. If the chat's `lf` can no longer read the store, it hands the terminal
-and queued steer to the installed `lf` with `lf session resume <id>`. If it
-cannot verify a different build, it warns and leaves `agy` running.
+With `agy --server`, the updated Machine server wakes the open conversation
+directly. A standalone Antigravity chat whose `lf` can no longer read the
+store hands the terminal and queued steer to the installed `lf` with
+`lf session resume <id>`. If it cannot verify a different build, it warns
+and leaves `agy` running.
 
 | Event | Running agents | Open views |
 |---|---|---|
@@ -384,7 +394,8 @@ restarted on a timer. When `lf steer` or a Task update reaches a cold, large
 held Session with no unsent draft, its client restarts in the same pane on a
 fresh thread with the steer as its first request.
 A Session with a draft in its terminal keeps its live client. The steer arrives
-in place through an available inbox. In Antigravity, it waits for the next turn.
+in place through an available inbox (or through `agy --server` on Antigravity).
+In standalone Antigravity, it waits for the next turn.
 A pane or foreground conversation you type into after a long break replays
 its full context for that turn. Loopflow checks the idle time when a steer
 wakes a held terminal or `lf resume` needs to launch a client.
@@ -487,10 +498,10 @@ Use the ID with `lf session steers` to see what's holding up pending steers.
 Its JSON field `waiting` is `null` when none are pending. A steer stays
 pending until delivery is recorded.
 
-- **Running Sessions** receive steers according to `delivery_mode`: `immediate`
-  (the default) delivers after a tool call or on the next turn; `after_turn`
-  holds delivery until the Session has yielded with no open tool calls.
-  Antigravity shows the steer inline in the conversation.
+- **Running Sessions** receive steers according to `delivery_mode`.
+  `immediate` (the default) delivers after a tool call or on the next turn.
+  `after_turn` waits for the Session to yield. Antigravity shows the steer
+  inline in the conversation.
 - **Preview, sender exclusion, and retraction.** Each steer targets one Session
   or one Work. A Task steer reaches every eligible Session on the Task
   except the sender. It never wakes the sender or appears in that Session's
@@ -516,23 +527,25 @@ pending until delivery is recorded.
   position changes, and Task comments that are not direction) waits for the
   conversation's next prompt or tool call and never wakes a dormant Session.
   Pending updates can also arrive in a turn opened by a steer or notice.
-  On Antigravity, waking an idle conversation restarts `agy` in place inside
-  the same terminal with the steer text as its turn input, so open panes and
-  `lf resume` stay attached and repaint into the turn. If you have typed or
-  edited text in a held terminal since the last turn ended, the steer waits
-  for your next submit instead of interrupting your draft (Esc, arrows, and
-  focus changes do not hold it; backspacing a draft away still counts until
-  you submit). In-TUI toggles `agy` does not save with the conversation (such
-  as a `shift+tab` mode or `/model` pick) reset on a wake. If an Antigravity
-  terminal was already running at the upgrade, its steers arrive after a
-  tool call or on the next turn. Quit Antigravity, then run `lf resume` to
-  enable idle wake. Attaching another viewer keeps the existing terminal.
-- **Idle chats** wake in the terminal they are open in when steered directly
-  (`lf steer <session>`, or `lf steer <task>` for the primary conversation
-  of an attended manual Task), on every harness, while `lf server` is running.
-  Task updates, Wave steers, and repository steers wait for your next turn. Waking an
-  Antigravity chat restarts `agy` in the same terminal and discards any
-  unsent draft. Reopen a chat started before the upgrade to enable idle wake.
+- **Idle chats** wake while `lf server` is running for direct steers
+  (`lf steer <session>`) and child Task notices. An attended manual Task's
+  primary chat also wakes for `lf steer <task>`. A Wave or repository's live
+  primary wakes for `lf --work <wave-or-repo> steer`. Other chats read that
+  direction on the next turn. Passive updates wait for the next turn too.
+- **Antigravity** uses [the shared CLI server](config.md#antigravity) for
+  interactive launches when available. Once the conversation has an ID,
+  steers appear in the open terminal and leave drafts, toggles and timers
+  intact. A [cold, large thread](#long-conversations-start-a-fresh-thread-when-the-cache-is-cold)
+  can still roll over after you submit your draft. If the server becomes
+  unreachable, steers stay queued. To upgrade an existing terminal, quit
+  `agy` and run `lf resume`. Attaching another viewer keeps the existing client.
+
+  Standalone sessions and sessions without a conversation ID wake by
+  restarting `agy` in the same terminal. Active timers delay a restart.
+  A held terminal also waits for your next submit after any prompt edit,
+  even if you backspace the whole draft. Esc, arrows and focus changes
+  don't count. A direct chat loses any draft on restart. Both lose unsaved
+  toggles such as `shift+tab` mode or a `/model` pick.
 - **Reopened work sessions** (`lf resume <ID>`) run steers saved while
   they were closed as soon as the provider starts, before you type.
 - **A Task's conversation** also hears about the
@@ -631,7 +644,8 @@ private Session steers (`lf steer <session>`) also stay behind.
 
 - **Scope.** Wave and repository steers reach another Machine only when a
   descendant carries them there. Other descendants there can read them too.
-  They never start stopped Sessions or wake idle chats.
+  They wake the Wave or repository's live primary chat and never start
+  stopped Sessions.
 - **Retries.** Each Machine keeps its own steer IDs and receipts. The original
   source, revision and delivery mode survive the move. Retrying adds no copies,
   but a Task that returns home can still read the original there.

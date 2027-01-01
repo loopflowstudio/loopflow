@@ -567,7 +567,7 @@ mod tests {
         store
             .record_native_turn(&adapter, "native", true, Some(0))
             .unwrap();
-        let (steers, remaining) = store
+        let (steers, remaining, _) = store
             .claim_wake_steers(&adapter, Some("native"), true)
             .unwrap();
         assert_eq!((steers.len(), remaining), (1, 0));

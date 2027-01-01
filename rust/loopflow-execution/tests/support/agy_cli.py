@@ -10,6 +10,10 @@ is refused as an unknown model is. Each turn is appended to the conversation's
 A file `hold-turn` beside `bin/` keeps a headless turn running, with `holding`
 written once it is under way, until the file is removed.
 
+With `agy-server-mode`, the held TUI also plays the shared server. Once
+`agy-check-wake` is set, a second client hands it a turn over a file. The
+server admits the input but withholds the answer until that client is gone.
+
 A fixture that leaves `tool_turn.py` beside `bin/` gets a turn that runs one
 tool and a subagent, and reads, in order: `hook-context` (what the first
 model call's hook put in front of the model), `holding` (the tool is running)
@@ -19,6 +23,7 @@ put there).
 
 import json
 import os
+import select
 import signal
 import subprocess
 import sys
@@ -145,6 +150,14 @@ def _wait(released, what):
         time.sleep(0.02)
 
 
+def _gone(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    return False
+
+
 def _terminal():
     """Handle the opening prompt and, while held, any typed turns."""
     opening = _option("-i") or ""
@@ -152,31 +165,65 @@ def _terminal():
     resumed = _option("--conversation")
     conversation = resumed or str(uuid.uuid4())
     heard = []
+    server = sys.argv[1:2] == ["--server"]
+    inbox = HOME / "agy-inbox"
+    if server:
+        # Hooks and tools inherit the daemon's environment.
+        for name in list(os.environ):
+            if name.startswith("LF_") or name == "LOOPFLOW_DIRECTIVE_FILE":
+                del os.environ[name]
+    if server and resumed and (HOME / "agy-check-wake").exists():
+        assert all(os.isatty(fd) for fd in range(3))
+        assert os.tcgetpgrp(0) == os.getpgrp() == os.getpid()
+        _write_atomic(HOME / "wake-pid", str(os.getpid()))
+        # The wake client must drain the PTY while waiting for admission.
+        print("x" * 131072, flush=True)
+        if (HOME / "agy-refuse").exists():
+            _keep(resumed, [(0, "SYSTEM_MESSAGE", {"content": "timer"})])
+            sys.exit(1)
+        if (HOME / "tui-ready").exists():
+            _write_atomic(inbox, json.dumps([os.getpid(), resumed, opening]))
+            _wait(lambda: False, "disposable client's detachment")
 
-    def turn(conversation, prompt):
+    def turn(prompt, client=None):
         transcript = _transcript(conversation)
         previous = transcript.read_text().splitlines() if transcript.exists() else []
         step = len(previous)
+        request = {
+            "source": "USER_EXPLICIT",
+            "content": f"<USER_REQUEST>\n{prompt}\n</USER_REQUEST>",
+        }
+        _keep(conversation, [(step, "USER_INPUT", request)])
+        if client:
+            _wait(lambda: _gone(client), "disposable client's exit")
         inline = []
         context = _hook(
             "PreInvocation", conversation, inline=inline, lastUserInput=prompt,
             invocationNum=0, initialNumSteps=step + 1,
         )
-        heard.append({"conversation": conversation, "context": context, "inline": inline})
-        rows = [("USER_INPUT", {"source": "USER_EXPLICIT",
-                              "content": f"<USER_REQUEST>\n{prompt}\n</USER_REQUEST>"})]
-        rows.extend(("USER_INPUT", {"source": "SYSTEM_SDK", "content": text}) for text in inline)
+        heard.append({
+            "conversation": conversation, "prompt": prompt, "context": context, "inline": inline,
+        })
+        if client and (script := HOME / "tool.sh").exists():
+            subprocess.run(
+                ["/bin/sh", str(script)], check=True,
+                env=os.environ | {"ANTIGRAVITY_ROOT_CONVERSATION_ID": conversation},
+            )
+        rows = [("USER_INPUT", {"source": "SYSTEM_SDK", "content": text}) for text in inline]
         rows.append(("PLANNER_RESPONSE", _call(20, 5, content=f"answer to: {prompt}\n")))
-        _keep(conversation, [(step + i, kind, value) for i, (kind, value) in enumerate(rows)])
+        _keep(conversation, [(step + i, kind, value) for i, (kind, value) in enumerate(rows, 1)])
         _hook(
-            "Stop", conversation, executionNum=0, terminationReason="NO_TOOL_CALL", fullyIdle=True
+            "Stop", conversation, executionNum=0, terminationReason="NO_TOOL_CALL",
+            fullyIdle=not (HOME / "agy-timer").exists(),
         )
+        if server and (HOME / "agy-check-wake").exists():
+            print(f"answer to: {prompt}", flush=True)
 
     if opening:
-        turn(conversation, opening)
+        turn(opening)
     if (HOME / "tui-new").exists():
         conversation = str(uuid.uuid4())
-        turn(conversation, (HOME / "tui-new").read_text())
+        turn((HOME / "tui-new").read_text())
     _write_atomic(HOME / "tui-heard.json", json.dumps(heard))
     if (HOME / "tui-hold").exists():
         term = HOME / "tui-term-once"
@@ -201,15 +248,34 @@ def _terminal():
                 signal.signal(signal.SIGINT, signal.SIG_DFL)
                 signal.signal(signal.SIGTERM, lambda *_: (HOME / "tui-term-seen").touch())
         _write_atomic(HOME / "tui-ready", str(os.getpid()))
-        for line in sys.stdin:
-            if line.strip() == "/exit":
-                break
-            if line.strip():
-                turn(conversation, line.rstrip())
-                _write_atomic(HOME / "tui-heard.json", json.dumps(heard))
+        while True:
+            if server and not select.select([sys.stdin], [], [], 0.02)[0]:
+                if not inbox.exists():
+                    continue
+                client, thread, prompt = json.loads(inbox.read_text())
+                inbox.unlink()
+                assert thread == conversation
+                turn(prompt, client)
+            else:
+                line = sys.stdin.readline()
+                if not line or line.strip() == "/exit":
+                    break
+                if not line.strip():
+                    continue
+                turn(line.rstrip())
+            _write_atomic(HOME / "tui-heard.json", json.dumps(heard))
 
 
 def main():
+    if sys.argv[1:3] == ["server", "status"]:
+        active = (HOME / "agy-server-mode").exists()
+        print("Status: running" if active else "Status: inactive")
+        return
+    if sys.argv[1:3] == ["server", "start"]:
+        if not (HOME / "agy-server-mode").exists():
+            sys.exit(1)
+        _write_atomic(HOME / "agy-server-env.json", json.dumps(sorted(os.environ)))
+        sys.exit(0)
     if "--output-format" not in sys.argv:
         return _terminal()
     line = sys.stdin.readline()

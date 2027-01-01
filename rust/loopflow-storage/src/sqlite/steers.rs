@@ -1,7 +1,7 @@
 //! Context callbacks carry provider authority, independently of the attached client.
 use std::path::Path;
 
-use loopflow_model::id::{SteerId, WorkId};
+use loopflow_model::id::{AgentProcessId, SteerId, WorkId};
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 
 use super::sessions::SESSION_GRAPH;
@@ -9,14 +9,45 @@ use super::work_local::work_wakes_itself_sql;
 use super::SqliteStore;
 use crate::process::SessionAttachment;
 use crate::steer::{
-    ConversationCandidate, Endpoints, Inbox, NativeBoundary, PendingSteer, SavedSteer,
+    ConversationCandidate, Endpoints, Inbox, NativeBoundary, NativeTurn, PendingSteer, SavedSteer,
     ScopeAddress, SessionSteerPage, SessionSteerStatus, Steer, SteerAdapter, SteerDeliveryMode,
     SteerMessage, SteerOwner, SteerRecipient, SteerRecipients, SteerRetraction, SteerTask,
     SteerWake,
 };
 use crate::{StoreError, StoreResult};
 
+// Keep JSON parsing off the other harnesses' idle and turn reads.
+const AGY_SERVER_ATTACHED: &str = "CASE
+    WHEN s.provider='agy' AND s.provider_thread IS NOT NULL AND json_valid(s.agent_command)
+    THEN json_extract(s.agent_command,'$[1]') IS '--server' ELSE 0 END";
+
 impl SqliteStore {
+    /// A daemon tool names only its root conversation. Never guess between
+    /// two live launches attached to the same conversation.
+    pub fn antigravity_server_agent(&self, thread: &str) -> StoreResult<Option<AgentProcessId>> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        let mut query = conn.prepare_cached(&format!(
+            "SELECT CASE WHEN count(*)=1 THEN min(s.agent_process_id) END
+             FROM agent_sessions s WHERE s.provider_thread=?1 AND s.agent_process_id IS NOT NULL
+               AND s.agent_ended_at IS NULL AND {AGY_SERVER_ATTACHED}"
+        ))?;
+        Ok(query.query_row([thread], |row| row.get(0))?)
+    }
+
+    /// The recorded launch argv of the Session's current agent process.
+    pub fn agent_command(&self, adapter: &SteerAdapter) -> StoreResult<Option<String>> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        let mut query = conn.prepare_cached(
+            "SELECT s.agent_command FROM agent_sessions s WHERE s.id=?1 AND s.agent_process_id=?2",
+        )?;
+        Ok(query
+            .query_row(params![adapter.session, adapter.agent_process_id], |row| {
+                row.get(0)
+            })
+            .optional()?
+            .flatten())
+    }
+
     pub fn reserve_steer_adapter(
         &self,
         session: &str,
@@ -182,25 +213,32 @@ impl SqliteStore {
         thread: &str,
         yielded: bool,
         open_tools: Option<usize>,
-    ) -> StoreResult<()> {
+    ) -> StoreResult<NativeTurn> {
         self.with_provider_context(adapter, thread, NativeBoundary::SavedTurn, || {
-            let (native, previous_work, reset_recovery): (bool, i64, bool) =
+            let sql = format!(
+                "SELECT s.interactive, COALESCE(act.open_tools,0),
+                        s.starts_since_turn>0 OR s.last_started_at IS NOT NULL OR s.start_failure IS NOT NULL,
+                        {AGY_SERVER_ATTACHED}, COALESCE(act.observed_at<>0 AND act.yielded=0,0)
+                 FROM agent_sessions s {READER_ACTIVITY}
+                 WHERE s.id=?1 AND s.agent_process_id=?2"
+            );
+            let (native, previous_work, reset_recovery, turn): (bool, usize, bool, NativeTurn) =
                 self.conn.lock().expect("store mutex poisoned").query_row(
-                    "SELECT s.interactive, COALESCE(act.open_tools,0),
-                            s.starts_since_turn>0 OR s.last_started_at IS NOT NULL
-                                OR s.start_failure IS NOT NULL
-                     FROM agent_sessions s
-                     LEFT JOIN session_activity act
-                       ON act.agent_process_id=s.agent_process_id AND act.session_id=s.id
-                     WHERE s.id=?2 AND s.agent_process_id=?1",
-                    params![adapter.agent_process_id, adapter.session],
-                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                    &sql,
+                    params![adapter.session, adapter.agent_process_id],
+                    |row| {
+                        let turn = NativeTurn {
+                            shared: row.get(3)?,
+                            was_active: row.get(4)?,
+                        };
+                        Ok((row.get(0)?, row.get(1)?, row.get(2)?, turn))
+                    },
                 )?;
             // A headless run reports through the stream lf owns. A person's
             // conversation reports here, Codex's included: its AgentProcess is
             // an app-server lf spawned, but a native client takes the turns.
             if !native {
-                return Ok(());
+                return Ok(turn);
             }
             let attachment = self.session_attachment(&adapter.session)?.ok_or_else(|| {
                 StoreError::InvalidAuthority("Native provider has no attachment".into())
@@ -222,11 +260,12 @@ impl SqliteStore {
                     preview: None,
                     observed_at: time::OffsetDateTime::now_utc().unix_timestamp(),
                     // An unavailable task registry cannot settle known work.
-                    open_tools: open_tools.unwrap_or(previous_work as usize),
+                    open_tools: open_tools.unwrap_or(previous_work),
                     pending_input: 0,
                     yielded,
                 },
-            )
+            )?;
+            Ok(turn)
         })
     }
 
@@ -315,7 +354,7 @@ impl SqliteStore {
         &self,
         session: Option<&str>,
     ) -> StoreResult<Vec<ConversationCandidate>> {
-        self.conversation_candidates(session, IDLE_ACTIVITY)
+        self.conversation_candidates(session, &idle_activity())
     }
 
     /// Every open interactive conversation, busy or idle, restricted to
@@ -337,11 +376,12 @@ impl SqliteStore {
         let mut statement = conn.prepare_cached(&format!(
             "SELECT s.id,s.agent_process_id,a.capability,s.provider_thread,s.cwd,
                 s.provider,s.agent_endpoint,s.agent_inbox,s.agent_socket,t.id,
-                s.agent_pid,s.agent_os_started_at,s.attached_pid
+                s.agent_pid,s.agent_os_started_at,s.attached_pid,
+                {AGY_SERVER_ATTACHED}
              FROM agent_sessions s {index}
              JOIN steer_adapters a ON a.agent_process_id=s.agent_process_id
              JOIN session_activity act ON act.session_id=s.id AND act.agent_process_id=s.agent_process_id
-             LEFT JOIN held_terminals t ON t.id=s.held_terminal_id AND t.ended_at IS NULL
+             {LIVE_TERMINAL}
              WHERE s.agent_process_id IS NOT NULL AND s.agent_ended_at IS NULL
                AND {activity} AND s.interactive=1
                AND (s.provider_thread IS NOT NULL OR t.id IS NOT NULL
@@ -363,6 +403,7 @@ impl SqliteStore {
                 cwd: row.get::<_, String>(4)?.into(),
                 provider: row.get(5)?,
                 endpoints: Endpoints {
+                    agy_server: row.get(13)?,
                     endpoint: path(6)?,
                     inbox: path(7)?,
                     socket: path(8)?,
@@ -377,30 +418,46 @@ impl SqliteStore {
 
     /// A woken conversation is in a turn until its next Stop says otherwise.
     pub fn record_woken(&self, adapter: &SteerAdapter) -> StoreResult<()> {
+        self.record_wake_state(adapter, None)
+    }
+
+    /// The client failed after reserving the turn. Preserve open tools and
+    /// never undo a replacement launch's activity.
+    pub fn undo_wake(&self, adapter: &SteerAdapter, failure: &str) -> StoreResult<()> {
+        self.record_wake_state(adapter, Some(failure))
+    }
+
+    fn record_wake_state(&self, adapter: &SteerAdapter, failure: Option<&str>) -> StoreResult<()> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         tx.execute(
-            "UPDATE session_activity SET yielded=0,observed_at=unixepoch()
+            "UPDATE session_activity SET yielded=?3,observed_at=unixepoch()
              WHERE session_id=?1 AND agent_process_id=?2",
-            params![adapter.session, adapter.agent_process_id],
+            params![adapter.session, adapter.agent_process_id, failure.is_some()],
         )?;
-        tx.execute(
-            "UPDATE agent_sessions SET start_failure=NULL
-             WHERE id=?1 AND agent_process_id=?2 AND start_failure IS NOT NULL",
-            params![adapter.session, adapter.agent_process_id],
-        )?;
+        set_wake_failure(&tx, adapter, failure)?;
         tx.commit()?;
         Ok(())
     }
 
+    /// A Stop may arrive before the client that submitted the turn detaches.
+    pub fn has_yielded(&self, adapter: &SteerAdapter) -> StoreResult<bool> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        let mut query = conn.prepare_cached(
+            "SELECT EXISTS(SELECT 1 FROM session_activity
+             WHERE session_id=?1 AND agent_process_id=?2 AND yielded=1)",
+        )?;
+        Ok(
+            query.query_row(params![adapter.session, adapter.agent_process_id], |row| {
+                row.get(0)
+            })?,
+        )
+    }
+
     /// Save a wake failure while its outgoing agent still owns the Session.
     pub fn record_wake_failure(&self, adapter: &SteerAdapter, failure: &str) -> StoreResult<()> {
-        self.conn.lock().expect("store mutex poisoned").execute(
-            "UPDATE agent_sessions SET start_failure=?3
-             WHERE id=?1 AND agent_process_id=?2 AND start_failure IS NOT ?3",
-            params![adapter.session, adapter.agent_process_id, failure],
-        )?;
-        Ok(())
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        set_wake_failure(&conn, adapter, Some(failure))
     }
 
     /// The Session's current input with the resume reference published for
@@ -424,6 +481,19 @@ impl SqliteStore {
         let reference = self.input_provider_session(&input)?;
         Ok(Some((session, input, reference)))
     }
+}
+
+fn set_wake_failure(
+    conn: &Connection,
+    adapter: &SteerAdapter,
+    failure: Option<&str>,
+) -> StoreResult<()> {
+    conn.execute(
+        "UPDATE agent_sessions SET start_failure=?3
+         WHERE id=?1 AND agent_process_id=?2 AND start_failure IS NOT ?3",
+        params![adapter.session, adapter.agent_process_id, failure],
+    )?;
+    Ok(())
 }
 
 fn invalid(message: impl ToString) -> StoreError {
@@ -677,8 +747,8 @@ fn unread() -> String {
     )
 }
 
-/// The unread steers that name Session `?1`: its own, or its Task's when it
-/// is the Task's primary conversation, or a child notice to its conductor.
+/// The unread steers that name Session `?1`: its own, direction to a Work
+/// it is primary for, or a child notice to its conductor.
 /// An opening takes its unread steers when one names it.
 fn naming() -> String {
     format!("{} AND {}", unread(), names_session())
@@ -704,7 +774,14 @@ fn can_wake() -> String {
     )
 }
 
-const ADDRESSES_SESSION: &str = "p.session_id=?1";
+// A broadcast addresses its live primary directly. Other readers take it
+// at a boundary. Named Work can be recorded under either Work key.
+const ADDRESSES_SESSION: &str = "(p.session_id=?1 OR EXISTS(
+    SELECT 1 FROM agent_sessions me WHERE me.id=?1 AND me.completed_at IS NULL
+      AND me.agent_process_id IS NOT NULL AND me.agent_ended_at IS NULL
+      AND ((me.primary_scope='repository' AND p.repo=me.repo)
+        OR (me.primary_scope='wave' AND (p.wave_id=coalesce(me.task_id,me.wave_id)
+                                        OR p.task_id=me.task_id)))))";
 const TASK_CONVERSATION: &str = "(
     (p.source NOT LIKE 'update:%' AND p.source NOT LIKE 'notice:%'
         AND p.task_id IN (SELECT task_id FROM task_primary_sessions WHERE session_id=?1))
@@ -771,9 +848,14 @@ fn queued_start() -> String {
     format!("CASE WHEN {} THEN {NEW_TO_WATCHER} END", can_start())
 }
 
+// A direct resume can still name the last holder. Receipts and delivery
+// must agree on whether that terminal is still open.
+const LIVE_TERMINAL: &str =
+    "LEFT JOIN held_terminals t ON t.id=s.held_terminal_id AND t.ended_at IS NULL";
+
 fn recipient_can_wake() -> String {
     format!(
-        "({} AND (s.held_terminal_id IS NOT NULL OR COALESCE({},0)))",
+        "({} AND (t.id IS NOT NULL OR COALESCE({},0)))",
         can_wake(),
         names_session(),
     )
@@ -781,7 +863,11 @@ fn recipient_can_wake() -> String {
 
 const NEW_TO_WATCHER: &str = "p.seq>(SELECT seq FROM steer_wake_reading WHERE id=1)";
 
-const IDLE_ACTIVITY: &str = "act.yielded=1 AND (s.provider IS NOT 'agy' OR act.open_tools=0)";
+// Only a restart would kill Antigravity's timers and background tools.
+fn idle_activity() -> String {
+    format!("act.yielded=1 AND (s.provider IS NOT 'agy' OR act.open_tools=0 OR ({AGY_SERVER_ATTACHED}))")
+}
+
 const READER_ACTIVITY: &str = "LEFT JOIN session_activity act
     ON act.session_id=s.id AND act.agent_process_id=s.agent_process_id";
 const PENDING_RECEIPTS: &str = "FROM applicable a
@@ -791,9 +877,10 @@ fn reader_columns() -> String {
     format!(
         "s.id,s.interactive,
         CASE WHEN s.agent_ended_at IS NULL THEN s.agent_pid END AS pid,s.agent_os_started_at,
-        s.start_failure,s.held_terminal_id IS NULL AS chat,s.title,s.skill,
-        COALESCE({IDLE_ACTIVITY},0) AS idle,{SESSION_GRAPH} IS NOT NULL AS graph_step,
-        (s.completed_at IS NOT NULL OR s.agent_ended_at IS NOT NULL) AS ended"
+        s.start_failure,t.id IS NULL AS chat,s.title,s.skill,
+        COALESCE({},0) AS idle,{SESSION_GRAPH} IS NOT NULL AS graph_step,
+        (s.completed_at IS NOT NULL OR s.agent_ended_at IS NOT NULL) AS ended",
+        idle_activity()
     )
 }
 
@@ -1246,7 +1333,7 @@ fn recipients_in(read: &Connection, steer: &SteerId) -> StoreResult<SteerRecipie
                 d.delivered_at IS NOT NULL AS delivered,
                 {queued_start} AS queued_start, {can_wake} AS can_wake
              FROM agent_sessions s JOIN steers p ON p.id=?2
-             {READER_ACTIVITY}
+             {READER_ACTIVITY} {LIVE_TERMINAL}
              LEFT JOIN steer_delivered d ON d.session_id=s.id AND d.steer_id=p.id
              WHERE s.id=?1 AND (EXISTS(SELECT 1 FROM applicable) OR d.delivered_at IS NOT NULL)",
         scopes("p.id=?2 AND"),
@@ -1286,10 +1373,10 @@ impl SqliteStore {
                        MAX({queued_start}) AS queued_start,
                        COALESCE(MAX({can_wake}),0) AS can_wake
                 {PENDING_RECEIPTS} JOIN steers p ON p.id=a.id
-                JOIN agent_sessions s ON s.id=?1 WHERE d.delivered_at IS NULL
+                JOIN agent_sessions s ON s.id=?1 {LIVE_TERMINAL} WHERE d.delivered_at IS NULL
              )
              SELECT {columns}, waiting.*, 0 AS delivered
-             FROM agent_sessions s {READER_ACTIVITY} CROSS JOIN waiting WHERE s.id=?1",
+             FROM agent_sessions s {READER_ACTIVITY} {LIVE_TERMINAL} CROSS JOIN waiting WHERE s.id=?1",
             scopes(""),
             queued_start = queued_start(),
             can_wake = recipient_can_wake(),
@@ -1509,9 +1596,8 @@ impl SqliteStore {
         adapter: &SteerAdapter,
         provider_thread: Option<&str>,
         chat: bool,
-    ) -> StoreResult<(Vec<Steer>, usize)> {
+    ) -> StoreResult<(Vec<Steer>, usize, i64)> {
         self.claim_steers(adapter, provider_thread, SteerClaim::Wake { named: chat })
-            .map(|(steers, remaining, _)| (steers, remaining))
     }
 
     fn claim_steers(
@@ -1527,11 +1613,12 @@ impl SqliteStore {
                 &format!(
                     "SELECT NOT ?5 OR EXISTS(SELECT 1 FROM session_activity act
                         WHERE act.session_id=s.id AND act.agent_process_id=s.agent_process_id
-                          AND {IDLE_ACTIVITY})
+                          AND {})
                      FROM agent_sessions s
                      JOIN steer_adapters a ON a.agent_process_id=s.agent_process_id
                      WHERE s.id=?1 AND s.agent_process_id=?2 AND a.capability=?3
-                       AND (?4 IS NULL OR s.provider_thread=?4) AND s.agent_ended_at IS NULL"
+                       AND (?4 IS NULL OR s.provider_thread=?4) AND s.agent_ended_at IS NULL",
+                    idle_activity()
                 ),
                 params![
                     adapter.session,

@@ -66,6 +66,33 @@ The test attends a `repo_*` row (unregistered on the gateway) and `personal_root
 
 ## Passes
 
+Passes 1–2 shipped in the Workspace at `8ae5e912c` with docs in `a7367e294`. The two-Machine demo, indexed lookup, storage, routing, peer and schema checks passed. Revision 77 was simulated through the sender and repository check. Swift parsed, with platform suites deferred to CI.
+
+## Deferred findings`.
+  - **CLI (`lf attend` / `lf unattend`):** sends `Write::WorkAttend { work_id, attended, machine: None }.run()`, routing remote Tasks via `route_to(work, None)` and running local/repo/personal rows locally.
+  - **Docs & schema fixture:** `tests/fixtures/dto/server_schema.json`, `rust/loopflow/src/server/README.md`, `docs/server.md`.
+- **Absent & error states:**
+  - Unknown `machine` (not added locally or via hub rental): `Unavailable` before dispatch.
+  - Offline/unreachable peer: `Unavailable` on connect failure; `OutcomeUnknown` on dropped reply after send (`PeerPool::save` still retries once automatically when `idempotency_key` is set).
+  - Unknown `work_id` on target Machine: `NotFound` (definite refusal; does not write `work_attend_receipts`).
+  - `personal_root` / Org Area / gateway-unknown Work pinned to an unupgraded rev-77 peer: `Invalid` (definite refusal; Desktop restores prior state cleanly).
+  - `idempotency_key` conflict (different `(work_id, attended)`): `Invalid`.
+
+## Boundaries & security
+
+- **Latency & scale:** `attend_peer_repository` is O(1) string parse for `repo_*` and one indexed PK lookup (`tasks.id`) otherwise; `Selection::origin_only()` reads only the local Machine ID (zero filesystem/config I/O). `work.attend` remains on `PeerPipe::Pooled` (reuses idle SSH pipe).
+- **Recovery / lost reply:** `run_resident` forwards `context` (`context.key`) so `work_attend_receipts` is written in the same `Immediate` SQLite transaction as `work_local`. On a lost reply followed by an intervening edit on the peer, replaying the first key finds the bound receipt and leaves the newer attendance standing on both Machines.
+- **Security & privacy:** No changes to Modal/Daytona credential forwarding, telemetry/outbound data, mobile/Tailscale server auth, or install/release publishing. `PeerContext::Resident` over SSH requires `MACHINE_CLIENT` + verified `Welcome.machine.id` (same trust boundary as `steer.retract`, `session.rename`, `session.bind`, `workspace.commit`, `repositories.set`). `Selection::origin_only()` carries empty `Secrets` and no local paths or config values. No `lf security-review` required.
+
+## What goes
+
+- Removed `Runs::OnWork` and `PeerContext::Sender` requirement on `work.attend` in `rust/loopflow/src/server/catalog.rs`.
+- Removed `Self::WorkAttend` from the `require_peer_task` gate in `Write::run_here` (`rust/loopflow/src/lf/commands/write.rs`).
+- Removed `&mut WriteContext::default()` in `Write::run_resident` (`rust/loopflow/src/lf/commands/write.rs`), replacing it with the caller's `context`.
+- **Exclusions:** No Swift behavior or UI changes; no `MIN_REVISION` bump; no release note; no changes to `work_route::route_to` or `is_routable_task` (other `Runs::OnWork` operations keep Task-only routing); no SQLite migration.
+
+## Passes
+
 ### Pass 1 — Core routing, resident receiver, and storage existence check
 Prove the full mixed-version and resident routing mechanism end to end:
 1. `rust/loopflow/src/server/catalog.rs`: change `write("work.attend").runs(OnWork)` to `write("work.attend").runs(OnMachineOrWork).resident()`.

@@ -16,3 +16,6 @@
 - **Chosen:** Return `StoreError::NotFound` when `work` does not exist in `tasks` (checked after any already-bound `work_attend_receipts` lookup).
 - **Passed over:** Leaving `set_work_attended` unchecked (which hits SQLite FK violation -> `OutcomeUnknown` for `attended: true` and silently writes a receipt for `attended: false`).
 - **Why:** Definite `NotFound` refusal matches `require_peer_task`'s previous behavior for unknown Work and prevents Desktop from treating a nonexistent Work attend as `OutcomeUnknown` (`.unconfirmed`).
+
+## Repository lookup
+The full Task projection reads workspace, tracker and identifier data. Reused the exact peer membership lookup as `work_repository_id` on both sides and verified its query plan.

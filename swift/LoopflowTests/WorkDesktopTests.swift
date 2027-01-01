@@ -1113,18 +1113,23 @@ struct WorkDesktopTests {
             _ = try sheet.inspect().find(button: "Save Preference")
             _ = try sheet.inspect().find(button: "Inherit")
 
+            let ladder = try #require(routes["concept-review"])
+            let shared = WorkRoutingEditSheet(window: window, scope: task, skill: "concept-review", route: ladder) {}
+            _ = try shared.inspect().find(text: "Runs claude, then claude:opus, then claude:sonnet, then claude:haiku. Pinned by .lf/config.yaml.")
+
             let pin = AgentOrder(order: ["pi"], pinned: true)
-            let cases: [(WorkId, ConfigLayerSource, String, Bool)] = [
-                (task, .workSetting(workId: task), "Record one Run", true),
-                (root.id, .personalRoot, "My Work", true),
-                (task, .personalRoot, "My Work", false),
-                (task, .localWorkSetting(workId: task), "Record one Run (local)", false),
+            let cases: [(WorkId, ConfigLayerSource?, String, Bool)] = [
+                (task, .workSetting(workId: task), "Runs pi. Pinned by Record one Run.", true),
+                (root.id, .personalRoot, "Runs pi. Pinned by My Work.", true),
+                (task, .personalRoot, "Runs pi. Pinned by My Work.", false),
+                (task, .localWorkSetting(workId: task), "Runs pi. Pinned by Record one Run (local).", false),
+                (task, nil, "Runs pi. Pinned.", false),
             ]
-            for (scope, source, label, replaces) in cases {
+            for (scope, source, outcome, replaces) in cases {
                 let pinned = WorkRoutingEditSheet(window: window, scope: scope, skill: "implement",
                                                   route: .resolved(agentOrder: pin, source: source)) {}
                 let content = try pinned.inspect()
-                _ = try content.find(text: "Pinned to pi by \(label).")
+                _ = try content.find(text: outcome)
                 _ = try content.find(text: replaces ? "Saving replaces the pin here with a preference."
                                                     : "A preference here waits behind that pin.")
             }
@@ -1157,7 +1162,8 @@ struct WorkDesktopTests {
             _ = try unpriced.find(text: "Then")
             _ = try unpriced.find(text: "Studio personal")
             _ = try unpriced.find(text: "pi")
-            _ = try unpriced.find(text: "Pinned")
+            _ = try unpriced.find(text: "claude:opus, claude:sonnet, claude:haiku")
+            #expect(throws: (any Error).self) { try unpriced.find(text: "Pinned") }
             _ = try unpriced.find(text: ".lf/config.yaml")
             _ = try unpriced.find(text: "Not selected")
             _ = try unpriced.find(text: "Invalid")

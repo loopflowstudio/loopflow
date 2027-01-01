@@ -778,25 +778,19 @@ struct WorkStoreTests {
             let remote = try #require(store.machines[mini]?.state?.works.first?.workId)
             try #require(store.canApply(.pause, to: local))
 
-            await fixture.publishRoute(mini, for: local)
-            await fixture.publishRoute(mini, for: remote)
-            try await awaitWorkChange {
-                store.projection.list?.routes[local] == mini && store.projection.list?.routes[remote] == mini
-            }
-            #expect(!store.canApply(.pause, to: local))
-            #expect(store.canApply(.pause, to: remote))
-
-            for route in [laptop, nil] {
-                await fixture.publishRoute(route, for: remote)
-                try await awaitWorkChange { store.projection.list?.routes[remote] == route }
-                #expect(!store.canApply(.pause, to: remote))
-                await window.triage(.pause, works: [remote])
+            for route in [mini, nil] {
+                await fixture.publishRoute(route, for: local)
+                try await awaitWorkChange { store.projection.list?.routes[local] == route }
+                #expect(!store.canApply(.pause, to: local))
+                await window.triage(.pause, works: [local])
             }
             #expect(await fixture.triageWrites.isEmpty)
 
             await fixture.publishRoute(mini, for: remote)
+            try await awaitWorkChange { store.projection.list?.routes[remote] == mini }
+            #expect(store.canApply(.pause, to: remote))
             await fixture.disconnect(mini)
-            try await awaitWorkChange { store.projection.list?.routes[remote] == mini && !store.isLive(mini) }
+            try await awaitWorkChange { !store.isLive(mini) }
             #expect(!store.canApply(.pause, to: remote))
         }
     }

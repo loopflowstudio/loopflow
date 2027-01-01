@@ -470,8 +470,7 @@ workflow alongside it.
     says `Attend · Mini is offline.` If this Mac cannot choose a route
     (for example, because it can’t read the config file), the disabled bell says
     `Attend · This Mac can't choose a Machine for this Work.` Cached reports
-    from other Machines don’t block **Attend**. Sidebar **Pause** follows this
-    same Machine.
+    from other Machines don’t block **Attend**.
   - **Unattend** clears attendance on every Machine holding it. Only those
     Machines need to be online. If this Mac and Mini both hold attendance
     and Mini is offline, the disabled bell says `Unattend · Mini is offline.`
@@ -555,35 +554,27 @@ workflow alongside it.
   direction.
 - **Triage and scoped Undo.** Toggle sidebar rows with **⌘-click** or press
   `Space` on the focused row, and use **⇧-click** to select a range. The bottom
-  bar offers **Unattend**, **Pause**, **Complete**, **Abandon…**, and
-  **Clear**. Each action depends on the Machine that runs it.
+  bar offers four actions and **Clear**.
 
   - **Unattend** runs on every Machine currently holding attendance, letting
     idle, unviewed Task conversations shut down cleanly while leaving branches
     and PRs intact.
-  - **Pause** follows the same Machine as **Attend** (your claim, then
-    `machine.tasks`, then this Mac). That Machine must be online and report
-    a current Run that hasn’t ended. For example, after you run
-    `lf config set machine.tasks mini` in a repository, **Pause** sends the
-    request for an unclaimed Task to Mini. It stays disabled if only another
-    Machine reports the Run. If the Task moves and Mini refuses the request,
+  - **Pause** uses the same Machine as **Attend**. If **Attend** points to
+    Mini, **Pause** stays disabled unless Mini is online and reports a current
+    Run that hasn’t ended. If the Task moves and Mini refuses the request,
     Desktop posts a Notice.
-  - **Complete** writes planning state on this Mac and needs only this Mac
-    online, so Work merged from a released rental, an offline Machine, or a
-    teammate’s claim stays completable from the sidebar and Review’s **Open
-    merged** list.
-  - **Abandon…** also requires this Mac online. If Desktop has reports for
-    the Work and all are cached, **Abandon…** stays disabled until a Machine
-    reports the Work live.
+  - **Complete** needs only this Mac online, even for Work claimed by a
+    teammate or merged on a rental you’ve released.
+  - **Abandon…** also runs on this Mac. It stays disabled when this Mac is
+    offline or the only reports for the Work are cached.
 
   To abandon one open Work inside a repository, right-click its sidebar or
   table row and choose **Abandon Work…**. This targets only that row, even
   when others are marked. On the Work page, press **⌘K** and type `abandon`.
   The command shows the Work’s name. If **Abandon Work…** is disabled in the
-  row menu, **⌘K** omits it. Hover over the disabled item to see whether this
-  Mac is offline, the Work has only cached reports, or another triage action
-  is in progress. For cached reports, the tooltip names a single offline
-  Machine or says `No live Machine reports this Work.` across several.
+  row menu, **⌘K** omits it. Hover to see which Machine is offline or whether
+  another triage action is in progress. If several Machines have only cached
+  reports, the tooltip says `No live Machine reports this Work.`
   Abandon always [asks for confirmation](#changes-show-at-once).
   Press `Esc` to keep your selection and write nothing.
 
@@ -701,9 +692,8 @@ workflow alongside it.
       Selection and detail stay put. Use **Show earlier** for older merges.
       Desktop [asks how to handle open children](#changes-show-at-once).
       Reopening the Work returns the row to **Open merged** in all windows
-      without a reload. The checkmark needs only this Mac online—even for Work
-      merged from a released rental or an offline Machine—and disables while
-      another triage action is in progress.
+      without a reload. The checkmark needs only this Mac online and stays
+      disabled during triage.
       With **Done** off in every window, Work completed outside Desktop
       can stay here with a disabled checkmark until Review reloads.
     - **Landed** lists the remaining merged PRs, newest merge first

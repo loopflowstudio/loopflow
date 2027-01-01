@@ -1029,22 +1029,20 @@ struct WorkDesktopNavigationTests {
             }
             selectBoth()
             await workWindow.triage(.pause, works: workWindow.sidebarSelection)
-            // Only the first Work has a current Run to pause.
-            let pauses = await fixture.pauseWrites
-            #expect(pauses.map(\.work) == [first])
-            #expect(pauses.first?.run == RunId(rawValue: "run_work_fixture"))
-            #expect(pauses.first?.machine == peer)
+            let writes = await fixture.triageWrites
+            #expect(writes.map(\.work) == [first])
+            #expect(writes.map(\.action) == [.pause(run: RunId(rawValue: "run_work_fixture"), on: peer)])
             #expect(workWindow.notices.current?.text == "fixture-5 couldn't be paused: Work is unavailable for this action.")
             #expect(!workWindow.canUndoTriage)
             await fixture.handleTriageWrites { action, work in
-                if action == "complete" && work == second { throw RegistryQueryError("The pull request has not merged.") }
+                if action == .complete && work == second { throw RegistryQueryError("The pull request has not merged.") }
             }
             selectBoth()
             await workWindow.triage(.complete, works: workWindow.sidebarSelection)
             #expect(workWindow.sidebarSelection == [second])
             #expect(workWindow.notices.current?.text == "fixture-5 couldn't be completed: The pull request has not merged.")
             await workWindow.undoTriage()
-            #expect(await fixture.triageWrites.filter { $0.action == "reopen" }.map(\.work) == [first])
+            #expect(await fixture.triageWrites.filter { $0.action == .reopen }.map(\.work) == [first])
             #expect(!workWindow.canUndoTriage)
         }
     }
@@ -1286,7 +1284,7 @@ struct WorkDesktopNavigationTests {
             let choice = TaskChildChoice(policy: policy, seen: question.preview.descendants)
             #expect(writes.map(\.work) == [selected, parent])
             #expect(writes.map(\.children) == [choice, choice])
-            #expect(writes.allSatisfy { $0.action == "abandon" })
+            #expect(writes.allSatisfy { $0.action == .abandon })
             #expect(!window.canUndoTriage)
             #expect(window.notices.current == nil)
         }
@@ -1436,7 +1434,7 @@ struct WorkDesktopNavigationTests {
             #expect(question.preview.openGrandchildren)
             #expect(question.preview.moveTitle == "Move Children to delivery")
             await fixture.handleTriageWrites { [weak fixture] action, id in
-                if action == "complete", id == child { try await fixture?.moveWork(grandchild, to: parent) }
+                if action == .complete, id == child { try await fixture?.moveWork(grandchild, to: parent) }
             }
             await window.answer(question, with: .rehome)
             #expect(window.asking == nil)

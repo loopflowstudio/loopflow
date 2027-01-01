@@ -304,14 +304,14 @@ final class WorkStore {
     /// An offline route names one blocking Machine when it can.
     enum WriteRoute: Equatable { case live, offline(String?) }
 
-    private func triageable(_ id: WorkId) -> Bool {
+    private func isOpenInRepository(_ id: WorkId) -> Bool {
         guard let work = projection.work(id), ended(id) == false, !work.isRepository else { return false }
         return projection.ancestors(of: id).contains(where: \.isRepository)
     }
 
     /// Both endings run on this Mac. Abandon also waits out cached-only reports.
     func endRoute(_ ending: WorkEnding, for id: WorkId) -> WriteRoute? {
-        guard triageable(id) else { return nil }
+        guard isOpenInRepository(id) else { return nil }
         if ending == .abandon, let reports = projection.states[id], let first = reports.first,
            reports.allSatisfy({ $0.cachedAt != nil }) {
             return .offline(reports.allSatisfy { $0.machine == first.machine } ? first.machine : nil)
@@ -345,9 +345,9 @@ final class WorkStore {
     }
 
     func pauseTarget(for id: WorkId) -> WorkTreeProjection.RunPosition? {
-        guard let machine = projection.list?.routes[id], isLive(machine),
-              let run = projection.states[id]?.first(where: { $0.machine == machine })?.value.primaryRun,
-              run.state != .ended, triageable(id) else { return nil }
+        guard let machine = projection.list?.routes[id],
+              let report = projection.states[id]?.first(where: { $0.machine == machine && $0.cachedAt == nil }),
+              let run = report.value.primaryRun, run.state != .ended, isOpenInRepository(id) else { return nil }
         return .init(machine: machine, status: run)
     }
 

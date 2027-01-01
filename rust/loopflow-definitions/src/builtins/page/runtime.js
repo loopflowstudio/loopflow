@@ -15,6 +15,7 @@
 
   const panels = new Map();
   const elementMarks = new Map();
+  const zoom = wireImageZoom();
   const selectPanels = wirePanels(wireMaps());
   wireNoteToggles();
 
@@ -237,6 +238,111 @@
     if (keys.length) selectPanels(keys);
   }
 
+  function wireImageZoom() {
+    const stage = el("div", "lf-zoom-stage");
+    const caption = el("span", "lf-zoom-caption");
+    const scale = makeButton("1:1", toggleSize);
+    const slot = el("span", "lf-zoom-slot");
+    const prev = makeButton("←", () => step(-1));
+    const next = makeButton("→", () => step(1));
+    prev.setAttribute("aria-label", "Previous image");
+    next.setAttribute("aria-label", "Next image");
+    const counter = el("span", { attrs: { "aria-live": "polite" } });
+    const navigation = el("span", "lf-zoom-nav", prev, counter, next);
+    const bar = el("div", "lf-zoom-bar", caption, navigation, scale, makeButton("Close", close));
+    const overlay = el("div", "lf-zoom", stage, bar);
+    let current = null;
+    let dismissedComposer = false;
+
+    // The slot keeps the capture’s document order and panel while it is on stage.
+    function images() {
+      return Array.from(mainEl.querySelectorAll("img, .lf-zoom-slot")).filter(img =>
+        img === slot || (img.complete && img.naturalWidth > 0 &&
+          !img.closest("[hidden], a[href], button, .lf-zoom") && img.getClientRects().length)
+      );
+    }
+
+    function fit() {
+      overlay.classList.remove("is-actual");
+      scale.textContent = "1:1";
+      scale.hidden = current.naturalWidth <= stage.clientWidth && current.naturalHeight <= stage.clientHeight;
+      stage.scrollTop = stage.scrollLeft = 0;
+    }
+
+    function toggleSize() {
+      if (scale.hidden) return;
+      if (overlay.classList.contains("is-actual")) return fit();
+      overlay.classList.add("is-actual");
+      scale.textContent = "Fit";
+    }
+
+    function show(list, index) {
+      if (current) slot.replaceWith(stage.firstElementChild);
+      const img = list[index];
+      const capture = img.closest(".lf-capture") || img;
+      caption.textContent = img.closest("figure")?.querySelector("figcaption")?.textContent ||
+        img.alt || shortPath(img.dataset.lfSrc) || "";
+      const rect = capture.getBoundingClientRect();
+      slot.style.width = rect.width + "px";
+      slot.style.height = rect.height + "px";
+      capture.replaceWith(slot);
+      stage.append(capture);
+      current = img;
+      navigation.hidden = list.length < 2;
+      counter.textContent = (index + 1) + " / " + list.length;
+      fit();
+    }
+
+    function step(delta) {
+      const list = images();
+      if (list.length < 2) return;
+      show(list, (list.indexOf(slot) + delta + list.length) % list.length);
+    }
+
+    function close() {
+      if (!current) return;
+      slot.replaceWith(stage.firstElementChild);
+      overlay.remove();
+      current = null;
+      window.removeEventListener("resize", fit);
+      if (stamp.retained) document.removeEventListener("keydown", onKey);
+    }
+
+    function onKey(event) {
+      if (!current) return;
+      if (event.key === "Escape") return close();
+      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+      if (event.altKey || event.metaKey || event.ctrlKey ||
+          event.target.closest("input, textarea, select, [contenteditable]")) return;
+      event.preventDefault();
+      step(event.key === "ArrowLeft" ? -1 : 1);
+    }
+
+    window.addEventListener("hashchange", close);
+    mainEl.addEventListener("click", (event) => {
+      const img = event.target;
+      if (current) {
+        if (img === current) toggleSize();
+        else if ((img === stage || img === overlay) && !dismissedComposer) close();
+        return;
+      }
+      if (!img.matches("img")) return;
+      const list = images();
+      const index = list.indexOf(img);
+      if (index < 0) return;
+      mainEl.append(overlay);
+      show(list, index);
+      window.addEventListener("resize", fit);
+      if (stamp.retained) document.addEventListener("keydown", onKey);
+    });
+
+    return {
+      close, onKey,
+      origin: node => node === current ? slot : node,
+      dismissingComposer: active => { dismissedComposer = active; },
+    };
+  }
+
   function wirePanels(redrawMaps) {
     const groupOf = (key) => key.split(":", 1)[0];
     const defaults = new Map();
@@ -257,6 +363,7 @@
     const isVisible = (key) => panelKeysFor(panels.get(key)).every(isActive);
 
     function apply(keys) {
+      zoom.close();
       for (const key of keys) {
         if (panels.has(key)) active.set(groupOf(key), key);
       }
@@ -485,6 +592,7 @@
 
   function pulseElement(target) {
     if (!target) return;
+    if (!target.closest(".lf-zoom, .lf-sidebar")) zoom.close();
     revealElement(target);
     try {
       target.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -1147,7 +1255,7 @@
 
   const EXCLUDED_TEXT_SELECTOR =
     "button, textarea, input, script, style, .lf-gutter-plus, .lf-ln, .lf-sign, " +
-    ".lf-float-pill, .lf-float-composer, .lf-hover-card, .lf-sidebar, .lf-dock, " +
+    ".lf-float-pill, .lf-float-composer, .lf-hover-card, .lf-sidebar, .lf-zoom, .lf-dock, " +
     ".lf-comments-toggle, .lf-banner, .lf-action-confirm, .lf-action-receipt, .lf-action-error";
 
   const BLOCK_TAGS = new Set([
@@ -1498,7 +1606,7 @@
   function composeMark(anchor, target, rect, preview) {
     const note = {
       kind: "mark", n: state.nextMark, target, rect, tag: "",
-      panel: panelScope(anchor).getAttribute("data-panel") || undefined,
+      panel: panelScope(zoom.origin(anchor)).getAttribute("data-panel") || undefined,
     };
     openFloatingComposer(preview.getBoundingClientRect(), note, {
       placeholder: "Add a note or choose a tag",
@@ -1539,7 +1647,7 @@
   const wholeElement = { x: 0, y: 0, w: 1, h: 1 };
 
   function markableElement(target) {
-    if (!marking || target.closest("img, .lf-capture, .lf-gutter-plus, .lf-action-confirm, .lf-image-error")) return null;
+    if (!marking || target.closest("img, .lf-capture, .lf-zoom, .lf-gutter-plus, .lf-action-confirm, .lf-image-error")) return null;
     return target.closest(".lf-hl")?.parentElement || target;
   }
 
@@ -1567,7 +1675,7 @@
     }, true);
     mainEl.addEventListener("pointerleave", () => highlight(null));
     mainEl.addEventListener("pointerdown", (e) => {
-      if (e.button !== 0 || !e.isPrimary) return;
+      if (!marking || e.button !== 0 || !e.isPrimary) return;
       image = e.target.matches("img[data-lf-src]") && e.target.naturalWidth > 0;
       node = image ? e.target : markableElement(e.target);
       if (!node) return;
@@ -1608,7 +1716,7 @@
     mainEl.addEventListener("lostpointercapture", cancel);
     // A mark on a link, panel switch or action must never activate it.
     mainEl.addEventListener("click", (e) => {
-      if (markableElement(e.target) || e.target.matches("img[data-lf-src]")) {
+      if (marking && (markableElement(e.target) || e.target.matches("img[data-lf-src]"))) {
         e.preventDefault();
         e.stopImmediatePropagation();
       }
@@ -1891,7 +1999,7 @@
     document.addEventListener("mouseup", (event) => {
       if (
         event.target.closest(
-          ".lf-float-pill, .lf-float-composer, .lf-hover-card, .lf-sidebar, .lf-dock, .lf-comments-toggle, button, textarea, input, .lf-action-confirm, td.lf-ln"
+          ".lf-float-pill, .lf-float-composer, .lf-hover-card, .lf-sidebar, .lf-zoom, .lf-dock, .lf-comments-toggle, button, textarea, input, .lf-action-confirm, td.lf-ln"
         )
       ) {
         return;
@@ -1939,6 +2047,7 @@
     });
 
     document.addEventListener("mousedown", (event) => {
+      zoom.dismissingComposer(!!floatComposer);
       if (
         floatComposer &&
         !floatComposer.contains(event.target) &&
@@ -2471,12 +2580,15 @@
         closeSidebar();
       } else if (marking) {
         setMarking(false);
-      } else {
+      } else if (hoverCardEl) {
         hideHoverCard();
+      } else {
+        zoom.close();
       }
       return;
     }
 
+    if (!floatComposer) zoom.onKey(event);
     if (
       !event.metaKey &&
       !event.ctrlKey &&

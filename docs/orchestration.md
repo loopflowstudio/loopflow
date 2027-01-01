@@ -541,7 +541,7 @@ compile it with `lf page build`. Keep referenced screenshots alongside the page.
 
 <figure data-region="retry-card">
   <img src="screenshots/retry-card-dark.png" alt="Retry card in Loopflow Dark">
-  <figcaption>Rendered desktop capture (drag a box or click to pin marks).</figcaption>
+  <figcaption>Rendered desktop capture (click to zoom, or press M to mark).</figcaption>
 </figure>
 
 <h2>How it works</h2>

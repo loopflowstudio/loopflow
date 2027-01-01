@@ -738,9 +738,9 @@ Tags and controls:
   selectable prompt while keeping `data-label` concise.
   <img src=\"screenshots/…\" alt=\"…\">    Embed a PNG/JPEG capture under .lf/scratch/
                                          (≤ 16 MiB, relative to the page file);
-                                         stamped with dimensions and SHA-256 so all
-                                         hosts render it and support direct box/pin
-                                         markup (no inline max-width needed)
+                                         stamped with dimensions and SHA-256.
+                                         Click to zoom. Press M to mark with a
+                                         box or pin, including while zoomed.
   data-region=\"<name>\"                  Optional label on HTML elements/containers
                                          cited in Mark-mode (`M`) replies with the
                                          element's CSS selector

@@ -1,0 +1,35 @@
+[
+  {
+    "density" : "compact",
+    "file" : "desktop-queued-table-narrow-loopflow-dark.png",
+    "group" : "desktop",
+    "height" : 1440,
+    "host" : "appkit",
+    "surface" : "desktop-queued-table",
+    "theme" : "Loopflow Dark",
+    "view" : "LoopflowMac.WorkWindowView · Queued completion rows",
+    "width" : 1800
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-queued-table-narrow-loopflow-light.png",
+    "group" : "desktop",
+    "height" : 1440,
+    "host" : "appkit",
+    "surface" : "desktop-queued-table",
+    "theme" : "Loopflow Light",
+    "view" : "LoopflowMac.WorkWindowView · Queued completion rows",
+    "width" : 1800
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-queued-table-narrow-terracotta.png",
+    "group" : "desktop",
+    "height" : 1440,
+    "host" : "appkit",
+    "surface" : "desktop-queued-table",
+    "theme" : "Terracotta",
+    "view" : "LoopflowMac.WorkWindowView · Queued completion rows",
+    "width" : 1800
+  }
+]

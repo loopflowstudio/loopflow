@@ -1,0 +1,23 @@
+warning: ignoring `registry.global-min-publish-age` without `-Zmin-publish-age`
+   Compiling loopflow-storage v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/e4fdfa-clean-up-queuedcompletion/rust/loopflow-storage)
+   Compiling loopflow-model v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/e4fdfa-clean-up-queuedcompletion/rust/loopflow-model)
+   Compiling loopflow-definitions v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/e4fdfa-clean-up-queuedcompletion/rust/loopflow-definitions)
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/e4fdfa-clean-up-queuedcompletion/rust/loopflow-execution)
+   Compiling loopflow-terminal v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/e4fdfa-clean-up-queuedcompletion/rust/loopflow-terminal)
+   Compiling loopflow-harness v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/e4fdfa-clean-up-queuedcompletion/rust/loopflow-harness)
+   Compiling loopflow-test-support v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/e4fdfa-clean-up-queuedcompletion/rust/loopflow-test-support)
+   Compiling loopflow v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/e4fdfa-clean-up-queuedcompletion/rust/loopflow)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `loopflow` (bin "lf") generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 9m 23s
+     Running tests/integration.rs (target/debug/deps/integration-fb5757f2ac6117a5)
+
+running 2 tests
+test dto_fixtures::task_delivery_preserves_execution_and_due_unstarted_tasks ... ok
+test task_list_cli::failed_queued_completion_without_a_run_appears_in_ready_and_inventory ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 712 filtered out; finished in 9.47s
+

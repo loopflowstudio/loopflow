@@ -1,0 +1,31 @@
+warning: ignoring `registry.global-min-publish-age` without `-Zmin-publish-age`
+   Compiling loopflow-storage v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/e4fdfa-clean-up-queuedcompletion/rust/loopflow-storage)
+   Compiling loopflow-model v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/e4fdfa-clean-up-queuedcompletion/rust/loopflow-model)
+   Compiling loopflow-test-support v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/e4fdfa-clean-up-queuedcompletion/rust/loopflow-test-support)
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/e4fdfa-clean-up-queuedcompletion/rust/loopflow-execution)
+   Compiling loopflow-harness v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/e4fdfa-clean-up-queuedcompletion/rust/loopflow-harness)
+   Compiling loopflow-terminal v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/e4fdfa-clean-up-queuedcompletion/rust/loopflow-terminal)
+   Compiling loopflow-definitions v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/e4fdfa-clean-up-queuedcompletion/rust/loopflow-definitions)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 10m 51s
+     Running unittests src/lib.rs (target/debug/deps/loopflow_execution-a875ce42a99a1668)
+
+running 1 test
+test ops::machine_state::tests::observed_execution_retains_a_request_without_a_workspace_or_run ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2116 filtered out; finished in 0.59s
+
+     Running unittests src/lib.rs (target/debug/deps/loopflow_model-8ccd00a98e0aa31f)
+
+running 2 tests
+test delivery::tests::queued_completion_distinguishes_pending_from_failed_settlement ... ok
+test delivery::tests::queued_completion_follows_the_current_pr_before_an_old_error ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 45 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/deps/loopflow_storage-9da8f0f626471df5)
+
+running 1 test
+test sqlite::machine_state::tests::machine_facts_cover_live_work_and_unowned_workspaces_by_search ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 667 filtered out; finished in 0.73s
+

@@ -25,3 +25,6 @@ Assumptions taken in `plan.md`; each is a string change and reversible.
 5. **Parent with open children loses its queued request silently at merge**
    (`CompletionSettlement::WaitingForChildren`). Behaviour, not copy; not
    filed.
+6. The Mobile Waiting test passes a failed sentence through the list and detail.
+   Use the LOO-2 settlement error there to exercise the updated copy. Desktop
+   and Rust retain the closed-PR case.

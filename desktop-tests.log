@@ -1,0 +1,25 @@
+Another instance of SwiftPM (PID: 91839) is already running using '/Users/jack/.lf/workspaces/loopflow-306e2db2/e4fdfa-clean-up-queuedcompletion/swift/.build', waiting until that process has finished execution...[0/1] Planning build
+Test Suite 'Selected tests' started at 2027-01-01 11:49:40.964.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2027-01-01 11:49:40.971.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2027-01-01 11:49:40.971.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2027-01-01 11:49:40.971.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.008) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite "Frozen wire contracts" started.
+◇ Test failedCompletionWaitsWithoutMarkingTheRunFailed() started.
+✔ Test failedCompletionWaitsWithoutMarkingTheRunFailed() passed after 0.106 seconds.
+✔ Suite "Frozen wire contracts" passed after 0.107 seconds.
+◇ Suite WorkAttentionTests started.
+◇ Test failedCompletionNotifiesOnceWhenItAppearsOrReturnsAfterRepair() started.
+✔ Test failedCompletionNotifiesOnceWhenItAppearsOrReturnsAfterRepair() passed after 0.061 seconds.
+✔ Suite WorkAttentionTests passed after 0.061 seconds.
+◇ Suite WorkPortfolioTests started.
+◇ Test queuedCompletionSurvivesNoticeExpiryAndStaysOnItsLeaf() started.
+✔ Test queuedCompletionSurvivesNoticeExpiryAndStaysOnItsLeaf() passed after 0.218 seconds.
+◇ Test workflowShowsOneQueuedSentenceEvenWithoutAPrimaryRun() started.
+✔ Test workflowShowsOneQueuedSentenceEvenWithoutAPrimaryRun() passed after 1.550 seconds.
+✔ Suite WorkPortfolioTests passed after 1.769 seconds.
+✔ Test run with 4 tests in 3 suites passed after 1.938 seconds.

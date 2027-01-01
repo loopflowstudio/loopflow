@@ -50,12 +50,10 @@ Laptop
 Automated check proving the end-to-end wire + CLI slice:
 
 ```bash
-env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow --test task_list_cli failed_queued_completion < /dev/null
+env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow --test integration task_list_cli::failed_queued_completion < /dev/null
 ```
 
-Asserts `lf ready --json` emits a sentence starting with
-`"Could not complete: tracker offline."` (no leading Work label) and plain
-`lf ready` prints a line ending `: {sentence}` via one unified print path.
+Checks the full JSON sentence and the exact `lf ready` line against the stored Work label.
 
 ## Noun inventory
 
@@ -138,83 +136,11 @@ change).
 
 ## Passes
 
-Single end-to-end pass (small, cohesive change):
+Built in `3b6ff3daec` with docs in `a332cb8b6d`. Six Rust tests, four Desktop tests, the Mobile Waiting test on iOS 26.2, and the isolated parent demo passed. Both CLI and DTO tests use Cargo’s `integration` target.
 
-1. **Model & CLI:**
-   - `rust/loopflow-model/src/delivery.rs`: update the two non-PR arms in
-     `QueuedCompletion::of` and unit test
-     `queued_completion_distinguishes_ready_from_failed_settlement`.
-   - `rust/loopflow/src/lf/commands/machine.rs`: remove the `strip_prefix`
-     branch in `print_state` so every failed completion prints
-     `  {label}{attended}: {sentence}`.
-2. **Rust tests & DTO fixtures:**
-   - `rust/loopflow-storage/src/sqlite/machine_state.rs:478-482`: update queued
-     sentence assertion.
-   - `rust/loopflow-execution/src/ops/machine_state.rs:1263,1269`: update
-     `"Completion queued"` and `"Could not complete: blocked"` assertions.
-   - `rust/loopflow/tests/task_list_cli.rs:459-460`: assert `sentence` starts
-     with `"Could not complete: tracker offline."` and one `lf ready` line ends
-     with `": {sentence}"`. The Task has no tracker identifier, so the test does
-     not hold its label; the first assertion fails on a returning label prefix,
-     the second on a returning strip branch.
-   - `tests/fixtures/dto/task_delivery_rows.json:55,72,79,83`: drop `W2-SOURCE `
-     and capitalize `Could not complete:` in `runtime.completion.sentence`,
-     `next_move.reason`, `actions.reason`, and `condition.reason`.
-   - `tests/fixtures/dto/task_condition_states.json:426-427`: update `word` to
-     `"Completion queued"` and `sentence` to
-     `"Completion is queued. Finish now: lf work complete W2-A7"`.
-   - `rust/loopflow/tests/dto_fixtures.rs`: assert `completion.sentence` in
-     `task_delivery_rows.json` starts with `"Could not complete:"`.
-3. **Swift test fixture & docs:**
-   - `swift/LoopflowTests/WorkPortfolioTests.swift:633-634`: update the `guide`
-     row to `"Completion queued"` and
-     `"Completion is queued. Finish now: lf work complete guide"`, and assert
-     `guide`'s state word equals `"Completion queued"`.
-   - `docs/server.md:964-977` (updated): updated the two table rows and noted
-     the wire-sentence rule that sentences name the Work only inside a command
-     (except PR-merge wait).
-   - `docs/surfaces.md:1399` and `docs/work.md:640,646` (updated): **Ready to
-     complete** → **Completion queued**, plus the settlement-error line in the
-     `lf ready` example in `docs/work.md`.
+## Visual verification
 
-### Verification
-
-```bash
-env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow-model --lib delivery:: < /dev/null
-env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow-storage --lib sqlite::machine_state:: < /dev/null
-env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow-execution --lib ops::machine_state:: < /dev/null
-env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow --test task_list_cli failed_queued_completion < /dev/null
-env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow --test dto_fixtures < /dev/null
-scripts/test_desktop.sh --filter 'WorkPortfolioTests|ContractFixtureTests|WorkAttentionTests'
-git grep -n -i 'ready to complete\|could not complete:' -- ':!.lf'
-git diff --stat -- tests/fixtures/dto/server_schema.json
-```
-
-Expected: all tests pass; `git grep` matches only the new capitalized
-`"Could not complete:"` lines and zero `"Ready to complete"` or
-`"<label> could not complete"`; `server_schema.json` diff is empty.
-
-## Visual Intent
-
-No view, layout, or control changes; two wire strings change inside existing
-`MetaLine` facts and `Text` rows on Desktop and Mobile.
-
-- **Chrome budget.** Unchanged. One `WindowHeader` and existing `PaneHeader`s;
-  nothing added, folded, or removed.
-- **Hierarchy.** Unchanged (`Heading > Content > Control/Metadata` and
-  `sidebarFirstControl.minY == topRowStage.minY` untouched). Dropping the
-  leading Work label from settlement-error sentences ensures the Work title is
-  the only place the Work is named in **Brief → Workflow**, **Waiting**
-  `CheckpointCard`s, **Repositories → Waiting**, and Mobile **Waiting**.
-- **Surfaces and themes.** Reuses `MetaLine.Fact` (`QueuedCompletion.fact`),
-  `OutlinerTablePalette.applyDetail`, and `CheckpointCard` untouched across all
-  24 bundled themes. **Completion queued** stays neutral ink with no dot (like
-  **Completes on merge**); warning ink stays scoped to **Completion failed**.
-- **Visual verification.** Run `uv run python scripts/loopflow-dev.py screenshots`
-  and inspect the `queued-table`, `queued-waiting`, `queued-failed`, and
-  `queued-children` PNGs directly across `Loopflow Dark`, `Loopflow Light`, and
-  `Terracotta`: confirm **Completion queued** fits the narrow sidebar and
-  **State** column cleanly without truncation.
+Inspected 21 captures in `.lf/scratch/screenshots/` across Loopflow Dark, Loopflow Light and Terracotta. The narrow sidebar hides the label beside “Publish the migration guide” as documented, so the original fixture alone could not establish fit. The same row titled “Guide” shows **Completion queued** in full (`short-guide/`). State and Children show the full label in `queued/`. Mobile Waiting list and detail show the settlement error once with the label only in the retry command (`ios/`).
 
 ## Deferred findings
 

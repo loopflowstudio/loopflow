@@ -1,0 +1,110 @@
+<h1>Ship review: screenshot catalog via <code>lf page build</code></h1>
+
+<p><code>uv run python scripts/loopflow-dev.py screenshots --catalog</code> now writes a body-only <code>index.page.html</code> and compiles it with <code>lf page build</code> instead of hand-writing an unstamped HTML page. Every catalog PNG gets a SHA-256 entry in <code>#lf-page</code>, so the catalog renders in Desktop <strong>Companion → Review</strong>, Mobile <strong>Review</strong>, and browser loopback without triggering <em>Files beside this page did not load</em>, and supports image marking straight into Chat/Steer. PR #2535 · tour in <code>.lf/scratch/tour.yaml</code>.</p>
+
+<h2>What changes for the person</h2>
+
+<pre><code>uv run python scripts/loopflow-dev.py screenshots --catalog
+lf page show .lf/scratch/screenshots/catalog/index.html</code></pre>
+
+<p>Live verification on this checkout's 86-PNG catalog:</p>
+
+<pre><code>OK: 86 stamped PNGs, 154.8 KiB compiled HTML, 0 hash mismatches
+http://127.0.0.1:65152/…/.lf/scratch/screenshots/catalog/index.html</code></pre>
+
+<ul>
+  <li><strong>One Review page everywhere:</strong> the catalog opens in Desktop <strong>Companion → Review</strong>, Mobile <strong>Review</strong>, or a browser via <code>lf page show</code>. Clicking a capture opens the Review mark composer targeting the active Work.</li>
+  <li><strong>Fail-fast preconditions:</strong> <code>--catalog</code> exits 1 before Swift builds or runs if <code>--output</code> is outside <code>.lf/scratch/</code> or if neither <code>LF_BIN</code> nor <code>lf</code> on <code>PATH</code> resolves.</li>
+  <li><strong>No anchor links on thumbnails:</strong> captures are plain images because Review intercepts image clicks for marks; open the PNG from Files for 100% scale.</li>
+  <li><strong>Deferred verification:</strong> Desktop Companion Review, Mobile Review, and a post-merge retained copy were not opened in this headless run (both hosts were measured on the same stamped shape in the latency probe below). CI on PR #2535 is still running.</li>
+</ul>
+
+<lf-component name="capture-grid">
+  <figure><img src="catalog-1500.png" alt="Compiled catalog at 1500 px: three columns with Mark, Comments, and Steer bar"><figcaption>Browser via <code>lf page show</code>, 1500 px: three columns, Mark/Comments controls, and Steer bar targeting 619f06</figcaption></figure>
+  <figure><img src="catalog-420.png" alt="Compiled catalog at 420 px: single column"><figcaption>420 px (Companion / phone width): single-column stack</figcaption></figure>
+</lf-component>
+
+<h2>How it works</h2>
+
+<p>The script validates <code>manifest.json</code> against staged PNGs inside a temp directory, writes <code>index.page.html</code> there, removes any stale <code>index.html</code>, moves all files into the final <code>.lf/scratch/</code> output directory, and only then runs <code>lf page build</code> from the repo root with the caller's environment intact.</p>
+
+<lf-diff path="scripts/loopflow-dev.py" lines="602-660">
+  <lf-note line="617">Dropped <code>&lt;a href&gt;</code> (intercepted by <code>wireMarks()</code> and broken when retained) and <code>loading="lazy"</code> (+386 ms Mobile first-image decode penalty).</lf-note>
+  <lf-note line="625">Uses repo-local <code>.lf/components/capture-grid/</code> instead of inline CSS or a built-in <code>base.css</code> class.</lf-note>
+  <lf-note line="648">Enforces <code>.lf/scratch/</code> containment and <code>LF_BIN</code>/<code>PATH</code> before Swift compiles or captures.</lf-note>
+</lf-diff>
+
+<lf-diff path="scripts/loopflow-dev.py" lines="708-731">
+  <lf-note line="721">Old <code>index.html</code> is unlinked before fresh files land so a failed <code>lf page build</code> never leaves stale hashes behind.</lf-note>
+  <lf-note line="729">Runs on the final path (never inside <code>.capture-*</code>) with inherited <code>LF_*</code> env so <code>#lf-page</code> stamps final paths and the active Work steer target.</lf-note>
+</lf-diff>
+
+<p>Grid layout lives in an 11-line repo-local component read by <code>lf page build</code> at compile time:</p>
+
+<lf-file path=".lf/components/capture-grid/template.html"></lf-file>
+<lf-file path=".lf/components/capture-grid/style.css"></lf-file>
+
+<h3>Stamped contract &amp; latency baseline</h3>
+
+<p>Each of the 86 captures lands in <code>#lf-page</code> under <code>images[]</code> with its final relative path and SHA-256:</p>
+
+<pre><code>{
+  "src": "companion-loopflow-dark-comfortable.png",
+  "path": ".lf/scratch/screenshots/catalog/companion-loopflow-dark-comfortable.png",
+  "sha256": "15211707cd109975ac904ba3f157ded8487fae120522c44404abc4abb9c47f42",
+  "width": 1960,
+  "height": 1280,
+  "mime": "image/png"
+}</code></pre>
+
+<p>Decision-gate measurements on the live catalog (86 PNGs / 29.93 MiB, 154.8 KiB compiled HTML, <code>lf page build</code> in 164 ms; 0 errors across all runs):</p>
+
+<table>
+  <thead>
+    <tr><th>Host &amp; transport</th><th>Catalog</th><th>First 4 decoded</th><th>All decoded</th><th>App memory delta</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>Desktop <code>TaskHTMLView</code> + local <code>lf server</code></td><td>78 / 86 PNGs</td><td>500.6 / 147.8 ms</td><td>1,503 / 1,512 ms</td><td>+3.2 / +2.5 MiB</td></tr>
+    <tr><td>Desktop <code>TaskHTMLView</code> + 25 ms Tailscale RTT</td><td>78 PNGs</td><td>435.6 ms</td><td>4,747 ms</td><td>+0.3 MiB</td></tr>
+    <tr><td>Mobile <code>MobileReviewPage</code> + WS (0 ms RTT)</td><td>78 / 86 PNGs</td><td>1,619 / 1,591 ms</td><td>2,132 / 2,139 ms</td><td>+0.1 / +0.1 MiB</td></tr>
+    <tr><td>Mobile <code>MobileReviewPage</code> + 25 ms Tailscale RTT</td><td>78 PNGs</td><td>1,647 ms</td><td>4,115 ms</td><td>+0.0 MiB</td></tr>
+  </tbody>
+</table>
+
+<h2>Trade-offs &amp; security</h2>
+
+<ul>
+  <li><strong>No <code>runtime.js</code> / <code>ReviewPageBridge</code> lazy loading:</strong> eager serial fetching meets the open-latency bar (above-the-fold in 148–501 ms on Desktop and +23–124 ms over iOS WebKit startup on Mobile) with flat memory. Adding <code>IntersectionObserver</code> lazy loads to save ~40 MiB of base64 over remote links was passed over because <code>saveState()</code>'s <code>drawComposite()</code> synchronously renders every marked image in <code>state.notes</code>; lazy-unloaded marks would require async on-demand fetching.</li>
+  <li><strong>Repo-local component over built-in CSS (reversible):</strong> placing the grid in <code>.lf/components/capture-grid/</code> drops Rust, docs, and help edits and makes any image-stamping <code>lf</code> binary produce the same catalog. Moving the two files into <code>rust/loopflow-definitions/src/builtins/page/components/capture-grid/</code> reverses it cleanly.</li>
+  <li><strong>Relative <code>LF_BIN</code> resolution (reversible):</strong> resolved against the caller's cwd before switching to <code>REPO_ROOT</code> for <code>lf page build</code>, failing before Swift starts when unavailable.</li>
+  <li><strong>Security &amp; review tools:</strong> trust boundaries do not change—<code>lf page build</code> already enforces <code>.lf/scratch/</code> containment, symlink canonicalization, PNG/JPEG header checks, the 16 MiB cap, and SHA-256 verification. Neither <code>lf security-review</code> nor <code>lf tech-review</code> is needed.</li>
+</ul>
+
+<h2>Outside findings</h2>
+
+<section data-region="findings">
+  <lf-component name="decision" id="f1" title="1. Full-size capture view is gone" recommendation="File Task">
+    <p>The old page linked each thumbnail to its PNG. Review intercepts clicks on stamped images for marks and has no zoom, so a 980 pt capture in three columns shows at roughly 40% scale (Companion and Mobile collapse to one column). Opening the PNG from Files still works, so this is a small standalone <code>runtime.js</code> zoom follow-up.</p>
+    <p><button data-lf='{"kind":"work.create","title":"Add image zoom to Review pages"}'>File Task</button></p>
+  </lf-component>
+
+  <lf-component name="decision" id="f2" title="2. Retained catalog keeps an arbitrary quarter by filename" recommendation="File Task">
+    <p>At merge, <code>review_evidence.rs</code> spends its 8 MiB per-page budget in stamp order (filename order), keeping ~24 of 86 captures (mostly Design library specimens) and replacing the other ~62 (including almost all 48 Work window captures) with <em>It was too large to keep with this page.</em> Every merged UI Task then retains 8 MiB of a regenerable whole-design-system gallery.</p>
+    <p><button data-lf='{"kind":"work.create","title":"Avoid retaining an arbitrary slice of design catalogs at merge"}'>File Task</button></p>
+  </lf-component>
+
+  <div data-choice="q1" data-label="3. Retention direction if filing #2">
+    <p>3. If filing #2, which direction should merge retention take for large catalogs?</p>
+    <button data-value="Opt out of retention">3a. Let a page opt out of merge retention (recommended for regenerable catalogs)</button>
+    <button data-value="Document-order budget">3b. Spend the 8 MiB budget in document order instead of filename order</button>
+    <button data-value="Drop #2">3c. Drop #2 and keep current filename-order retention</button>
+  </div>
+</section>
+
+<h3>Dropped</h3>
+<ul>
+  <li><strong>Per-theme <code>--catalog</code> runs share one title:</strong> dropped—<code>--catalog</code> already captures all themes and both densities; no real per-theme catalog workflow exists.</li>
+  <li><strong>Remote open transfers ~40 MiB of base64 JSON:</strong> dropped—accepted in the latency probe verdict (4.1–4.7 s at 25 ms Tailscale RTT) over complicating synchronous mark composition.</li>
+  <li><strong>Promote <code>capture-grid</code> to a built-in component:</strong> dropped for now—only this repository uses it; promote unchanged if a second repository wants it.</li>
+  <li><strong>Earlier-run PNGs remain beside the page:</strong> dropped—predates this work, the page and its stamp stay consistent, and clearing old PNGs on publish is three lines if it ever bites.</li>
+</ul>

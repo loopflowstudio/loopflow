@@ -1015,7 +1015,10 @@ struct WorkDesktopNavigationTests {
         try await withLiveFixture { workWindow, fixture in
             let first = try #require(workWindow.store.projection.catalog.first { $0.work.shortName == "fixture-4" }?.id)
             let second = try #require(workWindow.store.projection.catalog.first { $0.work.shortName == "fixture-5" }?.id)
-            try await awaitWorkChange { workWindow.store.projection.status(for: first)?.status == .working }
+            let laptop = await fixture.localMachine()
+            let peer = try #require(workWindow.store.machines.keys.first { $0 != laptop })
+            await fixture.publishRoute(peer, for: first)
+            try await awaitWorkChange { workWindow.store.projection.list?.routes[first] == peer }
             workWindow.setScope(workWindow.store.projection.scopeParent(of: first))
             let ordered = workWindow.sidebarEntries.map(\.id)
             @MainActor func selectBoth() {
@@ -1026,19 +1029,20 @@ struct WorkDesktopNavigationTests {
             }
             selectBoth()
             await workWindow.triage(.pause, works: workWindow.sidebarSelection)
-            // Only the first Work has a current Run to pause.
-            #expect(await fixture.triageWrites.map(\.work) == [first])
+            let writes = await fixture.triageWrites
+            #expect(writes.map(\.work) == [first])
+            #expect(writes.map(\.action) == [.pause(run: RunId(rawValue: "run_work_fixture"), on: peer)])
             #expect(workWindow.notices.current?.text == "fixture-5 couldn't be paused: Work is unavailable for this action.")
             #expect(!workWindow.canUndoTriage)
             await fixture.handleTriageWrites { action, work in
-                if action == "complete" && work == second { throw RegistryQueryError("The pull request has not merged.") }
+                if action == .complete && work == second { throw RegistryQueryError("The pull request has not merged.") }
             }
             selectBoth()
             await workWindow.triage(.complete, works: workWindow.sidebarSelection)
             #expect(workWindow.sidebarSelection == [second])
             #expect(workWindow.notices.current?.text == "fixture-5 couldn't be completed: The pull request has not merged.")
             await workWindow.undoTriage()
-            #expect(await fixture.triageWrites.filter { $0.action == "reopen" }.map(\.work) == [first])
+            #expect(await fixture.triageWrites.filter { $0.action == .reopen }.map(\.work) == [first])
             #expect(!workWindow.canUndoTriage)
         }
     }
@@ -1123,7 +1127,7 @@ struct WorkDesktopNavigationTests {
         let sample = try PortfolioFixture(largeCatalog: false) { records in
             records[3]["ended"] = ["at": 1, "reason": "completed"] as [String: Any]
         }
-        try await withPalette(sample.snapshot) { window, palette in
+        try await withPalette(sample.snapshot, localMachineId: "desk") { window, palette in
             let offline = ViewAddress.Place.work(WorkId("stale"))
             let places: [ViewAddress.Place] = [
                 .portfolio, .work(sample.list.works[1].id), .work(sample.list.works[3].id),
@@ -1180,7 +1184,7 @@ struct WorkDesktopNavigationTests {
         }
     }
 
-    @Test func attendanceUsesTheRouteOrLiveHoldersEvenWhenATeammatesMachineIsOffline() async throws {
+    @Test func triageAndAttendanceDoNotRequireATeammatesMachineOnline() async throws {
         let sample = try PortfolioFixture(conductor: true, largeCatalog: false) { records in
             for (work, owner) in [("working", "away"), ("failed", "unknown"), ("intermediate", "away")] {
                 let index = try #require(records.firstIndex { $0["id"] as? String == work })
@@ -1190,23 +1194,44 @@ struct WorkDesktopNavigationTests {
         }
         var snapshot = sample.snapshot
         snapshot.machines["second"] = snapshot.machines["away"]
-        try await withPalette(snapshot) { window, _ in
-            for (work, reason) in [("working", "Away is offline."), ("failed", "The owning Machine is offline.")] {
-                let id = WorkId(work)
+        try await withPalette(snapshot, localMachineId: "desk") { window, _ in
+            for id in [WorkId("working"), WorkId("failed")] {
                 #expect(window.canChangeAttendance(id))
                 #expect(window.store.canApply(.unattend, to: id))
-                #expect(window.abandonAction(for: id)?.help == reason)
             }
             let claimed = WorkId("intermediate")
             let attend = try #require(window.rowMenu(for: .work(claimed)).first?.first)
             #expect(attend.enabled)
-            #expect(attend.help == "Attend · Its checkpoints come to you on Desk. Its conversation can answer for unattended Work beneath it.")
-            #expect(window.abandonAction(for: claimed)?.help == "Away is offline.")
+            #expect(attend.help == "Attend · Its checkpoints come to you on this Mac. Its conversation can answer for unattended Work beneath it.")
+            for id in [WorkId("working"), WorkId("failed"), claimed] {
+                #expect(window.abandonAction(for: id)?.enabled == true)
+                #expect(window.canTriage(.complete, selection: [id]))
+            }
 
             let stale = WorkId("stale")
             #expect(!window.canChangeAttendance(stale))
             #expect(window.store.attendanceHelp(stale) == "Attend · Away is offline.")
             #expect(window.abandonAction(for: stale)?.help == "No live Machine reports this Work.")
+            #expect(window.canTriage(.complete, selection: [stale]))
+        }
+    }
+
+    @Test func endingRemoteWorkRequiresThisMacEvenWhenThePeerIsLive() async throws {
+        try await withLiveFixture { window, fixture in
+            let store = window.store
+            let laptop = await fixture.localMachine()
+            let peer = try #require(store.machines.keys.first { $0 != laptop })
+            let work = try #require(store.machines[peer]?.state?.works.first?.workId)
+            await fixture.publishRoute(peer, for: work)
+            try await awaitWorkChange { store.projection.list?.routes[work] == peer }
+            #expect(window.canTriage(.complete, selection: [work]))
+            #expect(window.abandonAction(for: work)?.enabled == true)
+
+            await fixture.disconnect(laptop)
+            try await awaitWorkChange { !store.isLive(laptop) }
+            #expect(window.canTriage(.pause, selection: [work]))
+            #expect(!window.canTriage(.complete, selection: [work]))
+            #expect(window.abandonAction(for: work)?.help == "This Mac is offline.")
         }
     }
 
@@ -1259,7 +1284,7 @@ struct WorkDesktopNavigationTests {
             let choice = TaskChildChoice(policy: policy, seen: question.preview.descendants)
             #expect(writes.map(\.work) == [selected, parent])
             #expect(writes.map(\.children) == [choice, choice])
-            #expect(writes.allSatisfy { $0.action == "abandon" })
+            #expect(writes.allSatisfy { $0.action == .abandon })
             #expect(!window.canUndoTriage)
             #expect(window.notices.current == nil)
         }
@@ -1409,7 +1434,7 @@ struct WorkDesktopNavigationTests {
             #expect(question.preview.openGrandchildren)
             #expect(question.preview.moveTitle == "Move Children to delivery")
             await fixture.handleTriageWrites { [weak fixture] action, id in
-                if action == "complete", id == child { try await fixture?.moveWork(grandchild, to: parent) }
+                if action == .complete, id == child { try await fixture?.moveWork(grandchild, to: parent) }
             }
             await window.answer(question, with: .rehome)
             #expect(window.asking == nil)

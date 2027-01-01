@@ -769,6 +769,33 @@ struct WorkStoreTests {
     }
 
     @Test(.timeLimit(.minutes(1)))
+    func pauseRequiresALiveRunOnTheListedMachine() async throws {
+        try await withLiveFixture(WorkFixtureTransport(secondLabel: "Mini")) { window, fixture in
+            let store = window.store
+            let laptop = await fixture.localMachine()
+            let mini = try #require(store.machines.keys.first { $0 != laptop })
+            let local = try #require(store.machines[laptop]?.state?.works.first?.workId)
+            let remote = try #require(store.machines[mini]?.state?.works.first?.workId)
+            try #require(store.canApply(.pause, to: local))
+
+            for route in [mini, nil] {
+                await fixture.publishRoute(route, for: local)
+                try await awaitWorkChange { store.projection.list?.routes[local] == route }
+                #expect(!store.canApply(.pause, to: local))
+                await window.triage(.pause, works: [local])
+            }
+            #expect(await fixture.triageWrites.isEmpty)
+
+            await fixture.publishRoute(mini, for: remote)
+            try await awaitWorkChange { store.projection.list?.routes[remote] == mini }
+            #expect(store.canApply(.pause, to: remote))
+            await fixture.disconnect(mini)
+            try await awaitWorkChange { !store.isLive(mini) }
+            #expect(!store.canApply(.pause, to: remote))
+        }
+    }
+
+    @Test(.timeLimit(.minutes(1)))
     func firstAttendFollowsRouteChangesWithoutAPlanningRevision() async throws {
         try await withLiveFixture(WorkFixtureTransport(secondLabel: "Mini")) { window, fixture in
             let store = window.store
@@ -831,7 +858,7 @@ struct WorkStoreTests {
         }
     }
 
-    @Test func unreportedWorkUsesItsListedRouteForAttendAndThisMacForAbandon() throws {
+    @Test func unreportedWorkUsesItsListedRouteForAttendAndThisMacForEndings() throws {
         let directory = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let snapshot = try PortfolioFixture(largeCatalog: false).snapshot
@@ -842,6 +869,7 @@ struct WorkStoreTests {
             try #require(store.projection.states[work] == nil)
             #expect(store.canSetAttended(work))
             #expect(store.canApply(.abandon, to: work) == (local == "desk"))
+            #expect(store.canApply(.complete, to: work) == (local == "desk"))
         }
     }
 

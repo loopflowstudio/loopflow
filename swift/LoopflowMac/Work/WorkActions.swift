@@ -136,7 +136,7 @@ extension WorkWindow {
 
     func abandonAction(for id: WorkId) -> WorkRowAction? {
         let reason: String?
-        switch store.triageRoute(for: id) {
+        switch store.endRoute(.abandon, for: id) {
         case nil: return nil
         case .offline(let machine): reason = store.offlineReason(machine, for: id)
         case .live: reason = canStartTriage ? nil : "Another triage action is in progress."

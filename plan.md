@@ -97,9 +97,7 @@ Two probe findings shape the generated markup:
 
 ## Passes
 
-1. **Switch `scripts/loopflow-dev.py screenshots --catalog` to `lf page build`:** Add `.lf/components/capture-grid/{template.html,style.css}`. Replace `_catalog_index` with `_catalog_page_source()` (each surface's cards inside `<lf-component name="capture-grid">`), fail-fast `.lf/scratch/` + `lf` checks, publish of PNGs + `manifest.json` + `index.page.html`, removal of the previous `index.html`, and `lf page build` invocation in `REPO_ROOT`. Update `.lf/qa/desktop.md` and `python/tests/test_loopflow_dev.py` (cover manifest mismatch leaving `output` clean, outside-scratch `--output` rejection, missing `lf` rejection, and `lf page build` invocation + `.page.html` contents). Verify with `uv run pytest python/tests/test_loopflow_dev.py` and the full headless acceptance check above, then open the built page with `lf page show` and look at it at full width and at Companion width.
-
-No Rust changes: the earlier pass that added `.lf-captures` to `base.css`, `docs/orchestration.md`, `lf help page` and `page_tests.rs` is dropped (see Noun inventory).
+1. Built in `b94b20d017` — `screenshots --catalog` now compiles the repo-local grid at its final path. All 13 focused tests passed, including the five catalog cases rechecked after resolving relative `LF_BIN` paths. The live 154.8 KiB page verified all 86 PNG paths and hashes. Chrome decoded all 86 via `lf page show`, showed three columns at 1500 px and one at 420 px, and opened the mark composer on click.
 
 ## Deferred findings
 

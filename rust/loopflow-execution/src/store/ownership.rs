@@ -138,15 +138,15 @@ pub(crate) fn hand_back(
     }
 }
 
-pub(crate) fn ingest_ownership_marker(
+pub(crate) fn ingest_ownership_log(
     store: &SqliteStore,
     task: &WorkId,
-    marker: &str,
+    entries: &[TaskOwnershipEntry],
 ) -> StoreResult<bool> {
     loop {
         let scope = store.task_scope(task)?;
         let facts = acquire(store, scope)?;
-        if let Some(result) = store.ingest_ownership_marker_prepared(task, marker, &facts)? {
+        if let Some(result) = store.ingest_ownership_log_prepared(task, entries, &facts)? {
             return Ok(result);
         }
     }

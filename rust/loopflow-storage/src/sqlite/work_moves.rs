@@ -18,7 +18,7 @@ use crate::rows::now_unix;
 use crate::steer::PendingSteer;
 use crate::work::task::TaskPr;
 use crate::{StoreError, StoreResult};
-use loopflow_model::durable::{MachineId, MoveId, OwnershipEntryId};
+use loopflow_model::durable::{MachineId, MoveId, OwnershipEntryId, TaskOwnershipEntry};
 use loopflow_model::id::{LfProcessId, WorkId};
 
 use super::SqliteStore;
@@ -84,7 +84,7 @@ pub struct MovedTaskArrival<'a> {
     pub task: &'a WorkId,
     pub move_id: &'a MoveId,
     pub from: &'a MachineId,
-    pub ownership_marker: &'a str,
+    pub ownership_log: &'a [TaskOwnershipEntry],
     pub checkout: Option<MovedCheckoutCommit<'a>>,
     pub paused: Option<&'a super::task_pause::TaskPause>,
     pub auto: Option<&'a super::task_work::Auto>,
@@ -205,7 +205,7 @@ impl SqliteStore {
         Ok(receipt)
     }
 
-    /// Commit a moved Task's ownership marker, optional checkout placement,
+    /// Commit a moved Task's ownership log, optional checkout placement,
     /// pause/auto/open state, pending steers, primary Run, and arrival receipt
     /// in one `BEGIN IMMEDIATE` transaction. If `move_id` already arrived,
     /// returns the original receipt with `already_arrived = true` without
@@ -226,10 +226,16 @@ impl SqliteStore {
         if !me.matches_task_in(&tx, arrival.task)? {
             return Ok(None);
         }
-        super::task_ownership::ingest_task_marker_in(
+        super::task_ownership::ingest_task_entries_in(
             &tx,
             arrival.task,
-            arrival.ownership_marker,
+            arrival.ownership_log,
+            me,
+        )?;
+        super::task_ownership::require_arrival_owner_in(
+            &tx,
+            arrival.task,
+            arrival.ownership_log.last(),
             me,
         )?;
         if let Some(checkout) = arrival.checkout {
@@ -679,13 +685,13 @@ mod tests {
         assert_eq!(store.task_arrival_on(&task, &here).unwrap(), Some(first));
     }
 
-    fn claim_marker(
+    fn claim_entry(
         task: &WorkId,
         target: &MachineId,
         writer: &MachineId,
         me: &crate::sqlite::task_ownership::OwnershipFacts,
-    ) -> String {
-        let entry = loopflow_model::durable::TaskOwnershipEntry {
+    ) -> super::TaskOwnershipEntry {
+        super::TaskOwnershipEntry {
             id: loopflow_model::durable::OwnershipEntryId::new(),
             task_id: task.clone(),
             kind: loopflow_model::durable::OwnershipKind::Claim,
@@ -698,8 +704,7 @@ mod tests {
             at: 100,
             order: Some(100_000),
             seen: Some(loopflow_model::durable::OwnershipEntryId::new()),
-        };
-        crate::sqlite::task_ownership::marker(&entry).unwrap()
+        }
     }
 
     fn sample_pr(task: &WorkId) -> crate::work::task::TaskPr {
@@ -735,13 +740,97 @@ mod tests {
     }
 
     #[test]
+    fn arrival_requires_the_standing_claim_even_with_an_existing_checkout() {
+        let (_home, store, task) = crate::test_fixture::unowned_task();
+        let here = store.saved_local_machine().unwrap().id;
+        let peer = MachineId::new();
+        let me = ownership(&store, store.task_scope(&task).unwrap());
+        let pr = sample_pr(&task);
+        let mut log = vec![claim_entry(&task, &peer, &peer, &me)];
+        store
+            .ingest_ownership_log_prepared(&task, &log, &me)
+            .unwrap()
+            .unwrap();
+        for round in 1..=2 {
+            let me = ownership(&store, store.task_scope(&task).unwrap());
+            if round == 2 {
+                let outbound = store
+                    .begin_task_move_prepared(&task, &peer, &me)
+                    .unwrap()
+                    .unwrap();
+                log.push(outbound);
+            }
+            let before = log.clone();
+            // Unseen failed handoff, hand-back, then the real move.
+            for target in [&here, &peer, &here] {
+                let mut entry = claim_entry(&task, target, &peer, &me);
+                entry.seen = Some(log.last().unwrap().id.clone());
+                entry.order = Some(log.last().unwrap().order.unwrap() + 1);
+                log.push(entry);
+            }
+            let move_id = MoveId::new();
+            let mut arrival = super::MovedTaskArrival {
+                task: &task,
+                move_id: &move_id,
+                from: &peer,
+                ownership_log: &log,
+                checkout: Some(super::MovedCheckoutCommit::Place {
+                    worktree: std::path::Path::new("/tmp/moved-worktree"),
+                    workspace_slug: "moved-slug",
+                    pr: &pr,
+                }),
+                paused: None,
+                auto: None,
+                open_at: Some(round),
+                steers: &[],
+                graph: None,
+                by: None,
+            };
+            for bad in [&log[..0], &log[log.len() - 1..], &log[..log.len() - 1]] {
+                arrival.ownership_log = bad;
+                assert!(matches!(
+                    store.arrive_moved_task_prepared(&arrival, &me),
+                    Err(crate::StoreError::InvalidAuthority(_))
+                ));
+                assert_eq!(store.saved_task_ownership(&task).unwrap().1.log, before);
+                assert_eq!(store.move_arrival(&move_id).unwrap(), None);
+                assert_eq!(
+                    store.task_open_at(&task).unwrap(),
+                    (round == 2).then_some(1)
+                );
+            }
+            arrival.ownership_log = &log;
+            store
+                .arrive_moved_task_prepared(&arrival, &me)
+                .unwrap()
+                .unwrap();
+            assert_eq!(store.saved_task_ownership(&task).unwrap().1.log, log);
+            assert!(store.pending_task_steers(&task).unwrap().is_empty());
+            assert_eq!(store.latest_interrupt_id(&task).unwrap(), 0);
+            assert!(store.task_checkout_ready(&task).unwrap());
+
+            // The failed claim also named this Machine. It cannot stand in
+            // for the later one even though both would route here.
+            let stale_id = MoveId::new();
+            arrival.move_id = &stale_id;
+            arrival.ownership_log = &log[..log.len() - 2];
+            let current = ownership(&store, store.task_scope(&task).unwrap());
+            assert!(matches!(
+                store.arrive_moved_task_prepared(&arrival, &current),
+                Err(crate::StoreError::InvalidAuthority(_))
+            ));
+            assert_eq!(store.move_arrival(&stale_id).unwrap(), None);
+        }
+    }
+
+    #[test]
     fn atomic_arrival_commits_all_state_once_and_keeps_run_stopped() {
         let (_home, store, task) = crate::test_fixture::unowned_task();
         let here = store.saved_local_machine().unwrap().id;
         let laptop = MachineId::new();
         let move_id = MoveId::new();
         let me = ownership(&store, store.task_scope(&task).unwrap());
-        let marker = claim_marker(&task, &here, &laptop, &me);
+        let claim = claim_entry(&task, &here, &laptop, &me);
         let pr = sample_pr(&task);
         let worktree = std::path::PathBuf::from("/tmp/moved-worktree");
         let graph = sample_graph_record();
@@ -765,7 +854,7 @@ mod tests {
             task: &task,
             move_id: &move_id,
             from: &laptop,
-            ownership_marker: &marker,
+            ownership_log: &[claim],
             checkout: Some(super::MovedCheckoutCommit::Place {
                 worktree: &worktree,
                 workspace_slug: "moved-slug",
@@ -852,7 +941,7 @@ mod tests {
         let laptop = MachineId::new();
         let move_id = MoveId::new();
         let me = ownership(&store, store.task_scope(&task).unwrap());
-        let marker = claim_marker(&task, &here, &laptop, &me);
+        let claim = claim_entry(&task, &here, &laptop, &me);
         let graph = sample_graph_record();
         let receiver = loopflow_model::id::LfProcessId::new();
         {
@@ -872,7 +961,7 @@ mod tests {
             task: &task,
             move_id: &move_id,
             from: &laptop,
-            ownership_marker: &marker,
+            ownership_log: &[claim],
             checkout: None,
             paused: None,
             auto: None,
@@ -901,14 +990,14 @@ mod tests {
         let here = store.saved_local_machine().unwrap().id;
         let laptop = MachineId::new();
         let me = ownership(&store, store.task_scope(&task).unwrap());
-        let marker = claim_marker(&task, &here, &laptop, &me);
+        let claim = claim_entry(&task, &here, &laptop, &me);
         let graph = sample_graph_record();
         let move_id = MoveId::new();
         let arrival = super::MovedTaskArrival {
             task: &task,
             move_id: &move_id,
             from: &laptop,
-            ownership_marker: &marker,
+            ownership_log: &[claim],
             checkout: None,
             paused: None,
             auto: None,

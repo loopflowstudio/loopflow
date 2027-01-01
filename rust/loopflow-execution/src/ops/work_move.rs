@@ -265,10 +265,10 @@ async fn relay_task(
         }
     }
     if target.is_some() {
-        crate::store::ownership::ingest_ownership_marker(
+        crate::store::ownership::ingest_ownership_log(
             &store.sqlite,
             &task.id,
-            &moved_task.ownership_marker,
+            &moved_task.ownership_log,
         )?;
     }
     let (receipt, continue_stopped) = receive(store, &moved, target.as_ref())

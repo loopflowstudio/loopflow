@@ -70,6 +70,16 @@ impl Move {
                 let id = legacy_move_id(task);
                 task.insert("move_id".into(), id.as_str().into());
             }
+            if !task.contains_key("ownership_log") {
+                let claim = task
+                    .get("ownership_marker")
+                    .and_then(Value::as_str)
+                    .and_then(loopflow_storage::sqlite::task_ownership::parse_marker);
+                task.insert(
+                    "ownership_log".into(),
+                    serde_json::to_value(claim.as_slice())?,
+                );
+            }
             task.entry("open_at").or_insert(Value::Null);
             // Only the old "delivery" shape implies direct Task ownership.
             let task_id = task.get("task_id").cloned();
@@ -140,7 +150,9 @@ pub struct MovedTask {
     /// only that receipt settles the move where it was sent from.
     pub move_id: MoveId,
     pub identifier: String,
-    /// The move's claim, as the marked comment planning would deliver later.
+    /// The move claim and all predecessors its writer saw, in order.
+    pub ownership_log: Vec<TaskOwnershipEntry>,
+    /// The final claim for released receivers (LOO-1233).
     pub ownership_marker: String,
     /// Absent before the Task takes up a Graph.
     pub graph: Option<TaskGraphRecord>,
@@ -303,7 +315,11 @@ pub async fn send_task(
     }) = &moving
     {
         if to_machine_id == to {
-            let moved: Move = Move::decode(packet.as_bytes()).context("read the sent move")?;
+            let mut moved = Move::decode(packet.as_bytes()).context("read the sent move")?;
+            // A packet saved before upgrade may carry only the last claim.
+            if let Some(sent) = &mut moved.task {
+                sent.ownership_log = store.sqlite.saved_task_ownership(&task.id)?.1.log;
+            }
             if let Some(session) = &moved.session {
                 store
                     .sqlite
@@ -325,7 +341,10 @@ pub async fn send_task(
             stage: MoveStage::Leaving { claim_id, stopped },
             ..
         }) if &to_machine_id == to => {
-            let claim = crate::store::ownership::task_ownership(&store.sqlite, &task.id)?
+            let claim = store
+                .sqlite
+                .saved_task_ownership(&task.id)?
+                .1
                 .log
                 .into_iter()
                 .find(|entry| entry.id == claim_id)
@@ -378,6 +397,7 @@ pub async fn send_task(
             task_id: task.id.clone(),
             move_id,
             identifier: task.identifier.clone(),
+            ownership_log: store.sqlite.saved_task_ownership(&task.id)?.1.log,
             ownership_marker: loopflow_storage::sqlite::task_ownership::marker(&claim)?,
             graph: crate::store::task_work::task_graph_record(&store.sqlite, &task.id)?,
             paused: store.sqlite.task_pause(&task.id)?,
@@ -896,7 +916,7 @@ pub async fn receive(store: &SharedStore, moved: Move) -> Result<Received> {
             task: &moved_task.task_id,
             move_id: &moved_task.move_id,
             from: &moved.from_machine_id,
-            ownership_marker: &moved_task.ownership_marker,
+            ownership_log: &moved_task.ownership_log,
             checkout: staged_checkout
                 .as_ref()
                 .map(crate::ops::task::StagedMovedCheckout::commit),
@@ -1211,6 +1231,19 @@ mod tests {
         let mut missing: Value = serde_json::from_str(FIXTURE).unwrap();
         missing.as_object_mut().unwrap().remove("from_machine_id");
         assert!(serde_json::from_value::<Move>(missing).is_err());
+    }
+
+    #[test]
+    fn only_legacy_packets_infer_the_log_from_the_claim() {
+        let mut wire: Value = serde_json::from_str(FIXTURE).unwrap();
+        let task = wire["task"].as_object_mut().unwrap();
+        let log = task.remove("ownership_log").unwrap();
+        let bytes = serde_json::to_vec(&wire).unwrap();
+        assert!(serde_json::from_slice::<Move>(&bytes).is_err());
+        let old = Move::decode(&bytes).unwrap().task.unwrap();
+        assert_eq!(serde_json::to_value(old.ownership_log).unwrap(), log);
+        wire["task"]["ownership_log"] = Value::Null;
+        assert!(Move::decode(&serde_json::to_vec(&wire).unwrap()).is_err());
     }
 
     #[test]

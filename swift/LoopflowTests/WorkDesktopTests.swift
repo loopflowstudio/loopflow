@@ -1102,21 +1102,42 @@ struct WorkDesktopTests {
         }
     }
 
+    @Test func routingSheetDistinguishesPinsFromPreferencesAtTheSelectedScope() async throws {
+        try await withFixture { window, transport in
+            let task = try #require(window.store.projection.catalog(matching: "record-run").last?.id)
+            let root = try #require(window.store.projection.ancestors(of: task).last)
+            let routes = try await transport.routing(for: task)
+            let preferred = try #require(routes["implement"])
+            let sheet = WorkRoutingEditSheet(window: window, scope: task, skill: "implement", route: preferred) {}
+            _ = try sheet.inspect().find(text: "Runs codex:sol, then pi.")
+            _ = try sheet.inspect().find(button: "Save Preference")
+            _ = try sheet.inspect().find(button: "Inherit")
+
+            let pin = AgentOrder(order: ["pi"], pinned: true)
+            let cases: [(WorkId, ConfigLayerSource, String, Bool)] = [
+                (task, .workSetting(workId: task), "Record one Run", true),
+                (root.id, .personalRoot, "My Work", true),
+                (task, .personalRoot, "My Work", false),
+                (task, .localWorkSetting(workId: task), "Record one Run (local)", false),
+            ]
+            for (scope, source, label, replaces) in cases {
+                let pinned = WorkRoutingEditSheet(window: window, scope: scope, skill: "implement",
+                                                  route: .resolved(agentOrder: pin, source: source)) {}
+                let content = try pinned.inspect()
+                _ = try content.find(text: "Pinned to pi by \(label).")
+                _ = try content.find(text: replaces ? "Saving replaces the pin here with a preference."
+                                                    : "A preference here waits behind that pin.")
+            }
+        }
+    }
+
     @Test func routingUsesPositionalProvenanceAndRendersProducerSpend() async throws {
         try await withFixture { workWindow, _ in
             let task = try #require(workWindow.store.projection.catalog(matching: "record-run").last?.id)
             let ancestors = workWindow.store.projection.ancestors(of: task)
-            let repo = try #require(ancestors.first { $0.isRepository })
             let root = try #require(ancestors.last)
-            let key = "agents.implement"
-
-            func route(_ scope: WorkId) async throws -> ConfigExplain {
-                let routes = try await workWindow.store.transport.routing(for: scope)
-                return try #require(routes.first { $0.key == key })
-            }
-
-            let inherited = try await route(task)
-            #expect(inherited.value == .string("codex:sol"))
+            let transport = workWindow.store.transport
+            let inherited = try await transport.setting("skill.implement.agent", in: task)
             #expect(inherited.layers[1].source == .workSetting(workId: task))
             #expect(inherited.layers[1].value == .cleared)
             let layers = try WorkRoutingLayers(window: workWindow, route: inherited).inspect()
@@ -1125,34 +1146,33 @@ struct WorkDesktopTests {
             _ = try layers.find(text: ".lf/config.yaml")
             _ = try layers.find(text: "Read-only")
 
-            _ = try await workWindow.store.transport.setSetting("codex:personal", for: key, in: root.id)
-            let leaf = try await workWindow.store.transport.setSetting("claude:leaf", for: key, in: task)
-            #expect(leaf.value == .string("claude:leaf"))
-            #expect(try await route(repo.id).value == .string("codex:sol"))
-            let cleared = try await workWindow.store.transport.setSetting(nil, for: key, in: task)
-            #expect(cleared.value == .string("codex:sol"))
-            #expect(cleared.layers[1].value == .cleared)
-            _ = try await workWindow.store.transport.setSetting(nil, for: key, in: repo.id)
-            let teamDefault = try await route(task)
-            #expect(teamDefault.value == .string("claude:fable"))
-            #expect(teamDefault.layers.last?.source == .builtin)
-
+            let initial = try await transport.routing(for: task)
             let router = WorkRoutingMatrixView(window: workWindow, work: task)
             _ = try router.inspect().find(text: "Settings & Routing")
             #expect(throws: (any Error).self) { try router.inspect().find(button: "Scope · Record one Run") }
-            let missingUsage = try await workWindow.store.transport.usage(for: task)
+            let missingUsage = try await transport.usage(for: task)
             #expect(missingUsage == nil)
-            let teamTable = WorkRoutingTable(window: workWindow, routes: [teamDefault], usage: missingUsage, edit: { _ in })
+            let teamTable = WorkRoutingTable(window: workWindow, routes: initial, usage: missingUsage, edit: { _ in })
             let unpriced = try teamTable.inspect()
-            _ = try unpriced.find(text: "Set by .lf/config.yaml")
+            _ = try unpriced.find(text: "Then")
+            _ = try unpriced.find(text: "Studio personal")
+            _ = try unpriced.find(text: "pi")
+            _ = try unpriced.find(text: "Pinned")
+            _ = try unpriced.find(text: ".lf/config.yaml")
+            _ = try unpriced.find(text: "Not selected")
+            _ = try unpriced.find(text: "Invalid")
+            _ = try unpriced.find(text: "invalid agent: unknown")
             _ = try unpriced.find(text: "Total spend · —")
 
-            let usage = try await workWindow.store.transport.usage(for: root.id)
-            let routes = try await workWindow.store.transport.routing(for: root.id)
+            let usage = try await transport.usage(for: root.id)
+            try await transport.preferAgent("codex:personal", for: "review", in: root.id)
+            let routes = try await transport.routing(for: root.id)
             var edited: String?
             let table = WorkRoutingTable(window: workWindow, routes: routes, usage: usage, edit: { edited = $0 })
             let content = try table.inspect()
-            _ = try content.find(text: "Set by My Work")
+            _ = try content.find(text: "My Work")
+            _ = try content.find(text: "research")
+            #expect(throws: (any Error).self) { try content.find(viewWithAccessibilityLabel: "Edit research routing") }
             _ = try content.find(text: "Top 10 Work items by spend")
             _ = try content.find(text: "Average per Work · \(6.0.formatted(.currency(code: "USD"))) · 2 of 3 priced")
             _ = try content.find(text: 12_400.formatted())
@@ -1161,8 +1181,8 @@ struct WorkDesktopTests {
             _ = try content.find(viewWithAccessibilityLabel: "— fallbacks")
             _ = try content.find(viewWithAccessibilityLabel: "Spend: —")
             _ = try content.find(viewWithAccessibilityLabel: "Share of spend: —")
-            try content.find(button: "Edit…").tap()
-            #expect(edited == key)
+            try content.find(viewWithAccessibilityLabel: "Edit implement routing").button().tap()
+            #expect(edited == "implement")
             try content.find(button: "Fixture Work 4").tap()
             let secondTask = try #require(usage?.topWorks.last?.workId)
             #expect(workWindow.canvas == .work(secondTask))
@@ -1225,7 +1245,7 @@ extension WorkStore {
 }
 
 @MainActor
-func failedRouting(_ window: WorkWindow, _ transport: WorkFixtureTransport) async throws -> some View {
+func failedRouting(_ window: WorkWindow, _ transport: WorkFixtureTransport) async throws -> WorkRoutingMatrixView {
     let task = try #require(window.store.projection.catalog(matching: "record-run").last?.id)
     let root = try #require(window.store.projection.ancestors(of: task).last)
     await transport.fail(.routing, with: .init("Check the routing file.", machine: "yaml: line 8: invalid key"))

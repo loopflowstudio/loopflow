@@ -64,6 +64,7 @@ public enum ServedRead: Equatable, Sendable, Encodable {
     case usageRepositories(asOf: UnixSeconds)
     case repositoriesGet
     case usageReport(work: WorkId?, from: String, before: String)
+    case configRoutes(destination: JSONValue)
     case configExplain(destination: JSONValue, key: String)
     case configScope(directory: String?, workId: WorkId?, target: ConfigurationTarget)
     case configShow(directory: String, skill: String?, flow: String?, step: String?)
@@ -162,6 +163,8 @@ public enum ServedRead: Equatable, Sendable, Encodable {
         case .repositoriesGet: TaggedFields("repositories.get")
         case .usageReport(let work, let from, let before):
             TaggedFields("usage.report", ["work_id": work, "from": from, "before": before])
+        case .configRoutes(let destination):
+            TaggedFields("config.routes", ["destination": destination])
         case .configExplain(let destination, let key):
             TaggedFields("config.explain", ["destination": destination, "key": key])
         case .configScope(let directory, let workId, let target):

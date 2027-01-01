@@ -1522,7 +1522,12 @@ mod tests {
         assert_eq!(missing.code, Unavailable);
         assert_eq!(missing.data.unwrap()["reason"], "server_not_running");
         for (state, revision, code, reason) in [
-            ("ready", REVISION - 1, Incompatible, "server_incompatible"),
+            (
+                "ready",
+                MIN_REVISION - 1,
+                Incompatible,
+                "server_incompatible",
+            ),
             ("ready", REVISION, Busy, "server_busy"),
             ("stalled", REVISION, Unavailable, "work_stalled"),
             ("unavailable", REVISION, Unavailable, "work_unavailable"),
@@ -1595,7 +1600,7 @@ mod tests {
                         "../../tests/fixtures/dto/server/status.json"
                     ))
                     .unwrap();
-                    status["revision"] = (REVISION - 1).into();
+                    status["revision"] = (MIN_REVISION - 1).into();
                     status["min_revision"] = (MIN_REVISION - 1).into();
                     writeln!(stream, "{status}").unwrap();
                 }
@@ -1606,7 +1611,7 @@ mod tests {
         assert!(answer.listening && !answer.ready);
         assert_eq!(answer.work.state, super::WorkReadinessState::Unknown);
         assert_eq!(answer.instance.as_deref(), Some("server-1"));
-        assert_eq!(answer.revision, Some(REVISION - 1));
+        assert_eq!(answer.revision, Some(MIN_REVISION - 1));
     }
 
     #[test]

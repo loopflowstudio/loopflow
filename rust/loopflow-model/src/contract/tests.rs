@@ -196,6 +196,10 @@ fn contract_machine_readings_round_trip_and_require_keys() {
 
 #[test]
 fn contract_config_and_sync_round_trip_and_require_keys() {
+    assert_contract::<AgentOrder>(&fixture("agent_order"));
+    for route in fixture("config_routes").as_object().unwrap().values() {
+        assert_contract::<SkillRoute>(route);
+    }
     assert_contract::<ConfigExplain>(&fixture("config_explain"));
     assert_contract::<SyncStatus>(&fixture("sync"));
 }

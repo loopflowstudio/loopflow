@@ -1492,6 +1492,14 @@ fn configuration_table_keeps_defaults_and_candidate_details_opt_in() {
     assert!(all.contains("context.diff") && all.contains("context.paste"));
     assert!(!all.contains("default_agent") && !all.contains("settings hidden"));
     let json: serde_json::Value = serde_json::from_str(&show(&["--json"])).unwrap();
+    let order: loopflow_model::contract::AgentOrder =
+        serde_json::from_value(json[0]["agent_order"].clone()).unwrap();
+    assert!(order.pinned);
+    assert_eq!(
+        order.order,
+        ["claude", "claude:opus", "claude:sonnet", "claude:haiku"]
+    );
+    assert!(table.contains(&format!("{} (pinned)", order.order.join(", then "))));
     assert_eq!(json[0]["settings"]["agent"]["value"], "claude");
     assert_eq!(json[0]["settings"]["default_agent"]["value"], "codex");
     assert_eq!(json[0]["settings"]["chrome"]["value"], false);
@@ -1503,7 +1511,13 @@ fn configuration_table_keeps_defaults_and_candidate_details_opt_in() {
         .any(|candidate| candidate["key"] == "default_agent" && candidate["source"] == "personal"));
 
     repo.create_file(".lf/config.yaml", "{}\n");
+    let inherited: serde_json::Value = serde_json::from_str(&show(&["--json"])).unwrap();
+    assert_eq!(
+        inherited[0]["agent_order"],
+        serde_json::json!({"order": ["codex"], "pinned": false})
+    );
     let fallback = show(&["--explain"]);
+    assert!(fallback.contains("codex (preferred)"));
     assert!(fallback.contains("\n  agent = codex\n"));
     assert!(fallback.contains("\n      default_agent = codex · Personal global\n"));
     assert!(!fallback.contains("\n  default_agent"));
@@ -1539,6 +1553,7 @@ fn configuration_table_keeps_defaults_and_candidate_details_opt_in() {
 #[test]
 #[cfg(unix)]
 fn automatic_agent_selection_requires_exactly_one_installed_harness() {
+    use std::os::unix::ffi::OsStrExt;
     use std::os::unix::fs::{symlink, PermissionsExt};
 
     let repo = TestRepo::new();
@@ -1546,9 +1561,13 @@ fn automatic_agent_selection_requires_exactly_one_installed_harness() {
     let bin = tempfile::tempdir().unwrap();
     symlink("/usr/bin/git", bin.path().join("git")).unwrap();
     repo.create_file(".lf/skills/selection-proof.md", "Report the selection.\n");
+    // Startup appends system tool directories (including Homebrew) to Unicode
+    // paths. A non-UTF-8 entry keeps discovery confined to the fixture.
+    let path = std::env::join_paths([bin.path().as_os_str(), std::ffi::OsStr::from_bytes(b"\xff")])
+        .unwrap();
     let run = |args: &[&str]| {
         command(repo.path(), home.path(), args)
-            .env("PATH", bin.path())
+            .env("PATH", &path)
             .output()
             .unwrap()
     };
@@ -1559,11 +1578,15 @@ fn automatic_agent_selection_requires_exactly_one_installed_harness() {
             "{}",
             String::from_utf8_lossy(&output.stderr)
         );
-        serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap()[0]["settings"]["agent"]
-            .clone()
+        serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap()[0].clone()
     };
     let unresolved = || {
-        let agent = inspect();
+        let inspection = inspect();
+        assert_eq!(
+            inspection.get("agent_order"),
+            Some(&serde_json::Value::Null)
+        );
+        let agent = &inspection["settings"]["agent"];
         assert!(agent["value"].is_null(), "{agent}");
         assert!(agent["candidates"].as_array().unwrap().is_empty());
         let output = run(&["-b", "skill", "run", "selection-proof"]);
@@ -1587,7 +1610,7 @@ fn automatic_agent_selection_requires_exactly_one_installed_harness() {
     for harness in loopflow_harness::HarnessKind::ALL {
         let program = harness.as_str();
         install(program);
-        let agent = inspect();
+        let agent = &inspect()["settings"]["agent"];
         assert_eq!(agent["value"], harness.as_str());
         assert_eq!(
             agent["candidates"][0]["locator"],
@@ -1630,7 +1653,7 @@ fn automatic_agent_selection_requires_exactly_one_installed_harness() {
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    assert_eq!(inspect()["value"], "claude");
+    assert_eq!(inspect()["settings"]["agent"]["value"], "claude");
     let output = run(&[
         "-a",
         "codex",
@@ -1643,7 +1666,7 @@ fn automatic_agent_selection_requires_exactly_one_installed_harness() {
     assert!(output.status.success());
     let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(value[0]["settings"]["agent"]["value"], "codex");
-    assert_eq!(inspect()["value"], "claude");
+    assert_eq!(inspect()["settings"]["agent"]["value"], "claude");
     assert!(!home.path().join("provider-started").exists());
 }
 

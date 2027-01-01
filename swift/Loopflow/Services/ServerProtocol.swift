@@ -4,8 +4,8 @@ import Foundation
 /// and requests multiplexed by id. Mirrors `rust/loopflow-execution/src/machine/wire.rs`;
 /// carriers add no Work authority.
 public enum ServerProtocol {
-    /// Revision 73 reports whether cleanup finished after cancellation.
-    public static let revision = 73
+    /// Revision 74 adds bulk Skill routes and preference writes.
+    public static let revision = 74
     public static let minRevision = 73
     static func compatibleRevision(_ revision: Int, minimum: Int) throws -> Int {
         let selected = min(Self.revision, revision)
@@ -374,6 +374,8 @@ public enum ConfigOperation: Encodable, Sendable {
     case configCatalog
     /// `value` is YAML.
     case configSet(destination: JSONValue, key: String, value: String)
+    /// Plain agent name. A nil preference clears both the preference and pin.
+    case configPrefer(destination: JSONValue, skill: String, agent: String?)
     case configPreview(destination: JSONValue, key: String, expected: [ConfigurationEntry], change: ConfigurationChange)
     case configEdit(destination: JSONValue, key: String, expected: [ConfigurationEntry], change: ConfigurationChange)
     case configPromote(destination: JSONValue, key: String, work: WorkId?, action: MoveAction)
@@ -390,6 +392,8 @@ public enum ConfigOperation: Encodable, Sendable {
         case .configCatalog: TaggedFields("config.catalog")
         case .configSet(let destination, let key, let value):
             TaggedFields("config.set", ["destination": destination, "key": key, "value": value])
+        case .configPrefer(let destination, let skill, let agent):
+            TaggedFields("config.prefer", ["destination": destination, "skill": skill, "agent": agent])
         case .configPreview(let destination, let key, let expected, let change):
             TaggedFields("config.preview", ["destination": destination, "key": key, "expected": expected, "change": change])
         case .configEdit(let destination, let key, let expected, let change):

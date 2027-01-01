@@ -30,8 +30,9 @@ public protocol WorkTransport: Sendable {
     func workReview(_ work: WorkId, after: WorkId?, on machine: String) async throws -> WorkReview
     func workProof(_ work: WorkId, on machine: String?) async throws -> WorkProof
     func fileFollowUp(_ submission: FollowUpSubmission) async throws -> TaskCreateReceipt
-    /// Agent declarations and explanations for Skills available at this Work scope.
-    func routing(for work: WorkId) async throws -> [ConfigExplain]
+    func routing(for work: WorkId) async throws -> [String: SkillRoute]
+    /// Replace a same-scope pin with a preference, or clear both to inherit.
+    func preferAgent(_ agent: String?, for skill: String, in work: WorkId) async throws
     /// nil means no usage report is available, not that this scope had zero usage.
     func usage(for work: WorkId) async throws -> UsageReport?
     func repositoryUsage(asOf: UnixSeconds) async throws -> RepositoryUsageSeries

@@ -421,7 +421,7 @@ extension RepositoriesTests {
         #expect(settings.agent.current?.value == initial.value)
         await settings.save(machine, for: try #require(settings.machine.current))
         #expect(try await transport.setting("machine.tasks", in: seat.id).stringValue == machine)
-        let inherited = try await transport.setSetting(nil, for: "agents.implement", in: seat.id)
+        let inherited = try await transport.setSetting(nil, for: "skill.implement.agent", in: seat.id)
         #expect(inherited.repositoryProvenance == "Set in the repository’s config file")
         var navigation = SettingsNavigation(search: "previous")
         navigation.open(.project, row: "repo.tracker", checkout: seat.checkout)

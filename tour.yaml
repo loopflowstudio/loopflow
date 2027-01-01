@@ -1,0 +1,8 @@
+- file: rust/loopflow-execution/src/ops/sync_execution.rs
+  note: --plan now resolves open Task IDs like a live sync.
+- file: rust/loopflow-execution/src/ops/task.rs
+  note: Read-only preview_stack_sync and shared stacked_base_commit.
+- file: rust/loopflow/tests/sync_tests.rs
+  note: Integration test that the preview does not mutate.
+- file: docs/ops.md
+  note: Docs.

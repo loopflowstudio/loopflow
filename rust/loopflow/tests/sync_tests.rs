@@ -3129,7 +3129,10 @@ fn policy_conflict_does_not_abort_a_replacement_merge() {
 
 mod dirty_unarmed_task_pr {
     use super::*;
-    use loopflow_storage::work::task::{PrMergeMode, PrMergeRequest};
+    use loopflow_storage::execution::TaskState;
+    use loopflow_storage::work::task::{
+        GithubObservationResult, PrMergeMode, PrMergeRequest, PrPhase, TaskEventKind,
+    };
     use std::fs;
     use std::path::PathBuf;
 
@@ -3148,7 +3151,9 @@ mod dirty_unarmed_task_pr {
             let gh = r#"#!/bin/sh
 echo "$@" >> "$LF_HOME/gh.log"
 case "$*" in
+    --version) exit 0 ;;
     *"query LoopflowPrMerge("*) cat "$LF_HOME/pr.json" ;;
+    *"/pulls/42"*) printf '{"merged":false,"state":"open","draft":false,"number":42,"html_url":"https://github.com/fixture/repo/pull/42","head":{"sha":"%s"}}\n' "$(git rev-parse HEAD)" ;;
     *) exit 1 ;;
 esac
 "#;
@@ -3349,14 +3354,127 @@ subprocess.run(['{}','sync','--continue'],check=True,stdout=subprocess.DEVNULL)"
     }
 
     #[test]
-    fn skips_armed_unknown_closed_and_local_work() {
+    fn hand_merge_settles_queued_completion_once() {
+        for changed_head in [false, true] {
+            let fixture = Fixture::new("");
+            let id = &fixture.task.task.id;
+            let db = &fixture.task.store.sqlite;
+            git(
+                &fixture.checkout,
+                &[
+                    "remote",
+                    "set-url",
+                    "origin",
+                    "https://github.com/fixture/repo.git",
+                ],
+            );
+            lf(&fixture.checkout, &["work", "complete", id.as_str()]);
+            assert!(db.task_completion_pending(id).unwrap().is_some());
+            fs::remove_file(fixture.home.path().join("gh.log")).unwrap();
+
+            let head = if changed_head {
+                "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            } else {
+                &fixture.head
+            };
+            fs::write(
+                fixture.home.path().join("pr.json"),
+                support::github_merge_response(
+                    42,
+                    head,
+                    "MERGED",
+                    "UNKNOWN",
+                    changed_head.then_some("auto"),
+                ),
+            )
+            .unwrap();
+            assert_eq!(fixture.run("skipped")["reason"], "merged");
+            assert_eq!(gh_log(fixture.home.path()).lines().count(), 1);
+            let pr = db.task_prs(id).unwrap().pop().unwrap();
+            assert_eq!(pr.phase(), PrPhase::Merged);
+            assert_eq!(pr.head_sha(), Some(head));
+            assert!(matches!(
+                pr.github_observation.unwrap().result,
+                GithubObservationResult::Fresh
+            ));
+            assert_eq!(db.task_state(id).unwrap(), TaskState::Done);
+            assert!(db.task_completion_pending(id).unwrap().is_none());
+            assert!(db.task_retirement(id).unwrap().is_some());
+            assert_eq!(fixture.run("skipped")["reason"], "ineligible");
+            assert_eq!(gh_log(fixture.home.path()).lines().count(), 1);
+            let events = db.task_events_after(id, 0).unwrap();
+            assert_eq!(
+                events
+                    .iter()
+                    .filter(|e| matches!(e.kind, TaskEventKind::PrMerged { .. }))
+                    .count(),
+                1
+            );
+            assert_eq!(
+                events
+                    .iter()
+                    .filter(|e| matches!(e.kind, TaskEventKind::Completed { .. }))
+                    .count(),
+                1
+            );
+        }
+    }
+
+    #[test]
+    fn merged_or_closed_without_completion_leaves_task_open() {
+        for (state, phase, reason) in [
+            ("MERGED", PrPhase::Merged, "merged"),
+            ("CLOSED", PrPhase::Abandoned, "closed"),
+        ] {
+            let fixture = Fixture::new("");
+            fixture.observe(state, "DIRTY", None);
+            assert_eq!(fixture.run("skipped")["reason"], reason);
+            assert_eq!(gh_log(fixture.home.path()).lines().count(), 1);
+            let id = &fixture.task.task.id;
+            let db = &fixture.task.store.sqlite;
+            assert_eq!(db.task_prs(id).unwrap()[0].phase(), phase);
+            assert_eq!(db.task_state(id).unwrap(), TaskState::Idle);
+            assert_eq!(fixture.run("skipped")["reason"], "ineligible");
+            assert_eq!(gh_log(fixture.home.path()).lines().count(), 1);
+        }
+    }
+
+    #[test]
+    fn incomplete_merge_is_retried_without_settling_the_pr() {
+        let fixture = Fixture::new("");
+        fixture.observe("MERGED", "UNKNOWN", None);
+        let path = fixture.home.path().join("pr.json");
+        let mut response: serde_json::Value =
+            serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        response["data"]["repository"]["pullRequest"]["mergeCommit"] = serde_json::Value::Null;
+        fs::write(path, response.to_string()).unwrap();
+        assert!(fixture.run("failed")["error"]
+            .as_str()
+            .unwrap()
+            .contains("without a merge commit"));
+        fixture.observe("MERGED", "UNKNOWN", None);
+        assert_eq!(fixture.run("skipped")["reason"], "merged");
+    }
+
+    #[test]
+    fn concurrent_mutation_blocks_github_read() {
+        let fixture = Fixture::new("");
+        let _lock =
+            loopflow_execution::ops::task::lock_task_pr_mutation(&fixture.checkout).unwrap();
+        assert!(fixture.run("failed")["error"]
+            .as_str()
+            .unwrap()
+            .contains("mutation"));
+        assert!(gh_log(fixture.home.path()).is_empty());
+    }
+
+    #[test]
+    fn skips_armed_unknown_and_local_work() {
         let fixture = Fixture::new("");
         for (state, merge, request) in [
             ("OPEN", "UNKNOWN", None),
             ("OPEN", "DIRTY", Some("auto")),
             ("OPEN", "DIRTY", Some("queued:abc")),
-            ("MERGED", "DIRTY", None),
-            ("CLOSED", "DIRTY", None),
         ] {
             fixture.observe(state, merge, request);
             fixture.run("skipped");

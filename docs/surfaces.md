@@ -503,9 +503,12 @@ workflow alongside it.
   clickable muted ancestors (using short names and dropping left ancestors when
   narrow) beside the active Work's full title once in crisp semibold sans, a
   trailing `● N` trigger for the Waiting popover, and a compact warning
-  icon plus count when any Machine has a disk notice or cached/unreachable
-  report. The icon opens the Machine health popover with each Machine's name,
-  verbatim sentence, **as of** time, and **Retry**. When the sidebar is visible in a
+  icon plus count when any Machine has a disk notice, a cached/unreachable
+  report, or an ended Work checkout that needs action to finish cleanup. The
+  icon opens the Machine health popover with each Machine's name, verbatim
+  sentence, **as of** time, and **Retry**; clicking a stuck checkout opens its
+  Workspace (**Brief**, **Changes**, and **Files**) even when the sidebar hides
+  ended Work. Only live Machine reports list stuck checkouts. When the sidebar is visible in a
   scoped window, the breadcrumb trail omits the scope and every ancestor above
   it so location is never repeated; collapse the sidebar (**⌘\\**) to show full
   crumbs (including the scope crumb on **All Work**). Click the **All
@@ -603,7 +606,9 @@ workflow alongside it.
     attended Work, and each child’s Run word and queued completion word when
     present), **Workflow** Run status (including any queued completion
     sentence), Workspaces, Sessions, verification receipts and
-    **Settings & Routing**. Use the header bell to **Attend** or unattend Work,
+    **Settings & Routing**. A retiring Workspace shows its cleanup status
+    sentence beneath PR and landing lines (in warning ink when action is
+    needed) and hides Sync, Publish, and Move actions. Use the header bell to **Attend** or unattend Work,
     or manage [memory](work.md#memory). In a Session’s **Brief**, click the
     branch to open its Workspace. A local unbound Session offers **Bind to
     Work…**.
@@ -1457,7 +1462,14 @@ Abandoning Work cancels it even if [cleanup](work.md#end-work) can’t finish.
 Desktop and Mobile post a Notice only when cleanup is incomplete for selected
 Work. The Notice excludes descendants abandoned through the parent. For one
 affected Work, both apps show the Machine’s sentence
-with the short name, tracker key, or ID prefix.
+with the short name, tracker key, or ID prefix. On Desktop, that Notice
+includes **Show** to open the retained Workspace (even when the **Open**
+sidebar filter hides ended Work) so you can inspect uncommitted edits in
+**Changes** and **Files**.
+
+After the Notice fades, checkouts that need action—including descendants
+settled with **Abandon Children** and completed Work whose cleanup is
+blocked—stay listed in the top-bar Machine health popover on live Machines.
 
 Desktop counts multiple affected rows in one Notice, for example
 `Canceled, but cleanup didn’t finish for 2 Work. Checkouts, branches or PRs may remain.`

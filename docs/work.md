@@ -1590,23 +1590,27 @@ branch, or PR skips Git and GitHub and prints the same `<label>: canceled` line.
 **Save commits you want to keep on another branch first.** A clean checkout
 can be removed even if its commits were never pushed.
 
-If cleanup is blocked, cancellation still takes effect. The CLI writes the
-reason to stderr and the warning to stdout. For example, with uncommitted
-changes:
+If cleanup is blocked, cancellation still takes effect. When the Task has a
+checkout, the CLI prints one sentence naming what held it and how to clear it:
 
 ```text
 $ lf abandon LOO-19
-LOO-19 is canceled; retained checkout/PR: worktree has uncommitted changes; use --force to discard them
-LOO-19 is canceled, but cleanup didn’t finish. Its checkout, branch or PR may remain.
+LOO-19 is canceled. Checkout has uncommitted changes. Discard them: lf work abandon 9c4e12 --force
 ```
 
-Save the changes or retry with `lf abandon LOO-19 --force` to discard them.
-The background sweep also retries cleanup. If `gh` is unavailable or the
-tracker links an unrecorded open PR, resolve that first. If a PR merged
-outside Loopflow, reconcile its Task. `--force` only bypasses the dirty
-checkout check. Running Sessions and held terminals keep the checkout.
-Cleanup waits for you to leave a Task conversation or Workspace shell
-before closing its terminal.
+If no checkout remains (for example, only a PR or remote branch failed to
+clean up), it prints `LOO-19 is canceled, but cleanup didn’t finish. Its checkout, branch or PR may remain.`
+
+Save any changes you want to keep, or run the printed `lf work abandon <id> --force`
+command to discard them. `--force` only bypasses the dirty checkout check;
+running Sessions and held terminals still hold the checkout until you stop or
+detach them.
+
+Retained checkouts for ended Work (completed, canceled, or settled with
+`--children abandon`) keep showing their cleanup status sentence in
+`lf work show <WORK>`, `lf machine state`, and `lf worktree ls` until removed.
+The hourly background sweep retries automatically once you close a blocking
+terminal, finish a PR, or fix `gh` access.
 
 ```bash
 lf abandon platform/sync --children rehome --reason "Fold into platform"
@@ -1629,7 +1633,11 @@ click **Abandon…** in the triage bar.
 In Loopflow Mobile, choose **Abandon Work…** in `···`. Both apps always ask
 for confirmation and offer the same choices for open children.
 
-If cleanup fails for one selected Work, both apps show the CLI warning in a Notice.
+If cleanup can’t finish for one selected Work, both apps show that sentence
+in a Notice. Desktop’s **Show** button opens the retained Workspace so you can
+inspect its files even when the sidebar hides ended Work, and the top-bar
+Machine health popover keeps checkouts that need action listed after the Notice
+fades.
 
 ## Memory
 

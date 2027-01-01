@@ -210,6 +210,25 @@ tab, splits follow that shell's current `cd` directory. After detaching with
   branch while keeping the remote branch and any open PR intact.
   If a finished Task's checkout is already missing, the next retirement pass
   releases its Workspace even during the grace period.
+  While an ended Task still has a live checkout on disk, `lf machine state`,
+  `lf work show <WORK>`, and `lf worktree ls` show one sentence explaining why
+  it is still there—whether waiting on its grace deadline, held by an open
+  terminal or running Session, or waiting on you to remove it:
+
+  ```text
+  $ lf machine state
+  Laptop
+    LOO-19: Checkout has uncommitted changes. Discard them: lf work abandon 9c4e12 --force
+    LOO-22: Work ended without a PR, so its checkout was kept. Remove it: lf worktree rm loo-22
+    LOO-24: Checkout is removed after Jan 1 13:25.
+  ```
+
+  In Loopflow Desktop, the Workspace **Brief** shows the same sentence, and the
+  top-bar Machine health popover lists checkouts that need action so you can
+  jump straight to their **Changes** and **Files**. Running the printed
+  `lf work abandon <id> --force` or `lf worktree rm <branch>` command removes
+  the checkout right away; after closing a terminal or deleting a broken
+  directory by hand, the next hourly cleanup pass clears the record.
   Task and conversation history always remain.
 
 Next: [Surfaces](surfaces.md) · [Connect clients](server.md).

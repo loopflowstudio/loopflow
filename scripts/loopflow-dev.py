@@ -599,7 +599,7 @@ def cmd_bundle_control_tools(output: Path) -> int:
 # --- Screenshots ---
 
 
-def _catalog_index(staging: Path, pngs: list[Path]) -> Path:
+def _catalog_page_source(staging: Path, pngs: list[Path]) -> str:
     entries = json.loads((staging / "manifest.json").read_text(encoding="utf-8"))
     if sorted(entry["file"] for entry in entries) != [path.name for path in pngs]:
         raise ValueError("Catalog manifest does not match captured PNGs")
@@ -614,7 +614,7 @@ def _catalog_index(staging: Path, pngs: list[Path]) -> Path:
         label = html.escape(f"{theme} · {entry['density'].capitalize()}")
         viewport = f"{entry['width'] // 2}×{entry['height'] // 2}"
         cards.append(
-            f'<figure><a href="{file}"><img src="{file}" alt="{label}" loading="lazy"></a>'
+            f'<figure><img src="{file}" alt="{label}">'
             f"<figcaption>{label} · {viewport}</figcaption></figure>"
         )
 
@@ -622,34 +622,12 @@ def _catalog_index(staging: Path, pngs: list[Path]) -> Path:
     for group, surfaces in groups.items():
         rows = [
             f"<h3>{html.escape(surface.replace('-', ' ').capitalize())}</h3>"
-            f'<div class="captures">{"".join(cards)}</div>'
+            f'<lf-component name="capture-grid">{"".join(cards)}</lf-component>'
             for surface, cards in surfaces.items()
         ]
         sections.append(f"<section><h2>{html.escape(group)}</h2>{''.join(rows)}</section>")
 
-    index = staging / "index.html"
-    index.write_text(
-        """<!doctype html>
-<html lang="en">
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Loopflow Design Catalog</title>
-<style>
-  :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
-  body { margin: 2rem auto; max-width: 100rem; padding: 0 1rem; }
-  section { margin-block: 2.5rem; }
-  .captures { display: grid; gap: 1rem;
-              grid-template-columns: repeat(auto-fit, minmax(min(100%, 25rem), 1fr)); }
-  figure { margin: 0; }
-  img { display: block; width: 100%; }
-  figcaption { margin-block-start: .4rem; }
-</style>
-<h1>Loopflow Design Catalog</h1>
-"""
-        + "\n".join(sections),
-        encoding="utf-8",
-    )
-    return index
+    return "<h1>Loopflow Design Catalog</h1>\n" + "\n".join(sections)
 
 
 def cmd_screenshots(
@@ -663,6 +641,21 @@ def cmd_screenshots(
         output = REPO_ROOT / ".lf/scratch/screenshots"
         if catalog:
             output /= "catalog"
+
+    lf = None
+    if catalog:
+        output = output.resolve()
+        if not output.is_relative_to(REPO_ROOT / ".lf/scratch"):
+            print(
+                "--catalog requires --output inside .lf/scratch/ for lf page build.",
+                file=sys.stderr,
+            )
+            return 1
+        lf = shutil.which(os.environ.get("LF_BIN") or "lf")
+        if not lf:
+            print("--catalog requires lf page build. Install lf or set LF_BIN.", file=sys.stderr)
+            return 1
+
     env = {name: value for name, value in os.environ.items() if not name.startswith("LF_")}
     env.pop("LOOPFLOW_SNAPSHOT_THEMES", None)
     if themes is not None:
@@ -717,16 +710,25 @@ def cmd_screenshots(
         if not pngs or any(not path.is_file() or path.stat().st_size == 0 for path in files):
             print("Screenshot capture did not produce PNGs and a manifest.", file=sys.stderr)
             return 1
-        if catalog:
+        if lf:
             try:
-                files.append(_catalog_index(staging, pngs))
+                source = _catalog_page_source(staging, pngs)
             except (KeyError, TypeError, ValueError) as error:
                 print(f"Invalid screenshot catalog manifest: {error}", file=sys.stderr)
                 return 1
+            page = staging / "index.page.html"
+            page.write_text(source, encoding="utf-8")
+            files.append(page)
+            (output / "index.html").unlink(missing_ok=True)
         for path in files:
             destination = output / path.name
             path.replace(destination)
-            print(destination)
+            print(destination, flush=True)
+
+    if lf:
+        # The stamp records the final paths of the page and every capture.
+        command = [os.path.abspath(lf), "page", "build", str(output / "index.page.html")]
+        return subprocess.run(command, cwd=REPO_ROOT).returncode
     return 0
 
 
@@ -781,7 +783,7 @@ def main() -> int:
             sub.add_argument(
                 "--catalog",
                 action="store_true",
-                help="Capture the design catalog in both densities",
+                help="Capture both densities and build a Review page under .lf/scratch/ with lf",
             )
         if name == "setup":
             sub.add_argument(

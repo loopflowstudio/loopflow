@@ -14,7 +14,9 @@ The harness renders 2x AppKit PNGs at narrow and wide Mac sizes and a phone-size
 
 Use `--skip-build` to reuse the Swift test build. If the full capture exceeds the test time limit, run once per theme with `--themes "$theme" --output ".lf/scratch/screenshots/$theme"` for `Loopflow Dark`, `Loopflow Light` and `Terracotta`. Each directory has its own manifest.
 
-`screenshots --catalog` writes `index.page.html` and compiles `.lf/scratch/screenshots/catalog/index.html` with `lf page build` (using `LF_BIN` or `lf` on `PATH`), so every PNG carries a `#lf-page` stamp. Open it in Desktop **Companion → Review**, Mobile **Review**, or a browser with `lf page show .lf/scratch/screenshots/catalog/index.html` to compare healthy and two-low-disk-Machine Work windows at both sizes, with the sidebar expanded and collapsed, and mark captures directly. Any custom `--output` for `--catalog` must stay inside `.lf/scratch/`. The catalog captures Compact and Comfortable automatically and includes component specimens and a contact sheet of all bundled themes.
+`screenshots --catalog` writes `index.page.html` and runs `lf page build` to compile `.lf/scratch/screenshots/catalog/index.html`. The page’s `#lf-page` stamp lists each PNG’s path and SHA-256 hash. Set `LF_BIN` or put `lf` on `PATH`. Keep any custom catalog `--output` inside `.lf/scratch/`.
+
+Open the catalog in Desktop **Companion → Review**, Mobile **Review**, or a browser with `lf page show`. Click a capture to mark it, or open the PNG from Files to see it at full size. Compare healthy Work windows with ones showing two Machines low on disk, at both sizes with the sidebar expanded and collapsed. The catalog captures Compact and Comfortable automatically and includes component specimens and a contact sheet of all bundled themes.
 
 Set `LOOPFLOW_SNAPSHOT_DENSITY=comfortable` and choose a separate output directory to compare with the default Compact captures. The manifest records the density. The split TUI capture shows the focused and unfocused frames around empty terminal viewports. The native Ghostty checks exercise terminal content and input.
 

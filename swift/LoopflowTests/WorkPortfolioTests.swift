@@ -9,11 +9,13 @@ import ViewInspector
 @MainActor
 func withPalette(
     _ snapshot: DesktopSnapshotCache.Snapshot,
+    localMachineId: String? = nil,
     _ test: (WorkWindow, WorkPaletteController) async throws -> Void
 ) async throws {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: directory) }
-    let workWindow = WorkStore(transport: try WorkFixtureTransport(), directory: directory, snapshot: snapshot).window()
+    let workWindow = WorkStore(transport: try WorkFixtureTransport(), directory: directory, snapshot: snapshot,
+                               localMachineId: localMachineId).window()
     try await test(workWindow, workWindow.switcher)
     await workWindow.store.preferences.flush()
 }
@@ -142,7 +144,7 @@ struct WorkPortfolioTests {
     }
 
     @Test func paletteKeepsRecentVisitsAndRescuesPendingAttendance() async throws {
-        try await withPalette(PortfolioFixture(largeCatalog: false).snapshot) { workWindow, palette in
+        try await withPalette(PortfolioFixture(largeCatalog: false).snapshot, localMachineId: "desk") { workWindow, palette in
             let recent = ViewAddress.Place.work(WorkId("task_old1"))
             workWindow.navigate(to: .init(place: recent))
             workWindow.navigate(to: .init(place: .portfolio))

@@ -25,7 +25,11 @@ final class WorkWindow {
     @ObservationIgnored private var composers: [ViewAddress.Place: WorkComposer] = [:]
     private var selectionAnchor: WorkId?
     private var selectedWorkIDs: Set<WorkId> = []
-    private var undoBatches: [(action: WorkTriageAction, works: [WorkId])] = []
+    private enum UndoAction {
+        case attend(WorkId, on: Set<String>)
+        case reopen(WorkId)
+    }
+    private var undoBatches: [[UndoAction]] = []
     private(set) var triaging = false
     let notices = NoticeCenter()
 
@@ -156,7 +160,7 @@ final class WorkWindow {
     }
 
     private func write(_ action: WorkTriageAction, works: [WorkId], children: TaskChildChoice?) async {
-        var undoable: [WorkId] = []
+        var undoable: [UndoAction] = []
         var retained: [String] = []
         var parents: [Work] = []
         var unanswered: [(work: Work, error: ServerError)] = []
@@ -170,8 +174,10 @@ final class WorkWindow {
                 guard store.canApply(action, to: id) else { throw Self.triageUnavailable }
                 switch action {
                 case .unattend:
-                    guard let write = store.setAttended(false, for: id, notices: notices), await write.value else { continue }
-                    undoable.append(id)
+                    guard let confirmed = await store.setAttended(false, for: id, notices: notices)?.value,
+                          !confirmed.isEmpty else { continue }
+                    undoable.append(.attend(id, on: confirmed))
+                    if store.isAttended(id) { continue }
                 case .pause:
                     guard let run = store.currentRun(of: id) else { continue }
                     try await store.transport.pauseWork(id, run: run)
@@ -190,7 +196,7 @@ final class WorkWindow {
                     if !receipt.children.isEmpty {
                         parents.append(work)
                     } else {
-                        undoable.append(id)
+                        undoable.append(.reopen(id))
                     }
                 }
                 selectedWorkIDs.remove(id)
@@ -204,7 +210,7 @@ final class WorkWindow {
             }
         }
         if !undoable.isEmpty {
-            undoBatches.append((action, undoable))
+            undoBatches.append(undoable)
             if undoBatches.count > 20 { undoBatches.removeFirst() }
         }
         if !failed, let waiting {
@@ -212,9 +218,9 @@ final class WorkWindow {
         } else if !failed, let first = parents.first {
             let text = parents.count == 1 ? first.displayName : "\(parents.count) parents"
             let key = parents.count == 1 ? "complete-\(first.id.rawValue)" : "complete-batch"
-            let ids = parents.map(\.id)
+            let actions = parents.map { UndoAction.reopen($0.id) }
             notices.post(Notice("Completed \(text)", key: key, action: .init("Reopen") { [weak self] in
-                Task { await self?.undo(.complete, works: ids) }
+                Task { await self?.undo(actions) }
             }))
         }
         // Recheck only refused parents so a failed selected child now appears.
@@ -238,29 +244,31 @@ final class WorkWindow {
         guard canUndoTriage, let batch = undoBatches.popLast() else { return }
         triaging = true
         defer { triaging = false }
-        let remaining = await undo(batch.action, works: batch.works)
-        if !remaining.isEmpty { undoBatches.append((batch.action, remaining)) }
+        let remaining = await undo(batch)
+        if !remaining.isEmpty { undoBatches.append(remaining) }
     }
 
     @discardableResult
-    private func undo(_ action: WorkTriageAction, works: [WorkId]) async -> [WorkId] {
-        var remaining: [WorkId] = []
-        for id in works.reversed() {
-            if action == .unattend {
-                guard !store.isAttended(id) else { continue }
-                guard store.canSetAttended(id), let write = store.setAttended(true, for: id, notices: notices) else {
+    private func undo(_ actions: [UndoAction]) async -> [UndoAction] {
+        var remaining: [UndoAction] = []
+        for action in actions.reversed() {
+            switch action {
+            case .attend(let id, let machines):
+                var missing = machines.subtracting(store.holders(of: id))
+                guard !missing.isEmpty else { continue }
+                if let write = store.setAttended(true, for: id, on: missing, notices: notices) {
+                    missing.subtract(await write.value)
+                } else {
                     notices.post(store.triageFailure("attended", for: id, error: Self.triageUnavailable))
-                    remaining.append(id)
-                    continue
                 }
-                if !(await write.value) { remaining.append(id) }
-            } else {
+                if !missing.isEmpty { remaining.append(.attend(id, on: missing)) }
+            case .reopen(let id):
                 do {
                     let revisions = try await store.transport.reopenWork(id)
                     store.confirm(id, ended: false, at: revisions)
                 } catch {
                     notices.post(store.triageFailure("reopened", for: id, error: error))
-                    remaining.append(id)
+                    remaining.append(action)
                 }
             }
         }

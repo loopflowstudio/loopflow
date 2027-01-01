@@ -252,13 +252,14 @@ struct LiveWorkTransportTests {
 
                 let opening = try #require(store.setAttended(true, for: work, notices: NoticeCenter()))
                 #expect(store.attendedWork.contains(work))
-                #expect(await opening.value)
+                let local = try #require(store.localMachineId)
+                #expect(await opening.value == [local])
                 try await awaitWorkChange { store.projection.states[work]?.contains { $0.value.attended } == true }
                 let closing = try #require(store.setAttended(false, for: work, notices: NoticeCenter()))
                 #expect(!store.attendedWork.contains(work))
-                #expect(await closing.value)
+                #expect(await closing.value == [local])
                 try await awaitWorkChange { store.projection.states[work]?.contains { $0.value.attended } != true }
-                _ = try await transport.attendWork(work, attended: true, requestID: UUID().uuidString)
+                _ = try await transport.attendWork(work, attended: true, on: nil, requestID: UUID().uuidString)
                 try await awaitWorkChange { store.attendedWork.contains(work) }
 
                 let usage = try #require(try await transport.usage(for: work))

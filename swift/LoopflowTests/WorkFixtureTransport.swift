@@ -37,7 +37,14 @@ actor WorkFixtureTransport: WorkTransport {
     private var stateReadings: [String: MachineReadingValue<MachineState>] = [:]
     private var setAside: SetAside = .known(repositories: [])
     private var feeds: [UUID: AsyncThrowingStream<Reading<FleetState>, any Error>.Continuation] = [:]
-    private var attendWrite: (@Sendable (WorkId, Bool, String) async throws -> AttendReceipt)?
+    struct AttendWrite: Sendable {
+        let work: WorkId
+        let attended: Bool
+        let machine: String?
+        let requestID: String
+    }
+    private(set) var attendWrites: [AttendWrite] = []
+    private var attendWrite: (@Sendable (AttendWrite) async throws -> AttendReceipt)?
     private var retainedAbandons: Set<WorkId> = []
     private var triageWrite: (@Sendable (String, WorkId) async throws -> Void)?
     private(set) var triageWrites: [(action: String, work: WorkId, children: TaskChildChoice?)] = []
@@ -353,7 +360,7 @@ actor WorkFixtureTransport: WorkTransport {
 
     func localMachine() -> String { localMachineId }
 
-    func handleAttendWrites(_ write: @escaping @Sendable (WorkId, Bool, String) async throws -> AttendReceipt) {
+    func handleAttendWrites(_ write: @escaping @Sendable (AttendWrite) async throws -> AttendReceipt) {
         attendWrite = write
     }
 
@@ -465,12 +472,20 @@ actor WorkFixtureTransport: WorkTransport {
         triageWrites.append((action, work, children))
     }
 
-    func attendWork(_ work: WorkId, attended: Bool, requestID: String) async throws -> AttendReceipt {
+    func attendWork(_ work: WorkId, attended: Bool, on machine: String?, requestID: String) async throws -> AttendReceipt {
         callCount += 1
-        if let attendWrite { return try await attendWrite(work, attended, requestID) }
-        let machine = attendingMachine(for: work) ?? localMachineId
-        guard isAvailable(machine), let state = readings[machine]?.state else { throw FixtureError.offline }
-        guard works[work] != nil else { throw FixtureError.missingWork }
+        let write = AttendWrite(work: work, attended: attended, machine: machine, requestID: requestID)
+        attendWrites.append(write)
+        if let attendWrite { return try await attendWrite(write) }
+        guard let node = works[work] else { throw FixtureError.missingWork }
+        let target: String
+        if let pinned = machine ?? node.owner?.machineId {
+            target = pinned
+        } else {
+            guard case .string(let route) = try setting("machine.tasks", in: work).value else { throw FixtureError.invalidFixture }
+            target = route
+        }
+        guard isAvailable(target), let state = readings[target]?.state else { throw FixtureError.offline }
         var body = try Self.fields(state)
         var rows: [[String: Any]] = try Self.cast(body["works"])
         let index = Self.executionIndex(for: work, in: &rows)
@@ -479,8 +494,8 @@ actor WorkFixtureTransport: WorkTransport {
         let revisions = Revisions(["planning": (state.readAt.domains["planning"] ?? 0) + 1])
         body["read_at"] = revisions.domains
         let updated: MachineState = try Self.decode(body)
-        publish(updated, on: machine)
-        return try Self.receipt(updated.works[index], on: machine, revisions: revisions)
+        publish(updated, on: target)
+        return try Self.receipt(updated.works[index], on: target, revisions: revisions)
     }
 
     static func receipt(_ execution: WorkExecution, on machine: String, revisions: Revisions) throws -> AttendReceipt {
@@ -717,12 +732,6 @@ actor WorkFixtureTransport: WorkTransport {
         switch stateReadings[id] {
         case .none, .live: return true
         case .cached, .unreachable: return false
-        }
-    }
-
-    private func attendingMachine(for work: WorkId) -> String? {
-        readings.keys.sorted().first { id in
-            readings[id]?.state?.works.contains { $0.workId == work && $0.attended } == true
         }
     }
 

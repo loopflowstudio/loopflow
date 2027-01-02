@@ -58,3 +58,7 @@
    `connections`, so a hub-recorded claim still refuses as "unreachable", not
    "is not added" (see #2). Took the simpler option: documented where to run the
    recovery, left behavior alone.
+
+## CI repair
+
+Use mini's existing incoming `bin` directory for the Abandon test's GitHub CLI stub and give direct mini commands the same PATH prefix as simulated SSH. This keeps `/usr/bin/gh` from taking precedence on the Linux runner.

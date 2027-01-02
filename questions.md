@@ -14,3 +14,5 @@ Assumptions taken headless; each is reversible by editing one string or one line
 
 6. **`pending` doc comment reworded**, which regenerates one `description` in `tests/fixtures/dto/server_schema.json`. Annotation only; wire shape and revision stay.
 
+
+7. **Unreleased notes.** Clarified existing protocol 72 and 79 wording for the reply and inline sentence. No new release entry or upgrade step. The machine-state test checks the forwarded sentence against the completion, with exact copy covered by the model and CLI.

@@ -12,21 +12,53 @@ pub struct SteerAdapter {
 
 /// Where a provider context callback fires, which decides whether it may move
 /// the Session's selected native conversation.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NativeBoundary<'a> {
     /// The provider declares the conversation it now runs (Claude/Codex
     /// `SessionStart`: startup, resume, clear, compact).
-    Select {
-        source: &'a str,
-    },
+    Select { source: &'a str },
     /// Fires on every request, including subagents', so it only fills a
     /// missing selection (OpenCode transforms, Pi).
-    Activate {
-        source: &'a str,
-    },
+    Activate { source: &'a str },
+    /// A main conversation hook follows the live thread without saving it for resume.
     Turn,
-    /// A provider turn that confirms the selected conversation has history.
+    /// A turn that also confirms the live thread has history for resume.
     SavedTurn,
+}
+
+impl<'a> NativeBoundary<'a> {
+    pub fn of_hook(event: &'a str, source: Option<&'a str>) -> Self {
+        match event {
+            "SessionStart" => Self::Select {
+                source: source.unwrap_or("startup"),
+            },
+            "UserPromptSubmit" => Self::SavedTurn,
+            "OpenCodeMessagesTransform" | "PiContext" | "PiSteer" => {
+                Self::Activate { source: event }
+            }
+            _ => Self::Turn,
+        }
+    }
+}
+
+#[test]
+fn hook_selection_authority() {
+    use NativeBoundary::*;
+    for (event, source, expected) in [
+        ("SessionStart", None, Select { source: "startup" }),
+        ("SessionStart", Some("clear"), Select { source: "clear" }),
+        ("UserPromptSubmit", None, SavedTurn),
+        ("PostToolUse", None, Turn),
+        ("PostToolUseFailure", None, Turn),
+    ] {
+        assert_eq!(NativeBoundary::of_hook(event, source), expected);
+    }
+    for event in ["OpenCodeMessagesTransform", "PiContext", "PiSteer"] {
+        assert_eq!(
+            NativeBoundary::of_hook(event, None),
+            Activate { source: event }
+        );
+    }
 }
 
 /// The live launch and its activity immediately before a native turn hook.

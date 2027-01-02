@@ -1547,7 +1547,6 @@ fi
 
     let json = work(&["complete", "INF-123", "--json"]);
     let receipt: serde_json::Value = serde_json::from_str(&json).unwrap();
-    assert_eq!(receipt["pending"], reply);
     assert_eq!(receipt["children"], serde_json::json!([]));
     assert!(receipt["completed_at"].is_null());
     assert_eq!(
@@ -1558,6 +1557,7 @@ fi
     for (command, field) in [("show", "execution"), ("status", "runtime")] {
         let json = work(&[command, "INF-123", "--json"]);
         let detail: serde_json::Value = serde_json::from_str(&json).unwrap();
+        assert_eq!(receipt["pending"], detail[field]["completion"]["sentence"]);
         assert_eq!(
             detail[field]["completion"],
             serde_json::json!({

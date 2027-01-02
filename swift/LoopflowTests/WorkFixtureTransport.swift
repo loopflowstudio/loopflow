@@ -429,7 +429,7 @@ actor WorkFixtureTransport: WorkTransport {
         -> (revisions: Revisions?, receipt: TaskCompletionReceipt) {
         let open = works.values.filter { $0.parentId == work && $0.isOpen }
         try await triageWrite?(.complete, work)
-        guard let node = works[work] else { throw FixtureError.missingWork }
+        guard works[work] != nil else { throw FixtureError.missingWork }
         if hasUnmergedPR(work) {
             guard open.isEmpty, prPhases[work] != .abandoned else {
                 let sentence = "PR #1979 has not merged; merge it or abandon the Task"
@@ -437,7 +437,7 @@ actor WorkFixtureTransport: WorkTransport {
             }
             triageWrites.append((.complete, work, children))
             let wait = prPhases[work] == .publishing ? "its pull request opens and merges" : "PR #1979 merges"
-            return (workRevisions, TaskCompletionReceipt(pending: "\(node.displayName): Completes when \(wait)", children: []))
+            return (workRevisions, TaskCompletionReceipt(pending: "Completes when \(wait)", children: []))
         }
         triageWrites.append((.complete, work, children))
         return (try setWorkEnded(work, reason: .completed), TaskCompletionReceipt(pending: nil, children: open.map { .string($0.id.rawValue) }))

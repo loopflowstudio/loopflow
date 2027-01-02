@@ -19,7 +19,8 @@ struct DTOFixtureTests {
             let keys = ["pending", "children"]
             try requireKeys(TaskCompletionReceipt.self, in: fields, keys)
             let receipt = try roundTrip(TaskCompletionReceipt.self, fields.filter { keys.contains($0.key) })
-            #expect(receipt.pending == (key == "waiting" ? "INF-123: Completes when PR #912 merges" : nil))
+            #expect(receipt.pending == (key == "waiting" ? "Completes when PR #912 merges" : nil))
+            #expect(receipt.waiting(naming: "Docs") == (key == "waiting" ? "Docs: Completes when PR #912 merges" : nil))
             #expect(receipt.children.isEmpty)
         }
     }

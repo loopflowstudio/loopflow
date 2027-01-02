@@ -1167,7 +1167,7 @@ pub(crate) async fn task_with_family(store: &SharedStore, task: &Task) -> Result
 pub struct TaskCompleted {
     #[serde(flatten)]
     pub task: Task,
-    /// Reply naming the Work for a queued request, null once completed.
+    /// The wait sentence from `WorkExecution.completion.sentence` while queued, null once completed.
     #[serde(deserialize_with = "Option::deserialize")]
     pub pending: Option<String>,
     /// One entry per Task filed from it that was open, in the order the
@@ -1216,7 +1216,7 @@ pub(crate) fn task_completed(
             .collect()
     }
     let (task, pending, children) = match completion {
-        TaskCompletion::Waiting { task, reply } => (task, Some(reply), Vec::new()),
+        TaskCompletion::Waiting { task, wait, .. } => (task, Some(wait), Vec::new()),
         TaskCompletion::Done { task, settled, .. } => (task, None, settled.children),
     };
     let mut settled = Vec::new();

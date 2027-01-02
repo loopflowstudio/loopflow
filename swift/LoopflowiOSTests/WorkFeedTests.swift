@@ -1485,7 +1485,7 @@ final class WorkFeedTests: XCTestCase {
         await feed.refresh()
         let held = await server.writes
         XCTAssertEqual(held.count, 1, "Undo waits for the command answer even across a fresh reading")
-        try await server.queueCompletion("LOO-1: Completes when PR #912 merges")
+        try await server.queueCompletion("Completes when PR #912 merges")
         try await Self.until { await server.writes.count == 2 }
         XCTAssertNil(feed.notices.event, "A late answer must not offer Undo a second time")
         let commands = await server.commands
@@ -1707,17 +1707,39 @@ final class WorkFeedTests: XCTestCase {
         XCTAssertTrue(try XCTUnwrap(feed.notices.current).text.hasPrefix("Couldn’t read the abandon result"))
     }
 
+    func testQueuedCompletionKeepsTheTitleWithoutAnIdentifier() async throws {
+        let titles = ["Update the guide", "Update the guide to restoring a session after a connection drops during a code review"]
+        let server = try HeldServer(machineID: "home_\(UUID().uuidString.lowercased())",
+                                    leadingRepository: ("Docs", titles))
+        let feed = WorkFeed(client: server.client())
+        defer { try? feed.forget() }
+        await feed.start()
+        try await Self.until { feed.loaded }
+        for (index, name) in ["Update the guide", "Update the guide to restoring a session…"].enumerated() {
+            let leaf = try XCTUnwrap(feed.row(WorkId(HeldServer.task(5 + index))))
+            feed.end(leaf, .complete)
+            XCTAssertEqual(feed.notices.event?.text, "Completed \(titles[index])")
+            try await Self.until { await server.heldWrites.count == 1 }
+            try await server.queueCompletion("Completes when PR #912 merges")
+            try await Self.until { feed.pendingChanges.changes.isEmpty }
+            XCTAssertEqual(feed.notices.event?.text, "\(name): Completes when PR #912 merges")
+        }
+
+        let root = MobileDeckView(feed: feed, machineMenu: .fixture)
+        root.deck.homePage = .work
+        try await capture(root.scene(.light), name: "notice-leaf-waiting-long-title", width: 375)
+    }
+
     func testQueuedCompletionReturnsOpenWithUndo() async throws {
         let (server, feed, leaf) = try await endingFixture(openChildren: 0)
         feed.end(leaf, .complete)
         let key = try XCTUnwrap(feed.notices.event?.key)
         try await Self.until { await server.heldWrites.count == 1 }
-        let pending = "LOO-2: Completes when PR #912 merges"
-        try await server.queueCompletion(pending)
+        try await server.queueCompletion("Completes when PR #912 merges")
         try await Self.until { feed.pendingChanges.changes.isEmpty }
         XCTAssertEqual(feed.row(leaf.id)?.ended, false)
         XCTAssertEqual(feed.notices.event?.key, key)
-        XCTAssertEqual(feed.notices.event?.text, pending)
+        XCTAssertEqual(feed.notices.event?.text, "LOO-2: Completes when PR #912 merges")
         let undo = try XCTUnwrap(feed.notices.event?.action)
         XCTAssertEqual(undo.title, "Undo")
 

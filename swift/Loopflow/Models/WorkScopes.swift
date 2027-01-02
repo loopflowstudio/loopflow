@@ -28,6 +28,12 @@ public extension WorkEnding {
     }
 }
 
+public extension TaskCompletionReceipt {
+    func waiting(naming name: String) -> String? {
+        pending.map { "\(name): \($0)" }
+    }
+}
+
 public extension CompletionPreview {
     var moveTitle: String {
         let destination = parents.first?.destination

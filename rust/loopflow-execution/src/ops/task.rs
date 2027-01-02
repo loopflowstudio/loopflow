@@ -2406,7 +2406,8 @@ pub enum TaskCompletion {
     },
     Waiting {
         task: Task,
-        reply: String,
+        label: String,
+        wait: String,
     },
 }
 
@@ -2474,10 +2475,7 @@ pub fn task_complete(
                 .request_task_completion(&task.id, note)
                 .map_err(task_error)?
                 .ok_or_else(|| refused(hold.refusal()))?;
-            return Ok(TaskCompletion::Waiting {
-                task,
-                reply: format!("{label}: {wait}"),
-            });
+            return Ok(TaskCompletion::Waiting { task, label, wait });
         }
         check_child_choice(&store, &task, WorkEnding::Complete, children)?;
         let settled = store

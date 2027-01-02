@@ -171,7 +171,9 @@ fn task(repo: &Path, command: &TaskCommand, io: &mut CommandIo<'_>, json: bool) 
                 return Ok(());
             }
             match completion {
-                TaskCompletion::Waiting { reply, .. } => writeln!(io.output, "{reply}")?,
+                TaskCompletion::Waiting { label, wait, .. } => {
+                    writeln!(io.output, "{label}: {wait}")?
+                }
                 TaskCompletion::Done { label, settled, .. } => {
                     writeln!(io.output, "{label} done")?;
                     let destination = settled

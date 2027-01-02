@@ -1,0 +1,257 @@
+<h1>Ship review — drop Work label from PR-wait sentence</h1>
+
+<p>
+  Task <code>30f2b0</code> · PR #2559 · commit <code>41a77d1898</code> (25 files, +98 −71, including a 23-line QA
+  runbook). Follow-up to <code>e4fdfa</code> (PR #2552) ship-review <code>f1</code>.
+</p>
+<p>
+  <strong>Recommendation: advance.</strong> Code, docs, fixtures, and rendered captures match the model: one bare
+  wait sentence wherever the Work is already named, and one labelled reply where a message stands alone. No fixes
+  were needed in this step.
+</p>
+
+<h2>What changes for the person</h2>
+
+<p>
+  Three of the four <code>QueuedCompletion.sentence</code> variants already omitted the leading Work label. Only the
+  PR-wait variant repeated it beneath a Work title, tooltip, or <code>lf work show</code> header. Now the standing
+  sentence describes only the wait, and the one-shot completion reply prefixes <code>&lt;label&gt;: </code> once.
+</p>
+
+<table>
+  <thead>
+    <tr><th>Surface</th><th>Before</th><th>After</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><code>completion.sentence</code>, <code>WorkExecution.sentence</code>, <code>lf work show</code> / <code>status</code>, Desktop Brief &amp; hover</td>
+      <td><code>LOO-12 will complete when PR #1979 merges</code></td>
+      <td><code>Completes when PR #1979 merges</code></td>
+    </tr>
+    <tr>
+      <td>Publishing, PR not open yet</td>
+      <td><code>LOO-12 will complete when its pull request opens and merges</code></td>
+      <td><code>Completes when its pull request opens and merges</code></td>
+    </tr>
+    <tr>
+      <td>Open PR, number unknown</td>
+      <td><code>LOO-12 will complete when its pull request merges</code></td>
+      <td><code>Completes when its pull request merges</code></td>
+    </tr>
+    <tr>
+      <td><code>lf work complete</code> stdout, <code>--json</code> <code>pending</code>, RPC <code>work.complete</code>, Desktop &amp; Mobile Notice</td>
+      <td><code>LOO-12 will complete when PR #1979 merges</code></td>
+      <td><code>LOO-12: Completes when PR #1979 merges</code></td>
+    </tr>
+  </tbody>
+</table>
+
+<lf-component name="before-after">
+  <div slot="before">
+    <p>One string served both readers, so <code>lf work show</code> repeated the label:</p>
+    <pre>$ lf work complete LOO-12
+LOO-12 will complete when PR #1979 merges
+$ lf work show LOO-12
+LOO-12 · Docs
+  completion: LOO-12 will complete when PR #1979 merges</pre>
+  </div>
+  <div slot="after">
+    <p>Observed in QA on the built <code>lf</code> (private Home, stand-in GitHub):</p>
+    <pre>$ lf work complete docs
+docs: Completes when PR #912 merges
+$ lf work show docs
+docs · Docs
+  completion: Completes when PR #912 merges
+$ lf work list
+docs · QA · Completes when PR #912 merges · #912 open · Docs</pre>
+  </div>
+</lf-component>
+
+<p>Try it on any open leaf Task with an open PR:</p>
+<pre>lf work complete &lt;label&gt; &amp;&amp; lf work show &lt;label&gt;</pre>
+
+<h3>Visual verification (Desktop &amp; Mobile)</h3>
+
+<p>
+  No Swift production files changed. Inspected the QA captures across <strong>Loopflow Dark</strong>,
+  <strong>Loopflow Light</strong>, and <strong>Terracotta</strong>: pane alignment, <code>Design/</code> control
+  styling, and type hierarchy hold; Brief → Workflow reads <code>Completes when PR #1979 merges</code> once beneath
+  the <code>Docs</code> window title in neutral weight with no leaked internal IDs or raw paths; Desktop and Mobile
+  Notices fit cleanly without extra wrapping or truncation. Note that the Desktop Notice captures show
+  <code>Resume after sleep: …</code> because <code>WorkFixtureTransport</code> fakes <code>pending</code> from
+  <code>node.displayName</code> (see finding 1 below).
+</p>
+
+<h4>Desktop Brief → Workflow</h4>
+<lf-component name="capture-grid">
+  <figure>
+    <img src="screenshots/desktop-queued-waiting-wide-loopflow-dark.png" alt="Desktop Brief Workflow in Loopflow Dark">
+    <figcaption>Loopflow Dark — bare wait sentence under Docs / Desk</figcaption>
+  </figure>
+  <figure>
+    <img src="screenshots/desktop-queued-waiting-wide-loopflow-light.png" alt="Desktop Brief Workflow in Loopflow Light">
+    <figcaption>Loopflow Light</figcaption>
+  </figure>
+  <figure>
+    <img src="screenshots/desktop-queued-waiting-wide-terracotta.png" alt="Desktop Brief Workflow in Terracotta">
+    <figcaption>Terracotta</figcaption>
+  </figure>
+</lf-component>
+
+<h4>Desktop Notice</h4>
+<lf-component name="capture-grid">
+  <figure>
+    <img src="screenshots/desktop-work-notice-leaf-waiting-narrow-loopflow-dark.png" alt="Desktop Notice in Loopflow Dark">
+    <figcaption>Loopflow Dark — fixture renders displayName prefix</figcaption>
+  </figure>
+  <figure>
+    <img src="screenshots/desktop-work-notice-leaf-waiting-narrow-loopflow-light.png" alt="Desktop Notice in Loopflow Light">
+    <figcaption>Loopflow Light</figcaption>
+  </figure>
+  <figure>
+    <img src="screenshots/desktop-work-notice-leaf-waiting-narrow-terracotta.png" alt="Desktop Notice in Terracotta">
+    <figcaption>Terracotta</figcaption>
+  </figure>
+</lf-component>
+
+<h4>Mobile Notice</h4>
+<lf-component name="capture-grid">
+  <figure>
+    <img src="screenshots/ios/notice-leaf-waiting-Loopflow-Dark.png" alt="Mobile Notice in Loopflow Dark">
+    <figcaption>Loopflow Dark — Notice wraps cleanly beside Undo</figcaption>
+  </figure>
+  <figure>
+    <img src="screenshots/ios/notice-leaf-waiting-Loopflow-Light.png" alt="Mobile Notice in Loopflow Light">
+    <figcaption>Loopflow Light</figcaption>
+  </figure>
+  <figure>
+    <img src="screenshots/ios/notice-leaf-waiting-Terracotta.png" alt="Mobile Notice in Terracotta">
+    <figcaption>Terracotta</figcaption>
+  </figure>
+</lf-component>
+
+<h2>How it works</h2>
+
+<p>
+  Two Rust producers own the two strings; every CLI, RPC, Desktop, and Mobile surface renders them verbatim. Wire
+  shapes, DTO keys, SQLite schema, and protocol revision are unchanged.
+</p>
+
+<table>
+  <thead>
+    <tr><th>Type / field</th><th>Role</th><th>Producer</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><code>CompletionHold::wait(self)</code></td>
+      <td>Bare wait sentence for <code>Opening</code>, <code>Open(Some(n))</code>, <code>Open(None)</code></td>
+      <td><code>rust/loopflow-model/src/delivery.rs</code></td>
+    </tr>
+    <tr>
+      <td><code>QueuedCompletion.sentence</code></td>
+      <td>Standing wire sentence on <code>WorkExecution</code> and <code>TaskRuntimeSnapshot</code></td>
+      <td><code>QueuedCompletion::of</code> (same file)</td>
+    </tr>
+    <tr>
+      <td><code>TaskCompletion::Waiting.reply</code></td>
+      <td>One-shot labelled reply (<code>&lt;label&gt;: &lt;wait&gt;</code>)</td>
+      <td><code>task_complete</code> in <code>rust/loopflow-execution/src/ops/task.rs</code></td>
+    </tr>
+    <tr>
+      <td><code>TaskCompleted.pending</code> / <code>TaskCompletionReceipt.pending</code></td>
+      <td>Wire field carrying <code>reply</code> to <code>lf work complete --json</code> and Desktop/Mobile Notices</td>
+      <td><code>task_completed</code> in <code>rust/loopflow/src/lf/commands/waves.rs</code></td>
+    </tr>
+  </tbody>
+</table>
+
+<lf-diff path="rust/loopflow-model/src/delivery.rs" lines="22-78">
+  <lf-note line="25">Drops the <code>label: &amp;str</code> parameter so no <code>QueuedCompletion.sentence</code> starts with a Work label.</lf-note>
+  <lf-note line="74"><code>QueuedCompletion::of</code> keeps <code>label</code> only for the retry and finish CLI commands.</lf-note>
+</lf-diff>
+
+<lf-diff path="rust/loopflow-execution/src/ops/task.rs" lines="2408-2485">
+  <lf-note line="2412">Renamed from <code>wait</code> to <code>reply</code> so <code>wait</code> names only the bare sentence.</lf-note>
+  <lf-note line="2482">Single place the <code>{label}: </code> prefix is composed, feeding CLI stdout, <code>--json</code>, RPC, Desktop, and Mobile.</lf-note>
+</lf-diff>
+
+<lf-diff path="rust/loopflow/src/lf/commands/waves.rs" lines="1166-1222">
+  <lf-note line="1170">Updated doc comment regenerates one <code>description</code> string in <code>tests/fixtures/dto/server_schema.json</code>; no wire-shape change.</lf-note>
+</lf-diff>
+
+<h2>Trade-offs &amp; security</h2>
+
+<ul>
+  <li>
+    <strong>One producer vs two call sites:</strong> the Task brief mentioned prepending <code>{label}: </code> at
+    <code>mutation.rs:174</code> and <code>waves.rs:1219</code>. Composing it once in <code>task_complete</code> keeps
+    one format string across stdout, JSON, and RPC while producing the same visible output.
+  </li>
+  <li>
+    <strong>Colon phrasing vs natural sentence:</strong> <code>LOO-12: Completes when PR #1979 merges</code> keeps one
+    wait sentence everywhere rather than maintaining a second <code>LOO-12 will complete when…</code> phrasing for
+    replies. Reversible by editing one line in <code>ops/task.rs</code> (see choice 3 below).
+  </li>
+  <li>
+    <strong>Opaque display strings:</strong> <code>completion.sentence</code> and <code>pending</code> remain opaque
+    display text. Any external script matching <code>"will complete when"</code> needs updating; <code>docs/work.md</code>
+    was updated so <code>lf work show</code> no longer promises the exact same line as <code>lf work complete</code>.
+  </li>
+  <li>
+    <strong>Security &amp; review scope:</strong> pure display-copy change touching no auth, secrets, storage, or
+    outbound data — neither <code>lf security-review</code> nor <code>lf tech-review</code> is warranted.
+  </li>
+  <li>
+    <strong>Left to CI and review:</strong> remaining CI jobs on PR #2559 (<code>rust-build</code>,
+    <code>task-installation</code>, <code>macos / swift-test</code>, <code>macos / loopflow-ui-test</code>), the full
+    117-capture Desktop set after 6 load timeouts on unrelated surfaces, and real GitHub / built Desktop app / physical
+    iPhone checks.
+  </li>
+</ul>
+
+<h2>Outside findings</h2>
+
+<lf-component name="decision" id="d1" title="1 · Waiting Notice names the Work differently from the Notice it replaces" recommendation="File Task">
+  <p>
+    On Mobile, completing a leaf posts <code>Completed &lt;shortName ?? identifier ?? title&gt;</code>
+    (<code>swift/LoopflowiOS/WorkListView.swift:233, 386</code>) and then swaps in <code>pending</code>, which Rust
+    labels <code>&lt;path name | tracker identifier | short ID&gt;</code>. On a real Machine in QA, the Work titled
+    “Resume after sleep” replied <code>a1d142: Completes when PR #912 merges</code>. Desktop’s other triage Notices also
+    use <code>projection.title</code>, while <code>WorkFixtureTransport.swift:438</code> fakes <code>pending</code>
+    from <code>node.displayName</code> and hides the short-ID form in Desktop screenshots.
+  </p>
+  <p>
+    Older than this Task, though the <code>a1d142: </code> colon form makes it stand out more. Alternative: send the
+    bare sentence in <code>pending</code> and let CLI, Desktop, and Mobile prefix the name each surface already shows
+    (and align <code>WorkFixtureTransport</code>).
+  </p>
+  <p>
+    <button data-lf='{"kind":"work.create","title":"Align waiting completion Notice label across Desktop, Mobile, and CLI","request":"Make queued-completion Notices use the same Work name as the Notices they replace instead of exposing short IDs like a1d142 on untitled-path/untracked Work, and align WorkFixtureTransport with real Machine output. Consider returning the bare wait sentence in TaskCompleted.pending so CLI, Desktop, and Mobile each prefix the name they display."}'>File Task</button>
+  </p>
+</lf-component>
+
+<lf-component name="decision" id="d3" title="2 · Closed, then merged PR errors on lf work complete" recommendation="File Task">
+  <p>
+    Seen in QA outside this diff: with a stand-in GitHub reporting a PR closed and later merged,
+    <code>lf work complete</code> failed with <code>invalid Task: a PR cannot be both merged and abandoned</code>.
+    Reopening and merging a closed PR is ordinary on real GitHub; reproduce once against real GitHub / PR state
+    reconciliation before fixing.
+  </p>
+  <p>
+    <button data-lf='{"kind":"work.create","title":"Allow completing a Task whose closed PR was reopened and merged","request":"Reproduce and fix the error \"invalid Task: a PR cannot be both merged and abandoned\" seen in QA when a PR transitions from closed to merged before lf work complete runs."}'>File Task</button>
+  </p>
+</lf-component>
+
+<p>
+  <strong>Dropped (<code>d2</code>):</strong> <code>lf work show</code> prints
+  <code>  completion: Completes when PR #1979 merges</code>, which stutters lightly just as
+  <code>  completion: Completion is queued. …</code> already does. Not worth changing.
+</p>
+
+<h3>Open question</h3>
+
+<div data-choice="reply-wording" data-label="3 · Reply wording">
+  <p>3. Keep the colon form <code>LOO-12: Completes when PR #1979 merges</code> for <code>lf work complete</code> and Notices, or restore the natural sentence <code>LOO-12 will complete when PR #1979 merges</code> while keeping <code>completion.sentence</code> bare?</p>
+  <button data-value="a">3a · Keep <code>LOO-12: Completes when PR #1979 merges</code> (Recommended — matches brief, one wait sentence)</button>
+  <button data-value="b">3b · Use <code>LOO-12 will complete when PR #1979 merges</code> for replies and Notices</button>
+</div>

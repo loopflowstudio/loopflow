@@ -142,12 +142,12 @@ pub(crate) fn ingest_ownership_log(
     store: &SqliteStore,
     task: &WorkId,
     entries: &[TaskOwnershipEntry],
-) -> StoreResult<bool> {
+) -> StoreResult<()> {
     loop {
         let scope = store.task_scope(task)?;
         let facts = acquire(store, scope)?;
-        if let Some(result) = store.ingest_ownership_log_prepared(task, entries, &facts)? {
-            return Ok(result);
+        if let Some(()) = store.ingest_ownership_log_prepared(task, entries, &facts)? {
+            return Ok(());
         }
     }
 }

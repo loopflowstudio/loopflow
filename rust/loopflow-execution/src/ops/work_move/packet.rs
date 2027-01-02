@@ -316,7 +316,7 @@ pub async fn send_task(
     {
         if to_machine_id == to {
             let mut moved = Move::decode(packet.as_bytes()).context("read the sent move")?;
-            // A packet saved before upgrade may carry only the last claim.
+            // The store has the full history even for a saved marker-only packet.
             if let Some(sent) = &mut moved.task {
                 sent.ownership_log = store.sqlite.saved_task_ownership(&task.id)?.1.log;
             }
@@ -778,9 +778,9 @@ pub async fn arriving_task(
     task: &WorkId,
     identifier: &str,
 ) -> Result<Task> {
-    let find = || async {
+    let find = async || -> Result<Option<Task>> {
         if let Some(saved) = store.get_task(task).await? {
-            return Ok::<_, anyhow::Error>(Some(saved));
+            return Ok(Some(saved));
         }
         Ok(crate::ops::planning_sync::find_task(
             store,

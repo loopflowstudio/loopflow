@@ -806,16 +806,33 @@ pub(super) fn ingest_marker_in(
     body: &str,
     ordered_at: Option<i64>,
     machine_names: &HashMap<MachineId, String>,
-) -> StoreResult<bool> {
-    let Some(entry) = parse_marker(body) else {
-        return Ok(false);
-    };
-    let held = claimed_here_in(conn, task)?;
-    let inserted = insert_entry_row_in(conn, task, &entry, ordered_at)?;
-    if inserted && entry.kind == OwnershipKind::Claim {
-        notify_superseded_in(conn, task, &entry, held, machine_names)?;
+) -> StoreResult<()> {
+    if let Some(entry) = parse_marker(body) {
+        ingest_entries_in(conn, task, [&entry], ordered_at, machine_names)?;
     }
-    Ok(inserted)
+    Ok(())
+}
+
+fn ingest_entries_in<'a>(
+    conn: &Connection,
+    task: &WorkId,
+    entries: impl IntoIterator<Item = &'a TaskOwnershipEntry>,
+    ordered_at: Option<i64>,
+    machine_names: &HashMap<MachineId, String>,
+) -> StoreResult<()> {
+    let held = claimed_here_in(conn, task)?;
+    let mut last_claim = None;
+    for entry in entries {
+        if insert_entry_row_in(conn, task, entry, ordered_at)? && entry.kind == OwnershipKind::Claim
+        {
+            last_claim = Some(entry);
+        }
+    }
+    // Intermediate claims (including a failed transfer) are history.
+    if let Some(claim) = last_claim {
+        notify_superseded_in(conn, task, claim, held, machine_names)?;
+    }
+    Ok(())
 }
 
 pub fn parse_marker(body: &str) -> Option<TaskOwnershipEntry> {
@@ -1050,28 +1067,14 @@ pub(super) fn ingest_task_entries_in(
     task: &WorkId,
     entries: &[TaskOwnershipEntry],
     me: &OwnershipFacts,
-) -> StoreResult<bool> {
-    let held = claimed_here_in(conn, task)?;
-    let mut inserted = false;
-    let mut claim = None;
-    for entry in entries.iter().filter(|entry| entry.task_id == *task) {
-        if insert_entry_row_in(conn, task, entry, None)? {
-            inserted = true;
-            if entry.kind == OwnershipKind::Claim {
-                claim = Some(entry);
-            }
-        }
-    }
-    // Intermediate claims (including a failed transfer) are history.
-    if let Some(entry) = claim {
-        let mut names = me.declared_machines.clone();
-        names.insert(
-            me.scope.placement.local_machine.clone(),
-            me.local_label.clone(),
-        );
-        notify_superseded_in(conn, task, entry, held, &names)?;
-    }
-    Ok(inserted)
+) -> StoreResult<()> {
+    let mut names = me.declared_machines.clone();
+    names.insert(
+        me.scope.placement.local_machine.clone(),
+        me.local_label.clone(),
+    );
+    let entries = entries.iter().filter(|entry| entry.task_id == *task);
+    ingest_entries_in(conn, task, entries, None, &names)
 }
 
 pub(super) fn require_arrival_owner_in(
@@ -1080,19 +1083,19 @@ pub(super) fn require_arrival_owner_in(
     claim: Option<&TaskOwnershipEntry>,
     me: &OwnershipFacts,
 ) -> StoreResult<()> {
-    let local = local_machine_in(conn)?;
     let log = log_in(conn, task)?;
-    let reading = read_log(&log, &local);
-    if claim.is_some_and(|entry| {
+    let tip = standing(&log).last().copied();
+    let local_claim = |entry: &&TaskOwnershipEntry| {
         entry.task_id == *task
             && entry.kind == OwnershipKind::Claim
-            && entry.machine_id.as_ref() == Some(&local)
-            && standing(&log).last().is_some_and(|tip| tip.id == entry.id)
-    }) && reading.claimed_here(&local)
-    {
-        return reading.check_execution(conn, task, me);
+            && entry.machine_id.as_ref() == Some(&me.scope.placement.local_machine)
+    };
+    if let (Some(sent), Some(current)) = (claim.filter(local_claim), tip.filter(local_claim)) {
+        if sent.id == current.id {
+            return require_mine_in(conn, task, me, &current.owner());
+        }
     }
-    let holder = reading.shared.map_or_else(
+    let holder = tip.and_then(holder_after).map_or_else(
         || "Nobody".to_owned(),
         |mut owner| {
             label_owner(&mut owner, &me.declared_machines);
@@ -1288,15 +1291,15 @@ impl SqliteStore {
         task: &WorkId,
         entries: &[TaskOwnershipEntry],
         me: &OwnershipFacts,
-    ) -> StoreResult<Option<bool>> {
+    ) -> StoreResult<Option<()>> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         if !me.matches_task_in(&tx, task)? {
             return Ok(None);
         }
-        let inserted = ingest_task_entries_in(&tx, task, entries, me)?;
+        ingest_task_entries_in(&tx, task, entries, me)?;
         tx.commit()?;
-        Ok(Some(inserted))
+        Ok(Some(()))
     }
 
     /// Fence existing watches before pushing. The release transaction also

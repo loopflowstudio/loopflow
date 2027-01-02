@@ -5666,121 +5666,120 @@ fn move_from_mini(
         .unwrap()
 }
 
-fn register_laptop(fixture: &Machines, plan: &SharedPlan) {
+fn paired_machines() -> (Machines, SharedPlan) {
     use loopflow_execution::store::machines;
+    let fixture = preview_machines();
+    let plan = SharedPlan::cloned(&fixture);
     let laptop = machines::local_machine(&plan.local).unwrap();
     machines::add_machine(&plan.remote, &laptop.id, "laptop", "laptop").unwrap();
     let root = fixture.root.path();
     let home = root.join("local");
     fs::create_dir_all(home.join("bin")).unwrap();
+    let lf = env!("CARGO_BIN_EXE_lf");
     executable(
         &home.join("bin/lf"),
         &format!(
-            "#!/bin/sh\nexport LF_HOME='{}' LF_BIN='{}'\nexec '{}' \"$@\"\n",
-            home.display(),
-            env!("CARGO_BIN_EXE_lf"),
-            env!("CARGO_BIN_EXE_lf")
+            r#"#!/bin/sh
+if [ -e "$0.refuse" ]; then
+    case "$*" in *--check*) ;; *'session receive'*) exit 1;; esac
+fi
+export LF_HOME='{}' LF_BIN='{lf}'
+exec '{lf}' "$@"
+"#,
+            home.display()
         ),
     );
     ssh_to_home(&root.join("remote/bin/ssh"), &home);
+    (fixture, plan)
+}
+
+fn refuse_push_on_mini(fixture: &Machines, plan: &SharedPlan, task: &loopflow_model::id::WorkId) {
+    let hook = plan.remote_path.join(".git/hooks/pre-push");
+    executable(&hook, "#!/bin/sh\necho 'push refused' >&2\nexit 1\n");
+    let failed = move_from_mini(fixture, plan, task);
+    let stderr = String::from_utf8_lossy(&failed.stderr);
+    assert!(
+        !failed.status.success() && stderr.contains("push refused"),
+        "{stderr}"
+    );
+    fs::remove_file(hook).unwrap();
+}
+
+fn assert_retry_arrives(
+    fixture: &Machines,
+    plan: &SharedPlan,
+    task: &loopflow_model::id::WorkId,
+    notes: &str,
+) {
+    assert_success(&move_from_mini(fixture, plan, task));
+    assert!(plan.remote.task_move_in_flight(task).unwrap().is_none());
+    assert!(plan.local.task_claimed_here(task).unwrap());
+    assert_eq!(plan.local.latest_interrupt_id(task).unwrap(), 0);
+    assert!(plan.local.pending_task_steers(task).unwrap().is_empty());
+    assert_success(
+        &fixture
+            .command(&["work", "checkout", task.as_str()])
+            .current_dir(&plan.local_path)
+            .output()
+            .unwrap(),
+    );
+    let here = plan.local.task(task).unwrap().unwrap().worktree.unwrap();
+    assert_eq!(fs::read_to_string(here.join("notes.txt")).unwrap(), notes);
 }
 
 #[test]
 fn a_move_from_peer_after_hand_back_arrives_without_hub_sync() {
-    for bounce in [false, true] {
-        let fixture = preview_machines();
-        let plan = SharedPlan::cloned(&fixture);
-        register_laptop(&fixture, &plan);
-        let task = if bounce {
-            let (task, here) = placed_task(&plan, "bounce");
-            fs::write(here.join("notes.txt"), "before bounce\n").unwrap();
-            assert_success(
-                &fixture
-                    .command(&["work", "move", task.as_str(), "--to", "mini"])
-                    .current_dir(&plan.local_path)
-                    .output()
-                    .unwrap(),
-            );
-            task
-        } else {
-            let task = plan.task();
-            assert_success(
-                &mini_command(&fixture, &["work", "checkout", task.as_str()])
-                    .current_dir(&plan.remote_path)
-                    .output()
-                    .unwrap(),
-            );
-            plan.exchange();
-            task
-        };
-        let checkout = plan.remote.task(&task).unwrap().unwrap().worktree.unwrap();
-        // Keep the returning branch at the laptop's saved commit. A different
-        // commit requires an explicit sync of the existing checkout.
-        if !bounce {
-            fs::write(checkout.join("notes.txt"), "from mini\n").unwrap();
-        }
-        let hook = plan.remote_path.join(".git/hooks/pre-push");
-        executable(&hook, "#!/bin/sh\necho 'push refused' >&2\nexit 1\n");
-        let failed = move_from_mini(&fixture, &plan, &task);
-        let stderr = String::from_utf8_lossy(&failed.stderr);
-        assert!(
-            !failed.status.success() && stderr.contains("push refused"),
-            "{stderr}"
-        );
-        fs::remove_file(hook).unwrap();
+    let (fixture, plan) = paired_machines();
+    let (task, here) = placed_task(&plan, "bounce");
+    fs::write(here.join("notes.txt"), "before bounce\n").unwrap();
+    assert_success(
+        &fixture
+            .command(&["work", "move", task.as_str(), "--to", "mini"])
+            .current_dir(&plan.local_path)
+            .output()
+            .unwrap(),
+    );
 
-        if !bounce {
-            // Leave the retry in sent, then simulate upgrading a sender that
-            // persisted only the last claim after the unseen hand-back.
-            let lf = fixture.root.path().join("local/bin/lf");
-            let working = fs::read_to_string(&lf).unwrap();
-            executable(
-                &lf,
-                &working.replacen(
-                    "#!/bin/sh\n",
-                    "#!/bin/sh\ncase \"$*\" in *--check*) ;; *'session receive'*) exit 1;; esac\n",
-                    1,
-                ),
-            );
-            assert!(!move_from_mini(&fixture, &plan, &task).status.success());
-            executable(&lf, &working);
-            let db =
-                rusqlite::Connection::open(fixture.root.path().join("remote/store/loopflow.db"))
-                    .unwrap();
-            assert_eq!(db.execute("UPDATE work_moves SET packet_json=json_remove(packet_json,'$.task.ownership_log')
-                WHERE work_id=?1 AND state='sent' AND json_array_length(packet_json,'$.task.ownership_log') > 1",
-                [task.as_str()]).unwrap(), 1);
-        }
-        assert_success(&move_from_mini(&fixture, &plan, &task));
-        assert!(plan.remote.task_move_in_flight(&task).unwrap().is_none());
-        assert!(plan.local.task_claimed_here(&task).unwrap());
-        assert_eq!(plan.local.latest_interrupt_id(&task).unwrap(), 0);
-        assert!(plan.local.pending_task_steers(&task).unwrap().is_empty());
-        assert_success(
-            &fixture
-                .command(&["work", "checkout", task.as_str()])
-                .current_dir(&plan.local_path)
-                .output()
-                .unwrap(),
-        );
-        let here = plan.local.task(&task).unwrap().unwrap().worktree.unwrap();
-        assert_eq!(
-            fs::read_to_string(here.join("notes.txt")).unwrap(),
-            if bounce {
-                "before bounce\n"
-            } else {
-                "from mini\n"
-            }
-        );
-    }
+    // A different commit would require an explicit sync of the existing checkout.
+    refuse_push_on_mini(&fixture, &plan, &task);
+    assert_retry_arrives(&fixture, &plan, &task, "before bounce\n");
+}
+
+#[test]
+fn a_move_from_peer_resends_the_full_log_after_upgrade() {
+    let (fixture, plan) = paired_machines();
+    let task = plan.task();
+    assert_success(
+        &mini_command(&fixture, &["work", "checkout", task.as_str()])
+            .current_dir(&plan.remote_path)
+            .output()
+            .unwrap(),
+    );
+    plan.exchange();
+    let checkout = plan.remote.task(&task).unwrap().unwrap().worktree.unwrap();
+    fs::write(checkout.join("notes.txt"), "from mini\n").unwrap();
+    refuse_push_on_mini(&fixture, &plan, &task);
+
+    // Leave the retry in sent with the marker-only packet a released sender saved.
+    let root = fixture.root.path();
+    let refuse = root.join("local/bin/lf.refuse");
+    fs::write(&refuse, "").unwrap();
+    assert!(!move_from_mini(&fixture, &plan, &task).status.success());
+    fs::remove_file(refuse).unwrap();
+    let db = rusqlite::Connection::open(root.join("remote/store/loopflow.db")).unwrap();
+    let changed = db.execute(
+        "UPDATE work_moves SET packet_json=json_remove(packet_json,'$.task.ownership_log')
+         WHERE work_id=?1 AND state='sent' AND json_array_length(packet_json,'$.task.ownership_log') > 1",
+        [task.as_str()],
+    ).unwrap();
+    assert_eq!(changed, 1);
+    assert_retry_arrives(&fixture, &plan, &task, "from mini\n");
 }
 
 #[test]
 fn a_move_from_peer_pulls_a_new_task_on_the_destination() {
     use loopflow_test_support::MachineServer;
-    let fixture = preview_machines();
-    let plan = SharedPlan::cloned(&fixture);
-    register_laptop(&fixture, &plan);
+    let (fixture, plan) = paired_machines();
     let root = fixture.root.path();
     let lf = env!("CARGO_BIN_EXE_lf");
     let _mini = MachineServer::start(lf, &root.join("remote/store"));

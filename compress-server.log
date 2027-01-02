@@ -1,0 +1,18 @@
+warning: ignoring `registry.global-min-publish-age` without `-Zmin-publish-age`
+   Compiling loopflow-definitions v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/dd771e-distinguish-live-unshared/rust/loopflow-definitions)
+   Compiling loopflow v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/dd771e-distinguish-live-unshared/rust/loopflow)
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/dd771e-distinguish-live-unshared/rust/loopflow-execution)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `loopflow` (bin "lf") generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 53.91s
+     Running tests/transport_tests.rs (target/debug/deps/transport_tests-f6f5cd349bd9b5e6)
+
+running 2 tests
+test unshared_pty_requires_take_over_before_resume_or_handoff ... ok
+test session_attach_waits_for_a_holder_stopped_at_server_startup ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 77 filtered out; finished in 8.12s
+

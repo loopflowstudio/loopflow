@@ -1,0 +1,500 @@
+diff --git a/docs/server.md b/docs/server.md
+index dc7ea9136f..e5e03af9d4 100644
+--- a/docs/server.md
++++ b/docs/server.md
+@@ -704,32 +704,31 @@ leaves its `creation_id` available for reuse. Replaying a completed
+ 
+ ### Unshared live Session
+ 
++`session.attach` never starts a provider or settles an exit. When no
++`terminal_id` is supplied and no terminal is held or pending, it checks the
++Machine store.
++
++- [`conflict`](../rust/loopflow-execution/tests/fixtures/dto/server/error_take_over_required.json)
++  with `data.reason = "take_over_required"` means an interactive Session has
++  an unshared client that is running or whose status is unknown.
++- `not_found` means the Session is unknown, headless or has no live client.
++- `unavailable` means the store is missing or unreadable.
++
+ [`session.open`](../rust/loopflow-execution/tests/fixtures/dto/server/session_open.json)
+ requires a `take_over` boolean. Opening a shared terminal adds a viewer.
+-For an interactive Session whose unshared client is running or whose status is
+-unknown, both `session.attach` (when no held or pending terminal exists and no
+-`terminal_id` was given) and `session.open` with `take_over: false` leave the
+-client running and return a
+-[`conflict`](../rust/loopflow-execution/tests/fixtures/dto/server/error_take_over_required.json).
+-`session.attach` is read-only: it never settles exits or starts a provider,
+-returns `not_found` for saved interactive Sessions with no live client (or a
+-provably dead client) as well as headless or unknown Sessions, and returns
+-`unavailable` if the Machine store cannot be read.
+-
+-Offer **Take over…** only when `data.reason` is `take_over_required` and
+-`data.session_id` matches the requested Session. Show `data.summary` in the
+-terminal and `data.cost` in the confirmation.
+-
+-Send `take_over: true` once per explicit confirmation. Desktop sends a
+-`take_over` action over `LF_SERVER_STATUS` so the waiting pane can repeat
+-`session.open`. Mobile offers **Take over…** directly from `session.attach`
+-(and `session.open`) and sends `session.open` with `take_over: true` on
+-confirmation. The CLI requires `lf resume <session> --take-over`. Recovery and
+-wake always use `false`.
+-
+-After `outcome_unknown`, check for a held terminal with `session.attach`.
+-If it returns `take_over_required` again, ask for fresh confirmation before
+-sending `take_over: true`. If no client is running, start with `take_over: false`.
++For an unshared client, `take_over: false` returns the same conflict.
++
++On either request, offer **Take over…** only for `take_over_required` with
++a matching `data.session_id`. Show `data.summary` in the terminal and
++`data.cost` in the confirmation.
++
++Each confirmation permits one `session.open` with `take_over: true`. Mobile
++sends it directly. Desktop signals the waiting pane over `LF_SERVER_STATUS`
++with the `take_over` action. The CLI requires `lf resume <session> --take-over`.
++Recovery and wake always use `false`.
++
++After `outcome_unknown`, call `session.attach` again. Ask for fresh confirmation
++on `take_over_required`. If no client is running, start with `take_over: false`.
+ 
+ ### Previewing and settling open children
+ 
+diff --git a/docs/sessions.md b/docs/sessions.md
+index 33a50f888e..44057d9e59 100644
+--- a/docs/sessions.md
++++ b/docs/sessions.md
+@@ -49,12 +49,10 @@ lf resume <session> --fork         # leave it running and start a new Session fr
+ ```
+ 
+ In Loopflow Desktop, switch to **TUI** on the local or remote Machine.
+-In Loopflow Mobile, choose **Use terminal here**.
+-For a Session running in another terminal, Desktop and Mobile show
+-**This Session is running in another terminal.** with **Take over…** directly.
+-Choose **Take over…** to review the warning, then confirm **Take over** to stop
+-the other client, discard its unsent text, and open a shared terminal here.
+-Dismiss the confirmation to leave the other client running.
++In Loopflow Mobile, choose **Use terminal here**. If the client is unshared,
++both apps immediately offer **Take over…**. Review the warning and confirm
++to stop the other client, discard its unsent text and open a shared terminal
++here. Dismiss the warning to leave the other client running.
+ 
+ For a fresh provider thread seeded with what the last one knew, run
+ `lf restart` (`lf session restart`).
+diff --git a/docs/surfaces.md b/docs/surfaces.md
+index 66d12cae4b..cbaf9568c1 100644
+--- a/docs/surfaces.md
++++ b/docs/surfaces.md
+@@ -2047,16 +2047,14 @@ steering and switching Work preserve the terminal grid on your Machine.
+ - **Use the raw terminal.** For an interactive prompt or provider picker,
+   choose **Use terminal here** in the Chat `···` menu and confirm the grid
+   takeover. For a saved Session with no running client, tap **Start it**.
+-  If the Session is running in another terminal, Mobile shows **This Session
+-  is running in another terminal.** with **Take over…** directly. Choose
+-  **Take over…** to review the warning, then confirm **Take over** to stop the
+-  other client and discard its unsent text. To leave it running, tap
+-  **Cancel** or tap outside the popover.
+-
+-  If the connection drops during take-over, tap **Reconnect** to check for a
+-  held terminal. If the other client is still running, Mobile offers
+-  **Take over…** again for fresh confirmation. If no client is running, tap
+-  **Start it**.
++  If the Session is running in another terminal, Mobile offers **Take over…**
++  immediately. Tap it to review the warning. Confirm to stop the other client
++  and discard its unsent text. To leave it running, tap **Cancel** or tap
++  outside the popover.
++
++  If the connection drops during take-over, tap **Reconnect**. Mobile checks
++  for a shared terminal and asks for fresh confirmation if the other client
++  is still running.
+ 
+   For the Workspace shell, choose **Companion → Shell**. If a forwarded attach ticket expires in
+   flight, the phone fetches a fresh ticket and retries attach once without
+diff --git a/release/unreleased/protocol-83-session-attach-take-over.md b/release/unreleased/protocol-83-session-attach-take-over.md
+index df52829408..00386c3a25 100644
+--- a/release/unreleased/protocol-83-session-attach-take-over.md
++++ b/release/unreleased/protocol-83-session-attach-take-over.md
+@@ -5,17 +5,11 @@ servers together. Protocol revision 83 requires an exact match
+ (`x-revision: 83`, `x-min-revision: 83`). Older clients receive `incompatible`
+ at handshake. No SQLite migration or manual cleanup is required.
+ 
+-- `session.attach` (when attaching by Session without an explicit `terminal_id`
+-  and with no held or pending terminal) now returns `conflict`
+-  (`data.reason = "take_over_required"`, `data.session_id`, `data.summary`,
+-  `data.cost`) when the interactive Session is running in an unshared terminal
+-  (or its client's liveness is unknown), matching `session.open`. Saved
+-  Sessions with no live client and headless Sessions still return `not_found`;
+-  an absent or unreadable Machine store returns `unavailable`.
+-- Loopflow Mobile now lands directly on `This Session is running in another
+-  terminal.` with **Take over…** when you choose **Use terminal here** (or
+-  reconnect after an unconfirmed take-over), without passing through
+-  **Start it**.
+-- The CLI passes the take-over choice to `session.open` after an attach
+-  conflict. Older CLIs would stop at the conflict even with `--take-over`,
+-  which is why the protocol revisions must match.
++Loopflow Mobile now offers **Take over…** as soon as you open a Session
++running in another terminal. Reconnecting after an uncertain take-over asks
++for fresh confirmation if the other client is still running.
++
++`session.attach` by Session now returns the same `take_over_required` conflict
++as `session.open` for a live or possibly live unshared client. Older CLIs
++stop at that conflict before they can send a confirmed open. A missing or
++unreadable Machine store returns `unavailable`.
+diff --git a/rust/loopflow-execution/src/ops/session.rs b/rust/loopflow-execution/src/ops/session.rs
+index ec8119656e..f0c166b858 100644
+--- a/rust/loopflow-execution/src/ops/session.rs
++++ b/rust/loopflow-execution/src/ops/session.rs
+@@ -1262,19 +1262,21 @@ fn take_over_required(id: &str) -> crate::engine::Error {
+     }))
+ }
+ 
+-/// Read the same conflict as an unconfirmed open without settling or starting a client.
+-pub fn unshared_client_refusal(
+-    store: &SqliteStore,
+-    id: &str,
+-) -> Result<Option<crate::engine::Error>> {
++/// Explain a missing shared terminal without settling an exit or starting a client.
++pub fn attach_refusal(store: &SqliteStore, id: &str) -> Result<crate::engine::Error> {
+     let now = loopflow_storage::rows::now_unix();
+-    let Some(summary) = session_projection::session_summary(store, id, now)? else {
+-        return Ok(None);
+-    };
+-    Ok(
+-        (summary.interactive && resume_intent(&summary) == SessionResumeIntent::TakeOver)
+-            .then(|| take_over_required(&summary.id)),
+-    )
++    match session_projection::session_summary(store, id, now)? {
++        Some(summary)
++            if summary.interactive && resume_intent(&summary) == SessionResumeIntent::TakeOver =>
++        {
++            Ok(take_over_required(&summary.id))
++        }
++        _ => Ok(crate::engine::Error::new(
++            crate::engine::ErrorCode::NotFound,
++            format!("Session {id} has no running terminal; nothing was started"),
++        )
++        .with(serde_json::json!({ "session": id }))),
++    }
+ }
+ 
+ fn take_over_client(
+diff --git a/rust/loopflow-execution/src/ops/session/tests.rs b/rust/loopflow-execution/src/ops/session/tests.rs
+index a8be486df4..e071bf7c0f 100644
+--- a/rust/loopflow-execution/src/ops/session/tests.rs
++++ b/rust/loopflow-execution/src/ops/session/tests.rs
+@@ -128,10 +128,10 @@ fn resume_refuses_a_run_and_leaves_its_provider_running() {
+             )?;
+             let opened = super::open(&store, home, &session.id, None, None, super::ResumeMode::Resume, true, Default::default()).await;
+             let forked = super::open(&store, home, &session.id, None, None, super::ResumeMode::Fork, true, Default::default()).await;
+-            let attach = super::unshared_client_refusal(&store.sqlite, &session.id)?;
++            let attach = super::attach_refusal(&store.sqlite, &session.id)?;
+             let running = provider.try_wait()?.is_none();
+             provider.kill().await?;
+-            assert_eq!(attach, None, "a headless batch cannot be taken over");
++            assert_eq!(attach.code, crate::engine::ErrorCode::NotFound);
+             assert!(running, "resume stopped the batch's provider");
+             for refused in [opened, forked] {
+                 let message = refused.unwrap_err().to_string();
+@@ -1376,15 +1376,17 @@ async fn attach_reads_the_unshared_client_without_settling_its_exit() {
+     let fixture = LiveSessionFixture::new().await;
+     let store = &fixture.store.sqlite;
+     let id = "unshared";
+-    let attach = || super::unshared_client_refusal(store, id).unwrap();
+-    assert_eq!(attach(), None, "unknown Session");
++    let attach = || super::attach_refusal(store, id).unwrap();
++    let missing = attach();
++    assert_eq!(missing.code, crate::engine::ErrorCode::NotFound);
++    assert_eq!(missing.data, Some(serde_json::json!({ "session": id })));
+     let session = fixture.codex_session(id, None);
+-    assert_eq!(attach(), None, "saved Session");
++    assert_eq!(attach(), missing, "saved Session");
+     let provider = fixture.run(&session);
+     let holder = store.session_attachment(id).unwrap().unwrap();
+-    assert_eq!(attach(), Some(super::take_over_required(id)));
++    assert_eq!(attach(), super::take_over_required(id));
+     drop(provider);
+-    assert_eq!(attach(), None, "dead client with no recorded exit");
++    assert_eq!(attach(), missing, "dead client with no recorded exit");
+     assert_eq!(store.session_attachment(id).unwrap(), Some(holder));
+ }
+ 
+@@ -1452,8 +1454,8 @@ fn opening_an_admitted_holder_of_unknown_liveness_requires_take_over() {
+             .unwrap();
+         assert_eq!(error, super::take_over_required(&session.id));
+         assert_eq!(
+-            super::unshared_client_refusal(&store.sqlite, &session.id).unwrap(),
+-            Some(error)
++            super::attach_refusal(&store.sqlite, &session.id).unwrap(),
++            error
+         );
+         let rollover = super::prepare_held_input(
+             &store,
+@@ -2204,10 +2206,6 @@ async fn a_held_task_conversation_without_a_view_offers_attach() {
+         .unwrap();
+     let row = rows.iter().find(|row| row.id == session.id).unwrap();
+     assert_eq!(row.state, super::SessionState::Detached);
+-    assert_eq!(
+-        super::unshared_client_refusal(&logins.store.sqlite, &session.id).unwrap(),
+-        None
+-    );
+     assert_eq!(row.work_path.as_deref(), Some(created.identifier.as_str()));
+     let action = row.action.as_ref().unwrap();
+     assert_eq!(action.label, "Reconnect");
+diff --git a/rust/loopflow/src/server/README.md b/rust/loopflow/src/server/README.md
+index ca890456db..bbed039c6c 100644
+--- a/rust/loopflow/src/server/README.md
++++ b/rust/loopflow/src/server/README.md
+@@ -378,10 +378,9 @@ to the terminal. Preview text stays in memory.
+   request ID, followed by a terminal ID or typed error. Repeating the same
+   launch request recovers its terminal ID. The optional `settings` YAML mapping
+   applies to the start this open causes. Only `take_over: true` permits
+-  stopping an unshared client. Otherwise `session.open` — and read-only
+-  `session.attach` when no held or pending terminal exists and no `terminal_id`
+-  was given — return `conflict` with `take_over_required`. Every start uses the
+-  owning Machine server's environment.
++  stopping an unshared client. Read-only `session.attach` and unconfirmed
++  `session.open` share the [take-over refusal](../../../../docs/server.md#unshared-live-session).
++  Every start uses the owning Machine server's environment.
+ - Never auto-retry `outcome_unknown` writes; distinguish `creation_id` receipts from envelope `idempotency_key` and frame `id`. The server rejects a non-null `idempotency_key` on every read and every `Replay::Body` / `Replay::Never` write.
+ - Event sequence numbers are connection-local with no replay cursor: on a gap or reconnect, fetch a fresh baseline (`resume: null`).
+ - `service.rs` checks `Operation::spec().callers` on every request. Peer frames
+diff --git a/rust/loopflow/src/server/service.rs b/rust/loopflow/src/server/service.rs
+index 9368810576..192486c723 100644
+--- a/rust/loopflow/src/server/service.rs
++++ b/rust/loopflow/src/server/service.rs
+@@ -1445,8 +1445,7 @@ pub(super) async fn session<C: Carrier>(
+                             terminal_id,
+                             ..
+                         })) => {
+-                            attach_here(
+-                                request_id,
++                            let answer = attach_here(
+                                 session,
+                                 terminal_id,
+                                 terminals.as_deref(),
+@@ -1454,7 +1453,8 @@ pub(super) async fn session<C: Carrier>(
+                                 &admission,
+                                 reservation.clone(),
+                             )
+-                            .await
++                            .await;
++                            answered(request_id, answer)
+                         }
+                         Ok(Placement::Here(shell)) => {
+                             shell_here(request_id, shell, terminals, &tickets, &admission).await
+@@ -1763,65 +1763,44 @@ fn answered(id: String, answer: Result<serde_json::Value, Error>) -> ServerMessa
+ }
+ 
+ async fn attach_here(
+-    id: String,
+     session: loopflow_model::id::LfSessionId,
+     terminal_id: Option<loopflow_model::id::TerminalId>,
+     terminals: Option<&Registry>,
+     tickets: &Tickets,
+     admission: &Admission,
+     reservation: Arc<Reservation>,
+-) -> ServerMessage {
++) -> Result<Value, Error> {
+     let held = terminals
+-        .and_then(|terminals| terminals.session_terminal_for(&session, terminal_id.as_ref()));
+-    // A terminal whose holder has not answered this server yet.
++        .and_then(|registry| registry.session_terminal_for(&session, terminal_id.as_ref()));
+     let pending =
+-        terminals.and_then(|terminals| terminals.pending_terminal(&session, terminal_id.as_ref()));
+-    match (terminal_id, held, pending) {
+-        (wanted, Some(held), _) if wanted.as_ref().is_none_or(|wanted| *wanted == held) => {
++        terminals.and_then(|registry| registry.pending_terminal(&session, terminal_id.as_ref()));
++    let refusal = match (terminal_id, held, pending) {
++        (wanted, Some(held), _) if wanted.as_ref().is_none_or(|id| *id == held) => {
+             let ticket = tickets.issue(admission.clone(), Purpose::Terminal(held.clone()));
+-            response(
+-                id,
+-                serde_json::to_value(SessionAttached {
+-                    ticket,
+-                    terminal_id: held,
+-                    expires_in_ms: TICKET_LIFETIME.as_millis() as u64,
+-                })
+-                .expect("a ticket serializes"),
+-            )
++            return Ok(serde_json::to_value(SessionAttached {
++                ticket,
++                terminal_id: held,
++                expires_in_ms: TICKET_LIFETIME.as_millis() as u64,
++            })
++            .expect("a ticket serializes"));
+         }
+-        // Nothing ended; asking again later attaches.
+-        (_, _, Some(pending)) => ServerMessage::error(
+-            Some(id),
+-            loopflow_execution::transport::registry::waiting(&pending),
+-        ),
+-        (None, None, None) => {
+-            let target = session.clone();
+-            let client = with_machine_store(reservation, open_read_only_validated, move |store| {
+-                loopflow_execution::ops::session::unshared_client_refusal(store, &target)
++        (_, _, Some(pending)) => loopflow_execution::transport::registry::waiting(&pending),
++        (Some(wanted), current, None) => Error::new(
++            ErrorCode::NotFound,
++            "terminal has ended; nothing was started and no input replayed",
++        )
++        .with(serde_json::json!({
++            "terminal_id": wanted,
++            "current_terminal_id": current
++        })),
++        (None, _, None) => {
++            with_machine_store(reservation, open_read_only_validated, move |store| {
++                loopflow_execution::ops::session::attach_refusal(store, &session)
+             })
+-            .await;
+-            let refusal = match client {
+-                Ok(Some(error)) | Err(error) => error,
+-                Ok(None) => Error::new(
+-                    ErrorCode::NotFound,
+-                    format!("Session {session} has no running terminal; nothing was started"),
+-                )
+-                .with(serde_json::json!({ "session": session })),
+-            };
+-            ServerMessage::error(Some(id), refusal)
++            .await?
+         }
+-        (wanted, current, None) => ServerMessage::error(
+-            Some(id),
+-            Error::new(
+-                ErrorCode::NotFound,
+-                "terminal has ended; nothing was started and no input replayed",
+-            )
+-            .with(serde_json::json!({
+-                "terminal_id": wanted,
+-                "current_terminal_id": current
+-            })),
+-        ),
+-    }
++    };
++    Err(refusal)
+ }
+ 
+ /// A ticket here bridges to the terminal on the Machine that issued it.
+diff --git a/swift/LoopflowiOSTests/SessionTerminalTests.swift b/swift/LoopflowiOSTests/SessionTerminalTests.swift
+index 4437ddfc59..412161d1fe 100644
+--- a/swift/LoopflowiOSTests/SessionTerminalTests.swift
++++ b/swift/LoopflowiOSTests/SessionTerminalTests.swift
+@@ -54,7 +54,7 @@ final class SessionTerminalTests: XCTestCase {
+         for theme in [ThemeDefinition.light, .dark, terracotta] {
+             let carrier = HeldTerminal()
+             let (server, client, work) = try await remoteWork(terminal: carrier)
+-            await server.refuseSessionAttaches(["error_take_over_required"])
++            await server.refuseSessionRequests(["error_take_over_required"])
+             let session = try XCTUnwrap(work.primarySession)
+             let link = TerminalLink(client: client, work: work, target: .session(session))
+             defer { link.close() }
+@@ -80,8 +80,8 @@ final class SessionTerminalTests: XCTestCase {
+                 try await capture(window, name: "terminal-confirm-take-over-\(theme.name)")
+                 offer.isConfirming = false
+                 try await Self.until { window.rootViewController?.presentedViewController == nil }
+-                let before = await server.sessionOpens
+-                XCTAssertEqual(before, [])
++                let before = await server.terminalOperations
++                XCTAssertEqual(before, ["session.attach"])
+ 
+                 let confirmation = Task { await link.takeOver(offer) }
+                 try await carrier.attach()
+@@ -96,12 +96,12 @@ final class SessionTerminalTests: XCTestCase {
+ 
+     func testTakeOverIsConsumedEvenOnRefusalOrUnknownOutcome() async throws {
+         let (server, client, work) = try await remoteWork()
+-        await server.refuseSessionOpens(["error_take_over_required", "error_take_over_required",
+-                                        "error_outcome_unknown"])
+         let link = TerminalLink(client: client, work: work, target: .session(try XCTUnwrap(work.primarySession)))
+         defer { link.close() }
+         link.fit(columns: 46, rows: 40)
+         try await Self.until { link.state == .notRunning }
++        await server.refuseSessionRequests(["error_take_over_required", "error_take_over_required",
++                                            "error_outcome_unknown"])
+         await link.start()
+         guard case .takeOverRequired(let first) = link.state else { return XCTFail("Expected an offer") }
+         await link.takeOver(first)
+@@ -111,7 +111,7 @@ final class SessionTerminalTests: XCTestCase {
+         await link.takeOver(second)
+         guard case .disconnected(let reason) = link.state else { return XCTFail("Expected Reconnect") }
+         XCTAssertTrue(reason.line.contains("Starting was not confirmed"))
+-        await server.refuseSessionAttaches(["error_take_over_required"])
++        await server.refuseSessionRequests(["error_take_over_required"])
+         await link.open()
+         guard case .takeOverRequired(let fresh) = link.state else { return XCTFail("Expected a fresh offer") }
+         await link.takeOver(second)
+diff --git a/swift/LoopflowiOSTests/WorkFeedTests.swift b/swift/LoopflowiOSTests/WorkFeedTests.swift
+index 26746796ae..b4991578a6 100644
+--- a/swift/LoopflowiOSTests/WorkFeedTests.swift
++++ b/swift/LoopflowiOSTests/WorkFeedTests.swift
+@@ -91,18 +91,13 @@ actor HeldServer: ServerCarrier {
+     private(set) var patchReads: [JSONValue] = []
+     private var terminalTicket: Bool
+     private(set) var sessionOpens: [JSONValue] = []
+-    private var attachErrors: [String] = []
+-    private var openErrors: [String] = []
++    private var sessionErrors: [String] = []
+ 
+-    func refuseSessionAttaches(_ errors: [String]) {
++    func refuseSessionRequests(_ errors: [String]) {
+         terminalTicket = false
+-        attachErrors = errors
++        sessionErrors = errors
+     }
+ 
+-    func refuseSessionOpens(_ errors: [String]) {
+-        terminalTicket = false
+-        openErrors = errors
+-    }
+     private var transcriptReaders: [String: String] = [:]
+     private var deliveryReaders: [String: String] = [:]
+     private var outgoing: [Data] = []
+@@ -495,21 +490,14 @@ actor HeldServer: ServerCarrier {
+         let id = json["id"] as? String
+         let operation = json["operation"] as? [String: Any]
+         let kind = operation?["kind"] as? String ?? ""
+-        func refuseSession(_ fixture: String) throws {
+-            var error = try fixtureMessage(fixture)
+-            error["id"] = id
+-            if var data = error["data"] as? [String: Any] {
+-                data["session_id"] = operation?["session_id"]
+-                error["data"] = data
+-            }
+-            deliver(error)
+-        }
+-
+         if ["session.attach", "session.open", "workspace.shell.start", "workspace.shell.attach"].contains(kind) {
+             terminalOperations.append(kind)
+         }
+         if json["type"] as? String == "request" {
+             requestCounts[kind, default: 0] += 1
++            if kind == "session.open" {
++                sessionOpens.append(try JSONDecoder().decode(JSONValue.self, from: message)["operation"])
++            }
+             if case .offline = peer, operation?["machine"] as? String == "mini",
+                kind == "workspace.file.read" || kind == "work.review.page" {
+                 return notFound(id)
+@@ -633,16 +621,17 @@ actor HeldServer: ServerCarrier {
+             } else {
+                 heldWrites.append(try XCTUnwrap(id))
+             }
+-        case "request" where kind == "session.open":
+-            sessionOpens.append(try JSONDecoder().decode(JSONValue.self, from: message)["operation"])
+-            if openErrors.isEmpty {
+-                terminalTicket = true
+-                answer(id, result: ["terminal_id": "fixture-terminal"])
+-            } else {
+-                try refuseSession(openErrors.removeFirst())
++        case "request" where ["session.attach", "session.open"].contains(kind) && !sessionErrors.isEmpty:
++            var error = try fixtureMessage(sessionErrors.removeFirst())
++            error["id"] = id
++            if var data = error["data"] as? [String: Any] {
++                data["session_id"] = operation?["session_id"]
++                error["data"] = data
+             }
+-        case "request" where kind == "session.attach" && !attachErrors.isEmpty:
+-            try refuseSession(attachErrors.removeFirst())
++            deliver(error)
++        case "request" where kind == "session.open":
++            terminalTicket = true
++            answer(id, result: ["terminal_id": "fixture-terminal"])
+         case "request" where terminalTicket && ["session.attach", "workspace.shell.attach"].contains(kind):
+             answer(id, result: ["ticket": "fixture-attachment", "expires_in_ms": 60_000])
+         case "request" where kind == "work.link.resolve":

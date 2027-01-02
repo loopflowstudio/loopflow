@@ -40,3 +40,7 @@ Assumptions taken headless; each is reversible.
    `machineConnectionMessage(refusal)` and `FailureText(refusal)` return
    `refusal.failure`. Share the entire handler in TerminalLink. Keep
    `outcome_unknown` on writes in the separate reconnect branch.
+
+7. The Mobile fixture scripts attach and open refusals in arrival order.
+   The tests check the first operation and the confirmed writes separately.
+   The routed CLI still consults session.open under the launch lock as planned.

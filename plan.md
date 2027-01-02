@@ -17,14 +17,18 @@ only when the target Machine is offline and names that Machine.
 
 **Headless acceptance check (demo):**
 
+Implementation probe: Cargo has no standalone `machine_commands` target.
+`rust/loopflow/tests/integration.rs` includes it as a module. The commands
+below use the same two-Machine demo through that target.
+
 ```bash
 env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') \
-  cargo test -p loopflow --test machine_commands served_abandon < /dev/null
+  cargo test -p loopflow --test integration machine_commands::served_abandon < /dev/null
 env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') \
   cargo test -p loopflow --lib server::schema:: < /dev/null
 ```
 
-The `served_abandon_runs_on_the_holder_and_never_falls_back_locally` test runs
+The `machine_commands::served_abandon` tests run
 the two-Machine fixture (`task_on_mini`) end to end: abandoning via laptop's
 server socket and via `lf abandon` / `lf work abandon` cancels the Task and
 retires the checkout on mini, surfaces mini's `stopping_sessions` refusal and
@@ -126,25 +130,11 @@ Therefore:
 
 ## Passes
 
-1. **Pass 1 — `remote_holder`, server routing, schema, and peer tests (proves the core split):**
-   - Implement `remote_holder_in` and `remote_holder` in `rust/loopflow-execution/src/machine/task.rs`.
-   - Add `Runs::OnHolder` in `server/catalog.rs`, set `write("work.abandon").fresh_peer().runs(OnHolder)`, wire `address_of!`, `run_with`, and `remote()` in `lf/commands/write.rs`, update `server/schema.rs`, and regenerate `tests/fixtures/dto/server_schema.json`.
-   - Add `served_abandon_runs_on_the_holder_and_never_falls_back_locally` in `rust/loopflow/tests/machine_commands.rs` covering: (a) claimed on mini with checkout → cancels & retires on mini, returns mini's `AbandonOutcome`; (b) mini `stopping_sessions` set → refusal reaches laptop, both stores remain open; (c) SSH stub exits 255 → `unavailable` whose message names mini, both stores remain open; (d) unclaimed Task on spoke with hub unreachable (`machine.tasks` = hub) → abandons locally; (e) teammate-claimed Task → abandons locally.
-   - Verify with focused `cargo test -p loopflow --test machine_commands served_abandon` and `cargo test -p loopflow --lib server::schema::`.
+1. **Pass 1** — `676ddf4fc4` routes served Abandon via `on_holder` and the rental-aware owner lookup. All 29 schema checks and the peer refusal, PR/branch/checkout, retained warning, and local cases passed. The preview fixture needs a working `gh pr list` even for a checkout with no recorded PR.
+2. **Pass 2** — `676ddf4fc4` routes both CLI forms using the resolved Work ID. The offline and open-stdin alias/flags demo, served ownership regression, six work_route tests and formatting passed.
 
-2. **Pass 2 — CLI forwarding (`lf abandon` / `lf work abandon`):**
-   - Add `TaskCommand::Abandon` to `launch_task` and holder-gated forwarding in `rust/loopflow/src/lf/commands/work_route.rs` (building clean forwarded argv with exact `route.task_id` and flags) and to `resident_operation` in `rust/loopflow/src/lf/commands/ssh.rs`.
-   - Extend `served_abandon_runs_on_the_holder_and_never_falls_back_locally` (or add a sibling test in `machine_commands.rs`) to exercise `lf abandon <alias> --force`, `--reason`, `--children`, `--json` (with open stdin, no EOF hang), and SSH failure refusal.
-   - Verify with focused `cargo test -p loopflow --test machine_commands served_abandon` and `cargo test -p loopflow --lib lf::commands::work_route::`.
-
-3. **Pass 3 — Desktop gate, sync-aware `pendingEnded` hold, and Swift tests:**
-   - Update `WorkStore.swift` (`abandonMachine(for:)`, `endRoute(_:for:)`, `offlineReason(_:for:)`, and `confirmAbandoned(_:)` / `releaseEnded`) and `WorkWindow.swift` (call `store.confirmAbandoned(id)`).
-   - Update `WorkDesktopNavigationTests.swift` and `WorkStoreTests.swift`: holder offline disables with its name; holder live enables even when this Mac is cached/offline; unclaimed Work with offline `machine.tasks` follows this Mac; teammate-claimed Work follows this Mac; an abandoned row stays ended in `ended(_:)` through a stale reading that still shows it open, local or remote, until `work.ls` drops or ends the row; a refused abandon leaves no hold; `Complete` still requires only this Mac.
-   - Run focused Swift tests (`WorkStoreTests`, `WorkDesktopNavigationTests`).
-
-4. **Pass 4 — Docs, release note, and Desktop screenshot verification:**
-   - Update `docs/surfaces.md`, `docs/server.md`, `docs/work.md`, and add `release/unreleased/route-work-abandon.md`.
-   - Run `cargo fmt` and Desktop screenshot verification (`uv run python scripts/loopflow-dev.py screenshots`) and inspect rendered PNGs across `Loopflow Dark`, `Loopflow Light`, and `Terracotta`.
+3. **Pass 3** — `7293d85aa0` gates Desktop Abandon on the projected holder and releases the hold against the incoming projection. All 13 focused WorkStore and WorkDesktopNavigation tests passed.
+4. **Pass 4** — Docs and release note in `ae453f306a`, CLI error example corrected in `676ddf4fc4`. After `7293d85aa0`, `uv run python scripts/loopflow-dev.py screenshots --skip-build` passed. Inspected all nine sidebar-triage, end-work-abandon, and work-notice-abandon-retained renders across Loopflow Dark, Loopflow Light and Terracotta. Actions fit and the recovery command is fully visible. See `.lf/scratch/screenshots/manifest.json`.
 
 ## Deferred findings
 

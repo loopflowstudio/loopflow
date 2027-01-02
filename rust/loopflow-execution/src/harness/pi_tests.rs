@@ -714,30 +714,38 @@ fn native_pi_selects_its_file_before_it_saves_history() -> anyhow::Result<()> {
     let session = store.session(&owner.session)?.unwrap();
     let input = session.input_key()?;
     let file = home.path().join("conversation.jsonl");
-    let report = |kind| {
+    let report = |kind, file: &std::path::Path| {
         super::pi::observe_native(
             store,
             &adapter,
             &json!({"type": kind, "sessionFile": file, "openTools": 0, "pendingInput": 0}),
         )
     };
-    report("session_start")?;
-    report("ui_prompt_start")?;
-    assert_eq!(
-        store.session_thread(&owner.session)?.unwrap().as_str(),
-        file.to_str().unwrap()
-    );
-    assert!(store.input_provider_session(input)?.is_none());
+    let check = |live: &std::path::Path, saved: Option<&std::path::Path>| -> anyhow::Result<()> {
+        let selected = store.session_thread(&owner.session)?.unwrap();
+        let resume = store.input_provider_session(input)?;
+        assert_eq!(selected.as_str(), live.to_str().unwrap());
+        assert_eq!(
+            resume.as_ref().map(|r| r.agent_session.as_str()),
+            saved.map(|path| path.to_str().unwrap())
+        );
+        Ok(())
+    };
+    report("session_start", &file)?;
+    report("ui_prompt_start", &file)?;
+    check(&file, None)?;
 
     std::fs::write(&file, r#"{"type":"session","id":"fixture"}"#)?;
-    report("ui_prompt_end")?;
-    assert_eq!(
-        store
-            .input_provider_session(input)?
-            .unwrap()
-            .agent_session
-            .as_str(),
-        file.to_str().unwrap()
-    );
+    report("ui_prompt_end", &file)?;
+    check(&file, Some(&file))?;
+
+    let new = home.path().join("new.jsonl");
+    report("session_start", &new)?;
+    check(&new, Some(&file))?;
+
+    let resumed = home.path().join("resumed.jsonl");
+    std::fs::copy(&file, &resumed)?;
+    report("session_start", &resumed)?;
+    check(&resumed, Some(&resumed))?;
     Ok(())
 }

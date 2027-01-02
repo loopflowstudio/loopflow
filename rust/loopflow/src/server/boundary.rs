@@ -108,22 +108,20 @@ pub(super) fn answer_with(
     let event = callback["hook_event_name"]
         .as_str()
         .unwrap_or("SessionStart");
+    let hook_boundary = NativeBoundary::of_hook(event, callback["source"].as_str());
     let opening = *moment == BoundaryMoment::Start && callback["opening_prompt"] == true;
     if opening {
         // Antigravity's first PreInvocation selects the conversation and is
         // already a turn, so its start must never announce another idle wake.
         let thread = thread.ok_or_else(no_thread)?;
-        let source = callback["source"].as_str().unwrap_or("startup");
-        store.with_provider_context(adapter, thread, NativeBoundary::Select { source }, || {
-            Ok(())
-        })?;
+        store.with_provider_context(adapter, thread, hook_boundary, || Ok(()))?;
     }
     // A reopened conversation is idle until its first turn says otherwise;
     // recorded before this boundary's own turn reading, which then wins.
     let first = !opening && store.record_first_boundary(adapter)?;
-    let yielded = match (moment, event) {
-        (BoundaryMoment::Stop, "Stop") => Some(true),
-        (BoundaryMoment::Tool, "UserPromptSubmit") => Some(false),
+    let yielded = match (moment, hook_boundary) {
+        (BoundaryMoment::Stop, NativeBoundary::SavedTurn) => Some(true),
+        (BoundaryMoment::Tool, NativeBoundary::SavedTurn) => Some(false),
         _ if opening => Some(false),
         _ => None,
     };
@@ -223,8 +221,7 @@ pub(super) fn answer_with(
     }
     if yielded.is_none() {
         let thread = thread.ok_or_else(no_thread)?;
-        let boundary = NativeBoundary::of_hook(event, callback["source"].as_str());
-        store.with_provider_context(adapter, thread, boundary, || Ok(()))?;
+        store.with_provider_context(adapter, thread, hook_boundary, || Ok(()))?;
     }
     Ok((nothing, reachable))
 }
@@ -424,7 +421,7 @@ mod tests {
             .with_provider_context(
                 &adapter,
                 thread,
-                NativeBoundary::Activate { source: "startup" },
+                NativeBoundary::Select { source: "startup" },
                 || Ok(()),
             )
             .unwrap();
@@ -692,11 +689,17 @@ mod tests {
     }
 
     #[test]
-    fn turns_follow_the_live_conversation_but_request_transforms_cannot_move_it() {
+    fn turns_and_requests_follow_the_live_conversation() {
         let (_home, store, adapter, delivery) = fixture();
         for (moment, event, thread) in [
             (BoundaryMoment::Tool, "PostToolUse", "compacted"),
             (BoundaryMoment::Tool, "UserPromptSubmit", "resumed"),
+            (
+                BoundaryMoment::Tool,
+                "OpenCodeMessagesTransform",
+                "transformed",
+            ),
+            (BoundaryMoment::Start, "PiContext", "new"),
             (BoundaryMoment::Stop, "Stop", "forked"),
         ] {
             let request = boundary(
@@ -714,13 +717,6 @@ mod tests {
                 assert_eq!(activity(&store).0, event == "Stop");
             }
         }
-        let foreign = boundary(
-            BoundaryMoment::Tool,
-            &adapter,
-            &delivery,
-            serde_json::json!({"session_id":"child","hook_event_name":"OpenCodeMessagesTransform"}),
-        );
-        assert!(answer(&store, &foreign).is_err());
     }
 
     /// The provider that ran this Session before was stopped mid-turn.
@@ -1107,9 +1103,7 @@ mod tests {
                 ),
             )
             .unwrap();
-                let quiet = NativeBoundary::Activate {
-                    source: "PostToolUse",
-                };
+                let quiet = NativeBoundary::Turn;
                 assert!(loopflow_execution::steer::claim(
                     &store, &delivery, &adapter, "native", quiet
                 )
@@ -1178,9 +1172,7 @@ mod tests {
         tool.inbox = Some(inbox);
         assert!(answer(&store, &tool).unwrap().1.is_none());
         // Nor does a hook's steer check with nothing to claim.
-        let quiet = NativeBoundary::Activate {
-            source: "PostToolUse",
-        };
+        let quiet = NativeBoundary::Turn;
         assert!(
             loopflow_execution::steer::claim(&store, &delivery, &adapter, "native", quiet)
                 .unwrap()

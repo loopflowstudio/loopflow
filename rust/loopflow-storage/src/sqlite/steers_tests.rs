@@ -935,24 +935,6 @@ fn startup_selects_a_live_thread_but_only_a_turn_saves_it() {
 }
 
 #[test]
-fn activation_never_moves_an_existing_selection() {
-    let (_home, store, adapter) = fixture();
-    let subagent = store.with_provider_context(
-        &adapter,
-        "subagent",
-        NativeBoundary::Activate {
-            source: "OpenCodeMessagesTransform",
-        },
-        || Ok(()),
-    );
-    assert!(matches!(subagent, Err(StoreError::InvalidAuthority(_))));
-    assert_eq!(
-        store.session_thread("session").unwrap().unwrap().as_str(),
-        "native"
-    );
-}
-
-#[test]
 fn dropping_the_adapter_thread_keeps_capabilities() {
     use crate::migration_runner::{apply_before_migration, migration_section_sql};
     let conn = rusqlite::Connection::open_in_memory().unwrap();

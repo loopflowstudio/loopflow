@@ -369,7 +369,7 @@ pub fn attach_steer_session(
         .with_provider_context(
             &adapter,
             thread,
-            crate::steer::NativeBoundary::Activate { source: "startup" },
+            crate::steer::NativeBoundary::Select { source: "startup" },
             || Ok(()),
         )
         .unwrap();

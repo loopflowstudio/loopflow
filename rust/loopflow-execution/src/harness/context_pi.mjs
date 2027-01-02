@@ -49,12 +49,11 @@ async function guardBashTools(pi, ctx) {
 // that doesn't opens none and reports no turn end.
 export default function (pi) {
   let turn;
-  let started = false;
-  let events = [];
-  let refreshMoment = "start";
-  let context = "";
-  let lastProgress = 0;
-  let pendingInput = 0;
+  let events;
+  let refreshMoment;
+  let context;
+  let lastProgress;
+  let pendingInput;
   const tools = new Set();
   // lf's records are best-effort: an lf the extension cannot run, or a server
   // it cannot reach, is a recording gap, never a failed turn or a notice in the
@@ -79,20 +78,24 @@ export default function (pi) {
     gap = undefined;
   };
   // The conversation Pi runs now, by its session file and entries.
-  let sessionFile;
+  let owner;
+  const isOwner = (ctx) => owner && ctx?.sessionManager?.getSessionFile?.() === owner;
+  const onOwned = (name, handler) => pi.on(name, (event, ctx) => {
+    if (isOwner(ctx)) return handler(event, ctx);
+  });
   let sessionManager;
   let modelRegistry;
   // A work session takes the server's steers while idle, as a turn Pi starts;
   // one already running queues the message as a steer.
   const delivery = process.env.LF_CONTEXT_DELIVERY;
   const wake = spec.wake && delivery ? wakeSocket(async (thread, text) => {
-    if (thread !== sessionFile) throw new Error(`this Pi runs ${sessionFile}, not ${thread}`);
+    if (thread !== owner) throw new Error(`this Pi runs ${owner}, not ${thread}`);
     await pi.sendMessage({ customType: "loopflow-steer", content: text, display: true },
       { triggerTurn: true });
   }, log, async (thread, steps) => {
     // The server replays runs visible to this session. Each entry is
     // kept once, never sent to the model, and starts no turn.
-    if (thread !== sessionFile) throw new Error(`this Pi runs ${sessionFile}, not ${thread}`);
+    if (thread !== owner) throw new Error(`this Pi runs ${owner}, not ${thread}`);
     const held = new Set(sessionManager.getEntries()
       .filter((entry) => entry.type === "custom" && entry.customType === "loopflow-step")
       .map((entry) => entry.data?.key));
@@ -103,7 +106,7 @@ export default function (pi) {
     }
   }) : null;
   modelSocket(wake, async (thread, provider, id) => {
-    if (thread !== sessionFile) throw new Error(`this Pi runs ${sessionFile}, not ${thread}`);
+    if (thread !== owner) throw new Error(`this Pi runs ${owner}, not ${thread}`);
     const model = modelRegistry.find(provider, id);
     if (!model) throw new Error(`Pi has no model ${provider}/${id}`);
     if (!await pi.setModel(model)) throw new Error(`Pi cannot authenticate ${provider}/${id}`);
@@ -119,8 +122,8 @@ export default function (pi) {
   // The block comes from checkout files, rendered without the launch's
   // capability; the Session's news is read apart from it.
   const { LF_PROVIDER_CONTEXT: _, LF_BARE_STEER: __, ...renderEnv } = process.env;
-  const readContext = async (ctx, moment) => {
-    const callback = { session_id: ctx.sessionManager.getSessionFile(), hook_event_name: "PiContext",
+  const readContext = async (moment) => {
+    const callback = { session_id: owner, hook_event_name: "PiContext",
       adapter_invocation_id: randomUUID() };
     await server?.boundary(moment, callback);
     return JSON.parse(execFileSync(spec.executable, ["__context-block", "--moment", moment], {
@@ -137,16 +140,15 @@ export default function (pi) {
   // reports repeat the turn, open tools, pending input and assistant messages.
   const kept = new Set(["session_start", "tool_execution_start", "agent_settled"]);
   const report = async (event, ctx, extra = {}) => {
-    if (!started && event.type !== "session_start") return;
-    sessionFile = ctx.sessionManager.getSessionFile();
-    sessionManager = ctx.sessionManager;
+    if (!isOwner(ctx)) return;
+    const sessionFile = owner;
     if (server && spec.native) {
       await server.boundary("event", { ...event, ...extra, sessionFile,
         turn, openTools: tools.size, pendingInput }, { skippable: !kept.has(event.type) });
     }
     // Pi takes a steer only while a turn runs; outside one it would be stored
     // without starting a run.
-    if (!turn || event.type === "agent_settled") return;
+    if (owner !== sessionFile || !turn || event.type === "agent_settled") return;
     const content = ownNews({ session_id: sessionFile, hook_event_name: "PiSteer" }, log);
     if (!content) return;
     // With triggerTurn omitted, Pi queues during streaming and only stores if
@@ -159,20 +161,32 @@ export default function (pi) {
       shutdown(ctx);
       throw error;
     }
+    // /new, /resume and /fork can replace the conversation in this process.
+    sessionManager = ctx.sessionManager;
+    owner = sessionManager?.getSessionFile?.();
     modelRegistry = ctx.modelRegistry;
+    turn = undefined;
+    events = [];
+    tools.clear();
+    pendingInput = 0;
+    lastProgress = 0;
+    refreshMoment = "start";
+    context = "";
     await report({ type: "session_start" }, ctx);
-    started = true;
   });
-  pi.on("session_compact", async () => { refreshMoment = "compact"; });
-  pi.on("before_agent_start", async () => { refreshMoment ??= "start"; });
+  onOwned("session_compact", async () => { refreshMoment = "compact"; });
+  onOwned("before_agent_start", async () => { refreshMoment ??= "start"; });
   // Automatic compaction continues without before_agent_start. Project context
   // into each request, without persisting it in Pi's conversation or tool state.
-  pi.on("context_with_system", async (event, ctx) => {
+  onOwned("context_with_system", async (event, ctx) => {
     if (!process.env.LF_CONTEXT_DELIVERY) return;
     if (refreshMoment) {
       // A refresh lf cannot serve keeps the last context and tries again next request.
       try {
-        context = await readContext(ctx, refreshMoment);
+        const file = owner;
+        const block = await readContext(refreshMoment);
+        if (file !== owner) return;
+        context = block;
         refreshMoment = undefined;
         recovered();
       } catch (error) {
@@ -188,40 +202,42 @@ export default function (pi) {
       throw error;
     }
   });
-  pi.on("agent_start", async (event, ctx) => {
+  onOwned("agent_start", async (event, ctx) => {
     // Retries can start multiple low-level runs before agent_settled.
     if (turn) return;
     turn = randomUUID(); events = []; tools.clear();
     await report({ type: "agent_start" }, ctx);
   });
-  pi.on("message_end", async (event, ctx) => {
+  onOwned("message_end", async (event, ctx) => {
     if (spec.native && event.message.role === "assistant") events.push(event);
     await report(event, ctx, { events });
   });
   // A steer saved while the model streams waits at most five seconds.
-  pi.on("message_update", async (_event, ctx) => {
+  onOwned("message_update", async (_event, ctx) => {
     if (Date.now() - lastProgress < 5000) return;
     lastProgress = Date.now();
     await report({ type: "working" }, ctx);
   });
-  pi.on("tool_execution_start", async (event, ctx) => {
+  onOwned("tool_execution_start", async (event, ctx) => {
     tools.add(event.toolCallId);
     await report(event, ctx);
   });
-  pi.on("tool_execution_end", async (event, ctx) => {
+  onOwned("tool_execution_end", async (event, ctx) => {
     tools.delete(event.toolCallId);
     await report(event, ctx);
   });
-  pi.on("ui_prompt_start", async (event, ctx) => {
+  onOwned("ui_prompt_start", async (event, ctx) => {
     pendingInput += 1;
     await report(event, ctx);
   });
-  pi.on("ui_prompt_end", async (event, ctx) => {
+  onOwned("ui_prompt_end", async (event, ctx) => {
     pendingInput = Math.max(0, pendingInput - 1);
     await report(event, ctx);
   });
-  pi.on("agent_settled", async (event, ctx) => {
+  onOwned("agent_settled", async (event, ctx) => {
+    const file = owner;
     await report(event, ctx, { events });
+    if (file !== owner) return;
     turn = undefined; events = []; tools.clear();
     if (!server) return;
     // An unanswered turn end leaves planning pending until a later boundary.

@@ -620,18 +620,12 @@ pub fn observe_native(
     );
     let thread = AgentSessionId::from(file);
     let startup = value["type"] == "session_start";
-    let activate = NativeBoundary::Activate {
-        source: "pi_session_start",
-    };
-    let boundary = if persisted(&thread) {
-        // A file can already exist at session_start. Establish ownership
-        // before recording it, just as for a file created on a later turn.
-        if startup {
-            store.with_provider_context(adapter, file, activate, || Ok(()))?;
-        }
-        NativeBoundary::SavedTurn
-    } else {
-        activate
+    let boundary = match (startup, persisted(&thread)) {
+        (_, true) => NativeBoundary::SavedTurn,
+        (true, false) => NativeBoundary::Select {
+            source: "pi_session_start",
+        },
+        (false, false) => NativeBoundary::Turn,
     };
     store.with_provider_context(adapter, file, boundary, || {
         let session = store

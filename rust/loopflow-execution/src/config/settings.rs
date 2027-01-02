@@ -2347,7 +2347,7 @@ mod tests {
             ),
         ] {
             let skill: Skill = serde_json::from_str(&format!(
-                "{{\"name\":\"implement\",\"default_agent\":\"codex\"{declaration}}}"
+                r#"{{"name":"implement","content":"Implement the plan.","default_agent":"codex"{declaration}}}"#
             ))
             .unwrap();
             let saved = serde_json::to_string(&skill).unwrap();

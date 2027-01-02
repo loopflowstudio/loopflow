@@ -17,6 +17,20 @@ pub enum ContextFact {
     Unavailable { reason: String },
 }
 
+pub fn repository_fact(
+    store: &loopflow_storage::sqlite::SqliteStore,
+    path: &str,
+    work_repository: Option<&loopflow_model::durable::RepositoryId>,
+) -> loopflow_storage::StoreResult<ContextFact> {
+    let selected = store.repository_id(path)?;
+    Ok(match work_repository {
+        Some(id) if selected.as_ref() != Some(id) => ContextFact::bound(id, "earlier_id"),
+        _ => selected
+            .map(|id| ContextFact::bound(id, "selected_plan"))
+            .unwrap_or(ContextFact::Unbound),
+    })
+}
+
 impl ContextFact {
     pub fn bound(value: impl ToString, source: &str) -> Self {
         Self::Bound {
@@ -212,7 +226,11 @@ async fn read_context(
                 "explicit"
             },
         );
-        report.repository = ContextFact::bound(&task.repository_id, "selected_plan");
+        report.repository = repository_fact(
+            &store.sqlite,
+            &repo.to_string_lossy(),
+            Some(&task.repository_id),
+        )?;
         report.repository_path = ContextFact::bound(repo.display(), "local_locator");
         report.checkout = match crate::git::worktree_root(&directory) {
             Ok(root) => ContextFact::bound(root.display(), source),
@@ -237,7 +255,11 @@ async fn read_context(
     } else {
         select_execution_work(store, &directory).await?
     };
-    let repo_path = if let Some(selected) = selected {
+    let work_repository = selected
+        .as_ref()
+        .and_then(|work| work.task.as_ref())
+        .map(|task| &task.repository_id);
+    let repo_path = if let Some(selected) = &selected {
         let provenance = if !work.is_empty() {
             "explicit"
         } else if session.is_some() {
@@ -260,7 +282,7 @@ async fn read_context(
             ),
             None => selected.wave.as_ref().map(|wave| wave.repo().to_owned()),
         };
-        if let Some(task) = selected.task {
+        if let Some(task) = &selected.task {
             report.task = ContextFact::bound(&task.id, provenance);
             report.tracker_synced_at = task.tracker_synced_at;
             if let Some(checkout) = store.task_checkout(&task.id).await? {
@@ -309,10 +331,7 @@ async fn read_context(
     }
     if let Some(path) = repo_path {
         report.repository_path = ContextFact::bound(&path, "local_locator");
-        report.repository = match store.repository_id(&path).await? {
-            Some(id) => ContextFact::bound(id, "selected_plan"),
-            None => ContextFact::Unbound,
-        };
+        report.repository = repository_fact(&store.sqlite, &path, work_repository)?;
     }
     Ok(())
 }

@@ -31,7 +31,12 @@ pub fn named_work(
     let repo = crate::repository::discover(cwd)?;
     store
         .sqlite
-        .work_at(&repo.to_string(), selector)?
+        .work_in_checkout(
+            &repo.to_string(),
+            selector,
+            Some(cwd),
+            loopflow_storage::sqlite::work_tree::WorkAccess::Read,
+        )?
         .filter(|work| work.short_name.is_some())
         .ok_or_else(|| anyhow!("named Work {selector:?} is unavailable"))
 }
@@ -57,6 +62,9 @@ pub async fn ensure(
     let _lock = lock_scope(&scope).await?;
     if let Some(previous) = store.sqlite.primary_session(&scope)? {
         return Ok((prepare(store, &previous.id).await?, false));
+    }
+    if let Some(work) = &work {
+        store.sqlite.require_selected_plan(&work.id)?;
     }
     let session = match &work {
         Some(work) => LfSession {
@@ -100,6 +108,11 @@ pub(crate) async fn ensure_task(
         .expect("explicit Task selection includes its Task");
     let scope = PrimaryScope::Task(task.id.clone());
     let _lock = lock_scope(&scope).await?;
+    if let Some(session) = task_conversation(store, &task.id).await? {
+        let session = store.choose_task_primary(&task.id, &session.id).await?;
+        return Ok((prepare(store, &session.id).await?, false));
+    }
+    store.sqlite.require_selected_plan(&task.id)?;
     let open = crate::ops::task::task_work_status(store, &task).await? == WorkStatus::Ready;
     if open && task.worktree.as_deref().is_some_and(|path| !path.exists()) {
         // Reuse Task preparation's recorded placement and restoration checks.
@@ -116,39 +129,19 @@ pub(crate) async fn ensure_task(
         None if open => repo.to_path_buf(),
         _ => crate::ops::task::task_directory(store, &task).await?,
     };
-    let (session, started) = record_task_primary(
-        store,
-        &cwd,
-        &task,
-        selected.wave.as_ref().map(|w| w.slug()),
-        request,
-    )
-    .await?;
-    Ok((prepare(store, &session.id).await?, started))
-}
-
-async fn record_task_primary(
-    store: &SharedStore,
-    cwd: &Path,
-    task: &loopflow_storage::work::task::Task,
-    wave: Option<&str>,
-    request: Option<String>,
-) -> Result<(LfSession, bool)> {
-    if let Some(session) = task_conversation(store, &task.id).await? {
-        return Ok((
-            store.choose_task_primary(&task.id, &session.id).await?,
-            false,
-        ));
-    }
     let candidate = LfSession {
         task_id: Some(task.id.clone()),
         wave_id: task.wave_id.clone(),
         request,
-        ..conversation(cwd, "task/session", task.title.clone(), wave)?
+        ..conversation(
+            &cwd,
+            "task/session",
+            task.title.clone(),
+            selected.wave.as_ref().map(|w| w.slug()),
+        )?
     };
-    let scope = PrimaryScope::Task(task.id.clone());
     let session = store.ensure_primary_session(&scope, candidate).await?;
-    Ok((session, true))
+    Ok((prepare(store, &session.id).await?, true))
 }
 
 /// Start a new Task's recorded conversation in a held terminal, where it
@@ -330,6 +323,15 @@ async fn admit_scope_workspace(store: &SharedStore, session: LfSession) -> Resul
     let Some(scope) = store.sqlite.primary_scope(&session.id)? else {
         return Ok(session);
     };
+    // Reconnecting can use the recorded directory (or the main checkout)
+    // without placing a new Workspace on an earlier plan.
+    if let PrimaryScope::Task(id) | PrimaryScope::Named(id) = &scope {
+        match store.sqlite.require_selected_plan(id) {
+            Ok(()) => {}
+            Err(crate::store::StoreError::EarlierPlan { .. }) => return Ok(session),
+            Err(error) => return Err(error.into()),
+        }
+    }
     let cwd = match &scope {
         PrimaryScope::Repository(_) | PrimaryScope::Named(_) => {
             let repo = match &scope {

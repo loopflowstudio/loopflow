@@ -831,20 +831,29 @@ fn available_target(
         .context("Session has no repository")?;
     let mut context = ContextExplanation::empty();
     context.repository_path = ContextFact::bound(&repo, "session");
-    if let Some(id) = store.sqlite.repository_id(&repo)? {
-        context.repository = ContextFact::bound(id, "selected_plan");
-    }
     let primary = record.primary_scope.is_some();
-    match store.sqlite.primary_scope(&session.id)? {
+    let work = match store.sqlite.primary_scope(&session.id)? {
         Some(PrimaryScope::Named(work)) => {
-            context.wave = ContextFact::bound(work, "session");
+            context.wave = ContextFact::bound(&work, "session");
+            Some(work)
         }
         _ => {
             if let Some(task) = &session.task_id {
                 context.task = ContextFact::bound(task, "session");
             }
+            session.task_id.clone()
         }
-    }
+    };
+    let repository = work
+        .as_ref()
+        .map(|id| store.sqlite.work_repository_id(id))
+        .transpose()?
+        .flatten();
+    context.repository = loopflow_execution::ops::context::repository_fact(
+        &store.sqlite,
+        &repo,
+        repository.as_ref(),
+    )?;
     let exact = (!primary).then(|| record.id.to_string());
     let mut resolved = describe(
         Some(store),

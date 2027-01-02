@@ -19,7 +19,7 @@ pub enum StoreError {
     Stale(String),
     #[error("{0}")]
     OpenChildren(String),
-    #[error("{address} belongs to earlier ID {repository}. Run `lf repo --bind {repository}` to edit it here.")]
+    #[error("{address} belongs to earlier ID {repository}. Run `lf repo --bind {repository}` to work on it here.")]
     EarlierPlan {
         address: String,
         repository: loopflow_model::durable::RepositoryId,

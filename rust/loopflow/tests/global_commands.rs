@@ -2224,7 +2224,14 @@ fn repository_identity_binding_is_explicit_and_does_not_select_planning() {
         .unwrap(),
     );
     assert!(explained.contains(task_id));
-    assert!(explained.contains(through_prior.id.as_str()));
+    assert!(
+        explained.contains(prior.as_str()) && explained.contains("earlier_id"),
+        "{explained}"
+    );
+    assert!(
+        explained.contains(&format!("lf repo --bind {prior}")),
+        "{explained}"
+    );
     assert!(store.plan_carrier(&repo).unwrap().is_none());
 }
 
@@ -2251,6 +2258,8 @@ fn rebound_checkout_keeps_earlier_work_visible_and_explains_edits() {
     ]);
     let child_id = child["task"]["id"].as_str().unwrap();
     run(&["memory", "add", "--work", "billing", "Invoice rule"]);
+    let idle = json(&["work", "create", "Never started", "--json"]);
+    let idle_id = idle["task"]["id"].as_str().unwrap();
     let started = json(&["work", "create", "Started earlier", "--json"]);
     let started_id = started["task"]["id"].as_str().unwrap();
     let db = rusqlite::Connection::open(home.path().join(".lf/loopflow.db")).unwrap();
@@ -2299,7 +2308,41 @@ fn rebound_checkout_keeps_earlier_work_visible_and_explains_edits() {
         run(&["session", "ls", "--finished", "--work", address]);
         assert!(run(&["memory", "ls", "--work", address]).contains("Invoice rule"));
     }
-    assert!(run(&["session", "resume", "--work", child_id, "--explain"]).contains(child_id));
+    let earlier_repository = format!("Repository: {old} (earlier_id)");
+    let bind = format!("lf repo --bind {old}");
+    let resume = run(&["session", "resume", "--work", child_id, "--explain"]);
+    assert!(
+        resume.contains(&earlier_repository)
+            && resume.contains("invoice-session")
+            && !resume.contains("Impediment:"),
+        "{resume}"
+    );
+    let prepared = run(&[
+        "session",
+        "resume",
+        "--work",
+        child_id,
+        "--prepare",
+        "--json",
+    ]);
+    assert!(prepared.contains("invoice-session"), "{prepared}");
+    run(&["work", "link", "ls", "billing"]);
+    for args in [
+        &["run", "billing", "--explain"][..],
+        &["run", child_id, "--explain"],
+        &["session", "resume", "--work", "billing", "--explain"],
+        &["task", "checkout", idle_id, "--explain"],
+        &["work", "update", child_id, "--title", "X", "--explain"],
+    ] {
+        let preview = run(args);
+        assert!(
+            preview.contains(&earlier_repository)
+                && preview.contains(&bind)
+                && preview.matches("Impediment:").count() == 1
+                && !preview.contains("is not selected at"),
+            "{args:?}: {preview}"
+        );
+    }
     let heading = format!("Earlier ID {old}");
     let plain = run(&["work", "ls"]);
     let (selected, earlier) = plain.split_once(&heading).unwrap();
@@ -2310,7 +2353,10 @@ fn rebound_checkout_keeps_earlier_work_visible_and_explains_edits() {
     assert!(run(&["work", "ls", "--work", "billing"]).contains(&heading));
     for args in [
         &["work", "update", "billing", "--title", "X"][..],
-        &["work", "abandon", area_id],
+        &["run", child_id],
+        &["task", "checkout", idle_id],
+        &["session", "resume", "--work", "billing"],
+        &["work", "link", "sync", "billing"],
         &["memory", "add", "--work", "billing", "note"],
         &["memory", "add", "--work", child_id, "note"],
         &["work", "create", "Child", "--parent", "billing"],
@@ -2320,7 +2366,7 @@ fn rebound_checkout_keeps_earlier_work_visible_and_explains_edits() {
         assert!(
             !output.status.success()
                 && error.contains(&format!(
-                    "belongs to earlier ID {old}. Run `lf repo --bind {old}` to edit it here."
+                    "belongs to earlier ID {old}. Run `lf repo --bind {old}` to work on it here."
                 )),
             "{args:?}: {error}"
         );
@@ -2353,11 +2399,21 @@ fn rebound_checkout_keeps_earlier_work_visible_and_explains_edits() {
     )
     .unwrap();
     assert!(set_aside());
+    run(&["work", "abandon", idle_id]);
     run(&["work", "complete", child_id]);
+    run(&["work", "reopen", child_id]);
+    run(&["work", "complete", child_id]);
+    run(&["work", "complete", "billing"]);
     assert!(run(&["work", "ls", "--closed"]).contains(&heading));
     assert!(run(&["work", "ls", "--closed", "--json"]).contains(child_id));
     run(&["repo", "--bind", old]);
+    run(&["work", "reopen", "billing"]);
     run(&["work", "update", "billing", "--title", "Billing v2"]);
+    let preview = run(&["run", started_id, "--explain"]);
+    assert!(
+        preview.contains(&format!("Repository: {old} (selected_plan)")) && !preview.contains(&bind),
+        "{preview}"
+    );
     assert!(run(&["work", "ls", "--closed", "--json"]).contains(child_id));
 }
 

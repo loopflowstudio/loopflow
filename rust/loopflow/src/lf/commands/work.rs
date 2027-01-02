@@ -531,7 +531,7 @@ pub fn list(directory: &Path, args: &crate::lf::TaskListArgs, json: bool) -> Res
         rows.sort_by(|a, b| a.planning.earlier_id.cmp(&b.planning.earlier_id));
         for group in rows.chunk_by(|a, b| a.planning.earlier_id == b.planning.earlier_id) {
             if let Some(id) = &group[0].planning.earlier_id {
-                println!("\nEarlier ID {id} · edit with `lf repo --bind {id}`");
+                println!("\nEarlier ID {id} · work on it with `lf repo --bind {id}`");
             }
             if !args.closed {
                 print_tree(group);
@@ -981,9 +981,9 @@ pub(crate) fn work_links(work: &WorkId) -> Result<Vec<WorkLink>> {
 }
 
 pub fn links(directory: &Path, address: &str, json: bool) -> Result<()> {
-    let repo = discover(directory)?;
     let store = read_existing_registry()?.context("no saved Work")?;
-    let work = require_work(&store, &repo.to_string(), address)?;
+    let work = select(&store.sqlite, directory, address, false)?
+        .with_context(|| format!("unknown Work {address:?}"))?;
     let links = store.sqlite.work_links(&work.id)?;
     if json {
         println!("{}", serde_json::to_string_pretty(&links)?);
@@ -1043,6 +1043,7 @@ pub(super) fn continue_run(
     environment: &[(String, String)],
 ) -> Result<loopflow_execution::engine::task::TaskRun> {
     let store = block_on(super::session::open_shared_store())?;
+    store.sqlite.require_selected_plan(work)?;
     let repo = location::task_checkout(&store.sqlite, work)?;
     Ok(loopflow_execution::engine::task::run(
         repo.as_path(),

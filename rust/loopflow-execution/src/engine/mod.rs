@@ -249,7 +249,9 @@ impl Error {
             if let Some(store) = cause.downcast_ref::<StoreError>() {
                 return match store {
                     StoreError::NotFound => Some(ErrorCode::NotFound),
-                    StoreError::Stale(_) => Some(ErrorCode::Conflict),
+                    StoreError::Stale(_) | StoreError::EarlierPlan { .. } => {
+                        Some(ErrorCode::Conflict)
+                    }
                     StoreError::InvalidData(_) | StoreError::Serde(_) => Some(ErrorCode::Invalid),
                     _ => None,
                 };

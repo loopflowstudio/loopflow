@@ -145,6 +145,7 @@ fn validate_edit(
     patch: &TaskUpdate,
 ) -> StoreResult<Task> {
     let task = super::children::task_on(conn, id)?.ok_or(StoreError::NotFound)?;
+    super::work_tree::require_selected_plan_in(conn, id)?;
     super::children::require_task_not_deleted(conn, &task)?;
     if task.revision != expected_revision {
         return Err(StoreError::InvalidAuthority(

@@ -829,6 +829,21 @@ fn require_selected(store: &SqliteStore, main: &Path, expected: &RepositoryId) -
         .repository_id(&main.to_string_lossy())
         .map_err(OpsError::message)?;
     if selected.as_ref() != Some(expected) {
+        if store
+            .repository_path(expected)
+            .map_err(OpsError::message)?
+            .as_deref()
+            == Some(main.to_string_lossy().as_ref())
+        {
+            return Err(crate::engine::Error::conflict(
+                loopflow_storage::StoreError::EarlierPlan {
+                    address: format!("Checkout {}", main.display()),
+                    repository: expected.clone(),
+                }
+                .to_string(),
+            )
+            .into());
+        }
         return Err(OpsError::Message(format!(
             "Repository {expected} is not selected at {}; use `lf repo path` to find its checkout",
             main.display()

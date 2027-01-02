@@ -1232,7 +1232,7 @@ async fn validate_task_preparation(store: &SharedStore, task: &Task) -> OpsResul
     store
         .sqlite
         .validate_task_planning(task)
-        .map_err(task_error)?;
+        .map_err(planning_error)?;
     Ok(())
 }
 
@@ -2547,6 +2547,13 @@ fn open_children_error(message: String) -> OpsError {
     )
 }
 
+pub(super) fn planning_error(error: loopflow_storage::StoreError) -> OpsError {
+    match error {
+        loopflow_storage::StoreError::EarlierPlan { .. } => refused(error.to_string()),
+        other => task_error(other),
+    }
+}
+
 fn completion_error(error: loopflow_storage::StoreError) -> OpsError {
     use loopflow_storage::StoreError;
     match error {
@@ -3008,7 +3015,7 @@ pub fn task_edit(
         let edited = store
             .edit_task(&task.id, task.revision, &update)
             .await
-            .map_err(task_error)?;
+            .map_err(planning_error)?;
         super::planning_sync::sync_after_save(
             &store,
             &repository_for_task(&store, &task)?.to_string_lossy(),

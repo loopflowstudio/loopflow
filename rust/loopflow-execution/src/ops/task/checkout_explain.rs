@@ -117,7 +117,8 @@ async fn read_checkout(
     }
     if let Err(error) = store.sqlite.validate_task_planning(&task) {
         match error {
-            crate::store::StoreError::InvalidAuthority(_) => {
+            crate::store::StoreError::InvalidAuthority(_)
+            | crate::store::StoreError::EarlierPlan { .. } => {
                 report.impediments.push(error.to_string())
             }
             _ => return Err(error.into()),

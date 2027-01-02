@@ -666,6 +666,7 @@ const close = await plugin.setup({{
     switchModel: async (request) => {{ switched.push(request); }} }},
   event: {{ subscribe: async function* () {{
     await ended;
+    yield {{ type: 'session.execution.succeeded', data: {{ sessionID: 'child' }} }};
     yield {{ type: 'session.execution.succeeded', data: {{ sessionID: 'native' }} }};
   }} }},
 }});
@@ -681,6 +682,13 @@ await hooks.prompt({{ sessionID: 'native' }});
 // reopened conversation answers on it, and a later pick in the TUI holds.
 assert.deepEqual(switched, [{{ sessionID: 'native',
   model: {{ providerID: 'opencode', id: 'gemini-4-carbon' }} }}]);
+for (const sessionID of ['child', undefined]) {{
+  await hooks.prompt({{ sessionID }});
+  await hooks.compaction({{ sessionID }});
+  const request = {{ sessionID, system: [] }};
+  await hooks.context(request);
+  assert.deepEqual(request.system, []);
+}}
 const texts = [];
 for (const compact of [false, false, true]) {{
   if (compact) await hooks.compaction({{ sessionID: 'native' }});
@@ -872,7 +880,8 @@ const pi = {{
     return true;
   }},
 }};
-const ctx = {{ cwd: '/', sessionManager: {{ getEntries: () => entries, getSessionFile: () => '/pi/session.jsonl' }},
+let file = '/pi/session.jsonl';
+const ctx = {{ cwd: '/', sessionManager: {{ getEntries: () => entries, getSessionFile: () => file }},
   modelRegistry: {{ find: (provider, id) => id !== 'missing' ? {{ provider, id }} : undefined }},
   abort() {{}}, shutdown() {{}} }};
 extension(pi);
@@ -880,6 +889,14 @@ await fire('session_start', {{ type: 'session_start' }});
 const {{ operations }} = await fire('user_bash', {{}});
 await operations.exec('printf ran > ' + {ran}, '/', {{}});
 assert.equal(readFileSync({ran}, 'utf8'), 'ran');
+for (file of ['/pi/child.jsonl', undefined, '']) {{
+  await fire('session_compact', {{}});
+  assert.equal(await fire('context_with_system', {{ messages: [{{ role: 'system' }}] }}), undefined);
+  await fire('agent_start', {{ type: 'agent_start' }});
+  await fire('tool_execution_start', {{ type: 'tool_execution_start', toolCallId: 'child' }});
+  await fire('agent_settled', {{ type: 'agent_settled' }});
+}}
+file = '/pi/session.jsonl';
 await fire('before_agent_start', {{}});
 const request = await fire('context_with_system', {{ messages: [{{ role: 'system', sections: {{}} }}] }});
 assert.equal(request.messages[0].sections.loopflow, 'BLOCK');
@@ -928,9 +945,23 @@ if (!{turns}) {{
   await fire('session_compact', {{}});
   await fire('context_with_system', {{ messages: [{{ role: 'system', sections: {{}} }}] }});
 }}
+if ({switch_file}) {{
+  const start = seen.requests.length;
+  file = '/pi/new.jsonl';
+  await fire('session_start', {{ type: 'session_start' }});
+  file = '/pi/session.jsonl';
+  await fire('agent_start', {{ type: 'agent_start' }});
+  file = '/pi/new.jsonl';
+  await fire('agent_start', {{ type: 'agent_start' }});
+  await fire('agent_settled', {{ type: 'agent_settled' }});
+  assert.deepEqual(seen.requests.slice(start).map(({{ moment, callback }}) =>
+    moment === 'event' ? [callback.type, callback.sessionFile] : moment),
+    [['session_start', file], ['agent_start', file], ['agent_settled', file], 'stop']);
+}}
 await fire('session_shutdown', {{}});
 "#,
                 checkout = serde_json::to_string(&context.repo).unwrap(),
+                switch_file = kind == LaunchKind::Chat,
                 wakes = native && kind.mode() == crate::harness::Mode::Interactive && !frozen,
                 extension = serde_json::to_string(&args[1]).unwrap(),
                 ran =
@@ -990,9 +1021,8 @@ await fire('session_shutdown', {{}});
     }
 
     #[test]
-    fn a_pi_chat_reports_an_idle_wake_socket() {
-        let chat = pi_turn(true, LaunchKind::Chat, false);
-        assert_eq!(moments(&chat).last(), Some(&"stop"));
+    fn a_pi_chat_follows_the_file_named_by_each_session_start() {
+        pi_turn(true, LaunchKind::Chat, false);
     }
 
     #[test]

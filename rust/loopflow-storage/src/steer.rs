@@ -10,32 +10,26 @@ pub struct SteerAdapter {
     pub capability: String,
 }
 
-/// Where a provider context callback fires, which decides whether it may move
-/// the Session's selected native conversation.
+/// How the provider identifies the live conversation and its saved history.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NativeBoundary<'a> {
     /// The provider declares the conversation it now runs (Claude/Codex
     /// `SessionStart`: startup, resume, clear, compact).
     Select { source: &'a str },
-    /// Fires on every request, including subagents', so it only fills a
-    /// missing selection (OpenCode transforms, Pi).
-    Activate { source: &'a str },
     /// A main conversation hook follows the live thread without saving it for resume.
     Turn,
-    /// A turn that also confirms the live thread has history for resume.
+    /// A turn edge (prompt submit, stop, or persisted Pi event) that also
+    /// confirms the live thread has history for resume.
     SavedTurn,
 }
 
 impl<'a> NativeBoundary<'a> {
-    pub fn of_hook(event: &'a str, source: Option<&'a str>) -> Self {
+    pub fn of_hook(event: &str, source: Option<&'a str>) -> Self {
         match event {
             "SessionStart" => Self::Select {
                 source: source.unwrap_or("startup"),
             },
-            "UserPromptSubmit" => Self::SavedTurn,
-            "OpenCodeMessagesTransform" | "PiContext" | "PiSteer" => {
-                Self::Activate { source: event }
-            }
+            "UserPromptSubmit" | "Stop" => Self::SavedTurn,
             _ => Self::Turn,
         }
     }
@@ -48,16 +42,14 @@ fn hook_selection_authority() {
         ("SessionStart", None, Select { source: "startup" }),
         ("SessionStart", Some("clear"), Select { source: "clear" }),
         ("UserPromptSubmit", None, SavedTurn),
+        ("Stop", None, SavedTurn),
+        ("OpenCodeMessagesTransform", None, Turn),
+        ("PiContext", None, Turn),
+        ("PiSteer", None, Turn),
         ("PostToolUse", None, Turn),
         ("PostToolUseFailure", None, Turn),
     ] {
         assert_eq!(NativeBoundary::of_hook(event, source), expected);
-    }
-    for event in ["OpenCodeMessagesTransform", "PiContext", "PiSteer"] {
-        assert_eq!(
-            NativeBoundary::of_hook(event, None),
-            Activate { source: event }
-        );
     }
 }
 

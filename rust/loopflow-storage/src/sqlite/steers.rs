@@ -73,8 +73,7 @@ impl SqliteStore {
     }
 
     /// Starts and turns from the live process select its conversation.
-    /// Request callbacks can also come from subagents, so activation only
-    /// fills a missing selection.
+    /// Harnesses must filter out subagent callbacks before reporting a turn.
     pub fn with_provider_context<T>(
         &self,
         adapter: &SteerAdapter,
@@ -148,22 +147,14 @@ impl SqliteStore {
                     "Context callback names no native conversation".into(),
                 ));
             }
-            match (boundary, selected.as_deref()) {
-                (_, Some(current)) if current == thread => {}
-                (NativeBoundary::Activate { .. }, Some(current)) => {
-                    return Err(StoreError::InvalidAuthority(format!(
-                        "Context callback names native conversation {thread}; this Session selects {current}"
-                    )));
-                }
-                _ => {
-                    tx.execute(
-                        "UPDATE agent_sessions SET provider_thread=?2 WHERE id=?1",
-                        params![adapter.session, thread],
-                    )?;
-                }
+            if selected.as_deref() != Some(thread) {
+                tx.execute(
+                    "UPDATE agent_sessions SET provider_thread=?2 WHERE id=?1",
+                    params![adapter.session, thread],
+                )?;
             }
             let source = match boundary {
-                NativeBoundary::Select { source } | NativeBoundary::Activate { source } => source,
+                NativeBoundary::Select { source } => source,
                 _ => "observed",
             };
             let mut history = Vec::from_iter(super::provider_transitions::observe_in(

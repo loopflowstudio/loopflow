@@ -22,4 +22,6 @@
    - *Reversible:* Yes, internal types; stored and exported JSON unchanged.
 
 
-5. **Preflight resolution and authored references (implementation).** Resolve the selected steps once in `task_graph::reachable_skills` and return `Result<Vec<Skill>, LoadError>`. All three launch sites need that same result and map failures to preflight errors. The alternative duplicates the resolution loop in each caller. For authored steps, `parse_inline_graph` also calls `retain_origin`, so it moves values into the occurrence with `mem::take`. This avoids a second copy of the overrides. The single-Skill adapter and programmatic steps still get an occurrence at compile time.
+5. **Preflight resolution and authored references (implementation).** Resolve the selected steps once in `task_graph::reachable_skills` and return `Result<Vec<Skill>, LoadError>`. All three launch sites need that same result and map failures to preflight errors. The alternative duplicates the resolution loop in each caller.
+
+6. **Occurrence construction (compress).** Build occurrences while parsing each authored position and reuse the resulting name and occurrence as the recipe reference. The one-Skill adapter keeps its unaddressed occurrence. XOR routers still have no step settings. This removes the temporary overrides map and the second walk without changing saved JSON.

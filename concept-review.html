@@ -1218,122 +1218,214 @@ button.lf-mark-number {
 <body>
 <main class="lf-page">
 <h1>Concept review: captured Skill bindings vs resolved Skills</h1>
-<p>Area: how a Skill travels from a Flow file to a launch — authored step, stored Graph step, launchable definition, and the <code>--skill-input</code> file — on one dev Machine whose store already holds 5958 Runs. This is a plan review: the branch has no code yet, so every excerpt is the code as it stands and every fix went into <code>.lf/scratch/plan.md</code>.</p>
+<p>Area: how a Skill travels from a Flow file to a launch — authored step, stored Graph step, launchable definition, and the <code>--skill-input</code> file — on one dev Machine whose store already holds 5958 Runs. This is the built review of <code>52f7d41de1</code>. The plan-review page it replaces set five targets; all five hold.</p>
 
 <h2>Domain vs code concepts</h2>
 <table>
-<thead><tr><th>Domain concept</th><th>Code today</th><th>Plan after this review</th></tr></thead>
+<thead><tr><th>Domain concept</th><th>Code at HEAD</th><th>Verdict</th></tr></thead>
 <tbody>
-<tr><td>A step as written in a Flow</td><td><code>Step { target: Target::Skill(Skill) }</code> — a name-only <code>Skill</code> for mappings, a loaded one for bare names</td><td><code>StepTarget::Skill(SkillReference)</code>. Matches.</td></tr>
-<tr><td>A step as a Run stored it</td><td><code>ConcreteSkill.skill: Skill</code> with <code>content: None</code> for builtins</td><td><code>CapturedSkill</code>, one enum: <code>Builtin</code>, <code>BuiltinExtension</code>, <code>Frozen(Skill)</code>. Matches after the fix below.</td></tr>
-<tr><td>A Skill an agent can be launched with</td><td><code>Skill</code> with <code>content: Option&lt;String&gt;</code></td><td><code>Skill</code> with <code>content: String</code>. Matches.</td></tr>
-<tr><td>A recipe's pointer to a Skill in the launch repository</td><td>a name-only <code>Skill</code> with an occurrence</td><td>The plan read it as <code>SkillBinding::Builtin</code>. <strong>Mismatch</strong> — now <code>Reference { name, occurrence }</code>.</td></tr>
-<tr><td>What a name on the command line selects</td><td><code>Target</code> with six variants, four unreachable from lookup</td><td><code>Target::{Skill, Graph}</code>. Matches; <code>into_graph</code> goes with it.</td></tr>
+<tr><td>A step as written in a Flow</td><td><code>Step { target: StepTarget::Skill(SkillReference) }</code>; no file is read until capture</td><td>Matches, with one leftover: the reference holds its overrides in two places (below).</td></tr>
+<tr><td>A step as a Run stored it</td><td><code>ConcreteSkill.skill</code> and <code>ConcreteXor.router</code> are <code>CapturedSkill</code>: <code>Builtin</code>, <code>BuiltinExtension</code>, <code>Frozen(Box&lt;Skill&gt;)</code></td><td>Matches. Stored JSON is unchanged.</td></tr>
+<tr><td>A Skill an agent can be launched with</td><td><code>Skill { content: String, … }</code>; <code>Skill::named</code> is <code>#[cfg(test)]</code></td><td>Matches. The empty <code>&lt;lf:skill:…&gt;</code> tag and the <code>vendor_skill</code> attribution branch are gone.</td></tr>
+<tr><td>A recipe's pointer to a Skill in the launch repository</td><td><code>StoredSkillInvocation::Recipe { skill: RecipeSkill { name, occurrence }, arguments }</code>, private to <code>skills/</code></td><td>Matches. It never parses as <code>CapturedSkill</code>.</td></tr>
+<tr><td>What a name on the command line selects</td><td><code>Target::{Skill, Graph}</code></td><td>Matches. <code>into_graph</code> and the four unreachable variants are gone.</td></tr>
+<tr><td>A step's own action style</td><td><code>occurrence.values["action_style"]</code>, applied in <code>CapturedSkill::resolved()</code> and in the recipe arm of <code>SkillInvocation::read</code></td><td>Matches the recorded direction. It stays the one non-catalog key in <code>values</code>.</td></tr>
 </tbody>
 </table>
 
-<h2>Biggest mismatch: the recipe input is not a captured builtin</h2>
-<p>A stored Graph and an exported recipe both write <code>{name, occurrence}</code>. In a stored Graph that means "the builtin of this name, as the installed <code>lf</code> words it". In a recipe it means "whatever Skill this name selects in the launch repository", including repository Skills. The plan parsed both as <code>CapturedSkill</code> and special-cased <code>Builtin</code> in <code>SkillInvocation::read</code> to load from the repository — the same one-type-three-meanings problem this Task exists to remove, moved one type over.</p>
+<p>The stored shapes, and the one place that decides which arm a row is:</p>
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/graph/captured.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/graph/captured.rs</span><span class="lf-codeblock-range">:7-20</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -0,0 +1,113 @@</td></tr>
+<tr class="lf-add lf-code-row" data-line="7"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">7</td><td class="lf-sign">+</td><td>#[derive(Debug, Clone, PartialEq, Eq)]</td></tr>
+<tr class="lf-add lf-code-row" data-line="8"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">8</td><td class="lf-sign">+</td><td>pub enum CapturedSkill {</td></tr>
+<tr class="lf-add lf-code-row" data-line="9"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">9</td><td class="lf-sign">+</td><td>    Builtin {</td></tr>
+<tr class="lf-add lf-code-row" data-line="10"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">10</td><td class="lf-sign">+</td><td>        name: String,</td></tr>
+<tr class="lf-add lf-code-row" data-line="11"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">11</td><td class="lf-sign">+</td><td>        occurrence: Option&lt;Box&lt;OccurrenceSettings&gt;&gt;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="12"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">12</td><td class="lf-sign">+</td><td>    },</td></tr>
+<tr class="lf-add lf-code-row" data-line="13"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">13</td><td class="lf-sign">+</td><td>    BuiltinExtension {</td></tr>
+<tr class="lf-add lf-code-row" data-line="14"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">14</td><td class="lf-sign">+</td><td>        name: String,</td></tr>
+<tr class="lf-add lf-code-row" data-line="15"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">15</td><td class="lf-sign">+</td><td>        occurrence: Option&lt;Box&lt;OccurrenceSettings&gt;&gt;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="16"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">16</td><td class="lf-sign">+</td><td>        source: SkillOrigin,</td></tr>
+<tr class="lf-add lf-code-row" data-line="17"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">17</td><td class="lf-sign">+</td><td>        body: String,</td></tr>
+<tr class="lf-add lf-code-row" data-line="18"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">18</td><td class="lf-sign">+</td><td>    },</td></tr>
+<tr class="lf-add lf-code-row" data-line="19"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">19</td><td class="lf-sign">+</td><td>    Frozen(Box&lt;Skill&gt;),</td></tr>
+<tr class="lf-add lf-code-row" data-line="20"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">20</td><td class="lf-sign">+</td><td>}</td></tr>
+</tbody></table></div></div>
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/graph/captured.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/graph/captured.rs</span><span class="lf-codeblock-range">:83-113</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="83"><td class="lf-ln lf-ln-single">83</td><td>    fn deserialize&lt;D: Deserializer&lt;&#39;de&gt;&gt;(deserializer: D) -&gt; Result&lt;Self, D::Error&gt; {</td></tr>
+<tr class="lf-code-row" data-line="84"><td class="lf-ln lf-ln-single">84</td><td>        use serde::de::Error;</td></tr>
+<tr class="lf-code-row" data-line="85"><td class="lf-ln lf-ln-single">85</td><td>        #[derive(Deserialize)]</td></tr>
+<tr class="lf-code-row" data-line="86"><td class="lf-ln lf-ln-single">86</td><td>        struct Binding {</td></tr>
+<tr class="lf-code-row" data-line="87"><td class="lf-ln lf-ln-single">87</td><td>            name: String,</td></tr>
+<tr class="lf-code-row" data-line="88"><td class="lf-ln lf-ln-single">88</td><td>            occurrence: Option&lt;Box&lt;OccurrenceSettings&gt;&gt;,</td></tr>
+<tr class="lf-code-row" data-line="89"><td class="lf-ln lf-ln-single">89</td><td>            source: Option&lt;Extension&lt;SkillOrigin, String&gt;&gt;,</td></tr>
+<tr class="lf-code-row" data-line="90"><td class="lf-ln lf-ln-single">90</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="91"><td class="lf-ln lf-ln-single">91</td><td></td></tr>
+<tr class="lf-code-row" data-line="92"><td class="lf-ln lf-ln-single">92</td><td>        let value = serde_json::Value::deserialize(deserializer)?;</td></tr>
+<tr class="lf-code-row" data-line="93"><td class="lf-ln lf-ln-single">93</td><td>        if value.get(&quot;content&quot;).is_some() {</td></tr>
+<tr class="lf-code-row" data-line="94"><td class="lf-ln lf-ln-single">94</td><td>            return serde_json::from_value(value)</td></tr>
+<tr class="lf-code-row" data-line="95"><td class="lf-ln lf-ln-single">95</td><td>                .map(Self::Frozen)</td></tr>
+<tr class="lf-code-row" data-line="96"><td class="lf-ln lf-ln-single">96</td><td>                .map_err(D::Error::custom);</td></tr>
+<tr class="lf-code-row" data-line="97"><td class="lf-ln lf-ln-single">97</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="98"><td class="lf-ln lf-ln-single">98</td><td>        let Binding {</td></tr>
+<tr class="lf-code-row" data-line="99"><td class="lf-ln lf-ln-single">99</td><td>            name,</td></tr>
+<tr class="lf-code-row" data-line="100"><td class="lf-ln lf-ln-single">100</td><td>            occurrence,</td></tr>
+<tr class="lf-code-row" data-line="101"><td class="lf-ln lf-ln-single">101</td><td>            source,</td></tr>
+<tr class="lf-code-row" data-line="102"><td class="lf-ln lf-ln-single">102</td><td>        } = serde_json::from_value(value).map_err(D::Error::custom)?;</td></tr>
+<tr class="lf-code-row" data-line="103"><td class="lf-ln lf-ln-single">103</td><td>        Ok(match source {</td></tr>
+<tr class="lf-code-row" data-line="104"><td class="lf-ln lf-ln-single">104</td><td>            Some(Extension { source, body }) =&gt; Self::BuiltinExtension {</td></tr>
+<tr class="lf-code-row" data-line="105"><td class="lf-ln lf-ln-single">105</td><td>                name,</td></tr>
+<tr class="lf-code-row" data-line="106"><td class="lf-ln lf-ln-single">106</td><td>                occurrence,</td></tr>
+<tr class="lf-code-row" data-line="107"><td class="lf-ln lf-ln-single">107</td><td>                source,</td></tr>
+<tr class="lf-code-row" data-line="108"><td class="lf-ln lf-ln-single">108</td><td>                body,</td></tr>
+<tr class="lf-code-row" data-line="109"><td class="lf-ln lf-ln-single">109</td><td>            },</td></tr>
+<tr class="lf-code-row" data-line="110"><td class="lf-ln lf-ln-single">110</td><td>            None =&gt; Self::Builtin { name, occurrence },</td></tr>
+<tr class="lf-code-row" data-line="111"><td class="lf-ln lf-ln-single">111</td><td>        })</td></tr>
+<tr class="lf-code-row" data-line="112"><td class="lf-ln lf-ln-single">112</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="113"><td class="lf-ln lf-ln-single">113</td><td>}</td></tr>
+</tbody></table></div></div>
+<p>The recipe reader no longer asks whether <code>content</code> is present; the two file shapes are two arms:</p>
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/skills/invocation.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/skills/invocation.rs</span><span class="lf-codeblock-range">:16-52</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -13,20 +13,42 @@ pub struct SkillInvocation {</td></tr>
+<tr class="lf-add lf-code-row" data-line="16"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">16</td><td class="lf-sign">+</td><td>// A recipe may name a repository Skill. Its definition is selected at launch.</td></tr>
+<tr class="lf-add lf-code-row" data-line="17"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">17</td><td class="lf-sign">+</td><td>#[derive(Serialize, Deserialize)]</td></tr>
+<tr class="lf-add lf-code-row" data-line="18"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">18</td><td class="lf-sign">+</td><td>#[serde(deny_unknown_fields)]</td></tr>
+<tr class="lf-add lf-code-row" data-line="19"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">19</td><td class="lf-sign">+</td><td>pub(super) struct RecipeSkill {</td></tr>
+<tr class="lf-add lf-code-row" data-line="20"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">20</td><td class="lf-sign">+</td><td>    pub name: String,</td></tr>
+<tr class="lf-add lf-code-row" data-line="21"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">21</td><td class="lf-sign">+</td><td>    #[serde(skip_serializing_if = &quot;Option::is_none&quot;)]</td></tr>
+<tr class="lf-add lf-code-row" data-line="22"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">22</td><td class="lf-sign">+</td><td>    pub occurrence: Option&lt;Box&lt;crate::config::settings::OccurrenceSettings&gt;&gt;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="23"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">23</td><td class="lf-sign">+</td><td>}</td></tr>
+<tr class="lf-add lf-code-row" data-line="24"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">24</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="25"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">25</td><td class="lf-sign">+</td><td>#[derive(Serialize, Deserialize)]</td></tr>
+<tr class="lf-add lf-code-row" data-line="26"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">26</td><td class="lf-sign">+</td><td>#[serde(untagged)]</td></tr>
+<tr class="lf-add lf-code-row" data-line="27"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">27</td><td class="lf-sign">+</td><td>pub(super) enum StoredSkillInvocation {</td></tr>
+<tr class="lf-add lf-code-row" data-line="28"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">28</td><td class="lf-sign">+</td><td>    Resolved(SkillInvocation),</td></tr>
+<tr class="lf-add lf-code-row" data-line="29"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">29</td><td class="lf-sign">+</td><td>    Recipe {</td></tr>
+<tr class="lf-add lf-code-row" data-line="30"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">30</td><td class="lf-sign">+</td><td>        skill: RecipeSkill,</td></tr>
+<tr class="lf-add lf-code-row" data-line="31"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">31</td><td class="lf-sign">+</td><td>        arguments: String,</td></tr>
+<tr class="lf-add lf-code-row" data-line="32"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">32</td><td class="lf-sign">+</td><td>    },</td></tr>
+<tr class="lf-add lf-code-row" data-line="33"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">33</td><td class="lf-sign">+</td><td>}</td></tr>
+<tr class="lf-add lf-code-row" data-line="34"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">34</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="16" data-line="35"><td class="lf-ln lf-ln-old">16</td><td class="lf-ln lf-ln-new">35</td><td class="lf-sign"> </td><td>impl SkillInvocation {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="17" data-line="36"><td class="lf-ln lf-ln-old">17</td><td class="lf-ln lf-ln-new">36</td><td class="lf-sign"> </td><td>    pub fn read(path: &amp;Path, repo: &amp;Path, message: Option&lt;&amp;str&gt;) -&gt; anyhow::Result&lt;Self&gt; {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="18"><td class="lf-ln lf-ln-old">18</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        let mut invocation: Self = serde_json::from_slice(&amp;std::fs::read(path)?)?;</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="19"><td class="lf-ln lf-ln-old">19</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        // Native recipes retain authored occurrences but select the skill in the</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="20"><td class="lf-ln lf-ln-old">20</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        // launch repository. Runtime Graph captures already contain their body.</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="21"><td class="lf-ln lf-ln-old">21</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        if invocation.skill.content.is_none() {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="22"><td class="lf-ln lf-ln-old">22</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            let mut skill = crate::graph::load_skill(&amp;invocation.skill.name, repo)?;</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="23"><td class="lf-ln lf-ln-old">23</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            skill.occurrence = invocation.skill.occurrence;</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="24"><td class="lf-ln lf-ln-old">24</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            invocation.skill = skill;</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="25"><td class="lf-ln lf-ln-old">25</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            if let Some(message) = message {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="26"><td class="lf-ln lf-ln-old">26</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                invocation.arguments = message.to_owned();</td></tr>
+<tr class="lf-add lf-code-row" data-line="37"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">37</td><td class="lf-sign">+</td><td>        match serde_json::from_slice(&amp;std::fs::read(path)?)? {</td></tr>
+<tr class="lf-add lf-code-row" data-line="38"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">38</td><td class="lf-sign">+</td><td>            StoredSkillInvocation::Resolved(invocation) =&gt; Ok(invocation),</td></tr>
+<tr class="lf-add lf-code-row" data-line="39"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">39</td><td class="lf-sign">+</td><td>            StoredSkillInvocation::Recipe {</td></tr>
+<tr class="lf-add lf-code-row" data-line="40"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">40</td><td class="lf-sign">+</td><td>                skill: reference,</td></tr>
+<tr class="lf-add lf-code-row" data-line="41"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">41</td><td class="lf-sign">+</td><td>                arguments,</td></tr>
+<tr class="lf-add lf-code-row" data-line="42"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">42</td><td class="lf-sign">+</td><td>            } =&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="43"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">43</td><td class="lf-sign">+</td><td>                let mut skill = crate::graph::load_skill(&amp;reference.name, repo)?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="44"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">44</td><td class="lf-sign">+</td><td>                skill.occurrence = reference.occurrence;</td></tr>
+<tr class="lf-add lf-code-row" data-line="45"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">45</td><td class="lf-sign">+</td><td>                skill.apply_occurrence_style();</td></tr>
+<tr class="lf-add lf-code-row" data-line="46"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">46</td><td class="lf-sign">+</td><td>                Ok(Self {</td></tr>
+<tr class="lf-add lf-code-row" data-line="47"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">47</td><td class="lf-sign">+</td><td>                    skill,</td></tr>
+<tr class="lf-add lf-code-row" data-line="48"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">48</td><td class="lf-sign">+</td><td>                    arguments: message.map(str::to_owned).unwrap_or(arguments),</td></tr>
+<tr class="lf-add lf-code-row" data-line="49"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">49</td><td class="lf-sign">+</td><td>                })</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="27" data-line="50"><td class="lf-ln lf-ln-old">27</td><td class="lf-ln lf-ln-new">50</td><td class="lf-sign"> </td><td>            }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="28" data-line="51"><td class="lf-ln lf-ln-old">28</td><td class="lf-ln lf-ln-new">51</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="29"><td class="lf-ln lf-ln-old">29</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        Ok(invocation)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="30" data-line="52"><td class="lf-ln lf-ln-old">30</td><td class="lf-ln lf-ln-new">52</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="31" data-line="53"><td class="lf-ln lf-ln-old">31</td><td class="lf-ln lf-ln-new">53</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="32" data-line="54"><td class="lf-ln lf-ln-old">32</td><td class="lf-ln lf-ln-new">54</td><td class="lf-sign"> </td><td>    fn capture_directory(config: &amp;crate::agent::AgentConfig) -&gt; anyhow::Result&lt;PathBuf&gt; {</td></tr>
+</tbody></table></div></div>
+
+<h2>Review targets</h2>
+<table>
+<thead><tr><th>Target</th><th>State</th><th>Evidence</th></tr></thead>
+<tbody>
+<tr><td>One <code>CapturedSkill</code> enum with <code>Frozen(Box&lt;Skill&gt;)</code>; no <code>FrozenSkill</code> or <code>SkillBinding</code>; no method returns Skill text without <code>resolved()</code></td><td>Met</td><td><code>graph/captured.rs</code> has <code>name()</code>, <code>occurrence()</code>, <code>occurrence_mut()</code> and nothing else. Neither retired type name appears under <code>rust/</code>. The only production match on <code>Frozen</code> outside <code>resolved()</code> rebases a source path in <code>task_graph.rs</code>.</td></tr>
+<tr><td><code>CapturedSkill</code> named only by stored-Graph types; recipes load from the launch repository</td><td>Met</td><td>Production mentions: <code>graph/mod.rs</code>, <code>graph/captured.rs</code>, <code>skills/catalog.rs</code> (capture and resolve), <code>task_graph.rs</code>. <code>skills/invocation.rs</code> and <code>render_graph_export</code> do not name it. <code>recipe_keeps_step_style_when_selecting_builtin_and_repository_skills</code> edits a repository Skill after export and reads the changed text back.</td></tr>
+<tr><td><code>lf run operate</code> through <code>load_graph</code> captures what <code>resolve_definition</code> selects, with and without <code>.lf/skills/repo-operate.md</code></td><td>Met</td><td><code>graph::tests::shortcut_graph_captures_the_same_skill_as_direct_execution</code> compares the resolved capture with the directly resolved Skill in both cases.</td></tr>
+<tr><td>Missing bare step fails at parse; malformed Skill file fails at compile with that file's error</td><td>Met</td><td><code>graph::tests::bare_steps_select_at_parse_and_read_the_file_at_capture</code>.</td></tr>
+<tr><td>No top-level <code>action_style</code> fold</td><td>Met</td><td>The private <code>Binding</code> in <code>captured.rs</code> reads <code>name</code>, <code>occurrence</code>, <code>source</code> and ignores the rest.</td></tr>
+</tbody>
+</table>
+
+<h2>Biggest remaining mismatch: an authored reference keeps its overrides in two places</h2>
+<p>Below the bar for this Task. Nothing a person sees differs; it is a second state inside one private type.</p>
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-<p>Today one check on <code>content</code> separates the two, and the export builds a name-only <code>Skill</code> for every step, builtin or not.</p>
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/skills/invocation.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/skills/invocation.rs</span><span class="lf-codeblock-range">:17-30</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="17"><td class="lf-ln lf-ln-single">17</td><td>    pub fn read(path: &amp;Path, repo: &amp;Path, message: Option&lt;&amp;str&gt;) -&gt; anyhow::Result&lt;Self&gt; {</td></tr>
-<tr class="lf-code-row" data-line="18"><td class="lf-ln lf-ln-single">18</td><td>        let mut invocation: Self = serde_json::from_slice(&amp;std::fs::read(path)?)?;</td></tr>
-<tr class="lf-code-row" data-line="19"><td class="lf-ln lf-ln-single">19</td><td>        // Native recipes retain authored occurrences but select the skill in the</td></tr>
-<tr class="lf-code-row" data-line="20"><td class="lf-ln lf-ln-single">20</td><td>        // launch repository. Runtime Graph captures already contain their body.</td></tr>
-<tr class="lf-code-row" data-line="21"><td class="lf-ln lf-ln-single">21</td><td>        if invocation.skill.content.is_none() {</td></tr>
-<tr class="lf-code-row" data-line="22"><td class="lf-ln lf-ln-single">22</td><td>            let mut skill = crate::graph::load_skill(&amp;invocation.skill.name, repo)?;</td></tr>
-<tr class="lf-code-row" data-line="23"><td class="lf-ln lf-ln-single">23</td><td>            skill.occurrence = invocation.skill.occurrence;</td></tr>
-<tr class="lf-code-row" data-line="24"><td class="lf-ln lf-ln-single">24</td><td>            invocation.skill = skill;</td></tr>
-<tr class="lf-code-row" data-line="25"><td class="lf-ln lf-ln-single">25</td><td>            if let Some(message) = message {</td></tr>
-<tr class="lf-code-row" data-line="26"><td class="lf-ln lf-ln-single">26</td><td>                invocation.arguments = message.to_owned();</td></tr>
-<tr class="lf-code-row" data-line="27"><td class="lf-ln lf-ln-single">27</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="28"><td class="lf-ln lf-ln-single">28</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="29"><td class="lf-ln lf-ln-single">29</td><td>        Ok(invocation)</td></tr>
-<tr class="lf-code-row" data-line="30"><td class="lf-ln lf-ln-single">30</td><td>    }</td></tr>
+<p>At HEAD, <code>values</code> holds the step's overrides until the Flow's origin is attached; then they move into <code>occurrence.values</code> and <code>values</code> is left empty. Compile reads whichever is set.</p>
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/graph/mod.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/graph/mod.rs</span><span class="lf-codeblock-range">:113-118</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="113"><td class="lf-ln lf-ln-single">113</td><td>#[derive(Debug, Clone, PartialEq, Eq)]</td></tr>
+<tr class="lf-code-row" data-line="114"><td class="lf-ln lf-ln-single">114</td><td>pub struct SkillReference {</td></tr>
+<tr class="lf-code-row" data-line="115"><td class="lf-ln lf-ln-single">115</td><td>    pub name: String,</td></tr>
+<tr class="lf-code-row" data-line="116"><td class="lf-ln lf-ln-single">116</td><td>    pub occurrence: Option&lt;Box&lt;OccurrenceSettings&gt;&gt;,</td></tr>
+<tr class="lf-code-row" data-line="117"><td class="lf-ln lf-ln-single">117</td><td>    values: Value,</td></tr>
+<tr class="lf-code-row" data-line="118"><td class="lf-ln lf-ln-single">118</td><td>}</td></tr>
 </tbody></table></div></div>
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/skills/mod.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/skills/mod.rs</span><span class="lf-codeblock-range">:361-368</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="361"><td class="lf-ln lf-ln-single">361</td><td>    let recipe = render_graph_instructions(graph, steps, &amp;mut |skill| {</td></tr>
-<tr class="lf-code-row" data-line="362"><td class="lf-ln lf-ln-single">362</td><td>        let invocation = invocation::SkillInvocation {</td></tr>
-<tr class="lf-code-row" data-line="363"><td class="lf-ln lf-ln-single">363</td><td>            skill: crate::graph::Skill {</td></tr>
-<tr class="lf-code-row" data-line="364"><td class="lf-ln lf-ln-single">364</td><td>                occurrence: skill.occurrence.clone(),</td></tr>
-<tr class="lf-code-row" data-line="365"><td class="lf-ln lf-ln-single">365</td><td>                ..crate::graph::Skill::named(&amp;skill.name)</td></tr>
-<tr class="lf-code-row" data-line="366"><td class="lf-ln lf-ln-single">366</td><td>            },</td></tr>
-<tr class="lf-code-row" data-line="367"><td class="lf-ln lf-ln-single">367</td><td>            arguments: String::new(),</td></tr>
-<tr class="lf-code-row" data-line="368"><td class="lf-ln lf-ln-single">368</td><td>        };</td></tr>
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/graph/mod.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/graph/mod.rs</span><span class="lf-codeblock-range">:666-677</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="666"><td class="lf-ln lf-ln-single">666</td><td>                    StepTarget::Skill(skill) =&gt; {</td></tr>
+<tr class="lf-code-row" data-line="667"><td class="lf-ln lf-ln-single">667</td><td>                        let mut occurrence = OccurrenceSettings::from_values(</td></tr>
+<tr class="lf-code-row" data-line="668"><td class="lf-ln lf-ln-single">668</td><td>                            graph,</td></tr>
+<tr class="lf-code-row" data-line="669"><td class="lf-ln lf-ln-single">669</td><td>                            step.id.as_deref(),</td></tr>
+<tr class="lf-code-row" data-line="670"><td class="lf-ln lf-ln-single">670</td><td>                            layer,</td></tr>
+<tr class="lf-code-row" data-line="671"><td class="lf-ln lf-ln-single">671</td><td>                            std::mem::take(&amp;mut skill.values),</td></tr>
+<tr class="lf-code-row" data-line="672"><td class="lf-ln lf-ln-single">672</td><td>                        );</td></tr>
+<tr class="lf-code-row" data-line="673"><td class="lf-ln lf-ln-single">673</td><td>                        occurrence.path = source_path.map(Path::to_path_buf);</td></tr>
+<tr class="lf-code-row" data-line="674"><td class="lf-ln lf-ln-single">674</td><td>                        occurrence.address =</td></tr>
+<tr class="lf-code-row" data-line="675"><td class="lf-ln lf-ln-single">675</td><td>                            Some(occurrence_address(step.id.as_deref(), &amp;position));</td></tr>
+<tr class="lf-code-row" data-line="676"><td class="lf-ln lf-ln-single">676</td><td>                        skill.occurrence = Some(Box::new(occurrence));</td></tr>
+<tr class="lf-code-row" data-line="677"><td class="lf-ln lf-ln-single">677</td><td>                    }</td></tr>
+</tbody></table></div></div>
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/graph/mod.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/graph/mod.rs</span><span class="lf-codeblock-range">:1477-1495</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="1477"><td class="lf-ln lf-ln-single">1477</td><td>                    skill: {</td></tr>
+<tr class="lf-code-row" data-line="1478"><td class="lf-ln lf-ln-single">1478</td><td>                        let mut captured = catalog.capture_skill(&amp;skill.name)?;</td></tr>
+<tr class="lf-code-row" data-line="1479"><td class="lf-ln lf-ln-single">1479</td><td>                        *captured.occurrence_mut() = Some(match &amp;skill.occurrence {</td></tr>
+<tr class="lf-code-row" data-line="1480"><td class="lf-ln lf-ln-single">1480</td><td>                            Some(occurrence) =&gt; occurrence.clone(),</td></tr>
+<tr class="lf-code-row" data-line="1481"><td class="lf-ln lf-ln-single">1481</td><td>                            None =&gt; {</td></tr>
+<tr class="lf-code-row" data-line="1482"><td class="lf-ln lf-ln-single">1482</td><td>                                let graph = sources.last().expect(&quot;compiling a defining graph&quot;);</td></tr>
+<tr class="lf-code-row" data-line="1483"><td class="lf-ln lf-ln-single">1483</td><td>                                let source = catalog</td></tr>
+<tr class="lf-code-row" data-line="1484"><td class="lf-ln lf-ln-single">1484</td><td>                                    .repo</td></tr>
+<tr class="lf-code-row" data-line="1485"><td class="lf-ln lf-ln-single">1485</td><td>                                    .as_deref()</td></tr>
+<tr class="lf-code-row" data-line="1486"><td class="lf-ln lf-ln-single">1486</td><td>                                    .map(|repo| find_graph_source_path(graph, repo))</td></tr>
+<tr class="lf-code-row" data-line="1487"><td class="lf-ln lf-ln-single">1487</td><td>                                    .transpose()?</td></tr>
+<tr class="lf-code-row" data-line="1488"><td class="lf-ln lf-ln-single">1488</td><td>                                    .flatten();</td></tr>
+<tr class="lf-code-row" data-line="1489"><td class="lf-ln lf-ln-single">1489</td><td>                                Box::new(OccurrenceSettings::from_values(</td></tr>
+<tr class="lf-code-row" data-line="1490"><td class="lf-ln lf-ln-single">1490</td><td>                                    graph,</td></tr>
+<tr class="lf-code-row" data-line="1491"><td class="lf-ln lf-ln-single">1491</td><td>                                    step.id.as_deref(),</td></tr>
+<tr class="lf-code-row" data-line="1492"><td class="lf-ln lf-ln-single">1492</td><td>                                    crate::config::settings::definition_source(source.as_deref()),</td></tr>
+<tr class="lf-code-row" data-line="1493"><td class="lf-ln lf-ln-single">1493</td><td>                                    skill.values.clone(),</td></tr>
+<tr class="lf-code-row" data-line="1494"><td class="lf-ln lf-ln-single">1494</td><td>                                ))</td></tr>
+<tr class="lf-code-row" data-line="1495"><td class="lf-ln lf-ln-single">1495</td><td>                            }</td></tr>
 </tbody></table></div></div>
 
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-<p>The adapter names the two shapes and <code>CapturedSkill</code> stays out of this file.</p>
-<pre><code>// skills/invocation.rs, private
-#[derive(Deserialize)]
-#[serde(untagged)]
-enum StoredSkill {
-    Resolved(Skill),                      // runtime capture: content present
-    Reference { name: String,             // recipe: select in the launch repo
-                occurrence: Option&lt;Box&lt;OccurrenceSettings&gt;&gt; },
+<p>Proposed, not built: the parser knows the Flow it is parsing, so a reference is born with its occurrence.</p>
+<pre><code>pub struct SkillReference {
+    pub name: String,
+    pub occurrence: Box&lt;OccurrenceSettings&gt;,
 }</code></pre>
-<p>A recipe step for <code>.lf/skills/probe.md</code> loads that file. A stored Graph step named <code>probe</code> with no content still fails as a missing builtin.</p>
+<p>That is also exactly <code>RecipeSkill</code>, so the recipe file could serialize the same type. The single-Skill adapter in <code>load_graph</code> would build its occurrence where it builds the one-step Graph.</p>
 
   </div>
 </div>
 
-
-<h2>Applied to the plan</h2>
-<ul>
-<li><strong><code>CapturedSkill</code> is one enum.</strong> The plan had <code>CapturedSkill { name, occurrence, binding: SkillBinding }</code> plus <code>FrozenSkill</code>, which was <code>Skill</code> minus two fields. A frozen capture is a <code>Skill</code>, so <code>Frozen(Box&lt;Skill&gt;)</code> serializes through <code>Skill</code>'s derive and two nouns disappear. Cost: about 20 <code>.skill.name</code> reads become <code>.skill.name()</code>.</li>
-<li><strong>Recipe inputs read as <code>Resolved | Reference</code></strong>, as above.</li>
-<li><strong><code>Target::into_graph</code> is deleted.</strong> The plan narrowed <code>Target</code> but missed that <code>graph::load_graph</code> wraps a resolved Skill in a one-step Graph through it. <code>load_graph</code> now asks <code>resolve_step</code> and keeps the reference.
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/graph/mod.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/graph/mod.rs</span><span class="lf-codeblock-range">:406-408</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="406"><td class="lf-ln lf-ln-single">406</td><td>pub fn load_graph(name: &amp;str, repo: &amp;Path) -&gt; Result&lt;GraphDefinition, LoadError&gt; {</td></tr>
-<tr class="lf-code-row" data-line="407"><td class="lf-ln lf-ln-single">407</td><td>    resolve_definition(repo, name, None).map(Target::into_graph)</td></tr>
-<tr class="lf-code-row" data-line="408"><td class="lf-ln lf-ln-single">408</td><td>}</td></tr>
-</tbody></table></div></div></li>
-<li><strong>No fold for #2553 transition rows.</strong> #2553 merged today and is untagged, no repository Flow sets step-level <code>action_style</code>, and <code>~/.lf/loopflow.db</code> has 0 content-less bindings with a top-level <code>action_style</code> in 5958 <code>runs</code> and 1100 <code>task_graphs</code> rows. Other Machines were not read. If one exists, that step runs with the Skill's own style.</li>
-<li><strong>Parse-time errors move, and the plan now tests where.</strong> Bare steps are loaded at parse today; as references, a missing name still fails at parse and a malformed Skill file fails at compile, as mapping steps already do.
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/graph/mod.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/graph/mod.rs</span><span class="lf-codeblock-range">:1340-1359</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="1340"><td class="lf-ln lf-ln-single">1340</td><td>fn resolve_skill_reference(skill: &amp;Skill, catalog: &amp;SkillCatalog) -&gt; Result&lt;Skill, LoadError&gt; {</td></tr>
-<tr class="lf-code-row" data-line="1341"><td class="lf-ln lf-ln-single">1341</td><td>    // Bare names arrive loaded, with the definition&#39;s style. Only a step</td></tr>
-<tr class="lf-code-row" data-line="1342"><td class="lf-ln lf-ln-single">1342</td><td>    // mapping supplies an override that should outlive the definition.</td></tr>
-<tr class="lf-code-row" data-line="1343"><td class="lf-ln lf-ln-single">1343</td><td>    let (mut definition, style) = if skill.content.is_some() || skill.source.is_some() {</td></tr>
-<tr class="lf-code-row" data-line="1344"><td class="lf-ln lf-ln-single">1344</td><td>        (skill.clone(), None)</td></tr>
-<tr class="lf-code-row" data-line="1345"><td class="lf-ln lf-ln-single">1345</td><td>    } else {</td></tr>
-<tr class="lf-code-row" data-line="1346"><td class="lf-ln lf-ln-single">1346</td><td>        (</td></tr>
-<tr class="lf-code-row" data-line="1347"><td class="lf-ln lf-ln-single">1347</td><td>            catalog.capture_skill(&amp;skill.name)?,</td></tr>
-<tr class="lf-code-row" data-line="1348"><td class="lf-ln lf-ln-single">1348</td><td>            skill.action_style.as_ref(),</td></tr>
-<tr class="lf-code-row" data-line="1349"><td class="lf-ln lf-ln-single">1349</td><td>        )</td></tr>
-<tr class="lf-code-row" data-line="1350"><td class="lf-ln lf-ln-single">1350</td><td>    };</td></tr>
-<tr class="lf-code-row" data-line="1351"><td class="lf-ln lf-ln-single">1351</td><td>    if definition.source.is_none()</td></tr>
-<tr class="lf-code-row" data-line="1352"><td class="lf-ln lf-ln-single">1352</td><td>        &amp;&amp; loopflow_definitions::builtins::get_builtin_skill(&amp;definition.name).is_some()</td></tr>
-<tr class="lf-code-row" data-line="1353"><td class="lf-ln lf-ln-single">1353</td><td>    {</td></tr>
-<tr class="lf-code-row" data-line="1354"><td class="lf-ln lf-ln-single">1354</td><td>        definition = Skill::named(&amp;definition.name);</td></tr>
-<tr class="lf-code-row" data-line="1355"><td class="lf-ln lf-ln-single">1355</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="1356"><td class="lf-ln lf-ln-single">1356</td><td>    if let Some(style) = style {</td></tr>
-<tr class="lf-code-row" data-line="1357"><td class="lf-ln lf-ln-single">1357</td><td>        definition.action_style = Some(style.clone());</td></tr>
-<tr class="lf-code-row" data-line="1358"><td class="lf-ln lf-ln-single">1358</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="1359"><td class="lf-ln lf-ln-single">1359</td><td>    Ok(definition)</td></tr>
-</tbody></table></div></div></li>
-</ul>
-
-<h2>Review targets</h2>
-<p><code>plan.md</code> had none. This pass set five for the built review: the single enum, <code>CapturedSkill</code> confined to stored-Graph types, shortcut names capturing the same source through <code>load_graph</code>, where missing and malformed bare steps fail, and no <code>action_style</code> fold.</p>
 
 <h2>Findings and open questions</h2>
 <div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">SkillReference holds overrides twice</span>
-    <span class="lf-decision-rec">Recommended: Drop</span>
+    <span class="lf-decision-title">SkillReference holds overrides in values or occurrence</span>
+    <span class="lf-decision-rec">Recommended: Defer</span>
   </div>
   <div class="lf-decision-body">
-<p><em>Note, this work.</em> <code>SkillReference { name, occurrence, values }</code> carries the authored overrides in <code>values</code> and again in <code>occurrence.values</code> once the Flow's origin is attached. Parsing has no Flow name and inline graphs skip that step, so the pair stays. Giving the parser the Flow name would make the reference <code>{name, occurrence}</code> and the same type as the recipe shape; that is a wider parser change than this Task.</p>
+<p><em>Separate outcome, small (one parser signature, about 40 lines).</em> As above. It would also fold <code>RecipeSkill</code> into <code>SkillReference</code>. Not blocking: both states are private to <code>graph/mod.rs</code> and compile handles each.</p>
 </div>
-  <div data-choice="f1" data-label="SkillReference holds overrides twice">
+  <div data-choice="f1" data-label="SkillReference holds overrides in values or occurrence">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1343,10 +1435,10 @@ enum StoredSkill {
 <div class="lf-decision" data-decision-id="f2">
   <div class="lf-decision-head">
     <span class="lf-decision-title">action_style is the one non-catalog key in occurrence.values</span>
-    <span class="lf-decision-rec">Recommended: Drop</span>
+    <span class="lf-decision-rec">Recommended: Keep</span>
   </div>
   <div class="lf-decision-body">
-<p><em>Challenge to recorded direction, not acted on.</em> The brief puts step-level <code>action_style</code> in <code>OccurrenceSettings.values</code>. Every reader but one filters by the settings catalog, so it holds. It shows up in <code>lf config show --graph … --step … --json</code> under <code>occurrence.values</code>; Desktop reads only <code>graph</code>, <code>id</code> and <code>address</code>. A second step-only declaration would be the time for a typed field — a separate outcome, and a wire-schema change.</p>
+<p><em>Challenge to recorded direction, not acted on.</em> Every settings reader filters by the catalog, and two sites apply the style through one helper, <code>Skill::apply_occurrence_style</code>. It shows under <code>occurrence.values</code> in <code>lf config show --graph … --step … --json</code>; Desktop reads only <code>graph</code>, <code>id</code> and <code>address</code>. A second step-only declaration would be the time for a typed field, and that is a wire-schema change.</p>
 </div>
   <div data-choice="f2" data-label="action_style is the one non-catalog key in occurrence.values">
     <button type="button" data-value="Fix here">Fix here</button>
@@ -1357,22 +1449,37 @@ enum StoredSkill {
 
 <div class="lf-decision" data-decision-id="f3">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Step and StepTarget keep serde derives nothing uses</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">A builtin extension&#39;s parent lives inside a YAML string</span>
+    <span class="lf-decision-rec">Recommended: Keep</span>
   </div>
   <div class="lf-decision-body">
-<p><em>This work, small.</em> Only <code>CapturedGraph</code> is persisted. Drop the derives on authored types if the split compiles without them.</p>
+<p><em>Note.</em> <code>BuiltinExtension</code> finds its parent by parsing <code>extends: lf:&lt;name&gt;</code> out of <code>source.frontmatter</code> at resolve. A typed <code>parent</code> field would be clearer and would change stored JSON that #2553 already wrote, so it stays.</p>
 </div>
-  <div data-choice="f3" data-label="Step and StepTarget keep serde derives nothing uses">
+  <div data-choice="f3" data-label="A builtin extension&#39;s parent lives inside a YAML string">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
   </div>
 </div>
 
-<p>Nothing here is irreversible: stored and exported JSON keep their shapes and there is no migration.</p>
+<div class="lf-decision" data-decision-id="f4">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">Plan named the recipe adapter differently from the code</span>
+    <span class="lf-decision-rec">Recommended: Fixed in plan</span>
+  </div>
+  <div class="lf-decision-body">
+<p><em>This work, done.</em> The plan said <code>Resolved(Skill) | Reference { name, occurrence }</code>; the code wraps the whole file as <code>Resolved(SkillInvocation) | Recipe { skill: RecipeSkill, arguments }</code>. Same two shapes on disk. <code>plan.md</code> now names what exists.</p>
+</div>
+  <div data-choice="f4" data-label="Plan named the recipe adapter differently from the code">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+<p>Nothing here is irreversible: there is no migration, and stored Graph JSON and exported recipe files keep their shapes. Still unread: stores on other Machines, for a content-less binding with a top-level <code>action_style</code> from the day #2553 was on <code>main</code>. The cost if one exists is one step running with its Skill's own style.</p>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"fe1943"},"steer":{"kind":"work","work_id":"fe194365-5f97-88df-9e48-43bd6c667700"},"operations":[],"images":[],"base":"4938e91f3f62679ce56c473695af04c66e8cd369","head":"4938e91f3f","path":".lf/scratch/concept-review.html","build_id":"fd9ef127b68fb638","controls":[{"kind":"choice","id":"f1","label":"SkillReference holds overrides twice","reference":"`.lf/scratch/concept-review.html` § SkillReference holds overrides twice: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"action_style is the one non-catalog key in occurrence.values","reference":"`.lf/scratch/concept-review.html` § action_style is the one non-catalog key in occurrence.values: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"Step and StepTarget keep serde derives nothing uses","reference":"`.lf/scratch/concept-review.html` § Step and StepTarget keep serde derives nothing uses: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":81,"min_revision":81}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"fe1943"},"steer":{"kind":"work","work_id":"fe194365-5f97-88df-9e48-43bd6c667700"},"operations":[],"images":[],"base":"4938e91f3f62679ce56c473695af04c66e8cd369","head":"52f7d41de1","path":".lf/scratch/concept-review.html","build_id":"f7b45589ce0664d6","controls":[{"kind":"choice","id":"f1","label":"SkillReference holds overrides in values or occurrence","reference":"`.lf/scratch/concept-review.html` § SkillReference holds overrides in values or occurrence: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"action_style is the one non-catalog key in occurrence.values","reference":"`.lf/scratch/concept-review.html` § action_style is the one non-catalog key in occurrence.values: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"A builtin extension's parent lives inside a YAML string","reference":"`.lf/scratch/concept-review.html` § A builtin extension's parent lives inside a YAML string: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"Plan named the recipe adapter differently from the code","reference":"`.lf/scratch/concept-review.html` § Plan named the recipe adapter differently from the code: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":82,"min_revision":82}}</script>
 <script>
 (function () {
   "use strict";

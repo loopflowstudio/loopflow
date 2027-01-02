@@ -1,62 +1,67 @@
 <h1>Concept review: captured Skill bindings vs resolved Skills</h1>
-<p>Area: how a Skill travels from a Flow file to a launch — authored step, stored Graph step, launchable definition, and the <code>--skill-input</code> file — on one dev Machine whose store already holds 5958 Runs. This is a plan review: the branch has no code yet, so every excerpt is the code as it stands and every fix went into <code>.lf/scratch/plan.md</code>.</p>
+<p>Area: how a Skill travels from a Flow file to a launch — authored step, stored Graph step, launchable definition, and the <code>--skill-input</code> file — on one dev Machine whose store already holds 5958 Runs. This is the built review of <code>52f7d41de1</code>. The plan-review page it replaces set five targets; all five hold.</p>
 
 <h2>Domain vs code concepts</h2>
 <table>
-<thead><tr><th>Domain concept</th><th>Code today</th><th>Plan after this review</th></tr></thead>
+<thead><tr><th>Domain concept</th><th>Code at HEAD</th><th>Verdict</th></tr></thead>
 <tbody>
-<tr><td>A step as written in a Flow</td><td><code>Step { target: Target::Skill(Skill) }</code> — a name-only <code>Skill</code> for mappings, a loaded one for bare names</td><td><code>StepTarget::Skill(SkillReference)</code>. Matches.</td></tr>
-<tr><td>A step as a Run stored it</td><td><code>ConcreteSkill.skill: Skill</code> with <code>content: None</code> for builtins</td><td><code>CapturedSkill</code>, one enum: <code>Builtin</code>, <code>BuiltinExtension</code>, <code>Frozen(Skill)</code>. Matches after the fix below.</td></tr>
-<tr><td>A Skill an agent can be launched with</td><td><code>Skill</code> with <code>content: Option&lt;String&gt;</code></td><td><code>Skill</code> with <code>content: String</code>. Matches.</td></tr>
-<tr><td>A recipe's pointer to a Skill in the launch repository</td><td>a name-only <code>Skill</code> with an occurrence</td><td>The plan read it as <code>SkillBinding::Builtin</code>. <strong>Mismatch</strong> — now <code>Reference { name, occurrence }</code>.</td></tr>
-<tr><td>What a name on the command line selects</td><td><code>Target</code> with six variants, four unreachable from lookup</td><td><code>Target::{Skill, Graph}</code>. Matches; <code>into_graph</code> goes with it.</td></tr>
+<tr><td>A step as written in a Flow</td><td><code>Step { target: StepTarget::Skill(SkillReference) }</code>; no file is read until capture</td><td>Matches, with one leftover: the reference holds its overrides in two places (below).</td></tr>
+<tr><td>A step as a Run stored it</td><td><code>ConcreteSkill.skill</code> and <code>ConcreteXor.router</code> are <code>CapturedSkill</code>: <code>Builtin</code>, <code>BuiltinExtension</code>, <code>Frozen(Box&lt;Skill&gt;)</code></td><td>Matches. Stored JSON is unchanged.</td></tr>
+<tr><td>A Skill an agent can be launched with</td><td><code>Skill { content: String, … }</code>; <code>Skill::named</code> is <code>#[cfg(test)]</code></td><td>Matches. The empty <code>&lt;lf:skill:…&gt;</code> tag and the <code>vendor_skill</code> attribution branch are gone.</td></tr>
+<tr><td>A recipe's pointer to a Skill in the launch repository</td><td><code>StoredSkillInvocation::Recipe { skill: RecipeSkill { name, occurrence }, arguments }</code>, private to <code>skills/</code></td><td>Matches. It never parses as <code>CapturedSkill</code>.</td></tr>
+<tr><td>What a name on the command line selects</td><td><code>Target::{Skill, Graph}</code></td><td>Matches. <code>into_graph</code> and the four unreachable variants are gone.</td></tr>
+<tr><td>A step's own action style</td><td><code>occurrence.values["action_style"]</code>, applied in <code>CapturedSkill::resolved()</code> and in the recipe arm of <code>SkillInvocation::read</code></td><td>Matches the recorded direction. It stays the one non-catalog key in <code>values</code>.</td></tr>
 </tbody>
 </table>
 
-<h2>Biggest mismatch: the recipe input is not a captured builtin</h2>
-<p>A stored Graph and an exported recipe both write <code>{name, occurrence}</code>. In a stored Graph that means "the builtin of this name, as the installed <code>lf</code> words it". In a recipe it means "whatever Skill this name selects in the launch repository", including repository Skills. The plan parsed both as <code>CapturedSkill</code> and special-cased <code>Builtin</code> in <code>SkillInvocation::read</code> to load from the repository — the same one-type-three-meanings problem this Task exists to remove, moved one type over.</p>
-<lf-component name="before-after">
-<div slot="before">
-<p>Today one check on <code>content</code> separates the two, and the export builds a name-only <code>Skill</code> for every step, builtin or not.</p>
-<lf-file path="rust/loopflow-execution/src/skills/invocation.rs" lines="17-30"></lf-file>
-<lf-file path="rust/loopflow-execution/src/skills/mod.rs" lines="361-368"></lf-file>
-</div>
-<div slot="after">
-<p>The adapter names the two shapes and <code>CapturedSkill</code> stays out of this file.</p>
-<pre><code>// skills/invocation.rs, private
-#[derive(Deserialize)]
-#[serde(untagged)]
-enum StoredSkill {
-    Resolved(Skill),                      // runtime capture: content present
-    Reference { name: String,             // recipe: select in the launch repo
-                occurrence: Option&lt;Box&lt;OccurrenceSettings&gt;&gt; },
-}</code></pre>
-<p>A recipe step for <code>.lf/skills/probe.md</code> loads that file. A stored Graph step named <code>probe</code> with no content still fails as a missing builtin.</p>
-</div>
-</lf-component>
-
-<h2>Applied to the plan</h2>
-<ul>
-<li><strong><code>CapturedSkill</code> is one enum.</strong> The plan had <code>CapturedSkill { name, occurrence, binding: SkillBinding }</code> plus <code>FrozenSkill</code>, which was <code>Skill</code> minus two fields. A frozen capture is a <code>Skill</code>, so <code>Frozen(Box&lt;Skill&gt;)</code> serializes through <code>Skill</code>'s derive and two nouns disappear. Cost: about 20 <code>.skill.name</code> reads become <code>.skill.name()</code>.</li>
-<li><strong>Recipe inputs read as <code>Resolved | Reference</code></strong>, as above.</li>
-<li><strong><code>Target::into_graph</code> is deleted.</strong> The plan narrowed <code>Target</code> but missed that <code>graph::load_graph</code> wraps a resolved Skill in a one-step Graph through it. <code>load_graph</code> now asks <code>resolve_step</code> and keeps the reference.
-<lf-file path="rust/loopflow-execution/src/graph/mod.rs" lines="406-408"></lf-file></li>
-<li><strong>No fold for #2553 transition rows.</strong> #2553 merged today and is untagged, no repository Flow sets step-level <code>action_style</code>, and <code>~/.lf/loopflow.db</code> has 0 content-less bindings with a top-level <code>action_style</code> in 5958 <code>runs</code> and 1100 <code>task_graphs</code> rows. Other Machines were not read. If one exists, that step runs with the Skill's own style.</li>
-<li><strong>Parse-time errors move, and the plan now tests where.</strong> Bare steps are loaded at parse today; as references, a missing name still fails at parse and a malformed Skill file fails at compile, as mapping steps already do.
-<lf-file path="rust/loopflow-execution/src/graph/mod.rs" lines="1340-1359"></lf-file></li>
-</ul>
+<p>The stored shapes, and the one place that decides which arm a row is:</p>
+<lf-diff path="rust/loopflow-execution/src/graph/captured.rs" lines="7-20"></lf-diff>
+<lf-file path="rust/loopflow-execution/src/graph/captured.rs" lines="83-113"></lf-file>
+<p>The recipe reader no longer asks whether <code>content</code> is present; the two file shapes are two arms:</p>
+<lf-diff path="rust/loopflow-execution/src/skills/invocation.rs" lines="16-52"></lf-diff>
 
 <h2>Review targets</h2>
-<p><code>plan.md</code> had none. This pass set five for the built review: the single enum, <code>CapturedSkill</code> confined to stored-Graph types, shortcut names capturing the same source through <code>load_graph</code>, where missing and malformed bare steps fail, and no <code>action_style</code> fold.</p>
+<table>
+<thead><tr><th>Target</th><th>State</th><th>Evidence</th></tr></thead>
+<tbody>
+<tr><td>One <code>CapturedSkill</code> enum with <code>Frozen(Box&lt;Skill&gt;)</code>; no <code>FrozenSkill</code> or <code>SkillBinding</code>; no method returns Skill text without <code>resolved()</code></td><td>Met</td><td><code>graph/captured.rs</code> has <code>name()</code>, <code>occurrence()</code>, <code>occurrence_mut()</code> and nothing else. Neither retired type name appears under <code>rust/</code>. The only production match on <code>Frozen</code> outside <code>resolved()</code> rebases a source path in <code>task_graph.rs</code>.</td></tr>
+<tr><td><code>CapturedSkill</code> named only by stored-Graph types; recipes load from the launch repository</td><td>Met</td><td>Production mentions: <code>graph/mod.rs</code>, <code>graph/captured.rs</code>, <code>skills/catalog.rs</code> (capture and resolve), <code>task_graph.rs</code>. <code>skills/invocation.rs</code> and <code>render_graph_export</code> do not name it. <code>recipe_keeps_step_style_when_selecting_builtin_and_repository_skills</code> edits a repository Skill after export and reads the changed text back.</td></tr>
+<tr><td><code>lf run operate</code> through <code>load_graph</code> captures what <code>resolve_definition</code> selects, with and without <code>.lf/skills/repo-operate.md</code></td><td>Met</td><td><code>graph::tests::shortcut_graph_captures_the_same_skill_as_direct_execution</code> compares the resolved capture with the directly resolved Skill in both cases.</td></tr>
+<tr><td>Missing bare step fails at parse; malformed Skill file fails at compile with that file's error</td><td>Met</td><td><code>graph::tests::bare_steps_select_at_parse_and_read_the_file_at_capture</code>.</td></tr>
+<tr><td>No top-level <code>action_style</code> fold</td><td>Met</td><td>The private <code>Binding</code> in <code>captured.rs</code> reads <code>name</code>, <code>occurrence</code>, <code>source</code> and ignores the rest.</td></tr>
+</tbody>
+</table>
+
+<h2>Biggest remaining mismatch: an authored reference keeps its overrides in two places</h2>
+<p>Below the bar for this Task. Nothing a person sees differs; it is a second state inside one private type.</p>
+<lf-component name="before-after">
+<div slot="before">
+<p>At HEAD, <code>values</code> holds the step's overrides until the Flow's origin is attached; then they move into <code>occurrence.values</code> and <code>values</code> is left empty. Compile reads whichever is set.</p>
+<lf-file path="rust/loopflow-execution/src/graph/mod.rs" lines="113-118"></lf-file>
+<lf-file path="rust/loopflow-execution/src/graph/mod.rs" lines="666-677"></lf-file>
+<lf-file path="rust/loopflow-execution/src/graph/mod.rs" lines="1477-1495"></lf-file>
+</div>
+<div slot="after">
+<p>Proposed, not built: the parser knows the Flow it is parsing, so a reference is born with its occurrence.</p>
+<pre><code>pub struct SkillReference {
+    pub name: String,
+    pub occurrence: Box&lt;OccurrenceSettings&gt;,
+}</code></pre>
+<p>That is also exactly <code>RecipeSkill</code>, so the recipe file could serialize the same type. The single-Skill adapter in <code>load_graph</code> would build its occurrence where it builds the one-step Graph.</p>
+</div>
+</lf-component>
 
 <h2>Findings and open questions</h2>
-<lf-component name="decision" id="f1" title="SkillReference holds overrides twice" recommendation="Drop">
-<p><em>Note, this work.</em> <code>SkillReference { name, occurrence, values }</code> carries the authored overrides in <code>values</code> and again in <code>occurrence.values</code> once the Flow's origin is attached. Parsing has no Flow name and inline graphs skip that step, so the pair stays. Giving the parser the Flow name would make the reference <code>{name, occurrence}</code> and the same type as the recipe shape; that is a wider parser change than this Task.</p>
+<lf-component name="decision" id="f1" title="SkillReference holds overrides in values or occurrence" recommendation="Defer">
+<p><em>Separate outcome, small (one parser signature, about 40 lines).</em> As above. It would also fold <code>RecipeSkill</code> into <code>SkillReference</code>. Not blocking: both states are private to <code>graph/mod.rs</code> and compile handles each.</p>
 </lf-component>
-<lf-component name="decision" id="f2" title="action_style is the one non-catalog key in occurrence.values" recommendation="Drop">
-<p><em>Challenge to recorded direction, not acted on.</em> The brief puts step-level <code>action_style</code> in <code>OccurrenceSettings.values</code>. Every reader but one filters by the settings catalog, so it holds. It shows up in <code>lf config show --graph … --step … --json</code> under <code>occurrence.values</code>; Desktop reads only <code>graph</code>, <code>id</code> and <code>address</code>. A second step-only declaration would be the time for a typed field — a separate outcome, and a wire-schema change.</p>
+<lf-component name="decision" id="f2" title="action_style is the one non-catalog key in occurrence.values" recommendation="Keep">
+<p><em>Challenge to recorded direction, not acted on.</em> Every settings reader filters by the catalog, and two sites apply the style through one helper, <code>Skill::apply_occurrence_style</code>. It shows under <code>occurrence.values</code> in <code>lf config show --graph … --step … --json</code>; Desktop reads only <code>graph</code>, <code>id</code> and <code>address</code>. A second step-only declaration would be the time for a typed field, and that is a wire-schema change.</p>
 </lf-component>
-<lf-component name="decision" id="f3" title="Step and StepTarget keep serde derives nothing uses" recommendation="Fix here">
-<p><em>This work, small.</em> Only <code>CapturedGraph</code> is persisted. Drop the derives on authored types if the split compiles without them.</p>
+<lf-component name="decision" id="f3" title="A builtin extension's parent lives inside a YAML string" recommendation="Keep">
+<p><em>Note.</em> <code>BuiltinExtension</code> finds its parent by parsing <code>extends: lf:&lt;name&gt;</code> out of <code>source.frontmatter</code> at resolve. A typed <code>parent</code> field would be clearer and would change stored JSON that #2553 already wrote, so it stays.</p>
 </lf-component>
-<p>Nothing here is irreversible: stored and exported JSON keep their shapes and there is no migration.</p>
+<lf-component name="decision" id="f4" title="Plan named the recipe adapter differently from the code" recommendation="Fixed in plan">
+<p><em>This work, done.</em> The plan said <code>Resolved(Skill) | Reference { name, occurrence }</code>; the code wraps the whole file as <code>Resolved(SkillInvocation) | Recipe { skill: RecipeSkill, arguments }</code>. Same two shapes on disk. <code>plan.md</code> now names what exists.</p>
+</lf-component>
+<p>Nothing here is irreversible: there is no migration, and stored Graph JSON and exported recipe files keep their shapes. Still unread: stores on other Machines, for a content-less binding with a top-level <code>action_style</code> from the day #2553 was on <code>main</code>. The cost if one exists is one step running with its Skill's own style.</p>

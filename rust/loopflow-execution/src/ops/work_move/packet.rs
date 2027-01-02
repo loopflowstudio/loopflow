@@ -778,10 +778,20 @@ pub async fn arriving_task(
     task: &WorkId,
     identifier: &str,
 ) -> Result<Task> {
-    if let Some(saved) = store.get_task(task).await? {
-        return Ok(saved);
+    let find = || async {
+        if let Some(saved) = store.get_task(task).await? {
+            return Ok::<_, anyhow::Error>(Some(saved));
+        }
+        Ok(crate::ops::planning_sync::find_task(
+            store,
+            &main.to_string_lossy(),
+            identifier,
+        )?)
+    };
+    let mut found = find().await?;
+    if found.is_none() && super::sync_remote_hub(store, main).await {
+        found = find().await?;
     }
-    let found = crate::ops::planning_sync::find_task(store, &main.to_string_lossy(), identifier)?;
     let arriving = match found {
         Some(task) => task,
         None => {

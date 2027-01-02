@@ -482,6 +482,10 @@ leaving `git status` clean. Across non-portable harnesses such as Antigravity (`
 the destination seeds a fresh provider conversation from the conversation log
 instead of failing on missing transcript files.
 
+If the destination doesn’t know the Task yet, it asks its Machine server to
+sync with its hub. The move carries the Task’s ownership history, so you can
+retry after a failed push without waiting for the next plan sync.
+
 The destination stages the checkout and conversation before committing
 ownership, Workspace placement, Run, steers, pause/`auto` state, and its arrival
 receipt together, so an interruption mid-receive (such as a failed transcript

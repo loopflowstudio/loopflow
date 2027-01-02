@@ -2802,7 +2802,9 @@ pub fn sync_plan(repo: &Path) -> OpsResult<String> {
 }
 
 fn sync_hub_plan(store: &Store, repo: &Path) -> OpsResult<()> {
-    super::plan_hub::sync(&store.sqlite, repo).map_err(|error| task_error(format!("{error:#}")))
+    super::plan_hub::sync(&store.sqlite, repo)
+        .map(drop)
+        .map_err(|error| task_error(format!("{error:#}")))
 }
 
 /// What the hub has yet to take of the repository’s plan.

@@ -152,6 +152,17 @@ pub async fn explain_resume(
         report.resolution.wave = ContextFact::Unbound;
     }
     if selector.is_none() {
+        if let Some(id) = scope.as_ref().and_then(PrimaryScope::work_id) {
+            if let Err(error) = store.sqlite.require_selected_plan(id) {
+                match error {
+                    crate::store::StoreError::EarlierPlan { .. } => {
+                        report.impediments.push(error.to_string())
+                    }
+                    _ => report.unavailable.push(error.to_string()),
+                }
+                return report;
+            }
+        }
         if let Some(scope @ (PrimaryScope::Repository(_) | PrimaryScope::Named(_))) = &scope {
             let path = match &report.resolution.repository_path {
                 ContextFact::Bound { value, .. } => Path::new(value),

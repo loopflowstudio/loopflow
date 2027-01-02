@@ -195,7 +195,7 @@ fn task(repo: &Path, command: &TaskCommand, io: &mut CommandIo<'_>, json: bool) 
             reason,
             force,
         } => {
-            let work = super::work::lookup_for_edit(repo, issue)?
+            let work = super::work::lookup(repo, issue)?
                 .with_context(|| format!("unknown Work {issue:?}"))?;
             anyhow::ensure!(
                 !work.is_repository(),

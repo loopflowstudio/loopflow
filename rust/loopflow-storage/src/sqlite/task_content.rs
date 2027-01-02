@@ -145,6 +145,7 @@ fn validate_edit(
     patch: &TaskUpdate,
 ) -> StoreResult<Task> {
     let task = super::children::task_on(conn, id)?.ok_or(StoreError::NotFound)?;
+    super::work_tree::require_selected_plan_in(conn, id)?;
     super::children::require_task_not_deleted(conn, &task)?;
     if task.revision != expected_revision {
         return Err(StoreError::InvalidAuthority(
@@ -224,6 +225,33 @@ mod tests {
     use crate::work::task::{NewTask, TaskUpdate};
 
     use loopflow_model::id::WorkId;
+
+    #[test]
+    fn earlier_work_restrictions_allow_personal_work_and_removed_checkouts() {
+        let (dir, store, id) = crate::test_fixture::unowned_task();
+        store
+            .require_selected_plan(&WorkId::personal_root())
+            .unwrap();
+        let check = |title: &str| {
+            let task = store.task(&id).unwrap().unwrap();
+            store.validate_task_planning(&task).unwrap();
+            store.require_task_run(&id).unwrap();
+            store
+                .edit_task(
+                    &id,
+                    task.revision,
+                    &TaskUpdate {
+                        title: Some(title.into()),
+                        ..Default::default()
+                    },
+                )
+                .unwrap();
+        };
+        check("Selected");
+        let path = dir.path().canonicalize().unwrap();
+        assert!(store.remove_registration(path.to_str().unwrap()).unwrap());
+        check("Removed checkout");
+    }
 
     #[test]
     fn rank_edits_stay_within_repository_and_project_membership() {

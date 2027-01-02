@@ -83,6 +83,10 @@ pub(crate) fn admission_target(
             );
         }
     };
+    // A replay recovers an existing admission even after this checkout rebinds.
+    if receipt.is_none() {
+        sqlite.require_selected_plan(work_id)?;
+    }
     let checkout = crate::repository::location::require_checkout(sqlite, &task.repository_id)
         .map_err(|error| match &receipt {
             Some(receipt) => Error::unconfirmed(&receipt.explanation).into(),

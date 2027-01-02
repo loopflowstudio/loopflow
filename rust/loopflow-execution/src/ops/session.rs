@@ -216,7 +216,14 @@ pub(crate) async fn checkout_scope(
             .as_deref()
             .and_then(|branch| branch.rsplit('/').next())
             .and_then(|name| name.strip_prefix("wave-"))
-            .map(|id| store.sqlite.work_at(&repo.to_string(), id))
+            .map(|id| {
+                store.sqlite.work_in_checkout(
+                    &repo.to_string(),
+                    id,
+                    None,
+                    loopflow_storage::sqlite::work_tree::WorkAccess::Read,
+                )
+            })
             .transpose()?
             .flatten()
         {

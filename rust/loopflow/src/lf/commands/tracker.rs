@@ -136,10 +136,15 @@ pub fn sync_task(directory: &Path, issue: &str) -> Result<String> {
     let Some(store) = store else {
         return Err(tracker::fresh_home_error(&path, issue).into());
     };
+    let saved = store.sqlite.work_in_checkout(
+        &path.to_string_lossy(),
+        issue,
+        Some(directory),
+        loopflow_storage::sqlite::work_tree::WorkAccess::Edit,
+    )?;
     if let Some(hub) = remote_hub(&store)? {
         // The first exchange can replace a temporary identifier with the
         // tracker's number. Address a Task we hold by its shared ID.
-        let saved = store.sqlite.work_at(&path.to_string_lossy(), issue)?;
         let selector = saved.as_ref().map_or(issue, |task| task.id.as_str());
         plan_hub::sync(&store.sqlite, &path)?;
         let repo = repository_id(&store, &path)?;

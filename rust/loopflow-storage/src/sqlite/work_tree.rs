@@ -140,6 +140,26 @@ pub enum WorkAccess {
     Edit,
 }
 
+/// Only a retained, unselected local plan prevents new work.
+/// Removing a checkout retains the selected plan. Personal Work has no plan.
+pub(super) fn require_selected_plan_in(conn: &Connection, id: &WorkId) -> StoreResult<()> {
+    let earlier: Option<RepositoryId> = conn
+        .query_row(
+            "SELECT r.id FROM tasks t JOIN repository_plans r ON r.id=t.repository_id
+         WHERE t.id=?1 AND r.selected=0",
+            [id],
+            |row| row.get(0),
+        )
+        .optional()?;
+    if let Some(repository) = earlier {
+        return Err(StoreError::EarlierPlan {
+            address: label(conn, id)?,
+            repository,
+        });
+    }
+    Ok(())
+}
+
 fn select_in_repo(
     conn: &Connection,
     plans: &[(RepositoryId, bool)],
@@ -168,16 +188,13 @@ fn select_in_repo(
                     selector.input
                 )));
             }
-            earlier = Some((id, repository));
+            earlier = Some(id);
         }
     }
-    match earlier {
-        Some((_, repository)) if access == WorkAccess::Edit => Err(StoreError::EarlierPlan {
-            address: selector.input.into(),
-            repository: repository.clone(),
-        }),
-        _ => Ok(earlier.map(|(id, _)| id)),
+    if let (Some(id), WorkAccess::Edit) = (&earlier, access) {
+        require_selected_plan_in(conn, id)?;
     }
+    Ok(earlier)
 }
 
 pub(super) fn require_in_repo(
@@ -470,6 +487,12 @@ impl SqliteStore {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let snapshot = conn.savepoint()?;
         select_anywhere(&snapshot, repo, checkout, address)
+    }
+
+    pub fn require_selected_plan(&self, id: &WorkId) -> StoreResult<()> {
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let snapshot = conn.savepoint()?;
+        require_selected_plan_in(&snapshot, id)
     }
 
     /// Resolve a checkout address, explaining retained matches before an edit

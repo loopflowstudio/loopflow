@@ -22,35 +22,55 @@ use PlanRecordKind::{Comment, UsageHourlyRollup, Work, WorkLink, WorkMemory, Wor
 
 pub const PERSONAL_CHANNEL: &str = "personal";
 
-const UNSENT_RECORDS: &str = "SELECT DISTINCT owner_table,owner_id FROM plan_unsent WHERE repo=?1";
 // Bulk counterpart of owner_belongs_elsewhere. A checkout can retain several
 // identities, but only the selected one's Work travels with its carrier.
 const IN_SELECTED_CHANNEL: &str = "owner_table NOT IN ('waves','projects') AND (
-    plan_changes.repo='personal' OR EXISTS (
+    p.repo='personal' OR EXISTS (
         SELECT 1 FROM repository_plans r
-        WHERE r.repo=plan_changes.repo AND r.selected=1 AND CASE owner_table
-            WHEN 'work_links' THEN r.id=(SELECT repo_id FROM work_links WHERE id=plan_changes.owner_id)
+        WHERE r.repo=p.repo AND r.selected=1 AND CASE owner_table
+            WHEN 'work_links' THEN r.id=(SELECT repo_id FROM work_links WHERE id=p.owner_id)
             WHEN 'work_memories' THEN EXISTS (
                 SELECT 1 FROM work_memories m LEFT JOIN tasks t ON t.id=m.owner_id
-                WHERE m.id=plan_changes.owner_id AND m.repo=r.repo
+                WHERE m.id=p.owner_id AND m.repo=r.repo
                   AND (m.owner_id IS NULL OR t.repository_id=r.id)
             )
             ELSE r.id=(SELECT repository_id FROM tasks WHERE id=CASE owner_table
-                WHEN 'tasks' THEN plan_changes.owner_id
-                WHEN 'work_settings' THEN substr(plan_changes.owner_id,1,instr(plan_changes.owner_id,':')-1)
-                WHEN 'task_comments' THEN (SELECT task_id FROM task_comments WHERE id=plan_changes.owner_id)
+                WHEN 'tasks' THEN p.owner_id
+                WHEN 'work_settings' THEN substr(p.owner_id,1,instr(p.owner_id,':')-1)
+                WHEN 'task_comments' THEN (SELECT task_id FROM task_comments WHERE id=p.owner_id)
             END)
         END
     )
 )";
 
 pub(crate) static BOOTSTRAP_RECORDS: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
-    format!("SELECT owner_table,owner_id FROM plan_changes WHERE repo=?1 AND {IN_SELECTED_CHANNEL}")
+    format!(
+        "SELECT owner_table,owner_id FROM plan_changes p WHERE repo=?1 AND {IN_SELECTED_CHANNEL}"
+    )
+});
+
+pub(crate) static UNSENT_RECORDS: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+    format!("SELECT DISTINCT owner_table,owner_id FROM plan_unsent p WHERE repo=?1 AND {IN_SELECTED_CHANNEL}")
+});
+
+pub(crate) static UPLOAD_RECORDS: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+    format!(
+        "{} AND (owner_table,owner_id)>(?2,?3) ORDER BY owner_table,owner_id",
+        *UNSENT_RECORDS
+    )
+});
+
+pub(crate) static SYNC_REPOSITORIES: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+    format!(
+        "SELECT checkout.repo, EXISTS(SELECT 1 FROM plan_unsent p
+             WHERE p.repo=checkout.repo AND {IN_SELECTED_CHANNEL})
+             FROM repository_plans checkout WHERE checkout.selected=1"
+    )
 });
 
 fn pending_records(bootstrapped: bool) -> &'static str {
     if bootstrapped {
-        UNSENT_RECORDS
+        &UNSENT_RECORDS
     } else {
         &BOOTSTRAP_RECORDS
     }
@@ -267,19 +287,21 @@ pub(super) fn record_change(
         "INSERT OR REPLACE INTO plan_changes(repo,owner_table,owner_id) VALUES(?1,?2,?3)",
     )?
     .execute(params![repo, table, id])?;
-    if origin == WriteOrigin::Local && !owner_belongs_elsewhere(conn, &repo, table, id)? {
+    if origin == WriteOrigin::Local {
+        // The cursor describes only the selected plan. Earlier Work can still change.
+        let earlier = owner_belongs_elsewhere(conn, &repo, table, id)?;
         let mut insert = conn.prepare_cached(
             "INSERT OR IGNORE INTO plan_unsent(repo,owner_table,owner_id,field)
              SELECT ?1,?2,?3,?4 WHERE EXISTS(
                  SELECT 1 FROM plan_carriers WHERE repo=?1 AND carrier='hub'
-                 AND (bootstrapped=1 OR seen_seq IS NOT NULL)
+                 AND (?5 OR bootstrapped=1 OR seen_seq IS NOT NULL)
              )",
         )?;
         if created {
-            insert.execute(params![repo, table, id, ""])?;
+            insert.execute(params![repo, table, id, "", earlier])?;
         } else {
             for field in fields {
-                insert.execute(params![repo, table, id, field])?;
+                insert.execute(params![repo, table, id, field, earlier])?;
             }
         }
     }
@@ -500,11 +522,7 @@ fn pending_plan_records(
     after: Option<&PendingCursor>,
     budget: usize,
 ) -> StoreResult<PendingPlanPage> {
-    let mut query = conn.prepare_cached(
-        "SELECT DISTINCT owner_table,owner_id FROM plan_unsent
-         WHERE repo=?1 AND owner_table NOT IN ('waves','projects') AND (owner_table,owner_id)>(?2,?3)
-         ORDER BY owner_table,owner_id",
-    )?;
+    let mut query = conn.prepare_cached(&UPLOAD_RECORDS)?;
     let (table, id) = after.map_or(("", ""), |(table, id)| (table.as_str(), id.as_str()));
     let mut rows = query.query(params![repo, table, id])?;
     let mut page = Vec::new();
@@ -640,6 +658,15 @@ impl SqliteStore {
                 )?;
             }
         }
+        // A different hub starts clean across all plans retained here. Keep
+        // sequence numbers so returning to a previous hub cannot reuse a receipt.
+        tx.execute("DELETE FROM plan_unsent WHERE repo=?1", [repo])?;
+        tx.execute(
+            "UPDATE plan_outgoing SET page=NULL WHERE page IS NOT NULL AND repository_id IN (
+                SELECT id FROM repository_plans WHERE repo=?1 UNION ALL SELECT ?1 WHERE ?1='personal'
+            )",
+            [repo],
+        )?;
         super::tracker_actions::retire_replica_actions(&tx, repo)?;
         let held = carrier_in(&tx, repo)?.ok_or(StoreError::NotFound)?;
         tx.commit()?;
@@ -651,6 +678,11 @@ impl SqliteStore {
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         require_plan_epoch(&tx)?;
         tx.execute("DELETE FROM plan_carriers WHERE carrier='hub'", [])?;
+        tx.execute("DELETE FROM plan_unsent", [])?;
+        tx.execute(
+            "UPDATE plan_outgoing SET page=NULL WHERE page IS NOT NULL",
+            [],
+        )?;
         tx.commit()?;
         Ok(())
     }
@@ -662,11 +694,11 @@ impl SqliteStore {
                     SELECT c.failing_since,
                         CASE WHEN c.bootstrapped THEN (
                             SELECT COUNT(*) FROM (
-                                SELECT DISTINCT owner_table,owner_id FROM plan_unsent
-                                WHERE repo=c.repo
+                                SELECT DISTINCT owner_table,owner_id FROM plan_unsent p
+                                WHERE repo=c.repo AND {IN_SELECTED_CHANNEL}
                             )
                         ) ELSE (
-                            SELECT COUNT(*) FROM plan_changes WHERE repo=c.repo AND {IN_SELECTED_CHANNEL}
+                            SELECT COUNT(*) FROM plan_changes p WHERE repo=c.repo AND {IN_SELECTED_CHANNEL}
                         ) END AS unsent
                     FROM plan_carriers c WHERE c.carrier='hub' AND c.peer=?1
                  )
@@ -735,6 +767,43 @@ impl SqliteStore {
         Ok(Unsent { count, first })
     }
 
+    /// Retry a frozen page after a cursor reset without staging new edits before the pull.
+    pub fn staged_plan_upload(
+        &self,
+        repo: &str,
+        scope: &SyncScope,
+        hub: &str,
+    ) -> StoreResult<Option<PlanApplyRequest>> {
+        let upload = {
+            let mut conn = self.conn.lock().expect("store mutex poisoned");
+            let snapshot = conn.savepoint()?;
+            require_plan_scope(&snapshot, repo, scope)?;
+            if carrier_for_hub(&snapshot, repo, hub)?.is_some_and(|held| held.replay_before_upload)
+            {
+                return Ok(None);
+            }
+            staged_upload(&snapshot, scope.channel_id(), hub)?
+        };
+        upload
+            .map(|(seq, page)| self.upload_request(scope, seq, page.records))
+            .transpose()
+    }
+
+    fn upload_request(
+        &self,
+        scope: &SyncScope,
+        sender_seq: i64,
+        records: Vec<PlanRecord>,
+    ) -> StoreResult<PlanApplyRequest> {
+        Ok(PlanApplyRequest {
+            protocol_version: PLAN_PROTOCOL_VERSION,
+            scope: scope.clone(),
+            sender_machine: self.saved_local_machine()?.id,
+            sender_seq,
+            records,
+        })
+    }
+
     /// Read an existing upload, or reserve a sequence and freeze a new page.
     pub fn stage_plan_upload(
         &self,
@@ -749,13 +818,7 @@ impl SqliteStore {
             return Ok(None);
         };
         Ok(Some((
-            PlanApplyRequest {
-                protocol_version: PLAN_PROTOCOL_VERSION,
-                scope: scope.clone(),
-                sender_machine: self.saved_local_machine()?.id,
-                sender_seq,
-                records: page.records,
-            },
+            self.upload_request(scope, sender_seq, page.records)?,
             page.next,
         )))
     }
@@ -1137,29 +1200,30 @@ fn import_hub_page(
     names: &MachineNames,
     tracker: Option<TrackerKind>,
 ) -> StoreResult<Vec<NotTakenRecord>> {
-    let fields = if held.bootstrapped {
-        ImportFields::KeepUnsent
-    } else if held.seen_seq.is_some() {
-        ImportFields::FirstRead
-    } else {
-        // At the first cursor, offer whole local records until the hub supplies its copy.
-        let scope = scope_in(tx, repo)?.ok_or(StoreError::NotFound)?;
-        tx.execute(
-            "UPDATE plan_outgoing SET page=NULL WHERE repository_id=?1 AND page IS NOT NULL",
-            [scope.channel_id()],
-        )?;
-        tx.execute("DELETE FROM plan_unsent WHERE repo=?1", [repo])?;
+    if !held.bootstrapped && held.seen_seq.is_none() {
+        // Rebuild whole-record offers for this plan only. Field edits may
+        // predate the cursor reset or have been made while bound elsewhere.
         tx.execute(
             &format!(
-                "INSERT INTO plan_unsent(repo,owner_table,owner_id,field)
-                 SELECT repo,owner_table,owner_id,'' FROM plan_changes
+                "DELETE FROM plan_unsent AS p WHERE repo=?1 AND field='' AND {IN_SELECTED_CHANNEL}"
+            ),
+            [repo],
+        )?;
+        tx.execute(
+            &format!(
+                "INSERT OR IGNORE INTO plan_unsent(repo,owner_table,owner_id,field)
+                 SELECT repo,owner_table,owner_id,'' FROM plan_changes p
                  WHERE repo=?1 AND {IN_SELECTED_CHANNEL}
                    AND (owner_table<>'usage_hourly_rollups' OR
                         json_extract(owner_id,'$[0]')=(SELECT id FROM machines WHERE is_local=1))"
             ),
             [repo],
         )?;
-        ImportFields::All
+    }
+    let fields = if held.bootstrapped {
+        ImportFields::KeepUnsent
+    } else {
+        ImportFields::FirstRead
     };
     let skipped = apply_changes(tx, repo, records, fields, Arrival::Hub(tracker), names)?;
     if !held.bootstrapped {
@@ -1942,11 +2006,9 @@ mod tests {
             .receive_plan_upload(REPO, &upload, &names, None)
             .unwrap()
             .is_empty());
-        // Re-selecting the hub starts its first read over, with an upload still
-        // on disk for that hub. A malformed page must not reset that upload.
-        store
-            .select_carrier(REPO, &SyncScope::repository(repo.clone()), "other-hub")
-            .unwrap();
+        // Reset the cursor with an upload still on disk for this hub.
+        crate::test_fixture::rebind_repository(&store, REPO);
+        bind_back(&store);
         assert_eq!(
             store
                 .select_carrier(REPO, &SyncScope::repository(repo.clone()), "hub")
@@ -2420,22 +2482,69 @@ mod tests {
         store.task(task).unwrap().unwrap().title
     }
 
+    fn bind_back(store: &SqliteStore) {
+        store
+            .register_repository(
+                REPO,
+                &store.repository_registration(REPO).unwrap(),
+                &fixture_repository(),
+                true,
+                None,
+            )
+            .unwrap();
+    }
+
     #[test]
-    fn earlier_work_closes_locally_then_follows_first_exchange_on_rebind() {
+    fn earlier_work_closes_survive_bind_back() {
         use crate::execution::TaskState;
+        use crate::sqlite::children::{ChildChoice, ChildPolicy};
+        use loopflow_model::comment::{TaskComment, TaskCommentAuthor};
 
         let dir = tempfile::tempdir().unwrap();
         let laptop = machine(&dir, "laptop");
         let hub = machine(&dir, "hub");
         let (wave, id) = task(&laptop, "Invoice");
         rename_wave(&laptop, &wave, "shared");
+        let project = laptop.task(&id).unwrap().unwrap().project_id;
+        let add = |title: &str, parent_task_id| {
+            let id = WorkId::new();
+            laptop
+                .create_task(&NewTask {
+                    id: id.clone(),
+                    title: title.into(),
+                    description: String::new(),
+                    due_date: None,
+                    repository_id: fixture_repository(),
+                    project_id: project.clone(),
+                    parent_task_id,
+                })
+                .unwrap();
+            id
+        };
+        let reopen = add("Reopen", None);
+        let untouched = add("Untouched", None);
+        let parent = add("Parent", None);
+        let child = add("Child", Some(parent.clone()));
+        let offline = add("Offline", None);
+        laptop
+            .abandon_task_now(&reopen, "Old reason", None)
+            .unwrap();
+        laptop
+            .complete_task_now(&laptop.task(&untouched).unwrap().unwrap(), None, None)
+            .unwrap();
         exchange(&laptop, &hub);
-        let (_, local) = task(&laptop, "Local only");
+        hub.reopen_task(&untouched, None).unwrap();
+        retitle(&hub, &id, "Updated on hub");
+        laptop
+            .complete_task_now(&laptop.task(&offline).unwrap().unwrap(), None, None)
+            .unwrap();
+        let local = add("Local only", None);
         let selected = crate::test_fixture::rebind_repository(&laptop, REPO);
         let other = crate::test_fixture::open(&dir.path().join("other")).unwrap();
         crate::test_fixture::bind_repository(&other, REPO, &selected);
+        // The selected plan has not finished its first read yet.
+        laptop.reopen_task(&reopen, None).unwrap();
         exchange(&laptop, &other);
-
         let invoice = laptop.task(&id).unwrap().unwrap();
         let patch = TaskUpdate {
             title: Some("Changed".into()),
@@ -2470,20 +2579,137 @@ mod tests {
         let local_task = laptop.task(&local).unwrap().unwrap();
         laptop.complete_task_now(&local_task, None, None).unwrap();
         assert_eq!(laptop.task_state(&id).unwrap(), TaskState::Abandoned);
+        laptop
+            .complete_task_now(
+                &laptop.task(&parent).unwrap().unwrap(),
+                None,
+                Some(&ChildChoice::any(ChildPolicy::Abandon)),
+            )
+            .unwrap();
+        let comment = "1204429107704617";
+        laptop
+            .append_task_comment(
+                &offline,
+                &TaskComment {
+                    id: comment.into(),
+                    author: TaskCommentAuthor::Integration,
+                    body: "Follow up".into(),
+                    created_at: Some("2026-12-05T00:00:00Z".into()),
+                },
+            )
+            .unwrap();
+        assert_eq!(laptop.comment_carrier(&offline, comment).unwrap(), None);
         assert_eq!(unsent(&laptop), 0);
+        assert!(laptop
+            .sync_status()
+            .unwrap()
+            .channels
+            .iter()
+            .all(|c| c.pending_unsent == 0));
+        assert!(!laptop.plan_sync_repositories().unwrap()[REPO]);
+        assert!(laptop
+            .stage_plan_upload(
+                REPO,
+                &SyncScope::repository(selected),
+                "hub",
+                None,
+                usize::MAX
+            )
+            .unwrap()
+            .is_none());
         exchange(&laptop, &other);
         assert!(other.task(&id).unwrap().is_none());
         assert!(other.task(&local).unwrap().is_none());
 
-        let inputs = laptop.repository_registration(REPO).unwrap();
-        laptop
-            .register_repository(REPO, &inputs, &fixture_repository(), true, None)
-            .unwrap();
+        bind_back(&laptop);
         exchange(&laptop, &hub);
-        // The hub supplies shared records first. Only missing records upload.
+        assert_eq!(unsent(&laptop), 0);
+        assert_eq!(
+            laptop
+                .comment_carrier(&offline, comment)
+                .unwrap()
+                .as_deref(),
+            Some("hub")
+        );
         for store in [&laptop, &hub] {
-            assert_eq!(store.task_state(&id).unwrap(), TaskState::Unstarted);
-            assert_eq!(store.task_state(&local).unwrap(), TaskState::Done);
+            assert_eq!(title(store, &id), "Updated on hub");
+            assert_eq!(store.task_state(&id).unwrap(), TaskState::Abandoned);
+            assert_eq!(store.task_state(&child).unwrap(), TaskState::Abandoned);
+            for done in [&local, &parent, &offline] {
+                assert_eq!(store.task_state(done).unwrap(), TaskState::Done);
+            }
+            for open in [&reopen, &untouched] {
+                assert_eq!(store.task_state(open).unwrap(), TaskState::Unstarted);
+            }
+            let fields =
+                work_records::read(&store.conn.lock().unwrap(), "tasks", reopen.as_str()).unwrap();
+            assert!(fields.contains(&PlanField::EndReason(None)), "{fields:?}");
+        }
+    }
+
+    #[test]
+    fn bind_back_retries_the_receipt_before_merging_later_edits() {
+        let dir = tempfile::tempdir().unwrap();
+        let (laptop, hub) = (machine(&dir, "laptop"), machine(&dir, "hub"));
+        let (_, id) = task(&laptop, "original");
+        exchange(&laptop, &hub);
+        for local_edit in [false, true] {
+            retitle(&laptop, &id, "sent");
+            let sent = stage_upload(&laptop);
+            assert!(hub
+                .receive_plan_upload(REPO, &sent, &Default::default(), None)
+                .unwrap()
+                .is_empty());
+            retitle(&hub, &id, "later hub title");
+            if local_edit {
+                retitle(&laptop, &id, "later local title");
+            }
+            crate::test_fixture::rebind_repository(&laptop, REPO);
+            bind_back(&laptop);
+            exchange(&laptop, &hub);
+            for store in [&laptop, &hub] {
+                assert_eq!(
+                    title(store, &id),
+                    if local_edit {
+                        "later local title"
+                    } else {
+                        "later hub title"
+                    }
+                );
+            }
+            assert_eq!(unsent(&laptop), 0);
+        }
+    }
+
+    #[test]
+    fn bind_back_after_changing_or_clearing_hubs_discards_old_edits_and_pages() {
+        for clear in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let (laptop, hub) = (machine(&dir, "laptop"), machine(&dir, "hub"));
+            let (_, id) = task(&laptop, "original");
+            exchange(&laptop, &hub);
+            retitle(&laptop, &id, "frozen");
+            let sent = stage_upload(&laptop);
+            let selected = crate::test_fixture::rebind_repository(&laptop, REPO);
+            laptop.abandon_task_now(&id, "Retired", None).unwrap();
+            if clear {
+                laptop.forget_carrier().unwrap();
+            } else {
+                laptop
+                    .select_carrier(REPO, &SyncScope::repository(selected), "other")
+                    .unwrap();
+            }
+            bind_back(&laptop);
+            exchange(&laptop, &hub);
+            for store in [&laptop, &hub] {
+                assert_eq!(title(store, &id), "original");
+                assert_eq!(
+                    store.task_state(&id).unwrap(),
+                    crate::execution::TaskState::Unstarted
+                );
+            }
+            retitle(&laptop, &id, "new edit");
+            assert!(stage_upload(&laptop).sender_seq > sent.sender_seq);
         }
     }
 

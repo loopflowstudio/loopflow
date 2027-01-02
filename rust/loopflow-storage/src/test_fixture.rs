@@ -145,8 +145,30 @@ pub fn exchange_with_tracker(
             )
             .unwrap()
     };
+    let apply = |request: loopflow_model::plan::PlanApplyRequest| {
+        let skipped = hub
+            .receive_plan_upload(hub_repo, &request, &Default::default(), tracker)
+            .unwrap();
+        local
+            .acknowledge_plan_upload(
+                local_repo,
+                &request.scope,
+                &held.peer,
+                request.sender_seq,
+                &skipped,
+            )
+            .unwrap();
+        skipped
+    };
+    let mut skipped = Vec::new();
     if !held.may_upload() {
-        let skipped = pull(held.seen_seq);
+        if let Some(request) = local
+            .staged_plan_upload(local_repo, &scope, &held.peer)
+            .unwrap()
+        {
+            skipped.extend(apply(request));
+        }
+        skipped.extend(pull(held.seen_seq));
         if !local
             .plan_sync_carrier(local_repo, &scope)
             .unwrap()
@@ -164,23 +186,11 @@ pub fn exchange_with_tracker(
             return;
         }
     }
-    let mut skipped = Vec::new();
     if let Some((request, _)) = local
         .stage_plan_upload(local_repo, &scope, &held.peer, None, usize::MAX)
         .unwrap()
     {
-        skipped = hub
-            .receive_plan_upload(hub_repo, &request, &Default::default(), tracker)
-            .unwrap();
-        local
-            .acknowledge_plan_upload(
-                local_repo,
-                &request.scope,
-                &held.peer,
-                request.sender_seq,
-                &skipped,
-            )
-            .unwrap();
+        skipped.extend(apply(request));
     }
     let seen = local.plan_carrier(local_repo).unwrap().unwrap().seen_seq;
     skipped.extend(pull(seen));

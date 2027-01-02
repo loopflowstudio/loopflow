@@ -1,6 +1,7 @@
 //! The hub’s sequence, the spoke’s unsent fields and transactional import.
 use crate::planning_sync::{TrackerKind, TrackerReading};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::LazyLock;
 
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 
@@ -43,24 +44,24 @@ const IN_SELECTED_CHANNEL: &str = "owner_table NOT IN ('waves','projects') AND (
     )
 )";
 
-pub(crate) static BOOTSTRAP_RECORDS: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+pub(crate) static BOOTSTRAP_RECORDS: LazyLock<String> = LazyLock::new(|| {
     format!(
         "SELECT owner_table,owner_id FROM plan_changes p WHERE repo=?1 AND {IN_SELECTED_CHANNEL}"
     )
 });
 
-pub(crate) static UNSENT_RECORDS: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+pub(crate) static UNSENT_RECORDS: LazyLock<String> = LazyLock::new(|| {
     format!("SELECT DISTINCT owner_table,owner_id FROM plan_unsent p WHERE repo=?1 AND {IN_SELECTED_CHANNEL}")
 });
 
-pub(crate) static UPLOAD_RECORDS: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+pub(crate) static UPLOAD_RECORDS: LazyLock<String> = LazyLock::new(|| {
     format!(
         "{} AND (owner_table,owner_id)>(?2,?3) ORDER BY owner_table,owner_id",
         *UNSENT_RECORDS
     )
 });
 
-pub(crate) static SYNC_REPOSITORIES: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+pub(crate) static SYNC_REPOSITORIES: LazyLock<String> = LazyLock::new(|| {
     format!(
         "SELECT checkout.repo, EXISTS(SELECT 1 FROM plan_unsent p
              WHERE p.repo=checkout.repo AND {IN_SELECTED_CHANNEL})
@@ -297,12 +298,9 @@ pub(super) fn record_change(
                  AND (?5 OR bootstrapped=1 OR seen_seq IS NOT NULL)
              )",
         )?;
-        if created {
-            insert.execute(params![repo, table, id, "", earlier])?;
-        } else {
-            for field in fields {
-                insert.execute(params![repo, table, id, field, earlier])?;
-            }
+        let pending: &[&str] = if created { &[""] } else { fields };
+        for field in pending {
+            insert.execute(params![repo, table, id, field, earlier])?;
         }
     }
     Ok(())
@@ -1201,14 +1199,7 @@ fn import_hub_page(
     tracker: Option<TrackerKind>,
 ) -> StoreResult<Vec<NotTakenRecord>> {
     if !held.bootstrapped && held.seen_seq.is_none() {
-        // Rebuild whole-record offers for this plan only. Field edits may
-        // predate the cursor reset or have been made while bound elsewhere.
-        tx.execute(
-            &format!(
-                "DELETE FROM plan_unsent AS p WHERE repo=?1 AND field='' AND {IN_SELECTED_CHANNEL}"
-            ),
-            [repo],
-        )?;
+        // Offer missing records without disturbing fields queued before bind-back.
         tx.execute(
             &format!(
                 "INSERT OR IGNORE INTO plan_unsent(repo,owner_table,owner_id,field)
@@ -2503,24 +2494,17 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let laptop = machine(&dir, "laptop");
         let hub = machine(&dir, "hub");
-        let (wave, id) = task(&laptop, "Invoice");
-        rename_wave(&laptop, &wave, "shared");
-        let project = laptop.task(&id).unwrap().unwrap().project_id;
-        let add = |title: &str, parent_task_id| {
-            let id = WorkId::new();
-            laptop
-                .create_task(&NewTask {
-                    id: id.clone(),
-                    title: title.into(),
-                    description: String::new(),
-                    due_date: None,
-                    repository_id: fixture_repository(),
-                    project_id: project.clone(),
-                    parent_task_id,
-                })
-                .unwrap();
-            id
+        let project = crate::test_fixture::project(&laptop, REPO, "shared");
+        let add = |title, parent| {
+            crate::test_fixture::project_task(
+                &laptop,
+                &fixture_repository(),
+                &project.id,
+                title,
+                parent,
+            )
         };
+        let id = add("Invoice", None);
         let reopen = add("Reopen", None);
         let untouched = add("Untouched", None);
         let parent = add("Parent", None);

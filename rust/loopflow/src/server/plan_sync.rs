@@ -2228,19 +2228,8 @@ mod tests {
         let project = loopflow_storage::test_fixture::project(&hub, "/previous", "previous");
         let previous = hub.repository_id("/previous").unwrap().unwrap();
         let current = loopflow_storage::test_fixture::repository(&hub, "/current");
-        let add = |title: &str| {
-            let id = WorkId::new();
-            hub.create_task(&NewTask {
-                parent_task_id: None,
-                repository_id: previous.clone(),
-                id: id.clone(),
-                project_id: Some(project.id.clone()),
-                title: title.into(),
-                description: String::new(),
-                due_date: None,
-            })
-            .unwrap();
-            id
+        let add = |title| {
+            loopflow_storage::test_fixture::project_task(&hub, &previous, &project.id, title, None)
         };
         let done = add("Complete while away");
         let abandoned = add("Abandon while away");

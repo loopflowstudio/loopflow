@@ -16,7 +16,7 @@ use crate::planning::{LinearIssueId, LinearProjectId};
 use crate::session::{LfSession, TitleSource};
 use crate::steer::SteerAdapter;
 use crate::work::project::Project;
-use crate::work::task::{LinearWritebackState, Task, TaskPr, TaskPrId};
+use crate::work::task::{LinearWritebackState, NewTask, Task, TaskPr, TaskPrId};
 
 pub const BREAKING_REWRITE: &str = "-- breaks: receipt kind changed
 UPDATE creation_receipts SET kind='future.create' WHERE kind='work.create';";
@@ -305,6 +305,28 @@ pub fn project(store: &SqliteStore, repo: &str, name: &str) -> Project {
     let wave = crate::work::wave::Wave::new(WaveId::new(), name.into(), repo.into());
     self::wave(store, &wave);
     store.seed_project(wave.id()).unwrap()
+}
+
+pub fn project_task(
+    store: &SqliteStore,
+    repository: &RepositoryId,
+    project: &ProjectId,
+    title: &str,
+    parent_task_id: Option<WorkId>,
+) -> WorkId {
+    let id = WorkId::new();
+    store
+        .create_task(&NewTask {
+            id: id.clone(),
+            repository_id: repository.clone(),
+            project_id: Some(project.clone()),
+            parent_task_id,
+            title: title.into(),
+            description: String::new(),
+            due_date: None,
+        })
+        .unwrap();
+    id
 }
 
 pub fn ownership(store: &SqliteStore, scope: TaskScope) -> OwnershipFacts {

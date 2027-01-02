@@ -197,28 +197,17 @@ pub fn attributed_context(
         );
     }
     if let Some(skill) = &components.skill {
-        if let Some(content) = &skill.content {
-            push(
-                content,
-                Kind::SkillInstructions,
-                Scope::Step,
-                skill.name.clone(),
-                skill
-                    .source
-                    .as_ref()
-                    .map(|source| source.path.to_string_lossy().to_string()),
-                "skill",
-            );
-        } else {
-            push(
-                &skill.name,
-                Kind::SkillInstructions,
-                Scope::Step,
-                skill.name.clone(),
-                None,
-                "vendor_skill",
-            );
-        }
+        push(
+            &skill.content,
+            Kind::SkillInstructions,
+            Scope::Step,
+            skill.name.clone(),
+            skill
+                .source
+                .as_ref()
+                .map(|source| source.path.to_string_lossy().to_string()),
+            "skill",
+        );
     }
     // Bound launches append the caller's request to inherited Work context.
     // Attribute it separately before the enclosing Goal claims the same bytes.

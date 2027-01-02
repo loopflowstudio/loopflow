@@ -1547,14 +1547,10 @@ pub fn render_user_context(name: Option<&str>) -> String {
 
 /// Format skill tag.
 fn format_skill_tag(skill: &Skill) -> String {
-    if let Some(ref content) = skill.content {
-        format!(
-            "<lf:skill:{}>\n{}\n</lf:skill:{}>",
-            skill.name, content, skill.name
-        )
-    } else {
-        format!("<lf:skill:{}>\n</lf:skill:{}>", skill.name, skill.name)
-    }
+    format!(
+        "<lf:skill:{}>\n{}\n</lf:skill:{}>",
+        skill.name, skill.content, skill.name
+    )
 }
 
 /// Render a diagnostic view of both launch channels, not a provider input.
@@ -2088,7 +2084,7 @@ mod tests {
             skill: Some(Skill {
                 source: None,
                 name: "implement".to_string(),
-                content: Some("Implement the feature described.".to_string()),
+                content: "Implement the feature described.".to_string(),
                 agent: None,
                 occurrence: None,
                 settings: Default::default(),
@@ -2102,27 +2098,6 @@ mod tests {
         assert!(prompt.contains("<lf:skill:implement>"));
         assert!(prompt.contains("Implement the feature described."));
         assert!(prompt.contains("</lf:skill:implement>"));
-    }
-
-    #[test]
-    fn format_prompt_with_skill_no_content() {
-        let components = PromptComponents {
-            skill: Some(Skill {
-                source: None,
-                name: "review".to_string(),
-                content: None,
-                agent: None,
-                occurrence: None,
-                settings: Default::default(),
-                action_style: None,
-                docs: None,
-            }),
-            ..Default::default()
-        };
-
-        let prompt = render_full_prompt(components);
-        assert!(prompt.contains("<lf:skill:review>"));
-        assert!(prompt.contains("</lf:skill:review>"));
     }
 
     #[test]

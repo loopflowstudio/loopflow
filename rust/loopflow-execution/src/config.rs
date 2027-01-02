@@ -378,7 +378,7 @@ impl From<TrackerConfig> for RawTrackerConfig {
 
 impl Config {
     /// Resolve each occurrence with its worker settings before launching any harness.
-    pub fn require_agents(&self, skills: &[&crate::graph::Skill]) -> Result<(), LoadError> {
+    pub fn require_agents(&self, skills: &[crate::graph::Skill]) -> Result<(), LoadError> {
         for skill in skills {
             settings::resolve(self, Some(skill))?
                 .config
@@ -1504,15 +1504,16 @@ mod tests {
             repo.path(),
         )
         .unwrap();
-        let skills = crate::task_graph::reachable_skills(&graph.steps, &Default::default());
+        let skills =
+            crate::task_graph::reachable_skills(&graph.steps, &Default::default()).unwrap();
         let mut skill = crate::graph::Skill::named("review");
         skill.agent = Some("claude".into());
         Config::default()
-            .require_agents(&[&skill, skills[0]])
+            .require_agents(&[skill.clone(), skills[0].clone()])
             .unwrap();
         skill.agent = Some("unknown:model".into());
         let error = Config::default()
-            .require_agents(&[skills[0], &skill])
+            .require_agents(&[skills[0].clone(), skill])
             .unwrap_err();
         assert_eq!(
             crate::engine::Error::preflight(error).code,

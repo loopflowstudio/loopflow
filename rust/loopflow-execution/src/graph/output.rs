@@ -152,7 +152,7 @@ mod tests {
             let index = steps
                 .iter()
                 .rposition(|step| {
-                    matches!(step, ConcreteStep::Skill(skill) if skill.skill.name == decider)
+                    matches!(step, ConcreteStep::Skill(skill) if skill.skill.name() == decider)
                 })
                 .unwrap_or_else(|| panic!("{} includes {decider} as a loop decider", graph.name));
 

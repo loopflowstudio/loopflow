@@ -1,3 +1,5 @@
+mod captured;
+pub use captured::CapturedSkill;
 pub mod compiled;
 pub mod instructions;
 pub mod output;
@@ -11,7 +13,8 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use serde_yaml_ng::Value;
 
-use crate::definition::{resolve_definition, DefinitionKind, Target};
+use crate::config::settings::OccurrenceSettings;
+use crate::definition::{DefinitionKind, Target};
 use crate::error::LoadError;
 use crate::skills::catalog::{SkillCatalog, SkillOrigin};
 use loopflow_definitions::name::resolve_name;
@@ -42,7 +45,7 @@ pub struct Skill {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub agent: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub occurrence: Option<Box<crate::config::settings::OccurrenceSettings>>,
+    pub occurrence: Option<Box<OccurrenceSettings>>,
     #[serde(default, flatten)]
     pub settings: BTreeMap<String, Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -50,13 +53,12 @@ pub struct Skill {
     /// Omitted docs inherit; an explicit empty list resets lower-priority docs.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub docs: Option<Vec<String>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub content: Option<String>,
+    pub content: String,
 }
 
 impl Skill {
     pub fn source_text(&self) -> String {
-        let body = self.content.as_deref().unwrap_or_default();
+        let body = &self.content;
         match self
             .source
             .as_ref()
@@ -74,6 +76,17 @@ impl Skill {
         hex::encode(Sha256::digest(self.source_text()))
     }
 
+    pub(crate) fn apply_occurrence_style(&mut self) {
+        if let Some(style) = self
+            .occurrence
+            .as_deref()
+            .and_then(OccurrenceSettings::action_style)
+        {
+            self.action_style = Some(style.to_owned());
+        }
+    }
+
+    #[cfg(test)]
     pub fn named(name: &str) -> Self {
         Self {
             name: name.to_string(),
@@ -83,7 +96,7 @@ impl Skill {
             settings: BTreeMap::new(),
             action_style: None,
             docs: None,
-            content: None,
+            content: String::new(),
         }
     }
 }
@@ -97,20 +110,45 @@ fn validate_step_settings(id: Option<&str>) -> Result<(), LoadError> {
     Ok(())
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SkillReference {
+    pub name: String,
+    pub occurrence: Option<Box<OccurrenceSettings>>,
+    values: Value,
+}
+
+impl SkillReference {
+    fn named(name: &str) -> Self {
+        Self {
+            name: name.to_owned(),
+            occurrence: None,
+            values: Value::Mapping(Default::default()),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StepTarget {
+    Breakpoint(Option<String>),
+    Command(Command),
+    Skill(SkillReference),
+    Graph(GraphDefinition),
+    Xor(XorDef),
+    Loop(Vec<Step>),
+}
+
 /// An authored occurrence. Its index addresses settings in the original YAML.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Step {
-    pub target: Target,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    pub target: StepTarget,
     pub id: Option<String>,
     /// The released `interactive: <skill>` spelling, which compiles as
     /// `<skill>` followed by a breakpoint.
-    #[serde(default, alias = "human", skip_serializing_if = "std::ops::Not::not")]
     pub interactive: bool,
 }
 
 impl Step {
-    pub fn new(target: Target) -> Self {
+    pub fn new(target: StepTarget) -> Self {
         Self {
             target,
             id: None,
@@ -229,7 +267,7 @@ impl std::fmt::Display for Command {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct XorDef {
     /// Optional router skill. If set, this skill runs first and writes the
     /// verdict. Path descriptions are appended to the skill's prompt as routing
@@ -238,13 +276,13 @@ pub struct XorDef {
     pub paths: HashMap<String, XorPath>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct XorPath {
     pub steps: Vec<Step>,
     pub description: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GraphDefinition {
     pub name: String,
     /// One line saying what running the Graph gets you; `description:` beside `steps:`.
@@ -254,7 +292,7 @@ pub struct GraphDefinition {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ConcreteSkill {
-    pub skill: Skill,
+    pub skill: CapturedSkill,
     pub id: Option<String>,
     /// A deciding occurrence returns this many steps back in its own body.
     pub returns: Option<usize>,
@@ -263,7 +301,7 @@ pub struct ConcreteSkill {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ConcreteXor {
-    pub router: Skill,
+    pub router: CapturedSkill,
     /// Node numbers and routing prompts visit alternatives in name order.
     pub paths: BTreeMap<String, ConcretePath>,
     pub sources: Vec<String>,
@@ -339,7 +377,7 @@ pub(crate) enum ResolvedGraphItem {
         items: Vec<ResolvedGraphItem>,
     },
     Xor {
-        router: Skill,
+        router: CapturedSkill,
         paths: BTreeMap<String, ResolvedGraphPath>,
         sources: Vec<String>,
     },
@@ -404,7 +442,17 @@ pub(crate) fn flatten_resolved(items: Vec<ResolvedGraphItem>) -> Vec<ConcreteSte
 }
 
 pub fn load_graph(name: &str, repo: &Path) -> Result<GraphDefinition, LoadError> {
-    resolve_definition(repo, name, None).map(Target::into_graph)
+    let catalog = SkillCatalog::discover(Some(repo))?;
+    let mut loader = DefinitionLoader::new(Some(repo), &catalog);
+    let (kind, name) = loader.select(name)?;
+    match kind {
+        DefinitionKind::Graph => loader.load_graph(&name),
+        DefinitionKind::Skill => Ok(GraphDefinition {
+            items: vec![Step::new(StepTarget::Skill(SkillReference::named(&name)))],
+            name,
+            description: None,
+        }),
+    }
 }
 
 pub(crate) const FLOW_DIRECTORY: &str = ".lf/flows";
@@ -493,53 +541,58 @@ impl<'a> DefinitionLoader<'a> {
         name: &str,
         kind: Option<DefinitionKind>,
     ) -> Result<Target, LoadError> {
-        if kind.is_none() {
-            let catalog = self.catalog;
-            let graphs = match self.repo {
-                Some(repo) => available_graph_names(repo)?,
-                None => loopflow_definitions::builtins::builtin_graph_names()
-                    .into_iter()
-                    .map(str::to_string)
-                    .collect(),
+        let (kind, name) = match kind {
+            Some(kind) => (kind, name.to_owned()),
+            None => self.select(name)?,
+        };
+        match kind {
+            DefinitionKind::Skill => self.catalog.load_skill(&name).map(Target::Skill),
+            DefinitionKind::Graph => self.load_graph(&name).map(Target::Graph),
+        }
+    }
+
+    fn resolve_step(&mut self, name: &str) -> Result<StepTarget, LoadError> {
+        let (kind, name) = self.select(name)?;
+        match kind {
+            DefinitionKind::Graph => self.load_graph(&name).map(StepTarget::Graph),
+            DefinitionKind::Skill => Ok(StepTarget::Skill(SkillReference::named(&name))),
+        }
+    }
+
+    fn select(&self, name: &str) -> Result<(DefinitionKind, String), LoadError> {
+        let catalog = self.catalog;
+        let graphs = match self.repo {
+            Some(repo) => available_graph_names(repo)?,
+            None => loopflow_definitions::builtins::builtin_graph_names()
+                .into_iter()
+                .map(str::to_string)
+                .collect(),
+        };
+        let names = graphs
+            .iter()
+            .map(String::as_str)
+            .chain(catalog.entries().map(|source| source.name.as_str()));
+        if let Some(selected) = resolve_name(name, names).map_err(|names| {
+            LoadError::InvalidGraph(format!(
+                "ambiguous definition {name:?}: {}",
+                names.join(", ")
+            ))
+        })? {
+            // Kind precedence applies only after selecting the literal identity.
+            let kind = if graphs.iter().any(|name| name == selected) {
+                DefinitionKind::Graph
+            } else {
+                DefinitionKind::Skill
             };
-            let names = graphs
-                .iter()
-                .map(String::as_str)
-                .chain(catalog.entries().map(|source| source.name.as_str()));
-            if let Some(selected) = resolve_name(name, names).map_err(|names| {
-                LoadError::InvalidGraph(format!(
-                    "ambiguous definition {name:?}: {}",
-                    names.join(", ")
-                ))
-            })? {
-                // Kind precedence applies only after selecting the literal identity.
-                return if graphs.iter().any(|name| name == selected) {
-                    self.load_graph(selected).map(Target::Graph)
-                } else {
-                    catalog
-                        .capture_source(
-                            catalog
-                                .exact(selected)
-                                .expect("selected definition is a skill"),
-                        )
-                        .map(Target::Skill)
-                };
-            }
+            return Ok((kind, selected.to_owned()));
         }
-        if kind != Some(DefinitionKind::Skill) {
-            match self.load_graph(name) {
-                Ok(graph) => return Ok(Target::Graph(graph)),
-                Err(LoadError::GraphNotFound(_)) if kind.is_none() => {}
-                Err(error) => return Err(error),
-            }
+        if let Some(graph) = loopflow_definitions::builtins::resolve_builtin_graph(name) {
+            return Ok((DefinitionKind::Graph, graph.to_owned()));
         }
-        match self.catalog.capture_skill(name) {
-            Ok(skill) => Ok(Target::Skill(skill)),
-            Err(LoadError::SkillNotFound(_)) if kind.is_none() => {
-                Err(LoadError::TargetNotFound(name.to_string()))
-            }
-            Err(error) => Err(error),
-        }
+        catalog
+            .resolve(name)?
+            .map(|source| (DefinitionKind::Skill, source.name.clone()))
+            .ok_or_else(|| LoadError::TargetNotFound(name.to_owned()))
     }
 
     pub fn load_graph(&mut self, name: &str) -> Result<GraphDefinition, LoadError> {
@@ -606,26 +659,26 @@ impl<'a> DefinitionLoader<'a> {
             layer: crate::config::ConfigSource,
             source_path: Option<&Path>,
             prefix: &str,
-        ) -> Result<(), LoadError> {
+        ) {
             for (index, step) in steps.iter_mut().enumerate() {
                 let position = format!("{prefix}/{index}");
                 match &mut step.target {
-                    Target::Skill(skill) => {
-                        let mut occurrence = crate::config::settings::OccurrenceSettings::capture(
+                    StepTarget::Skill(skill) => {
+                        let mut occurrence = OccurrenceSettings::from_values(
                             graph,
                             step.id.as_deref(),
                             layer,
-                            skill,
-                        )?;
+                            std::mem::take(&mut skill.values),
+                        );
                         occurrence.path = source_path.map(Path::to_path_buf);
                         occurrence.address =
                             Some(occurrence_address(step.id.as_deref(), &position));
                         skill.occurrence = Some(Box::new(occurrence));
                     }
-                    Target::Loop(block) => {
-                        retain_origin(block, graph, layer, source_path, &position)?;
+                    StepTarget::Loop(block) => {
+                        retain_origin(block, graph, layer, source_path, &position);
                     }
-                    Target::Xor(branch) => {
+                    StepTarget::Xor(branch) => {
                         for (name, path) in &mut branch.paths {
                             retain_origin(
                                 &mut path.steps,
@@ -636,15 +689,14 @@ impl<'a> DefinitionLoader<'a> {
                                     "{position}/{}",
                                     name.replace('~', "~0").replace('/', "~1")
                                 ),
-                            )?;
+                            );
                         }
                     }
                     _ => {}
                 }
             }
-            Ok(())
         }
-        retain_origin(&mut items, &name, source, source_path.as_deref(), "")?;
+        retain_origin(&mut items, &name, source, source_path.as_deref(), "");
         Ok(GraphDefinition {
             name,
             description,
@@ -688,7 +740,7 @@ fn name_breakpoints(items: &mut [ResolvedGraphItem]) -> Result<(), LoadError> {
         for item in items {
             match item {
                 ResolvedGraphItem::Skill(skill) => {
-                    used.insert(skill.skill.name.clone());
+                    used.insert(skill.skill.name().to_owned());
                     used.extend(skill.id.iter().cloned());
                 }
                 ResolvedGraphItem::Command(op) => {
@@ -700,7 +752,7 @@ fn name_breakpoints(items: &mut [ResolvedGraphItem]) -> Result<(), LoadError> {
                     reserve(items, used, named);
                 }
                 ResolvedGraphItem::Xor { router, paths, .. } => {
-                    used.insert(router.name.clone());
+                    used.insert(router.name().to_owned());
                     for path in paths.values() {
                         reserve(&path.items, used, named);
                     }
@@ -731,14 +783,14 @@ fn name_breakpoints(items: &mut [ResolvedGraphItem]) -> Result<(), LoadError> {
                     stop.name.clone()
                 }
                 ResolvedGraphItem::Skill(skill) => {
-                    skill.id.as_ref().unwrap_or(&skill.skill.name).clone()
+                    skill.id.as_deref().unwrap_or(skill.skill.name()).to_owned()
                 }
                 ResolvedGraphItem::Command(op) => op.item.display_name(),
                 ResolvedGraphItem::Xor { paths, router, .. } => {
                     for path in paths.values_mut() {
                         assign(&mut path.items, &mut None, used);
                     }
-                    router.name.clone()
+                    router.name().to_owned()
                 }
             };
             *previous = Some(label);
@@ -994,8 +1046,8 @@ fn parse_graph_items(
 
 fn parse_graph_item(value: &Value, loader: &mut DefinitionLoader<'_>) -> Result<Step, LoadError> {
     match value {
-        Value::String(name) if is_stop(name) => Ok(Step::new(Target::Breakpoint(None))),
-        Value::String(name) => Ok(Step::new(loader.resolve(name, None)?)),
+        Value::String(name) if is_stop(name) => Ok(Step::new(StepTarget::Breakpoint(None))),
+        Value::String(name) => Ok(Step::new(loader.resolve_step(name)?)),
         Value::Mapping(map) => parse_graph_mapping(map, loader),
         _ => Err(LoadError::InvalidGraph(
             "graph item must be string or mapping".to_string(),
@@ -1012,7 +1064,9 @@ fn parse_graph_mapping(
     }
     if let Some(body) = map.get(key("loop")) {
         loop_block(map, body)?;
-        return Ok(Step::new(Target::Loop(parse_graph_items(body, loader)?)));
+        return Ok(Step::new(StepTarget::Loop(parse_graph_items(
+            body, loader,
+        )?)));
     }
     if let Some(skill_value) = map.get(key("step")) {
         if map.len() != 1 {
@@ -1047,7 +1101,7 @@ fn parse_graph_mapping(
                 "a flow reference must be the only key in its step".into(),
             ));
         }
-        return Ok(Step::new(loader.resolve(name, None)?));
+        return Ok(Step::new(loader.resolve_step(name)?));
     }
     if let Some(command_value) = map.get(key("cmd")) {
         return parse_command_value(command_value);
@@ -1078,7 +1132,7 @@ fn parse_breakpoint(map: &serde_yaml_ng::Mapping, stop: &str) -> Result<Step, Lo
     let name = map.get(key(stop)).and_then(Value::as_str).map(str::trim);
     match name {
         Some(name) if !name.is_empty() && map.len() == 1 => {
-            Ok(Step::new(Target::Breakpoint(Some(name.into()))))
+            Ok(Step::new(StepTarget::Breakpoint(Some(name.into()))))
         }
         _ => Err(LoadError::InvalidGraph(format!(
             "write `{stop}` or `{stop}: <name>`"
@@ -1097,7 +1151,7 @@ fn parse_command_value(value: &Value) -> Result<Step, LoadError> {
         .to_string();
     let args = parts.map(ToString::to_string).collect();
 
-    Ok(Step::new(Target::Command(
+    Ok(Step::new(StepTarget::Command(
         Command { command, args }.current(),
     )))
 }
@@ -1118,20 +1172,19 @@ fn loop_block(map: &serde_yaml_ng::Mapping, body: &Value) -> Result<(), LoadErro
     Ok(())
 }
 
-/// The authored `step:` or `interactive:` mapping flattens skill options and
-/// the occurrence id.
+/// Launch settings are selected from the same mapping by the settings catalog.
 #[derive(Debug, Deserialize)]
 struct SkillMapping {
-    #[serde(flatten)]
-    skill: Skill,
+    name: String,
     id: Option<String>,
+    action_style: Option<String>,
 }
 
 fn parse_skill_value(value: &Value, interactive: bool) -> Result<Step, LoadError> {
     match value {
         Value::String(name) => Ok(Step {
             interactive,
-            ..Step::new(Target::Skill(Skill::named(name)))
+            ..Step::new(StepTarget::Skill(SkillReference::named(name)))
         }),
         Value::Mapping(map) => {
             if map.contains_key(key("repeat")) {
@@ -1149,15 +1202,16 @@ fn parse_skill_value(value: &Value, interactive: bool) -> Result<Step, LoadError
                     "put `- checkpoint` after the step to review its result".to_string(),
                 ));
             }
-            let mut step: SkillMapping =
-                serde_yaml_ng::from_value(value.clone()).map_err(|error| {
-                    LoadError::InvalidGraph(format!("invalid step mapping: {error}"))
-                })?;
+            let step: SkillMapping = serde_yaml_ng::from_value(value.clone()).map_err(|error| {
+                LoadError::InvalidGraph(format!("invalid step mapping: {error}"))
+            })?;
             validate_step_settings(step.id.as_deref())?;
-            step.skill.content = None;
-            step.skill.source = None;
             Ok(Step {
-                target: Target::Skill(step.skill),
+                target: StepTarget::Skill(SkillReference {
+                    name: step.name,
+                    occurrence: None,
+                    values: OccurrenceSettings::capture_values(value, step.action_style)?,
+                }),
                 id: step.id,
                 interactive,
             })
@@ -1172,7 +1226,7 @@ fn parse_xor_value(value: &Value, loader: &mut DefinitionLoader<'_>) -> Result<S
     let map = value
         .as_mapping()
         .ok_or_else(|| LoadError::InvalidGraph("xor must be mapping".to_string()))?;
-    Ok(Step::new(Target::Xor(parse_xor_def(map, loader)?)))
+    Ok(Step::new(StepTarget::Xor(parse_xor_def(map, loader)?)))
 }
 
 fn parse_xor_def(
@@ -1219,9 +1273,9 @@ fn parse_xor_def(
         })?;
 
         let steps = if let Some(name) = flow {
-            vec![Step::new(loader.resolve(name, None)?)]
+            vec![Step::new(loader.resolve_step(name)?)]
         } else if let Some(name) = skill {
-            vec![Step::new(Target::Skill(Skill::named(&name)))]
+            vec![Step::new(StepTarget::Skill(SkillReference::named(&name)))]
         } else {
             skills
         };
@@ -1249,10 +1303,7 @@ fn compile_branch(
     catalog: &SkillCatalog,
     sources: &[String],
 ) -> Result<ResolvedGraphItem, LoadError> {
-    let router = resolve_skill_reference(
-        &Skill::named(branch_def.router.as_deref().unwrap_or("xor-route")),
-        catalog,
-    )?;
+    let router = catalog.capture_skill(branch_def.router.as_deref().unwrap_or("xor-route"))?;
     let paths = branch_def
         .paths
         .iter()
@@ -1293,7 +1344,7 @@ fn parse_path_steps(value: &Value, path_name: &str) -> Result<Vec<Step>, LoadErr
     items
         .iter()
         .map(|item| match item {
-            Value::String(name) if is_stop(name) => Ok(Step::new(Target::Breakpoint(None))),
+            Value::String(name) if is_stop(name) => Ok(Step::new(StepTarget::Breakpoint(None))),
             Value::String(_) => parse_skill_value(item, false),
             Value::Mapping(skill_map) => {
                 if let Some(stop) = stop_key(skill_map) {
@@ -1301,7 +1352,9 @@ fn parse_path_steps(value: &Value, path_name: &str) -> Result<Vec<Step>, LoadErr
                 }
                 if let Some(body) = skill_map.get(key("loop")) {
                     loop_block(skill_map, body)?;
-                    return Ok(Step::new(Target::Loop(parse_path_steps(body, path_name)?)));
+                    return Ok(Step::new(StepTarget::Loop(parse_path_steps(
+                        body, path_name,
+                    )?)));
                 }
                 if let Some(skill_value) = skill_map.get(key("step")) {
                     return parse_skill_value(skill_value, false);
@@ -1335,28 +1388,6 @@ fn parse_optional_string(map: &serde_yaml_ng::Mapping, field: &str) -> Option<St
     map.get(key(field))
         .and_then(|value| value.as_str())
         .map(ToString::to_string)
-}
-
-fn resolve_skill_reference(skill: &Skill, catalog: &SkillCatalog) -> Result<Skill, LoadError> {
-    // Bare names arrive loaded, with the definition's style. Only a step
-    // mapping supplies an override that should outlive the definition.
-    let (mut definition, style) = if skill.content.is_some() || skill.source.is_some() {
-        (skill.clone(), None)
-    } else {
-        (
-            catalog.capture_skill(&skill.name)?,
-            skill.action_style.as_ref(),
-        )
-    };
-    if definition.source.is_none()
-        && loopflow_definitions::builtins::get_builtin_skill(&definition.name).is_some()
-    {
-        definition = Skill::named(&definition.name);
-    }
-    if let Some(style) = style {
-        definition.action_style = Some(style.clone());
-    }
-    Ok(definition)
 }
 
 fn validate_graph_nesting(sources: &[String], name: &str) -> Result<(), LoadError> {
@@ -1394,12 +1425,12 @@ fn compile_with_sources(
                 }
             }
             match &step.target {
-                Target::Xor(branch) => {
+                StepTarget::Xor(branch) => {
                     for path in branch.paths.values() {
                         validate_ids(&path.steps, ids, name)?;
                     }
                 }
-                Target::Loop(block) => validate_ids(block, ids, name)?,
+                StepTarget::Loop(block) => validate_ids(block, ids, name)?,
                 _ => {}
             }
         }
@@ -1418,32 +1449,34 @@ fn compile_steps(
 ) -> Result<Vec<ResolvedGraphItem>, LoadError> {
     let mut items = Vec::new();
     for step in steps {
-        if !matches!(step.target, Target::Skill(_)) && (step.id.is_some() || step.interactive) {
+        if !matches!(step.target, StepTarget::Skill(_)) && (step.id.is_some() || step.interactive) {
             return Err(LoadError::InvalidGraph(
                 "occurrence metadata are valid only on skill nodes".into(),
             ));
         }
         match &step.target {
-            Target::Breakpoint(name) => items.push(ResolvedGraphItem::Breakpoint(Breakpoint {
+            StepTarget::Breakpoint(name) => items.push(ResolvedGraphItem::Breakpoint(Breakpoint {
                 name: name.clone().unwrap_or_default(),
                 sources: sources.to_vec(),
                 returns: None,
             })),
-            Target::Command(command) => items.push(ResolvedGraphItem::Command(ConcreteCommand {
-                item: command.clone(),
-                sources: sources.to_vec(),
-            })),
-            Target::Graph(graph) => {
+            StepTarget::Command(command) => {
+                items.push(ResolvedGraphItem::Command(ConcreteCommand {
+                    item: command.clone(),
+                    sources: sources.to_vec(),
+                }))
+            }
+            StepTarget::Graph(graph) => {
                 items.push(ResolvedGraphItem::Group {
                     name: graph.name.clone(),
                     items: compile_with_sources(graph, catalog, sources)?,
                 });
             }
-            Target::Skill(skill) => {
+            StepTarget::Skill(skill) => {
                 items.push(ResolvedGraphItem::Skill(ConcreteSkill {
                     skill: {
-                        let mut resolved = resolve_skill_reference(skill, catalog)?;
-                        resolved.occurrence = Some(match &skill.occurrence {
+                        let mut captured = catalog.capture_skill(&skill.name)?;
+                        *captured.occurrence_mut() = Some(match &skill.occurrence {
                             Some(occurrence) => occurrence.clone(),
                             None => {
                                 let graph = sources.last().expect("compiling a defining graph");
@@ -1453,15 +1486,15 @@ fn compile_steps(
                                     .map(|repo| find_graph_source_path(graph, repo))
                                     .transpose()?
                                     .flatten();
-                                Box::new(crate::config::settings::OccurrenceSettings::capture(
+                                Box::new(OccurrenceSettings::from_values(
                                     graph,
                                     step.id.as_deref(),
                                     crate::config::settings::definition_source(source.as_deref()),
-                                    skill,
-                                )?)
+                                    skill.values.clone(),
+                                ))
                             }
                         });
-                        resolved
+                        captured
                     },
                     id: step.id.clone(),
                     returns: None,
@@ -1476,8 +1509,8 @@ fn compile_steps(
                     }));
                 }
             }
-            Target::Xor(branch) => items.push(compile_branch(branch, catalog, sources)?),
-            Target::Loop(block) => {
+            StepTarget::Xor(branch) => items.push(compile_branch(branch, catalog, sources)?),
+            StepTarget::Loop(block) => {
                 let mut body = compile_steps(block, catalog, sources)?;
                 let back = body_len(&body).saturating_sub(1);
                 let reviews_skill = matches!(body.as_slice(), [.., ResolvedGraphItem::Skill(skill), ResolvedGraphItem::Breakpoint(_)] if skill.returns.is_none());
@@ -1510,9 +1543,9 @@ mod tests {
 
     use super::{
         build_xor_routing_suffix, compile_branch, compile_graph, load_graph, load_skill,
-        ConcreteStep, DefinitionLoader, GraphDefinition, Skill, Step, XorDef, XorPath,
+        ConcreteStep, DefinitionLoader, GraphDefinition, Step, XorDef, XorPath,
     };
-    use crate::definition::Target;
+    use super::{CapturedSkill, SkillReference, StepTarget};
     use crate::error::LoadError;
     use tempfile::TempDir;
 
@@ -1522,7 +1555,7 @@ mod tests {
             "skill":{"name":"demo"}, "interactive":false, "sources":[]
         }))
         .unwrap();
-        assert_eq!(worker.skill.name, "demo");
+        assert_eq!(worker.skill.name(), "demo");
         assert!(serde_json::to_value(worker)
             .unwrap()
             .get("interactive")
@@ -1615,7 +1648,7 @@ mod tests {
         let graph = super::load_authored_graph("team/ship", repo.path()).unwrap();
         assert_eq!(graph.name, "team/ship");
         let steps = compile_graph(&graph, repo.path()).unwrap();
-        assert!(matches!(&steps[..], [ConcreteStep::Skill(skill)] if skill.skill.name == "qa"));
+        assert!(matches!(&steps[..], [ConcreteStep::Skill(skill)] if skill.skill.name() == "qa"));
         assert_eq!(
             super::load_authored_graph("team-ship", repo.path())
                 .unwrap()
@@ -1693,18 +1726,18 @@ mod tests {
             "team-work"
         );
         assert!(matches!(
-            super::resolve_definition(repo.path(), "team-work", None).unwrap(),
+            crate::definition::resolve_definition(repo.path(), "team-work", None).unwrap(),
             super::Target::Skill(_)
         ));
         fs::write(repo.path().join(".lf/skills/team/work.md"), "Slash skill").unwrap();
         assert!(matches!(
-            super::resolve_definition(repo.path(), "team/work", None).unwrap(),
+            crate::definition::resolve_definition(repo.path(), "team/work", None).unwrap(),
             super::Target::Graph(_)
         ));
         fs::write(&path, "broken: [").unwrap();
         assert!(load_graph("team/work", repo.path()).is_err());
         assert!(matches!(
-            super::resolve_definition(repo.path(), "team-work", None).unwrap(),
+            crate::definition::resolve_definition(repo.path(), "team-work", None).unwrap(),
             super::Target::Skill(_)
         ));
     }
@@ -1718,7 +1751,7 @@ mod tests {
 
         let skill = load_skill("myskill", tmp.path()).unwrap();
         assert_eq!(skill.name, "myskill");
-        assert!(skill.content.unwrap().contains("Do the thing"));
+        assert!(skill.content.contains("Do the thing"));
     }
 
     #[test]
@@ -1732,10 +1765,13 @@ mod tests {
         )
         .unwrap();
         let graph = load_graph("review", tmp.path()).unwrap();
-        let Target::Skill(demo) = &graph.items[1].target else {
+        let StepTarget::Skill(demo) = &graph.items[1].target else {
             panic!("demo is a skill step");
         };
-        assert_eq!(demo.agent.as_deref(), Some("codex"));
+        assert_eq!(
+            demo.occurrence.as_ref().unwrap().values["agent"].as_str(),
+            Some("codex")
+        );
         let items = compile_graph(&graph, tmp.path()).unwrap();
         let steps: Vec<_> = items
             .iter()
@@ -1749,7 +1785,7 @@ mod tests {
             panic!("demo compiles to a skill step");
         };
         assert_eq!(
-            demo.skill.occurrence.as_ref().unwrap().values["agent"].as_str(),
+            demo.skill.occurrence().unwrap().values["agent"].as_str(),
             Some("codex")
         );
 
@@ -1778,7 +1814,9 @@ mod tests {
             steps
                 .iter()
                 .filter_map(|step| match step {
-                    ConcreteStep::Skill(skill) => Some((skill.skill.name.clone(), skill.returns?)),
+                    ConcreteStep::Skill(skill) => {
+                        Some((skill.skill.name().to_owned(), skill.returns?))
+                    }
                     _ => None,
                 })
                 .collect()
@@ -1874,7 +1912,7 @@ mod tests {
 
         assert!(matches!(
             &steps[0],
-            ConcreteStep::Skill(skill) if skill.skill.name == "design"
+            ConcreteStep::Skill(skill) if skill.skill.name() == "design"
         ));
     }
 
@@ -2009,7 +2047,7 @@ mod tests {
         else {
             panic!("two review workers")
         };
-        assert_eq!(first.skill.occurrence, second.skill.occurrence);
+        assert_eq!(first.skill.occurrence(), second.skill.occurrence());
         fs::write(
             graphs.join("duplicate.yaml"),
             "- step: {name: explore, id: same}\n- step: {name: demo, id: same}\n",
@@ -2057,7 +2095,7 @@ mod tests {
 
         let skill = load_skill("gstack/office-hours", tmp.path()).unwrap();
         assert_eq!(skill.name, "gstack/office-hours");
-        assert!(skill.content.unwrap().contains("Do the thing"));
+        assert!(skill.content.contains("Do the thing"));
     }
 
     #[test]
@@ -2145,7 +2183,7 @@ Design the feature.
 
         let skill = load_skill("design", tmp.path()).unwrap();
         assert_eq!(skill.name, "design");
-        assert!(skill.content.unwrap().contains("Design the feature."));
+        assert!(skill.content.contains("Design the feature."));
     }
 
     #[test]
@@ -2167,7 +2205,7 @@ Design the feature.
 
         let skill = load_skill("design", tmp.path()).unwrap();
         assert_eq!(skill.action_style.as_deref(), Some("exploratory"));
-        assert!(skill.content.unwrap().contains("Design the feature."));
+        assert!(skill.content.contains("Design the feature."));
     }
 
     #[test]
@@ -2206,7 +2244,7 @@ Design the feature.
 
         let skill = load_skill("my-tool", tmp.path()).unwrap();
         assert_eq!(skill.name, "my-tool");
-        assert!(skill.content.unwrap().contains("Do the thing."));
+        assert!(skill.content.contains("Do the thing."));
     }
 
     #[test]
@@ -2217,7 +2255,7 @@ Design the feature.
         let names: Vec<_> = steps
             .iter()
             .map(|step| match step {
-                ConcreteStep::Skill(step) => step.skill.name.as_str(),
+                ConcreteStep::Skill(step) => step.skill.name(),
                 _ => panic!("incident should contain only repair, analysis and planning"),
             })
             .collect();
@@ -2237,14 +2275,80 @@ Design the feature.
                 };
                 assert_eq!(step.sources, ["vsm-operate"]);
                 assert!(step.returns.is_none());
-                assert!(step.skill.content.is_none());
-                let content = step.skill.resolved().unwrap().content.unwrap();
+                assert!(matches!(step.skill, CapturedSkill::Builtin { .. }));
+                let content = step.skill.resolved().unwrap().content;
                 assert!(content.contains("lf work list --named --json"));
                 assert!(content.contains("LF_GRAPH_ID"));
-                step.skill.name.as_str()
+                step.skill.name()
             })
             .collect();
         assert_eq!(names, ["s1", "s2", "s3", "s4", "s5"]);
+    }
+
+    #[test]
+    fn captured_source_needs_a_body_or_frozen_content() {
+        let mut value = serde_json::json!({
+            "name": "qa",
+            "source": { "path": "qa.md", "dialect": "loopflow", "frontmatter": "extends: lf:qa" }
+        });
+        assert!(serde_json::from_value::<CapturedSkill>(value.clone()).is_err());
+        value["content"] = "".into();
+        let frozen: CapturedSkill = serde_json::from_value(value).unwrap();
+        assert_eq!(frozen.resolved().unwrap().content, "");
+    }
+
+    #[test]
+    fn bare_steps_select_at_parse_and_read_the_file_at_capture() {
+        let tmp = TempDir::new().unwrap();
+        let repo = tmp.path();
+        let error =
+            parse_graph_items(&serde_yaml_ng::from_str("- missing-92137").unwrap()).unwrap_err();
+        assert!(matches!(error, LoadError::TargetNotFound(name) if name == "missing-92137"));
+        fs::create_dir_all(repo.join(".lf/skills")).unwrap();
+        fs::create_dir_all(repo.join(".lf/flows")).unwrap();
+        fs::write(repo.join(".lf/flows/check.yaml"), "- malformed").unwrap();
+        fs::write(
+            repo.join(".lf/skills/malformed.md"),
+            "---\nagent: [\n---\nBody",
+        )
+        .unwrap();
+        let graph = load_graph("check", repo).unwrap();
+        let error = compile_graph(&graph, repo).unwrap_err();
+        assert!(matches!(error, LoadError::InvalidSkill(_)));
+        assert_eq!(
+            error.to_string(),
+            load_skill("malformed", repo).unwrap_err().to_string()
+        );
+        assert!(matches!(
+            super::parse_inline_graph("- step: {name: qa, action_style: [x]}", repo),
+            Err(LoadError::InvalidGraph(_))
+        ));
+    }
+
+    #[test]
+    fn shortcut_graph_captures_the_same_skill_as_direct_execution() {
+        let tmp = TempDir::new().unwrap();
+        let repo = tmp.path();
+        fs::create_dir_all(repo.join(".lf/skills")).unwrap();
+        for override_file in [false, true] {
+            if override_file {
+                fs::write(repo.join(".lf/skills/repo-operate.md"), "Local operation").unwrap();
+            }
+            let super::Target::Skill(mut expected) =
+                crate::definition::resolve_definition(repo, "operate", None).unwrap()
+            else {
+                panic!("expected a skill")
+            };
+            let graph = load_graph("operate", repo).unwrap();
+            let steps = compile_graph(&graph, repo).unwrap();
+            let [ConcreteStep::Skill(step)] = steps.as_slice() else {
+                panic!("expected one step")
+            };
+            assert_eq!(step.skill.name(), "repo-operate");
+            assert_eq!(expected.source.is_some(), override_file);
+            expected.occurrence = step.skill.occurrence().cloned().map(Box::new);
+            assert_eq!(step.skill.resolved().unwrap(), expected);
+        }
     }
 
     #[test]
@@ -2255,7 +2359,7 @@ Design the feature.
         fs::create_dir_all(&skills).unwrap();
         fs::write(skills.join("custom.md"), "Original").unwrap();
         let graph = super::parse_inline_graph(
-            "- implement\n- step: {name: implement, id: write, action_style: exploratory}\n- custom\n",
+            "- implement\n- step: {name: implement, id: write, action_style: exploratory}\n- step: {name: custom, action_style: deliberate}\n",
             repo,
         ).unwrap();
         let steps = compile_graph(&graph, repo).unwrap();
@@ -2273,20 +2377,25 @@ Design the feature.
         assert_eq!(
             serde_json::to_value(&bare.skill).unwrap(),
             serde_json::json!({
-                "name": "implement", "occurrence": bare.skill.occurrence,
+                "name": "implement", "occurrence": bare.skill.occurrence(),
             })
         );
-        expected.occurrence.clone_from(&bare.skill.occurrence);
+        expected.occurrence = bare.skill.occurrence().cloned().map(Box::new);
         assert_eq!(bare.skill.resolved().unwrap(), expected);
-        assert!(mapped.skill.content.is_none());
-        expected.occurrence.clone_from(&mapped.skill.occurrence);
+        let occurrence = mapped.skill.occurrence().unwrap();
+        assert_eq!(occurrence.values["action_style"], "exploratory");
+        assert_eq!(
+            serde_json::to_value(&mapped.skill).unwrap(),
+            serde_json::json!({
+                "name": "implement", "occurrence": occurrence,
+            })
+        );
+        expected.occurrence = Some(Box::new(occurrence.clone()));
         expected.action_style = Some("exploratory".into());
         assert_eq!(mapped.skill.resolved().unwrap(), expected);
-        assert!(file.skill.source.is_some());
-        assert_eq!(
-            file.skill.resolved().unwrap().content.as_deref(),
-            Some("Original")
-        );
+        let resolved = file.skill.resolved().unwrap();
+        assert_eq!(resolved.content, "Original");
+        assert_eq!(resolved.action_style.as_deref(), Some("deliberate"));
     }
 
     #[test]
@@ -2321,41 +2430,39 @@ Design the feature.
                 let ConcreteStep::Skill(step) = step else {
                     panic!("expected skill")
                 };
-                (&step.skill, load_skill(&step.skill.name, repo).unwrap())
+                (&step.skill, load_skill(step.skill.name(), repo).unwrap())
             })
             .collect::<Vec<_>>();
         fs::remove_dir_all(skills).unwrap();
         for (skill, mut expected) in captured {
-            let source = skill.source.as_ref().unwrap();
-            if skill.name == "chain" {
-                assert!(skill.content.is_some());
-                assert!(source.body.is_none());
+            let stored = serde_json::to_value(skill).unwrap();
+            if skill.name() == "chain" {
+                assert!(stored["content"].is_string());
+                assert!(stored["source"].get("body").is_none());
             } else {
-                assert!(skill.content.is_none());
-                assert_eq!(
-                    source.body.as_ref().unwrap(),
-                    &format!("Add {}\n", skill.name)
-                );
-                let parent = match skill.name.as_str() {
+                assert!(stored.get("content").is_none());
+                assert_eq!(stored["source"]["body"], format!("Add {}\n", skill.name()));
+                let parent = match skill.name() {
                     "probe" => "unbreak",
                     "implement" => "implement",
                     _ => "qa",
                 };
-                assert!(source
-                    .frontmatter
-                    .as_ref()
+                assert!(stored["source"]["frontmatter"]
+                    .as_str()
                     .unwrap()
                     .contains(&format!("extends: lf:{parent}")));
             }
-            expected.occurrence.clone_from(&skill.occurrence);
-            if skill.name == "check" {
+            expected.occurrence = skill.occurrence().cloned().map(Box::new);
+            if skill.name() == "check" {
                 expected.action_style = Some("exploratory".into());
             }
             let resolved = skill.resolved().unwrap();
             assert_eq!(resolved.version(), expected.version());
             assert_eq!(resolved, expected);
             // Older captures keep the complete merged text even without an addendum.
-            assert_eq!(expected.resolved().unwrap(), expected);
+            let frozen: CapturedSkill =
+                serde_json::from_value(serde_json::to_value(&expected).unwrap()).unwrap();
+            assert_eq!(frozen.resolved().unwrap(), expected);
         }
     }
 
@@ -2385,16 +2492,16 @@ Design the feature.
             for item in items {
                 match item {
                     ConcreteStep::Skill(skill) => assert!(
-                        skill.skill.content.is_none()
-                            && skill.skill.resolved().unwrap().content.is_some(),
+                        matches!(skill.skill, CapturedSkill::Builtin { .. })
+                            && !skill.skill.resolved().unwrap().content.is_empty(),
                         "missing captured skill {}",
-                        skill.skill.name,
+                        skill.skill.name(),
                     ),
                     ConcreteStep::Breakpoint(stop) => assert!(!stop.name.is_empty()),
                     ConcreteStep::Command(op) => assert!(!op.item.command.is_empty()),
                     ConcreteStep::Xor(branch) => {
-                        assert!(branch.router.content.is_none());
-                        assert!(branch.router.resolved().unwrap().content.is_some());
+                        assert!(matches!(branch.router, CapturedSkill::Builtin { .. }));
+                        assert!(!branch.router.resolved().unwrap().content.is_empty());
                         for path in branch.paths.values() {
                             assert_captured(&path.steps);
                         }
@@ -2461,7 +2568,7 @@ Design the feature.
 
         match &items[0] {
             Step {
-                target: Target::Command(item),
+                target: StepTarget::Command(item),
                 ..
             } => {
                 assert_eq!(item.command, "land");
@@ -2491,18 +2598,18 @@ Design the feature.
 
         match &items[2] {
             Step {
-                target: Target::Xor(branch),
+                target: StepTarget::Xor(branch),
                 ..
             } => {
                 assert_eq!(branch.paths.len(), 2);
                 let fix = &branch.paths["fix"];
                 assert!(
-                    matches!(&fix.steps[0].target, Target::Graph(graph) if graph.name == "qa-fix")
+                    matches!(&fix.steps[0].target, StepTarget::Graph(graph) if graph.name == "qa-fix")
                 );
                 assert_eq!(fix.description, "Blocking issues found, fix before deploy");
                 let deploy = &branch.paths["deploy"];
                 assert!(
-                    matches!(&deploy.steps[0].target, Target::Graph(graph) if graph.name == "deploy")
+                    matches!(&deploy.steps[0].target, StepTarget::Graph(graph) if graph.name == "deploy")
                 );
                 assert_eq!(deploy.description, "Clean enough to ship");
             }
@@ -2528,17 +2635,17 @@ Design the feature.
 
         match &items[0] {
             Step {
-                target: Target::Xor(branch),
+                target: StepTarget::Xor(branch),
                 ..
             } => {
                 let skip = &branch.paths["skip"];
                 assert_eq!(
                     skip.steps,
-                    vec![Step::new(Target::Skill(Skill::named("gate")))]
+                    vec![Step::new(StepTarget::Skill(SkillReference::named("gate")))]
                 );
                 let full = &branch.paths["full"];
                 assert!(
-                    matches!(&full.steps[0].target, Target::Graph(graph) if graph.name == "build")
+                    matches!(&full.steps[0].target, StepTarget::Graph(graph) if graph.name == "build")
                 );
             }
             other => panic!("expected Xor, got {other:?}"),
@@ -2614,7 +2721,7 @@ Design the feature.
         let items = parse_graph_items(&value).unwrap();
 
         let Step {
-            target: Target::Xor(xor_def),
+            target: StepTarget::Xor(xor_def),
             ..
         } = &items[0]
         else {
@@ -2624,11 +2731,11 @@ Design the feature.
         assert_eq!(tune.steps.len(), 2);
         assert_eq!(
             tune.steps[0],
-            Step::new(Target::Skill(Skill::named("implement")))
+            Step::new(StepTarget::Skill(SkillReference::named("implement")))
         );
         assert_eq!(
             tune.steps[1],
-            Step::new(Target::Skill(Skill::named("review")))
+            Step::new(StepTarget::Skill(SkillReference::named("review")))
         );
     }
 
@@ -2667,13 +2774,13 @@ Design the feature.
         fs::remove_dir_all(tmp.path().join(".lf/graphs")).unwrap();
         assert_eq!(compile_graph(&outer, tmp.path()).unwrap(), named);
         let Step {
-            target: Target::Xor(branch),
+            target: StepTarget::Xor(branch),
             ..
         } = &mut outer.items[0]
         else {
             panic!("YAML xor must compose a Target")
         };
-        branch.paths.get_mut("proceed").unwrap().steps = vec![Step::new(Target::Graph(inner))];
+        branch.paths.get_mut("proceed").unwrap().steps = vec![Step::new(StepTarget::Graph(inner))];
         assert_eq!(compile_graph(&outer, tmp.path()).unwrap(), named);
         let ConcreteStep::Xor(branch) = &named[0] else {
             panic!("captured branch")
@@ -2685,7 +2792,7 @@ Design the feature.
         assert!(
             matches!(&branch.paths["proceed"].steps[1], ConcreteStep::Breakpoint(stop) if stop.name == "after-review")
         );
-        assert_eq!(review.skill.content.as_deref(), Some("Captured work"));
+        assert_eq!(review.skill.resolved().unwrap().content, "Captured work");
         assert_eq!(review.sources, ["outer", "inner"]);
         let ConcreteStep::Command(command) = &branch.paths["proceed"].steps[2] else {
             panic!("command")
@@ -2700,15 +2807,15 @@ Design the feature.
             name: "test-or".to_string(),
             description: None,
             items: vec![
-                Step::new(Target::Skill(Skill::named("qa"))),
-                Step::new(Target::Xor(XorDef {
+                Step::new(StepTarget::Skill(SkillReference::named("qa"))),
+                Step::new(StepTarget::Xor(XorDef {
                     router: None,
                     paths: {
                         let mut m = HashMap::new();
                         m.insert(
                             "fix".to_string(),
                             XorPath {
-                                steps: vec![Step::new(Target::Graph(
+                                steps: vec![Step::new(StepTarget::Graph(
                                     load_graph("pursue", tmp.path()).unwrap(),
                                 ))],
                                 description: "Fix it".to_string(),
@@ -2764,13 +2871,12 @@ Design the feature.
         let suffix = build_xor_routing_suffix(&branch);
         assert!(suffix.find("**alpha**").unwrap() < suffix.find("**zeta**").unwrap());
         assert!(suffix.contains("declared JSON object"));
-        assert_eq!(branch.router, Skill::named("xor-route"));
+        assert_eq!(branch.router, CapturedSkill::builtin("xor-route"));
         assert!(branch
             .router
             .resolved()
             .unwrap()
             .content
-            .unwrap()
             .contains("declared JSON object"));
         assert!(branch.paths.values().all(|path| path.steps.is_empty()));
     }
@@ -2841,12 +2947,15 @@ Design the feature.
         let ConcreteStep::Xor(root) = &restored[0] else {
             panic!("root router")
         };
-        assert_eq!(root.router.content.as_deref(), Some("Original router"));
-        assert_eq!(root.router.agent.as_deref(), Some("codex"));
+        assert_eq!(root.router.resolved().unwrap().content, "Original router");
+        assert_eq!(
+            root.router.resolved().unwrap().agent.as_deref(),
+            Some("codex")
+        );
         let ConcreteStep::Skill(chosen) = &root.paths["chosen"].steps[0] else {
             panic!("chosen skill")
         };
-        assert_eq!(chosen.skill.content.as_deref(), Some("Original chosen"));
+        assert_eq!(chosen.skill.resolved().unwrap().content, "Original chosen");
         let ConcreteStep::Xor(inner) = &root.paths["unchosen"].steps[0] else {
             panic!("unchosen router")
         };
@@ -2855,9 +2964,9 @@ Design the feature.
         let ConcreteStep::Skill(other) = &inner.paths["nested"].steps[0] else {
             panic!("nested skill")
         };
-        assert_eq!(other.skill.content.as_deref(), Some("Original other"));
+        assert_eq!(other.skill.resolved().unwrap().content, "Original other");
         assert_eq!(
-            other.skill.occurrence.as_ref().unwrap().values["agent"].as_str(),
+            other.skill.occurrence().unwrap().values["agent"].as_str(),
             Some("claude")
         );
         assert_eq!(other.sources, ["pin-root", "pin-inner"]);
@@ -2886,7 +2995,7 @@ Design the feature.
             let composed = GraphDefinition {
                 name: name.into(),
                 description: None,
-                items: vec![Step::new(Target::Graph(deepest.clone()))],
+                items: vec![Step::new(StepTarget::Graph(deepest.clone()))],
             };
             let error = compile_graph(&composed, tmp.path())
                 .unwrap_err()

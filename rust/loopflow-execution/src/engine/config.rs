@@ -879,7 +879,11 @@ pub fn inspect(
 fn graph_steps(repo: &Path, graph: &str, step: Option<&str>) -> Result<Vec<Skill>> {
     use crate::graph::ConcreteStep;
 
-    fn collect(steps: &[ConcreteStep], target: Option<(&str, &str)>, out: &mut Vec<Skill>) {
+    fn collect(
+        steps: &[ConcreteStep],
+        target: Option<(&str, &str)>,
+        out: &mut Vec<Skill>,
+    ) -> Result<()> {
         for step in steps {
             let skill = match step {
                 ConcreteStep::Skill(skill) => &skill.skill,
@@ -887,19 +891,20 @@ fn graph_steps(repo: &Path, graph: &str, step: Option<&str>) -> Result<Vec<Skill
                 ConcreteStep::Breakpoint(_) | ConcreteStep::Command(_) => continue,
             };
             if target.is_none_or(|(graph, id)| {
-                skill.occurrence.as_ref().is_some_and(|occ| {
+                skill.occurrence().is_some_and(|occ| {
                     occ.graph == graph
                         && (occ.id.as_deref() == Some(id) || occ.address().as_deref() == Some(id))
                 })
             }) {
-                out.push(skill.clone());
+                out.push(skill.resolved()?);
             }
             if let ConcreteStep::Xor(branch) = step {
                 for path in branch.paths.values() {
-                    collect(&path.steps, target, out);
+                    collect(&path.steps, target, out)?;
                 }
             }
         }
+        Ok(())
     }
     let mut selections = Vec::new();
     let definition = crate::graph::load_authored_graph(graph, repo)?;
@@ -907,7 +912,7 @@ fn graph_steps(repo: &Path, graph: &str, step: Option<&str>) -> Result<Vec<Skill
         &crate::graph::compile_graph(&definition, repo)?,
         step.map(|id| (definition.name.as_str(), id)),
         &mut selections,
-    );
+    )?;
     anyhow::ensure!(!selections.is_empty(), "no matching agent steps in {graph}");
     Ok(selections)
 }
@@ -1350,7 +1355,7 @@ forward: {env: [EXAMPLE_NAME]}
             let crate::graph::ConcreteStep::Skill(step) = &steps[0] else {
                 panic!("expected skill")
             };
-            step.skill.clone()
+            step.skill.resolved().unwrap()
         } else {
             crate::graph::load_skill("probe", repo).unwrap()
         };

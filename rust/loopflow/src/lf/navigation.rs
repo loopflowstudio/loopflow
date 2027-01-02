@@ -669,13 +669,10 @@ pub fn show_skill(repo: &Path, name: &str) -> Result<Definition> {
 
 fn definition(repo: &Path, target: Target) -> Result<Definition> {
     let (name, kind, description, source) = match &target {
-        Target::Breakpoint(_) | Target::Command(_) | Target::Xor(_) | Target::Loop(_) => {
-            anyhow::bail!("not a named Skill or Flow")
-        }
         Target::Skill(skill) => (
             skill.name.as_str(),
             DefinitionKind::Skill,
-            skill.content.clone().unwrap_or_default(),
+            skill.content.clone(),
             skill.source.as_ref().map(|source| source.path.clone()),
         ),
         Target::Graph(graph) => {
@@ -701,7 +698,7 @@ fn definition(repo: &Path, target: Target) -> Result<Definition> {
 fn definition_help(tree: &Command, repo: &Path, target: Target, json: bool) -> Result<String> {
     let kind = match &target {
         Target::Graph(_) => DefinitionKind::Graph,
-        _ => DefinitionKind::Skill,
+        Target::Skill(_) => DefinitionKind::Skill,
     };
     let shown = definition(repo, target)?;
     if json {
@@ -857,8 +854,8 @@ mod landing_tests {
             panic!("expected a captured publishing skill");
         };
         assert_eq!(
-            publish.skill.content.as_deref(),
-            Some("Keep the captured prompt.")
+            publish.skill.resolved().unwrap().content,
+            "Keep the captured prompt."
         );
         let loopflow_execution::graph::ConcreteStep::Xor(branch) = &graph.steps[1] else {
             panic!("expected an XOR branch");
@@ -868,7 +865,7 @@ mod landing_tests {
         else {
             panic!("expected a nested publishing skill");
         };
-        assert_eq!(review.skill.name, "review-and-publish");
+        assert_eq!(review.skill.name(), "review-and-publish");
         assert_eq!(review.id.as_deref(), Some("publication-review"));
         assert!(matches!(&branch.paths["review.pr"].steps[1],
             loopflow_execution::graph::ConcreteStep::Breakpoint(stop) if stop.name == "after-publication-review"));
@@ -895,13 +892,16 @@ mod landing_tests {
         };
         assert_eq!(operate.id.as_deref(), Some("operate"));
         assert_eq!(operate.returns, Some(1));
-        assert_eq!(retired.skill.content.as_deref(), Some("Only copy"));
+        assert_eq!(retired.skill.resolved().unwrap().content, "Only copy");
         let repo = tempfile::tempdir().unwrap();
         for skill in [&build.skill, &branch.router, &operate.skill] {
-            assert!(skill.content.is_none());
+            assert!(matches!(
+                skill,
+                loopflow_execution::graph::CapturedSkill::Builtin { .. }
+            ));
             assert_eq!(
                 skill.resolved().unwrap().content,
-                load_skill(&skill.name, repo.path()).unwrap().content
+                load_skill(skill.name(), repo.path()).unwrap().content
             );
         }
 
@@ -915,16 +915,16 @@ mod landing_tests {
             panic!("expected the captured gate, router, and command");
         };
         assert_eq!(
-            gate.skill.content.as_deref(),
-            Some(concat!(
+            gate.skill.resolved().unwrap().content,
+            concat!(
                 "Run `lf publish --title \"Ready\"` and read `gh pr checks`.\n",
                 "Avoid `lf submit` and `lf land --no-wait`.\n",
                 "Open the review page with `gh pr view --web` only when requested."
-            ))
+            )
         );
         assert_eq!(
-            branch.router.content.as_deref(),
-            Some("Use `lf publish`, then `lf land` to wait or `lf land --no-wait` to arm.")
+            branch.router.resolved().unwrap().content,
+            "Use `lf publish`, then `lf land` to wait or `lf land --no-wait` to arm."
         );
         assert_eq!(
             steer.item.argv(),

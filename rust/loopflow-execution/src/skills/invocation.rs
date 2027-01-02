@@ -13,20 +13,42 @@ pub struct SkillInvocation {
     pub arguments: String,
 }
 
+// A recipe may name a repository Skill. Its definition is selected at launch.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct RecipeSkill {
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub occurrence: Option<Box<crate::config::settings::OccurrenceSettings>>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(untagged)]
+pub(super) enum StoredSkillInvocation {
+    Resolved(SkillInvocation),
+    Recipe {
+        skill: RecipeSkill,
+        arguments: String,
+    },
+}
+
 impl SkillInvocation {
     pub fn read(path: &Path, repo: &Path, message: Option<&str>) -> anyhow::Result<Self> {
-        let mut invocation: Self = serde_json::from_slice(&std::fs::read(path)?)?;
-        // Native recipes retain authored occurrences but select the skill in the
-        // launch repository. Runtime Graph captures already contain their body.
-        if invocation.skill.content.is_none() {
-            let mut skill = crate::graph::load_skill(&invocation.skill.name, repo)?;
-            skill.occurrence = invocation.skill.occurrence;
-            invocation.skill = skill;
-            if let Some(message) = message {
-                invocation.arguments = message.to_owned();
+        match serde_json::from_slice(&std::fs::read(path)?)? {
+            StoredSkillInvocation::Resolved(invocation) => Ok(invocation),
+            StoredSkillInvocation::Recipe {
+                skill: reference,
+                arguments,
+            } => {
+                let mut skill = crate::graph::load_skill(&reference.name, repo)?;
+                skill.occurrence = reference.occurrence;
+                skill.apply_occurrence_style();
+                Ok(Self {
+                    skill,
+                    arguments: message.map(str::to_owned).unwrap_or(arguments),
+                })
             }
         }
-        Ok(invocation)
     }
 
     fn capture_directory(config: &crate::agent::AgentConfig) -> anyhow::Result<PathBuf> {
@@ -250,7 +272,7 @@ impl SkillInvocation {
     }
 
     fn ported_text(&self, dialect: Option<SkillDialect>) -> String {
-        let body = self.skill.content.as_deref().unwrap_or_default();
+        let body = self.skill.content.as_str();
         let origin = self
             .skill
             .source
@@ -408,7 +430,6 @@ mod tests {
         let invocation = SkillInvocation {
             skill: Skill {
                 source: Some(SkillOrigin {
-                    body: None,
                     config_source: None,
                     path: "/skills/audit/SKILL.md".into(),
                     dialect: SkillDialect::Claude,
@@ -439,7 +460,6 @@ mod tests {
         let invocation = SkillInvocation {
             skill: Skill {
                 source: Some(SkillOrigin {
-                    body: None,
                     config_source: None,
                     path: "/skills/prompts/audit.md".into(),
                     dialect: SkillDialect::Codex,
@@ -460,13 +480,12 @@ mod tests {
         let invocation = SkillInvocation {
             skill: Skill {
                 source: Some(SkillOrigin {
-                    body: None,
                     config_source: None,
                     path: "/skills/audit/SKILL.md".into(),
                     dialect: SkillDialect::Claude,
                     frontmatter: Some("allowed-tools: Read\nmodel: sonnet".into()),
                 }),
-                content: Some("Read ${CLAUDE_SKILL_DIR}/reference.md for $ARGUMENTS".into()),
+                content: "Read ${CLAUDE_SKILL_DIR}/reference.md for $ARGUMENTS".into(),
                 ..Skill::named("audit")
             },
             arguments: "the branch".into(),

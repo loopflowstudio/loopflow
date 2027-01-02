@@ -228,15 +228,9 @@ mod tests {
         let ConcreteStep::Skill(step) = &captured.steps[0] else {
             panic!("expected a repository Skill");
         };
-        assert!(step
-            .skill
-            .source
-            .as_ref()
-            .unwrap()
-            .path
-            .starts_with(&checkout));
-        assert!(step
-            .skill
+        let skill = step.skill.resolved().unwrap();
+        assert!(skill.source.as_ref().unwrap().path.starts_with(&checkout));
+        assert!(skill
             .occurrence
             .as_ref()
             .unwrap()

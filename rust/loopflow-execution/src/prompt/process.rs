@@ -90,7 +90,7 @@ fn prepare_prompt(
     } = input;
 
     let resolved_skill = match resolved_skill {
-        Some(skill) => Some(skill.resolved()?),
+        Some(skill) => Some(skill),
         None => skill
             .as_deref()
             .map(|name| crate::graph::load_skill(name, &repo_root))
@@ -483,7 +483,11 @@ Test skill body.
             &default_test_config(),
             ProcessPromptInput {
                 repo_root: tmp.path().to_path_buf(),
-                resolved_skill: Some(Skill::named("implement")),
+                resolved_skill: Some(
+                    crate::graph::CapturedSkill::builtin("implement")
+                        .resolved()
+                        .unwrap(),
+                ),
                 wave: Some("product".into()),
                 message: Some(
                     "Build the accepted plan.\n<lf:steers>\nJack wrote `$kickoff`.\n</lf:steers>"
@@ -901,7 +905,6 @@ Test skill body.
                 skill: Some("team/skill-creator".to_string()),
                 resolved_skill: Some(Skill {
                     source: Some(crate::skills::catalog::SkillOrigin {
-                        body: None,
                         config_source: None,
                         path: tmp.path().join(".lf/skills/team/skill-creator.md"),
                         dialect: crate::skills::catalog::SkillDialect::Loopflow,
@@ -913,7 +916,7 @@ Test skill body.
                     settings: Default::default(),
                     action_style: Some("procedural".to_string()),
                     docs: None,
-                    content: Some("Skill body".to_string()),
+                    content: "Skill body".to_string(),
                 }),
                 mode: Mode::Headless,
                 ..ProcessPromptInput::default()
@@ -990,9 +993,8 @@ Test skill body.
         let tmp = create_repo_fixture();
         fs::write(tmp.path().join("context.md"), "docs content").unwrap();
         let source = Skill {
-            content: Some("Audit $ARGUMENTS".into()),
+            content: "Audit $ARGUMENTS".into(),
             source: Some(crate::skills::catalog::SkillOrigin {
-                body: None,
                 config_source: None,
                 path: tmp.path().join(".claude/skills/audit/SKILL.md"),
                 dialect: crate::skills::catalog::SkillDialect::Claude,
@@ -1033,9 +1035,8 @@ Test skill body.
         let _home = crate::journal::TestLedgerGuard::new();
         let tmp = create_repo_fixture();
         let source = Skill {
-            content: Some("Audit $ARGUMENTS using reference.md".into()),
+            content: "Audit $ARGUMENTS using reference.md".into(),
             source: Some(crate::skills::catalog::SkillOrigin {
-                body: None,
                 config_source: None,
                 path: tmp.path().join(".claude/skills/audit/SKILL.md"),
                 dialect: crate::skills::catalog::SkillDialect::Claude,
@@ -1081,8 +1082,6 @@ Test skill body.
                 .unwrap()
                 .skill
                 .content
-                .as_deref()
-                .unwrap()
                 .contains("Audit"));
         }
     }

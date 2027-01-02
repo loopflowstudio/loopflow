@@ -776,7 +776,7 @@ mod tests {
             skill: Some(crate::graph::Skill {
                 source: None,
                 name: "test".into(),
-                content: Some("Test skill".into()),
+                content: "Test skill".into(),
                 agent: None,
                 occurrence: None,
                 settings: Default::default(),

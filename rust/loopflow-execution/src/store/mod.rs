@@ -1072,7 +1072,7 @@ mod tests {
                 name: "review".into(),
                 steps: vec![crate::graph::ConcreteStep::Skill(
                     crate::graph::ConcreteSkill {
-                        skill: crate::graph::Skill::named("review"),
+                        skill: crate::graph::CapturedSkill::builtin("review"),
                         id: None,
                         returns: None,
                         sources: Vec::new(),

@@ -429,10 +429,7 @@ pub(super) fn generate_pr_copy(
 ) -> OpsResult<PrCopy> {
     let skill = load_skill("pr-message", repo)
         .map_err(|err| OpsError::Message(format!("pr-message skill not found: {err}")))?;
-    let template = skill
-        .content
-        .as_deref()
-        .ok_or_else(|| OpsError::Message("pr-message skill has no content".to_string()))?;
+    let template = &skill.content;
     let main_repo = resolve_main_repo(repo);
     let default_branch = get_default_branch(&main_repo)?;
     let (stack, base_branch) = publication_base(repo, &default_branch, delivery)?;

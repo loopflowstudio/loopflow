@@ -461,7 +461,7 @@ fn execute_target(
     let binding = binding.or(checkout.as_ref());
     match target {
         Target::Skill(skill) => {
-            run::check_launch_agents(cli, &repo_root, binding, &[&skill])
+            run::check_launch_agents(cli, &repo_root, binding, std::slice::from_ref(&skill))
                 .map_err(Error::preflight)?;
             let name = skill.name.as_str();
             let mut selected = cli.process_options();
@@ -495,12 +495,12 @@ fn execute_target(
                 })
             })
         }
-        composed => {
-            let graph = composed.into_graph();
+        Target::Graph(graph) => {
             let items = loopflow_execution::graph::compile_graph(&graph, &repo_root)
                 .map_err(Error::preflight)?;
             let skills =
-                loopflow_execution::task_graph::reachable_skills(&items, &Default::default());
+                loopflow_execution::task_graph::reachable_skills(&items, &Default::default())
+                    .map_err(Error::preflight)?;
             run::check_launch_agents(cli, &repo_root, binding, &skills)
                 .map_err(Error::preflight)?;
             with_runtime(&repo_root, args, || {

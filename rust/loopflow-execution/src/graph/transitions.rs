@@ -150,11 +150,11 @@ mod tests {
     use crate::graph::transitions::{
         finish_step, GraphDecision, GraphProgress, GraphTransition, GraphVerdict,
     };
-    use crate::graph::{Command, ConcreteCommand, ConcreteSkill, ConcreteStep, Skill};
+    use crate::graph::{CapturedSkill, Command, ConcreteCommand, ConcreteSkill, ConcreteStep};
 
     fn step(id: &str, returns: Option<usize>) -> ConcreteStep {
         ConcreteStep::Skill(ConcreteSkill {
-            skill: Skill::named(id),
+            skill: CapturedSkill::builtin(id),
             id: Some(id.to_owned()),
             returns,
             sources: vec![],

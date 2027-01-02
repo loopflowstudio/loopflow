@@ -1193,10 +1193,10 @@ fn sessions_open_through_the_public_session_command() {
 #[test]
 fn membership_wire_ids_are_derived_from_their_captures() {
     use crate::graph::compiled::CompiledGraph;
-    use crate::graph::{ConcretePath, ConcreteSkill, ConcreteStep, ConcreteXor, Skill};
+    use crate::graph::{CapturedSkill, ConcretePath, ConcreteSkill, ConcreteStep, ConcreteXor};
     fn skill(name: &str) -> ConcreteStep {
         ConcreteStep::Skill(ConcreteSkill {
-            skill: Skill::named(name),
+            skill: CapturedSkill::builtin(name),
             id: None,
             returns: None,
             sources: Vec::new(),
@@ -1208,7 +1208,7 @@ fn membership_wire_ids_are_derived_from_their_captures() {
     let mut current = past.clone();
     current.push(skill("compress"));
     current.push(ConcreteStep::Xor(ConcreteXor {
-        router: Skill::named("route"),
+        router: CapturedSkill::builtin("route"),
         sources: Vec::new(),
         paths: std::collections::BTreeMap::from([
             (

@@ -818,7 +818,7 @@ fn write_executable(dir: &Path, name: &str, content: &str) {
 /// names the Graph.
 #[allow(dead_code)] // Shared helper compiled into integration tests that record no Graph.
 pub fn record_graph(home: &Path, cwd: &Path, graph: &str, label: &str, outcome: &str) -> String {
-    use loopflow::graph::{ConcreteSkill, ConcreteStep, Skill};
+    use loopflow::graph::{CapturedSkill, ConcreteSkill, ConcreteStep};
     let db = rusqlite::Connection::open(home.join("loopflow.db")).expect("open test registry");
     let graph_process = loopflow::id::LfProcessId::new();
     let step = loopflow::id::LfProcessId::new();
@@ -847,7 +847,7 @@ pub fn record_graph(home: &Path, cwd: &Path, graph: &str, label: &str, outcome: 
     let compiled = loopflow::graph::compiled::compile(
         graph,
         &[ConcreteStep::Skill(ConcreteSkill {
-            skill: Skill::named(label),
+            skill: CapturedSkill::builtin(label),
             id: None,
             returns: None,
             sources: Vec::new(),

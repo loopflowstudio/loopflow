@@ -1160,7 +1160,8 @@ pub(super) fn active_task_pr_on(
 
 fn settle_task_pr_on(conn: &Connection, settled: &TaskPr) -> StoreResult<()> {
     let current = task_pr_on(conn, &settled.id)?.ok_or(StoreError::NotFound)?;
-    if current.is_settled() {
+    // GitHub can reopen a closed PR. Only a merge is final.
+    if current.phase() == PrPhase::Merged {
         if !same_task_pr(&current, settled) {
             return Err(StoreError::InvalidData(format!(
                 "Task PR {} is already settled differently",
@@ -1258,18 +1259,6 @@ fn same_task_pr(left: &TaskPr, right: &TaskPr) -> bool {
         && left.base_commit == right.base_commit
         && left.publication == right.publication
         && left.merge_commit == right.merge_commit
-        && same_settle_instant(left.abandoned_at, right.abandoned_at)
-}
-
-/// The column stores unix seconds, so a settle re-presented with the same
-/// wall-clock instant but nanosecond precision is the same settle, not a
-/// conflicting one.
-fn same_settle_instant(
-    left: Option<time::OffsetDateTime>,
-    right: Option<time::OffsetDateTime>,
-) -> bool {
-    left.map(time::OffsetDateTime::unix_timestamp)
-        == right.map(time::OffsetDateTime::unix_timestamp)
 }
 
 fn read_github_pr(
@@ -1508,6 +1497,44 @@ mod tests {
             )
             .unwrap();
         assert_eq!(history, (true, copy.title, "new-base".into()));
+    }
+
+    #[test]
+    fn abandoned_pr_can_settle_as_merged_but_cannot_then_be_closed() {
+        let (_dir, store, task, placement) = crate::test_fixture::task();
+        store.seed_unplaced_task(&task);
+        let row = place(&store, &task, &placement, task.worktree().unwrap());
+        let now = OffsetDateTime::now_utc();
+        store.reserve_workspace_pr(&row.id, now).unwrap();
+        store
+            .attach_workspace_pr(&row.id, &github(), false, now)
+            .unwrap();
+        let mut closed = store.active_task_pr(&task.id).unwrap().unwrap();
+        closed.abandoned_at = Some(now);
+        store.settle_task_pr(&closed).unwrap();
+        store.settle_task_pr(&closed).expect("repeat closure");
+
+        let mut merged = closed.clone();
+        merged.abandoned_at = None;
+        merged.merge_commit = Some("abc".into());
+        store.settle_task_pr_merged(&merged, Some(now)).unwrap();
+        store
+            .settle_task_pr_merged(&merged, Some(now))
+            .expect("repeat merge");
+        assert!(matches!(
+            store.settle_task_pr(&closed),
+            Err(StoreError::InvalidData(_))
+        ));
+
+        let saved = store.task_pr(&closed.id).unwrap().unwrap();
+        assert_eq!(saved.abandoned_at, None);
+        assert_eq!(saved.merge_commit.as_deref(), Some("abc"));
+        let (number, _, detail) = store
+            .landed_pr(None, None, task.id.as_str())
+            .unwrap()
+            .unwrap();
+        assert_eq!(number, github().number);
+        assert_eq!(detail.merged_at.unwrap().0, now.unix_timestamp());
     }
 
     #[test]

@@ -55,27 +55,19 @@ impl OccurrenceSettings {
             .or_else(|| self.address.clone())
     }
 
-    pub fn capture(
-        graph: &str,
-        id: Option<&str>,
-        layer: ConfigSource,
-        skill: &Skill,
-    ) -> Result<Self, LoadError> {
-        Ok(Self {
-            graph: graph.into(),
-            id: id.map(str::to_owned),
-            source: layer,
-            path: None,
-            address: None,
-            // Bare references already contain the loaded skill. Its preferences
-            // remain skill defaults, not declarations of this Graph occurrence.
-            values: if skill.content.is_some() {
-                Value::Mapping(Default::default())
-            } else {
-                serde_yaml_ng::to_value(metadata(&skill_values(skill))?)
-                    .expect("settings serialize")
-            },
-        })
+    pub(crate) fn capture_values(
+        settings: &Value,
+        action_style: Option<String>,
+    ) -> Result<Value, LoadError> {
+        let mut values = metadata(settings)?;
+        if let Some(style) = action_style {
+            values.insert("action_style".into(), Value::String(style));
+        }
+        Ok(serde_yaml_ng::to_value(values).expect("settings serialize"))
+    }
+
+    pub fn action_style(&self) -> Option<&str> {
+        self.values.get("action_style").and_then(Value::as_str)
     }
 }
 
@@ -2316,7 +2308,7 @@ mod tests {
     #[test]
     fn captured_defaults_keep_fallback_meaning_and_explicit_empty_docs() {
         let _env = loopflow_test_support::env_lock().lock().unwrap();
-        let captured = r#"{"name":"implement","default_agent":"codex","docs":[]}"#;
+        let captured = r#"{"name":"implement","content":"Implement the plan.","default_agent":"codex","docs":[]}"#;
         let skill: Skill = serde_json::from_str(captured).unwrap();
         assert!(skill.agent.is_none());
         let saved = serde_json::to_value(&skill).unwrap();
@@ -2355,7 +2347,7 @@ mod tests {
             ),
         ] {
             let skill: Skill = serde_json::from_str(&format!(
-                "{{\"name\":\"implement\",\"default_agent\":\"codex\"{declaration}}}"
+                r#"{{"name":"implement","content":"Implement the plan.","default_agent":"codex"{declaration}}}"#
             ))
             .unwrap();
             let saved = serde_json::to_string(&skill).unwrap();
@@ -2647,13 +2639,14 @@ mod tests {
             } else {
                 "codex"
             };
-            let inspected = super::resolve(&config, Some(&step.skill)).unwrap();
+            let skill = step.skill.resolved().unwrap();
+            let inspected = super::resolve(&config, Some(&skill)).unwrap();
             assert_eq!(inspected.config.agent().unwrap(), expected);
             let prepared = crate::prompt::process::preview_process_prompt(
                 &config,
                 crate::prompt::process::ProcessPromptInput {
                     repo_root: repo.path().to_owned(),
-                    resolved_skill: Some(step.skill.clone()),
+                    resolved_skill: Some(skill),
                     ..Default::default()
                 },
             )
@@ -2686,7 +2679,7 @@ mod tests {
             let crate::graph::ConcreteStep::Skill(step) = step else {
                 panic!("agent step")
             };
-            let resolved = super::resolve(&config, Some(&step.skill)).unwrap();
+            let resolved = super::resolve(&config, Some(&step.skill.resolved().unwrap())).unwrap();
             assert_eq!(resolved.config.agent().unwrap(), "codex");
             assert_eq!(
                 resolved.settings["context.diff_files"]

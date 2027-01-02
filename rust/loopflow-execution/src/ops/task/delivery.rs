@@ -1211,6 +1211,8 @@ async fn apply_task_pr_observation(
                     github_pr.number
                 ))
             })?;
+            // The PR may have reopened and merged between observations.
+            pr.abandoned_at = None;
             pr.merge_commit = Some(merge_commit.clone());
             pr.ci_observation = None;
             match github_pr.merged_at.as_deref() {
@@ -1247,11 +1249,6 @@ async fn apply_task_pr_observation(
             })
         }
         "closed" => {
-            // A PR the flow already abandoned settles again when GitHub's
-            // `closed` is observed. Re-stamping the time makes the second
-            // settle differ from the first and wedges the task on
-            // "already settled differently" — the first abandonment is the
-            // fact; observation only confirms it.
             pr.abandoned_at = pr.abandoned_at.or(Some(now));
             pr.ci_observation = None;
             None

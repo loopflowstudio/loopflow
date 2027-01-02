@@ -359,10 +359,10 @@ fn render_graph_export(
 ) -> Result<Export, LoadError> {
     let mut inputs = BTreeMap::new();
     let recipe = render_graph_instructions(graph, steps, &mut |skill| {
-        let invocation = invocation::SkillInvocation {
-            skill: crate::graph::Skill {
+        let invocation = invocation::StoredSkillInvocation::Recipe {
+            skill: crate::graph::SkillReference {
                 occurrence: skill.occurrence.clone(),
-                ..crate::graph::Skill::named(&skill.name)
+                name: skill.name.clone(),
             },
             arguments: String::new(),
         };
@@ -652,11 +652,8 @@ mod tests {
             .contains("extends: lf:implement"));
         let extended = loaded("implement");
         assert_eq!(
-            extended.content.unwrap(),
-            format!(
-                "{}\n\n## In this repository\n",
-                builtin.content.unwrap().trim_end()
-            )
+            extended.content,
+            format!("{}\n\n## In this repository\n", builtin.content.trim_end())
         );
         // The builtin's frontmatter still applies to the extension.
         assert_eq!(extended.action_style.as_deref(), Some("procedural"));
@@ -816,6 +813,37 @@ mod tests {
     }
 
     #[test]
+    fn recipe_keeps_step_style_when_selecting_builtin_and_repository_skills() {
+        let tmp = TempDir::new().unwrap();
+        let repo = tmp.path();
+        fs::create_dir_all(repo.join(".lf/skills")).unwrap();
+        let source = repo.join(".lf/skills/inspect-local.md");
+        fs::write(&source, "Original").unwrap();
+        let graph = crate::graph::parse_inline_graph(
+            "- step: {name: implement, action_style: exploratory}\n- step: {name: inspect-local, action_style: exploratory}\n",
+            repo,
+        ).unwrap();
+        let steps = crate::graph::compile_graph(&graph, repo).unwrap();
+        let export = super::render_graph_export("proof", "proof", &steps, repo).unwrap();
+        fs::write(source, "---\naction_style: procedural\n---\nChanged").unwrap();
+        assert_eq!(export.inputs.len(), 2);
+        for (name, input) in export.inputs {
+            let path = repo.join(name);
+            fs::write(&path, input).unwrap();
+            let invocation = super::invocation::SkillInvocation::read(&path, repo, None).unwrap();
+            assert_eq!(
+                invocation.skill.action_style.as_deref(),
+                Some("exploratory")
+            );
+            match invocation.skill.name.as_str() {
+                "inspect-local" => assert_eq!(invocation.skill.content, "Changed"),
+                "implement" => assert!(!invocation.skill.content.is_empty()),
+                other => panic!("unexpected recipe input {other}"),
+            }
+        }
+    }
+
+    #[test]
     fn global_recipe_selects_repository_skill_and_keeps_authored_occurrence() {
         let home = TempDir::new().unwrap();
         let repo = TempDir::new().unwrap();
@@ -826,9 +854,9 @@ mod tests {
             .iter()
             .map(|name| recipe.parent().unwrap().join(name))
             .find(|path| {
-                let input: crate::skills::invocation::SkillInvocation =
+                let input: serde_json::Value =
                     serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
-                input.skill.name == "compress"
+                input["skill"]["name"] == "compress"
             })
             .unwrap();
         fs::create_dir_all(repo.path().join(".lf/skills")).unwrap();
@@ -844,10 +872,7 @@ mod tests {
             Some("Exact request"),
         )
         .unwrap();
-        assert_eq!(
-            selected.skill.content.as_deref(),
-            Some("Repository compression.")
-        );
+        assert_eq!(selected.skill.content, "Repository compression.");
         assert_eq!(selected.skill.agent.as_deref(), Some("claude:repo"));
         assert_eq!(selected.skill.occurrence.as_ref().unwrap().graph, "build");
         assert_eq!(selected.arguments, "Exact request");

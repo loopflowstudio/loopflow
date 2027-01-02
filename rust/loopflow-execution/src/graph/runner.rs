@@ -423,7 +423,8 @@ mod tests {
     };
     use crate::graph::transitions::{GraphDecision, GraphVerdict};
     use crate::graph::{
-        Command, ConcreteCommand, ConcretePath, ConcreteSkill, ConcreteStep, ConcreteXor, Skill,
+        CapturedSkill, Command, ConcreteCommand, ConcretePath, ConcreteSkill, ConcreteStep,
+        ConcreteXor,
     };
     use anyhow::{anyhow, Result};
     use async_trait::async_trait;
@@ -522,14 +523,14 @@ mod tests {
             cursor: &ExecutionCursor,
         ) -> Result<(SkillOutcome, Option<loopflow_model::id::LfProcessId>)> {
             self.steps.lock().unwrap().push((
-                skill.skill.name.clone(),
+                skill.skill.name().to_owned(),
                 cursor.leaf().progress.step_direction(),
             ));
             if let Some(outcome) = self
                 .outcomes
                 .lock()
                 .unwrap()
-                .get_mut(&skill.skill.name)
+                .get_mut(skill.skill.name())
                 .and_then(VecDeque::pop_front)
             {
                 return Ok((outcome, None));
@@ -573,7 +574,7 @@ mod tests {
 
     fn skill(name: &str) -> ConcreteSkill {
         ConcreteSkill {
-            skill: Skill::named(name),
+            skill: CapturedSkill::builtin(name),
             id: None,
             returns: None,
             sources: vec!["test".to_string()],
@@ -596,7 +597,7 @@ mod tests {
 
     fn xor(graph: &str, repo: &Path) -> ConcreteStep {
         ConcreteStep::Xor(ConcreteXor {
-            router: Skill::named("xor-route"),
+            router: CapturedSkill::builtin("xor-route"),
             paths: BTreeMap::from([(
                 "selected".to_owned(),
                 ConcretePath {
@@ -1062,7 +1063,10 @@ mod tests {
         );
         std::fs::remove_dir_all(repo.path().join(".lf")).unwrap();
         let items = captured;
-        assert_eq!(current_skill(&items, &cursor).unwrap().skill.name, "decide");
+        assert_eq!(
+            current_skill(&items, &cursor).unwrap().skill.name(),
+            "decide"
+        );
         let resumed = RecordingExecutor::default()
             .with_outcomes("decide", vec![decision(GraphDecision::Advance, "proven")]);
         assert_eq!(
@@ -1148,7 +1152,7 @@ mod tests {
     async fn empty_xor_path_is_checkpointed_before_the_suffix_runs() {
         let items = vec![
             ConcreteStep::Xor(ConcreteXor {
-                router: Skill::named("xor-route"),
+                router: CapturedSkill::builtin("xor-route"),
                 sources: vec![],
                 paths: BTreeMap::from([(
                     "silence".to_owned(),
@@ -1209,7 +1213,7 @@ mod tests {
         assert_eq!(executor.calls(), ["xor-route", "work", "blocked-work"]);
         assert_eq!(cursor.index, 0);
         assert_eq!(
-            current_skill(&items, &cursor).unwrap().skill.name,
+            current_skill(&items, &cursor).unwrap().skill.name(),
             "blocked-work"
         );
         assert_eq!(executor.saved_cursor(), cursor);
@@ -1288,7 +1292,7 @@ mod tests {
             .after_step(&items)
             .expect("advance cursor");
         let resumed = current_skill(&items, &cursor).expect("skill should remain");
-        assert_eq!(resumed.skill.name, "implement");
+        assert_eq!(resumed.skill.name(), "implement");
 
         let executor = RecordingExecutor::default();
         let outcome = GraphRunner::new(executor.clone())
@@ -1304,7 +1308,7 @@ mod tests {
         let body = vec![step("already-done", None)];
         let items = vec![
             ConcreteStep::Xor(ConcreteXor {
-                router: Skill::named("xor-route"),
+                router: CapturedSkill::builtin("xor-route"),
                 paths: [(
                     "saved".into(),
                     ConcretePath {
@@ -1353,7 +1357,7 @@ mod tests {
         let saved: ExecutionCursor = serde_json::from_value(legacy).unwrap();
         let branch = |name: &str, steps| {
             ConcreteStep::Xor(ConcreteXor {
-                router: Skill::named("xor-route"),
+                router: CapturedSkill::builtin("xor-route"),
                 paths: [(
                     name.into(),
                     ConcretePath {

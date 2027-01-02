@@ -238,11 +238,7 @@ fn every_builtin_skill_is_categorized_and_discoverable() {
         let skill = load_skill(name, tmp.path())
             .unwrap_or_else(|err| panic!("builtin skill {name} did not resolve: {err}"));
         assert!(
-            skill
-                .content
-                .as_deref()
-                .map(|c| !c.is_empty())
-                .unwrap_or(false),
+            !skill.content.is_empty(),
             "builtin skill {name} loaded with empty content"
         );
 
@@ -314,7 +310,7 @@ fn tech_review_is_one_skill_extended_by_the_repo() {
     else {
         panic!("tech-review must resolve to a Skill");
     };
-    let content = skill.content.as_deref().unwrap();
+    let content = skill.content;
     for source in [get_builtin_skill("tech-review").unwrap(), extension] {
         let (_, body) = split_frontmatter(source).unwrap();
         assert!(content.contains(body.trim()), "incomplete tech-review");
@@ -340,11 +336,8 @@ fn installed_skills_share_listing_execution_and_graph_resolution() {
     );
     assert!(catalog.resolve("design").unwrap().unwrap().path.is_none());
     assert_eq!(
-        load_skill("explain-code", repo.path())
-            .unwrap()
-            .content
-            .as_deref(),
-        Some("Explain code.")
+        load_skill("explain-code", repo.path()).unwrap().content,
+        "Explain code."
     );
     let graphs = repo.path().join(".lf/graphs");
     fs::create_dir_all(&graphs).unwrap();

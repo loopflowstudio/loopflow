@@ -211,7 +211,7 @@ fn steps(repo: &Path) -> Vec<Skill> {
         .unwrap()
         .into_iter()
         .filter_map(|step| match step {
-            ConcreteStep::Skill(step) => Some(step.skill),
+            ConcreteStep::Skill(step) => Some(step.skill.resolved().unwrap()),
             _ => None,
         })
         .collect()
@@ -352,10 +352,7 @@ fn captured_origin_instructions_keep_executor_host_preferences() {
         &serde_json::to_string(&profile).unwrap(),
     );
     let captured: Vec<Skill> = serde_json::from_str(&captured).unwrap();
-    assert_eq!(
-        captured[0].content.as_deref(),
-        Some("Captured origin instructions.")
-    );
+    assert_eq!(captured[0].content, "Captured origin instructions.");
     let selected = resolve(repo.path(), captured[0].clone());
     assert_eq!(selected.config.agent().unwrap(), "codex:origin");
     assert_eq!(selected.config.chrome, Some(false));

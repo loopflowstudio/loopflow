@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_yaml_ng::Value;
 
 use crate::error::LoadError;
-use crate::graph::Skill;
+use crate::graph::{CapturedSkill, Skill, SkillAddendum};
 use loopflow_definitions::builtins;
 use loopflow_definitions::name::resolve_name;
 use loopflow_definitions::text::split_frontmatter;
@@ -33,9 +33,6 @@ pub struct SkillOrigin {
     pub path: PathBuf,
     pub dialect: SkillDialect,
     pub frontmatter: Option<String>,
-    /// Only the file's addition when the captured base follows the installed builtin.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub body: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -45,55 +42,56 @@ pub struct SkillSource {
     pub dialect: SkillDialect,
 }
 
-impl Skill {
+impl CapturedSkill {
     /// Resolve a captured binding without consulting the launch checkout.
-    pub fn resolved(&self) -> Result<Self, LoadError> {
-        if self.content.is_some() {
-            return Ok(self.clone());
-        }
+    pub fn resolved(&self) -> Result<Skill, LoadError> {
         let builtin = |name: &str| {
             builtins::get_builtin_skill(name)
                 .ok_or_else(|| LoadError::SkillNotFound(name.to_string()))
         };
-        let mut skill = if let Some(origin) = &self.source {
-            let mut meta: serde_yaml_ng::Mapping =
-                serde_yaml_ng::from_str(origin.frontmatter.as_deref().unwrap_or_default())
-                    .map_err(|error| LoadError::InvalidSkill(error.to_string()))?;
-            let parent = meta.remove("extends");
-            let parent = parent
-                .as_ref()
-                .and_then(Value::as_str)
-                .and_then(|name| name.strip_prefix("lf:"))
-                .ok_or_else(|| {
-                    LoadError::InvalidSkill(format!("{}: missing captured builtin", self.name))
-                })?;
-            let body = origin.body.as_deref().ok_or_else(|| {
-                LoadError::InvalidSkill(format!("{}: missing captured addendum", self.name))
-            })?;
-            let text = merge_extension(builtin(parent)?, SkillDialect::Loopflow, meta, body)?;
-            let mut skill = SkillSource {
-                name: self.name.clone(),
-                path: Some(origin.path.clone()),
-                dialect: origin.dialect,
+        let mut skill = match self {
+            Self::Frozen(skill) => (**skill).clone(),
+            Self::Builtin { name, occurrence } => {
+                let mut skill = SkillSource {
+                    name: name.clone(),
+                    path: None,
+                    dialect: SkillDialect::Loopflow,
+                }
+                .parse_skill(builtin(name)?)?;
+                skill.occurrence.clone_from(occurrence);
+                skill
             }
-            .parse_skill(&text)?;
-            if let Some(source) = &mut skill.source {
-                source.config_source.clone_from(&origin.config_source);
+            Self::BuiltinExtension {
+                name,
+                source: SkillAddendum { origin, body },
+                occurrence,
+            } => {
+                let mut meta: serde_yaml_ng::Mapping =
+                    serde_yaml_ng::from_str(origin.frontmatter.as_deref().unwrap_or_default())
+                        .map_err(|error| LoadError::InvalidSkill(error.to_string()))?;
+                let parent = meta.remove("extends");
+                let parent = parent
+                    .as_ref()
+                    .and_then(Value::as_str)
+                    .and_then(|name| name.strip_prefix("lf:"))
+                    .ok_or_else(|| {
+                        LoadError::InvalidSkill(format!("{name}: missing captured builtin"))
+                    })?;
+                let text = merge_extension(builtin(parent)?, SkillDialect::Loopflow, meta, body)?;
+                let mut skill = SkillSource {
+                    name: name.clone(),
+                    path: Some(origin.path.clone()),
+                    dialect: origin.dialect,
+                }
+                .parse_skill(&text)?;
+                if let Some(source) = &mut skill.source {
+                    source.config_source.clone_from(&origin.config_source);
+                }
+                skill.occurrence.clone_from(occurrence);
+                skill
             }
-            skill
-        } else {
-            SkillSource {
-                name: self.name.clone(),
-                path: None,
-                dialect: SkillDialect::Loopflow,
-            }
-            .parse_skill(builtin(&self.name)?)?
         };
-        skill.occurrence.clone_from(&self.occurrence);
-        skill.settings.extend(self.settings.clone());
-        skill.agent = self.agent.clone().or(skill.agent);
-        skill.docs = self.docs.clone().or(skill.docs);
-        skill.action_style = self.action_style.clone().or(skill.action_style);
+        skill.apply_occurrence_style();
         Ok(skill)
     }
 }
@@ -105,7 +103,6 @@ impl SkillSource {
             path: path.clone(),
             dialect: self.dialect,
             frontmatter,
-            body: None,
         })
     }
 
@@ -163,7 +160,7 @@ impl SkillSource {
             settings,
             action_style: field("action_style"),
             docs,
-            content: Some(body.to_string()),
+            content: body.to_string(),
         })
     }
 }
@@ -255,7 +252,6 @@ fn merge_extension(
 
 #[derive(Debug)]
 pub struct SkillCatalog {
-    pub repo: Option<PathBuf>,
     sources: BTreeMap<String, SkillSource>,
 }
 
@@ -301,7 +297,6 @@ impl SkillCatalog {
         codex: Option<&Path>,
     ) -> Result<Self, LoadError> {
         let mut catalog = Self {
-            repo: repo.map(Path::to_path_buf),
             sources: BTreeMap::new(),
         };
         for base in repo.into_iter().chain(home) {
@@ -340,21 +335,23 @@ impl SkillCatalog {
         source.parse_skill(&content)
     }
 
-    pub(crate) fn capture_skill(&self, name: &str) -> Result<Skill, LoadError> {
-        self.capture_source(self.require_source(name)?)
-    }
-
-    pub(crate) fn capture_source(&self, source: &SkillSource) -> Result<Skill, LoadError> {
-        let mut origin = source.origin(None);
-        let text = self.read_source_with(source, &mut Vec::new(), origin.as_mut())?;
-        let skill = source.parse_skill(&text)?;
-        if let Some(extension) = origin.filter(|source| source.body.is_some()) {
-            return Ok(Skill {
-                source: Some(extension),
-                ..Skill::named(&source.name)
-            });
+    pub(crate) fn capture_skill(&self, name: &str) -> Result<CapturedSkill, LoadError> {
+        let source = self.require_source(name)?;
+        if source.path.is_none() {
+            return Ok(CapturedSkill::builtin(&source.name));
         }
-        Ok(skill)
+        let mut extension = None;
+        let text = self.read_source_with(source, &mut Vec::new(), Some(&mut extension))?;
+        // Validate the merged definition even when only the addendum is stored.
+        let skill = source.parse_skill(&text)?;
+        Ok(match extension {
+            Some(source) => CapturedSkill::BuiltinExtension {
+                name: skill.name,
+                source,
+                occurrence: None,
+            },
+            None => CapturedSkill::Frozen(Box::new(skill)),
+        })
     }
 
     /// The skill's resolved text. A Loopflow file with `extends:` inherits its
@@ -373,7 +370,7 @@ impl SkillCatalog {
         &'a self,
         source: &'a SkillSource,
         visiting: &mut Vec<&'a str>,
-        capture: Option<&mut SkillOrigin>,
+        capture: Option<&mut Option<SkillAddendum>>,
     ) -> Result<String, LoadError> {
         let Some(path) = &source.path else {
             return Ok(builtins::get_builtin_skill(&source.name)
@@ -406,13 +403,17 @@ impl SkillCatalog {
             ExtendsTarget::Catalog(parent) if parent.path.is_none() => Some(parent.name.as_str()),
             _ => None,
         };
-        if let (Some(origin), Some(name)) = (capture, builtin) {
+        if let (Some(capture), Some(name)) = (capture, builtin) {
             child_meta.insert("extends".into(), format!("lf:{name}").into());
             let meta = serde_yaml_ng::to_string(&child_meta)
                 .map_err(|error| LoadError::InvalidSkill(error.to_string()))?;
             child_meta.remove("extends");
-            origin.frontmatter = Some(meta);
-            origin.body = Some(addition.to_string());
+            *capture = Some(SkillAddendum {
+                origin: source
+                    .origin(Some(meta))
+                    .expect("extension has a file path"),
+                body: addition.to_string(),
+            });
         }
         let (parent_content, parent_dialect) =
             self.resolve_parent(source, path, parent, visiting)?;
@@ -616,7 +617,6 @@ impl SkillCatalog {
         files: bool,
     ) -> Result<(), LoadError> {
         let mut scope = Self {
-            repo: None,
             sources: BTreeMap::new(),
         };
         scope.collect(root, root, dialect, files, &mut HashSet::new())?;
@@ -792,11 +792,10 @@ mod tests {
             .unwrap()
             .load_skill("compress")
             .unwrap()
-            .content
-            .unwrap();
+            .content;
         let extended = catalog.load_skill("compress").unwrap();
         assert_eq!(
-            extended.content.unwrap(),
+            extended.content,
             format!(
                 "{}\n\n## Here\n\nRun the local suite first.\n",
                 builtin.trim_end()
@@ -856,14 +855,10 @@ mod tests {
 
         let card = catalog.load_skill("card-implement").unwrap();
         assert_eq!(
-            card.content.as_deref(),
-            Some(
-                format!(
+            card.content, format!(
                     "{}\n\n## Repo rules\n\nRun focused tests.\n\n## Card rules\n\nCheck card transitions.\n",
-                    builtin_implement.content.as_deref().unwrap().trim_end()
+                    builtin_implement.content.trim_end()
                 )
-                .as_str()
-            )
         );
         assert_eq!(
             card.settings["default_agent"].as_str(),
@@ -893,13 +888,10 @@ mod tests {
 
         let raw = catalog.load_skill("raw-implement").unwrap();
         assert_eq!(
-            raw.content.as_deref(),
-            Some(
-                format!(
-                    "{}\n\n## Raw rules\n\nSkip repo overlay.\n",
-                    builtin_implement.content.as_deref().unwrap().trim_end()
-                )
-                .as_str()
+            raw.content,
+            format!(
+                "{}\n\n## Raw rules\n\nSkip repo overlay.\n",
+                builtin_implement.content.trim_end()
             )
         );
         assert!(!raw.settings.contains_key("default_agent"));
@@ -907,14 +899,8 @@ mod tests {
 
         let fast_qa = catalog.load_skill("fast-qa").unwrap();
         assert_eq!(
-            fast_qa.content.as_deref(),
-            Some(
-                format!(
-                    "{}\n\n## Fast QA\n",
-                    builtin_qa.content.as_deref().unwrap().trim_end()
-                )
-                .as_str()
-            )
+            fast_qa.content,
+            format!("{}\n\n## Fast QA\n", builtin_qa.content.trim_end())
         );
     }
 
@@ -1055,8 +1041,8 @@ mod tests {
         assert!(my_audit.agent.is_none());
         assert!(my_audit.settings.is_empty());
         assert_eq!(
-            my_audit.content.as_deref(),
-            Some("Check every invariant.\n\nCheck repo-specific rules.\n")
+            my_audit.content,
+            "Check every invariant.\n\nCheck repo-specific rules.\n"
         );
         let my_audit_text = catalog
             .read_source(catalog.resolve("my-audit").unwrap().unwrap())
@@ -1078,8 +1064,8 @@ mod tests {
         assert!(my_unfamiliar.agent.is_none());
         assert!(my_unfamiliar.settings.is_empty());
         assert_eq!(
-            my_unfamiliar.content.as_deref(),
-            Some("Unfamiliar native body.\n\nExtra step.\n")
+            my_unfamiliar.content,
+            "Unfamiliar native body.\n\nExtra step.\n"
         );
     }
 
@@ -1380,8 +1366,8 @@ mod tests {
         assert!(catalog.exact("advance").unwrap().path.is_none());
         write(home, ".lf/skills/advance.md", "Personal advance");
         assert_eq!(
-            load().load_skill("advance").unwrap().content.as_deref(),
-            Some("Personal advance")
+            load().load_skill("advance").unwrap().content,
+            "Personal advance"
         );
         for (root, path) in precedence {
             let catalog = load();
@@ -1419,7 +1405,7 @@ mod tests {
         write(repo.path(), ".claude/skills/audit/SKILL.md", content);
         let catalog = SkillCatalog::load(Some(repo.path()), None, false).unwrap();
         let skill = catalog.load_skill("audit").unwrap();
-        assert_eq!(skill.content.as_deref(), Some("Run this unfamiliar skill."));
+        assert_eq!(skill.content, "Run this unfamiliar skill.");
         assert_eq!(skill.source_text(), content);
         write(repo.path(), ".lf/skills/audit.md", content);
         let catalog = SkillCatalog::load(Some(repo.path()), None, false).unwrap();
@@ -1501,15 +1487,12 @@ mod tests {
         let catalog = load();
         assert!(catalog.exact("synced/account/pdf").is_none());
         assert_eq!(
-            catalog.load_skill("team/audit").unwrap().content.as_deref(),
-            Some("Local audit")
+            catalog.load_skill("team/audit").unwrap().content,
+            "Local audit"
         );
         write(provider.path(), "skills/synced/SKILL.md", "Local skill");
         let catalog = load();
-        assert_eq!(
-            catalog.load_skill("synced").unwrap().content.as_deref(),
-            Some("Local skill")
-        );
+        assert_eq!(catalog.load_skill("synced").unwrap().content, "Local skill");
         assert!(catalog.exact("synced/account/pdf").is_none());
     }
 

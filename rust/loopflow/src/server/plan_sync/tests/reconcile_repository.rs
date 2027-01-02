@@ -288,13 +288,13 @@ fn apply_reads_tracker_settings_from_the_hub_home() -> Result<()> {
     )?;
     let request = pair.stage()?;
 
-    let ambient = tempfile::tempdir()?;
-    std::fs::write(ambient.path().join("config.yaml"), "tracker: [")?;
-    let _lock = loopflow_execution::journal::test_env_lock();
-    let _home = loopflow_execution::config::environment::EnvVarGuard::set(
-        "LF_HOME",
-        ambient.path().to_str().unwrap(),
-    );
+    let config = pair.hub.home_dir()?.join("config.yaml");
+    std::fs::write(&config, "tracker: [")?;
+    assert!(apply_here(&pair.hub, &request)
+        .unwrap_err()
+        .to_string()
+        .contains("read tracker settings"));
+    std::fs::remove_file(config)?;
     assert!(apply_here(&pair.hub, &request)?.not_taken.is_empty());
     Ok(())
 }

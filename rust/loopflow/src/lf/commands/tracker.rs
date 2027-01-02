@@ -13,7 +13,7 @@ use loopflow_execution::store::planning_sync::{
     ActionOwnerKind, TrackerActionStatus, TrackerKind, TrackerReading,
 };
 use loopflow_execution::store::sqlite::tracker_actions::ActionPhase;
-use loopflow_execution::store::Store;
+use loopflow_execution::store::{lf_home_dir, Store};
 use loopflow_model::durable::{Machine, MachineId, RepositoryId};
 use loopflow_storage::sqlite::SqliteStore;
 use loopflow_storage::StoreError;
@@ -266,11 +266,8 @@ pub(crate) fn read_status(directory: &Path) -> Result<TrackerStatus> {
 fn status(store: Option<&Store>, repo: &str) -> Result<TrackerStatus> {
     let Some(store) = store else {
         return Ok(TrackerStatus {
-            tracker: tracker::configured_tracker(
-                Path::new(repo),
-                &loopflow_execution::store::lf_home_dir(),
-            )?
-            .map(|tracker| tracker.as_str().to_owned()),
+            tracker: tracker::configured_tracker(Path::new(repo), &lf_home_dir())?
+                .map(|tracker| tracker.as_str().to_owned()),
             hub: None,
             actions: Vec::new(),
         });

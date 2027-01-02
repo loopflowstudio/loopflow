@@ -2227,17 +2227,10 @@ mod tests {
         let hub = opening::open_ephemeral(&dir.path().join("hub.db")).unwrap();
         let spoke = opening::open_ephemeral(&dir.path().join("spoke.db")).unwrap();
         let peer = hub.saved_local_machine().unwrap().id;
-        let [repo, previous_repo, current_repo] = ["spoke", "previous", "current"].map(|name| {
-            let path = dir.path().join(name);
-            std::fs::create_dir(&path).unwrap();
-            path
-        });
-        let repo = repo.to_str().unwrap();
-        let previous_repo = previous_repo.to_str().unwrap();
-        let project = loopflow_storage::test_fixture::project(&hub, previous_repo, "previous");
-        let previous = hub.repository_id(previous_repo).unwrap().unwrap();
-        let current =
-            loopflow_storage::test_fixture::repository(&hub, current_repo.to_str().unwrap());
+        let repo = "/spoke";
+        let project = loopflow_storage::test_fixture::project(&hub, "/previous", "previous");
+        let previous = hub.repository_id("/previous").unwrap().unwrap();
+        let current = loopflow_storage::test_fixture::repository(&hub, "/current");
         let add = |title| {
             loopflow_storage::test_fixture::project_task(&hub, &previous, &project.id, title, None)
         };

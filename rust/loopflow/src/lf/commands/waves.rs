@@ -16,6 +16,7 @@ use crate::lf::commands::task_row::{
 use loopflow_execution::durable::{TaskSection, TaskState};
 use loopflow_execution::machine::ssh;
 use loopflow_execution::ops::task_execution::{TaskExecutionSnapshot, TaskExecutionState};
+use loopflow_execution::ops::tracker;
 use loopflow_execution::store::{open_existing_store, SharedStore};
 use loopflow_execution::work::wave::Wave;
 use loopflow_model::delivery::QueuedCompletion;
@@ -423,11 +424,7 @@ async fn project_planning(store: &SharedStore, wave: &Wave) -> Reading<Option<Pr
             return Ok(None);
         };
         let unbound = if project.tracker_id.is_none() && !wave.is_retired() {
-            loopflow_execution::ops::tracker::unbound_project(
-                &store.sqlite,
-                Path::new(wave.repo()),
-                wave.slug(),
-            )
+            tracker::unbound_project(&store.sqlite, Path::new(wave.repo()), wave.slug())
         } else {
             None
         };
@@ -1814,9 +1811,7 @@ impl<'a> DetailReads<'a> {
         for open in facts.tracker_actions.values() {
             planning_connections
                 .entry(open.repo.clone())
-                .or_insert_with(|| {
-                    loopflow_execution::ops::tracker::connected(&store.sqlite, &open.repo)
-                });
+                .or_insert_with(|| tracker::connected(&store.sqlite, &open.repo));
         }
         let ids: Vec<_> = tasks.iter().map(|task| &task.id).collect();
         let work_settings = store.sqlite.work_settings_for(&ids)?;

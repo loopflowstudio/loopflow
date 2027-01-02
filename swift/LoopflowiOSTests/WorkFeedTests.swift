@@ -91,18 +91,13 @@ actor HeldServer: ServerCarrier {
     private(set) var patchReads: [JSONValue] = []
     private var terminalTicket: Bool
     private(set) var sessionOpens: [JSONValue] = []
-    private var attachErrors: [String] = []
-    private var openErrors: [String] = []
+    private var sessionErrors: [String] = []
 
-    func refuseSessionAttaches(_ errors: [String]) {
+    func refuseSessionRequests(_ errors: [String]) {
         terminalTicket = false
-        attachErrors = errors
+        sessionErrors = errors
     }
 
-    func refuseSessionOpens(_ errors: [String]) {
-        terminalTicket = false
-        openErrors = errors
-    }
     private var transcriptReaders: [String: String] = [:]
     private var deliveryReaders: [String: String] = [:]
     private var outgoing: [Data] = []
@@ -495,21 +490,14 @@ actor HeldServer: ServerCarrier {
         let id = json["id"] as? String
         let operation = json["operation"] as? [String: Any]
         let kind = operation?["kind"] as? String ?? ""
-        func refuseSession(_ fixture: String) throws {
-            var error = try fixtureMessage(fixture)
-            error["id"] = id
-            if var data = error["data"] as? [String: Any] {
-                data["session_id"] = operation?["session_id"]
-                error["data"] = data
-            }
-            deliver(error)
-        }
-
         if ["session.attach", "session.open", "workspace.shell.start", "workspace.shell.attach"].contains(kind) {
             terminalOperations.append(kind)
         }
         if json["type"] as? String == "request" {
             requestCounts[kind, default: 0] += 1
+            if kind == "session.open" {
+                sessionOpens.append(try JSONDecoder().decode(JSONValue.self, from: message)["operation"])
+            }
             if case .offline = peer, operation?["machine"] as? String == "mini",
                kind == "workspace.file.read" || kind == "work.review.page" {
                 return notFound(id)
@@ -633,16 +621,17 @@ actor HeldServer: ServerCarrier {
             } else {
                 heldWrites.append(try XCTUnwrap(id))
             }
-        case "request" where kind == "session.open":
-            sessionOpens.append(try JSONDecoder().decode(JSONValue.self, from: message)["operation"])
-            if openErrors.isEmpty {
-                terminalTicket = true
-                answer(id, result: ["terminal_id": "fixture-terminal"])
-            } else {
-                try refuseSession(openErrors.removeFirst())
+        case "request" where ["session.attach", "session.open"].contains(kind) && !sessionErrors.isEmpty:
+            var error = try fixtureMessage(sessionErrors.removeFirst())
+            error["id"] = id
+            if var data = error["data"] as? [String: Any] {
+                data["session_id"] = operation?["session_id"]
+                error["data"] = data
             }
-        case "request" where kind == "session.attach" && !attachErrors.isEmpty:
-            try refuseSession(attachErrors.removeFirst())
+            deliver(error)
+        case "request" where kind == "session.open":
+            terminalTicket = true
+            answer(id, result: ["terminal_id": "fixture-terminal"])
         case "request" where terminalTicket && ["session.attach", "workspace.shell.attach"].contains(kind):
             answer(id, result: ["ticket": "fixture-attachment", "expires_in_ms": 60_000])
         case "request" where kind == "work.link.resolve":

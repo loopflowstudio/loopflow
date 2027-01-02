@@ -378,10 +378,9 @@ to the terminal. Preview text stays in memory.
   request ID, followed by a terminal ID or typed error. Repeating the same
   launch request recovers its terminal ID. The optional `settings` YAML mapping
   applies to the start this open causes. Only `take_over: true` permits
-  stopping an unshared client. Otherwise `session.open` — and read-only
-  `session.attach` when no held or pending terminal exists and no `terminal_id`
-  was given — return `conflict` with `take_over_required`. Every start uses the
-  owning Machine server's environment.
+  stopping an unshared client. Read-only `session.attach` and unconfirmed
+  `session.open` share the [take-over refusal](../../../../docs/server.md#unshared-live-session).
+  Every start uses the owning Machine server's environment.
 - Never auto-retry `outcome_unknown` writes; distinguish `creation_id` receipts from envelope `idempotency_key` and frame `id`. The server rejects a non-null `idempotency_key` on every read and every `Replay::Body` / `Replay::Never` write.
 - Event sequence numbers are connection-local with no replay cursor: on a gap or reconnect, fetch a fresh baseline (`resume: null`).
 - `service.rs` checks `Operation::spec().callers` on every request. Peer frames

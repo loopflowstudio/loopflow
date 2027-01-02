@@ -128,10 +128,10 @@ fn resume_refuses_a_run_and_leaves_its_provider_running() {
             )?;
             let opened = super::open(&store, home, &session.id, None, None, super::ResumeMode::Resume, true, Default::default()).await;
             let forked = super::open(&store, home, &session.id, None, None, super::ResumeMode::Fork, true, Default::default()).await;
-            let attach = super::unshared_client_refusal(&store.sqlite, &session.id)?;
+            let attach = super::attach_refusal(&store.sqlite, &session.id)?;
             let running = provider.try_wait()?.is_none();
             provider.kill().await?;
-            assert_eq!(attach, None, "a headless batch cannot be taken over");
+            assert_eq!(attach.code, crate::engine::ErrorCode::NotFound);
             assert!(running, "resume stopped the batch's provider");
             for refused in [opened, forked] {
                 let message = refused.unwrap_err().to_string();
@@ -1376,15 +1376,17 @@ async fn attach_reads_the_unshared_client_without_settling_its_exit() {
     let fixture = LiveSessionFixture::new().await;
     let store = &fixture.store.sqlite;
     let id = "unshared";
-    let attach = || super::unshared_client_refusal(store, id).unwrap();
-    assert_eq!(attach(), None, "unknown Session");
+    let attach = || super::attach_refusal(store, id).unwrap();
+    let missing = attach();
+    assert_eq!(missing.code, crate::engine::ErrorCode::NotFound);
+    assert_eq!(missing.data, Some(serde_json::json!({ "session": id })));
     let session = fixture.codex_session(id, None);
-    assert_eq!(attach(), None, "saved Session");
+    assert_eq!(attach(), missing, "saved Session");
     let provider = fixture.run(&session);
     let holder = store.session_attachment(id).unwrap().unwrap();
-    assert_eq!(attach(), Some(super::take_over_required(id)));
+    assert_eq!(attach(), super::take_over_required(id));
     drop(provider);
-    assert_eq!(attach(), None, "dead client with no recorded exit");
+    assert_eq!(attach(), missing, "dead client with no recorded exit");
     assert_eq!(store.session_attachment(id).unwrap(), Some(holder));
 }
 
@@ -1452,8 +1454,8 @@ fn opening_an_admitted_holder_of_unknown_liveness_requires_take_over() {
             .unwrap();
         assert_eq!(error, super::take_over_required(&session.id));
         assert_eq!(
-            super::unshared_client_refusal(&store.sqlite, &session.id).unwrap(),
-            Some(error)
+            super::attach_refusal(&store.sqlite, &session.id).unwrap(),
+            error
         );
         let rollover = super::prepare_held_input(
             &store,
@@ -2204,10 +2206,6 @@ async fn a_held_task_conversation_without_a_view_offers_attach() {
         .unwrap();
     let row = rows.iter().find(|row| row.id == session.id).unwrap();
     assert_eq!(row.state, super::SessionState::Detached);
-    assert_eq!(
-        super::unshared_client_refusal(&logins.store.sqlite, &session.id).unwrap(),
-        None
-    );
     assert_eq!(row.work_path.as_deref(), Some(created.identifier.as_str()));
     let action = row.action.as_ref().unwrap();
     assert_eq!(action.label, "Reconnect");

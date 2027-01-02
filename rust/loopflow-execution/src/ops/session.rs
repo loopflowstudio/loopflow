@@ -1262,19 +1262,21 @@ fn take_over_required(id: &str) -> crate::engine::Error {
     }))
 }
 
-/// Read the same conflict as an unconfirmed open without settling or starting a client.
-pub fn unshared_client_refusal(
-    store: &SqliteStore,
-    id: &str,
-) -> Result<Option<crate::engine::Error>> {
+/// Explain a missing shared terminal without settling an exit or starting a client.
+pub fn attach_refusal(store: &SqliteStore, id: &str) -> Result<crate::engine::Error> {
     let now = loopflow_storage::rows::now_unix();
-    let Some(summary) = session_projection::session_summary(store, id, now)? else {
-        return Ok(None);
-    };
-    Ok(
-        (summary.interactive && resume_intent(&summary) == SessionResumeIntent::TakeOver)
-            .then(|| take_over_required(&summary.id)),
-    )
+    match session_projection::session_summary(store, id, now)? {
+        Some(summary)
+            if summary.interactive && resume_intent(&summary) == SessionResumeIntent::TakeOver =>
+        {
+            Ok(take_over_required(&summary.id))
+        }
+        _ => Ok(crate::engine::Error::new(
+            crate::engine::ErrorCode::NotFound,
+            format!("Session {id} has no running terminal; nothing was started"),
+        )
+        .with(serde_json::json!({ "session": id }))),
+    }
 }
 
 fn take_over_client(

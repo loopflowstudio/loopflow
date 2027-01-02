@@ -54,7 +54,7 @@ final class SessionTerminalTests: XCTestCase {
         for theme in [ThemeDefinition.light, .dark, terracotta] {
             let carrier = HeldTerminal()
             let (server, client, work) = try await remoteWork(terminal: carrier)
-            await server.refuseSessionAttaches(["error_take_over_required"])
+            await server.refuseSessionRequests(["error_take_over_required"])
             let session = try XCTUnwrap(work.primarySession)
             let link = TerminalLink(client: client, work: work, target: .session(session))
             defer { link.close() }
@@ -80,8 +80,8 @@ final class SessionTerminalTests: XCTestCase {
                 try await capture(window, name: "terminal-confirm-take-over-\(theme.name)")
                 offer.isConfirming = false
                 try await Self.until { window.rootViewController?.presentedViewController == nil }
-                let before = await server.sessionOpens
-                XCTAssertEqual(before, [])
+                let before = await server.terminalOperations
+                XCTAssertEqual(before, ["session.attach"])
 
                 let confirmation = Task { await link.takeOver(offer) }
                 try await carrier.attach()
@@ -96,12 +96,12 @@ final class SessionTerminalTests: XCTestCase {
 
     func testTakeOverIsConsumedEvenOnRefusalOrUnknownOutcome() async throws {
         let (server, client, work) = try await remoteWork()
-        await server.refuseSessionOpens(["error_take_over_required", "error_take_over_required",
-                                        "error_outcome_unknown"])
         let link = TerminalLink(client: client, work: work, target: .session(try XCTUnwrap(work.primarySession)))
         defer { link.close() }
         link.fit(columns: 46, rows: 40)
         try await Self.until { link.state == .notRunning }
+        await server.refuseSessionRequests(["error_take_over_required", "error_take_over_required",
+                                            "error_outcome_unknown"])
         await link.start()
         guard case .takeOverRequired(let first) = link.state else { return XCTFail("Expected an offer") }
         await link.takeOver(first)
@@ -111,7 +111,7 @@ final class SessionTerminalTests: XCTestCase {
         await link.takeOver(second)
         guard case .disconnected(let reason) = link.state else { return XCTFail("Expected Reconnect") }
         XCTAssertTrue(reason.line.contains("Starting was not confirmed"))
-        await server.refuseSessionAttaches(["error_take_over_required"])
+        await server.refuseSessionRequests(["error_take_over_required"])
         await link.open()
         guard case .takeOverRequired(let fresh) = link.state else { return XCTFail("Expected a fresh offer") }
         await link.takeOver(second)

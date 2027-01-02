@@ -49,12 +49,10 @@ lf resume <session> --fork         # leave it running and start a new Session fr
 ```
 
 In Loopflow Desktop, switch to **TUI** on the local or remote Machine.
-In Loopflow Mobile, choose **Use terminal here**.
-For a Session running in another terminal, Desktop and Mobile show
-**This Session is running in another terminal.** with **Take over…** directly.
-Choose **Take over…** to review the warning, then confirm **Take over** to stop
-the other client, discard its unsent text, and open a shared terminal here.
-Dismiss the confirmation to leave the other client running.
+In Loopflow Mobile, choose **Use terminal here**. If the client is unshared,
+both apps immediately offer **Take over…**. Review the warning and confirm
+to stop the other client, discard its unsent text and open a shared terminal
+here. Dismiss the warning to leave the other client running.
 
 For a fresh provider thread seeded with what the last one knew, run
 `lf restart` (`lf session restart`).

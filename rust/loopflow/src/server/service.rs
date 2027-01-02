@@ -1445,8 +1445,7 @@ pub(super) async fn session<C: Carrier>(
                             terminal_id,
                             ..
                         })) => {
-                            attach_here(
-                                request_id,
+                            let answer = attach_here(
                                 session,
                                 terminal_id,
                                 terminals.as_deref(),
@@ -1454,7 +1453,8 @@ pub(super) async fn session<C: Carrier>(
                                 &admission,
                                 reservation.clone(),
                             )
-                            .await
+                            .await;
+                            answered(request_id, answer)
                         }
                         Ok(Placement::Here(shell)) => {
                             shell_here(request_id, shell, terminals, &tickets, &admission).await
@@ -1763,65 +1763,44 @@ fn answered(id: String, answer: Result<serde_json::Value, Error>) -> ServerMessa
 }
 
 async fn attach_here(
-    id: String,
     session: loopflow_model::id::LfSessionId,
     terminal_id: Option<loopflow_model::id::TerminalId>,
     terminals: Option<&Registry>,
     tickets: &Tickets,
     admission: &Admission,
     reservation: Arc<Reservation>,
-) -> ServerMessage {
+) -> Result<Value, Error> {
     let held = terminals
-        .and_then(|terminals| terminals.session_terminal_for(&session, terminal_id.as_ref()));
-    // A terminal whose holder has not answered this server yet.
+        .and_then(|registry| registry.session_terminal_for(&session, terminal_id.as_ref()));
     let pending =
-        terminals.and_then(|terminals| terminals.pending_terminal(&session, terminal_id.as_ref()));
-    match (terminal_id, held, pending) {
-        (wanted, Some(held), _) if wanted.as_ref().is_none_or(|wanted| *wanted == held) => {
+        terminals.and_then(|registry| registry.pending_terminal(&session, terminal_id.as_ref()));
+    let refusal = match (terminal_id, held, pending) {
+        (wanted, Some(held), _) if wanted.as_ref().is_none_or(|id| *id == held) => {
             let ticket = tickets.issue(admission.clone(), Purpose::Terminal(held.clone()));
-            response(
-                id,
-                serde_json::to_value(SessionAttached {
-                    ticket,
-                    terminal_id: held,
-                    expires_in_ms: TICKET_LIFETIME.as_millis() as u64,
-                })
-                .expect("a ticket serializes"),
-            )
-        }
-        // Nothing ended; asking again later attaches.
-        (_, _, Some(pending)) => ServerMessage::error(
-            Some(id),
-            loopflow_execution::transport::registry::waiting(&pending),
-        ),
-        (None, None, None) => {
-            let target = session.clone();
-            let client = with_machine_store(reservation, open_read_only_validated, move |store| {
-                loopflow_execution::ops::session::unshared_client_refusal(store, &target)
+            return Ok(serde_json::to_value(SessionAttached {
+                ticket,
+                terminal_id: held,
+                expires_in_ms: TICKET_LIFETIME.as_millis() as u64,
             })
-            .await;
-            let refusal = match client {
-                Ok(Some(error)) | Err(error) => error,
-                Ok(None) => Error::new(
-                    ErrorCode::NotFound,
-                    format!("Session {session} has no running terminal; nothing was started"),
-                )
-                .with(serde_json::json!({ "session": session })),
-            };
-            ServerMessage::error(Some(id), refusal)
+            .expect("a ticket serializes"));
         }
-        (wanted, current, None) => ServerMessage::error(
-            Some(id),
-            Error::new(
-                ErrorCode::NotFound,
-                "terminal has ended; nothing was started and no input replayed",
-            )
-            .with(serde_json::json!({
-                "terminal_id": wanted,
-                "current_terminal_id": current
-            })),
-        ),
-    }
+        (_, _, Some(pending)) => loopflow_execution::transport::registry::waiting(&pending),
+        (Some(wanted), current, None) => Error::new(
+            ErrorCode::NotFound,
+            "terminal has ended; nothing was started and no input replayed",
+        )
+        .with(serde_json::json!({
+            "terminal_id": wanted,
+            "current_terminal_id": current
+        })),
+        (None, _, None) => {
+            with_machine_store(reservation, open_read_only_validated, move |store| {
+                loopflow_execution::ops::session::attach_refusal(store, &session)
+            })
+            .await?
+        }
+    };
+    Err(refusal)
 }
 
 /// A ticket here bridges to the terminal on the Machine that issued it.

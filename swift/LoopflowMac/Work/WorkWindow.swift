@@ -184,9 +184,9 @@ final class WorkWindow {
                 case .end(let ending) where store.endRoute(ending, for: id) != .live:
                     throw Self.triageUnavailable
                 case .end(.abandon):
-                    let (revisions, receipt) = try await store.transport.abandonWork(id, children: children)
+                    let (_, receipt) = try await store.transport.abandonWork(id, children: children)
                     if let sentence = receipt.retained { retained.append((id, sentence)) }
-                    store.confirm(id, ended: true, at: revisions)
+                    store.confirmAbandoned(id)
                 case .end(.complete):
                     guard let work else { throw Self.triageUnavailable }
                     let (revisions, receipt) = try await store.transport.completeWork(id, children: children)

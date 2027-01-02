@@ -280,9 +280,17 @@ final class WorkStore {
 
     func confirm(_ id: WorkId, ended: Bool, at revisions: Revisions?) {
         pendingEnded.hold(id, ended, at: revisions)
-        releaseEnded(at: projection.list?.revisions)
+        releaseEnded(in: projection)
         if ended { completedWork.insert(id) }
         else { completedWork.remove(id) }
+    }
+
+    // Abandon may answer with a peer’s revision. Only this Mac’s list can
+    // confirm that the change has arrived here.
+    func confirmAbandoned(_ id: WorkId) {
+        pendingEnded.entries[id] = .init(value: true, phase: .unconfirmed)
+        releaseEnded(in: projection)
+        completedWork.insert(id)
     }
 
     func ended(_ id: WorkId) -> Bool? {
@@ -292,11 +300,16 @@ final class WorkStore {
         return completedWork.contains(id) ? true : nil
     }
 
-    private func releaseEnded(at revisions: Revisions?) {
-        guard let revisions else { return }
-        let remaining = pendingEnded.releasing { _, phase in
-            guard case .answered(let answer) = phase else { return false }
-            return revisions.covers(answer)
+    private func releaseEnded(in reading: WorkTreeProjection) {
+        guard let list = reading.list else { return }
+        let remaining = pendingEnded.releasing { id, phase in
+            switch phase {
+            case .answered(let answer): return list.revisions.covers(answer)
+            case .unconfirmed:
+                guard let work = reading.work(id) else { return true }
+                return work.ended != nil
+            case .sending: return false
+            }
         }
         if let remaining { pendingEnded = remaining }
     }
@@ -309,14 +322,18 @@ final class WorkStore {
         return projection.ancestors(of: id).contains(where: \.isRepository)
     }
 
-    /// Both endings run on this Mac. Abandon also waits out cached-only reports.
+    // Only a claim that matches the execution route points Abandon away
+    // from this Mac. The server resolves the claim again when writing.
+    private func abandonMachine(for id: WorkId) -> String? {
+        guard let owner = projection.work(id)?.owner?.machineId,
+              owner == projection.list?.routes[id] else { return localMachineId }
+        return owner
+    }
+
     func endRoute(_ ending: WorkEnding, for id: WorkId) -> WriteRoute? {
         guard isOpenInRepository(id) else { return nil }
-        if ending == .abandon, let reports = projection.states[id], let first = reports.first,
-           reports.allSatisfy({ $0.cachedAt != nil }) {
-            return .offline(reports.allSatisfy { $0.machine == first.machine } ? first.machine : nil)
-        }
-        guard let localMachineId, isLive(localMachineId) else { return .offline(localMachineId) }
+        let target = ending == .abandon ? abandonMachine(for: id) : localMachineId
+        guard let target, isLive(target) else { return .offline(target) }
         return .live
     }
 
@@ -327,13 +344,10 @@ final class WorkStore {
     }
 
     func offlineReason(_ machine: String?, for id: WorkId) -> String {
-        if let machine {
-            if machine == localMachineId { return "This Mac is offline." }
-            if let name = machines[machine]?.name { return "\(name) is offline." }
-            if machine == projection.work(id)?.owner?.machineId { return "The owning Machine is offline." }
-            return "Another Machine is offline."
-        }
-        return "No live Machine reports this Work."
+        guard let machine, machine != localMachineId else { return "This Mac is offline." }
+        if let name = machines[machine]?.name { return "\(name) is offline." }
+        if machine == projection.work(id)?.owner?.machineId { return "The owning Machine is offline." }
+        return "Another Machine is offline."
     }
 
     func canApply(_ action: WorkTriageAction, to id: WorkId) -> Bool {
@@ -767,7 +781,7 @@ final class WorkStore {
         }.value
         guard generation == projectionGeneration else { return }
         for work in pendingAttendance.keys { releaseAttendance(for: work, in: next) }
-        releaseEnded(at: list?.revisions)
+        releaseEnded(in: next)
         for position in runReads.keys where !next.reportedRunPositions.contains(position) {
             runReads.removeValue(forKey: position)?.request?.cancel()
         }

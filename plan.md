@@ -78,10 +78,13 @@ No schema migrations or migration-only pieces are needed.
 
 Pass 1 complete in b555578f3. Merge finality uses the existing indexed publication lookup. Storage passed 8 tests, execution passed 45 plus the corrected snapshot test on rerun, and CLI passed 37 with ulimit -Sn 8192 and LOOPFLOW_TEST_LF set to the built binary. machine_commands.rs belongs to --test integration, which compiled alongside --test task_pr_range_tests. Formatting passed.
 
+Built concept review of b555578f3: no review targets. Every non-test `pull_requests` writer and every production `update_task_pr` caller was re-read against the guard; none can revert a merge and none needs to.
+
 ## Deferred findings
 
 For `ship-review`; none blocks Pass 1.
 
 - **A repeat write to a merged PR returns `Ok` without writing.** `same_task_pr` ignores `github_observation`, `ci_observation`, `linear_*` and `updated_at`, so a merged row drops those silently. This is today's `settle_task_pr_on` behavior moved verbatim, and no production caller reaches it: `refresh_task_pr` returns early on `Merged` (`delivery.rs:1103`) and nothing in production writes the Linear fields. Alternative if a post-merge observation ever needs recording: refuse only the differing write and let the matching one fall through to the ordinary `UPDATE`.
 - **A reader holding a pre-merge copy now errors instead of overwriting.** The `NotFound`/`Degraded` observation writes (`delivery.rs:1141`, `1155`) and the merge-request writes (`delivery.rs:442`, `526`) surface "Task PR … is already merged" when another process recorded the merge in between. Correct for the armed-merge writes; for a status read it is an error where a quiet re-read would do. Note only — `lock_task_pr_mutation` already serializes writers that share a checkout.
+- **A few words still say "settle" for "not active"** (built review of b555578f3): test names `abandoned_pr_can_settle_as_merged_but_cannot_then_be_closed` and `reservation_on_a_new_workspace_requires_the_previous_pr_to_settle`, and `expect("settled parent has a PR record")` at `ops/task.rs:1469`. Rename-only. The wire value `unsettled_delivery` is a Workspace-removal reason and stays.
 - **`phase()` tests `abandoned_at` before `merge_commit`.** Harmless while `TaskPr::validate` rejects both set, but the order reads as "closed outranks merged", the opposite of this Task's rule.

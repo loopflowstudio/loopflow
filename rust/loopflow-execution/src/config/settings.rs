@@ -2308,7 +2308,7 @@ mod tests {
     #[test]
     fn captured_defaults_keep_fallback_meaning_and_explicit_empty_docs() {
         let _env = loopflow_test_support::env_lock().lock().unwrap();
-        let captured = r#"{"name":"implement","default_agent":"codex","docs":[]}"#;
+        let captured = r#"{"name":"implement","content":"Implement the plan.","default_agent":"codex","docs":[]}"#;
         let skill: Skill = serde_json::from_str(captured).unwrap();
         assert!(skill.agent.is_none());
         let saved = serde_json::to_value(&skill).unwrap();

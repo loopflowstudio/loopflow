@@ -16865,7 +16865,7 @@
           "description": "The Task this one was filed from; its children are the Tasks naming it.\nNot the stack: `parent_pr_id` says which branch it starts from."
         },
         "pending": {
-          "description": "Waiting sentence for a queued request, null once completed.",
+          "description": "Reply naming the Work for a queued request, null once completed.",
           "type": [
             "string",
             "null"

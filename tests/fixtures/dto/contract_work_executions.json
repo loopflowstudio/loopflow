@@ -44,7 +44,7 @@
     "completion": {
       "status": "waiting",
       "word": "Completes on merge",
-      "sentence": "LOO-12 will complete when PR #1979 merges"
+      "sentence": "Completes when PR #1979 merges"
     },
     "status_word": null,
     "primary_run": {
@@ -57,7 +57,7 @@
     "workspaces": [],
     "sessions": [],
     "primary_session_id": null,
-    "sentence": "LOO-12 will complete when PR #1979 merges"
+    "sentence": "Completes when PR #1979 merges"
   },
   {
     "work_id": "00000000-0000-4000-8000-000000000084",

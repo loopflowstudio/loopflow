@@ -22,13 +22,11 @@ pub enum CompletionHold {
 }
 
 impl CompletionHold {
-    pub fn wait(self, label: &str) -> Option<String> {
+    pub fn wait(self) -> Option<String> {
         Some(match self {
-            Self::Opening => {
-                format!("{label} will complete when its pull request opens and merges")
-            }
-            Self::Open(Some(number)) => format!("{label} will complete when PR #{number} merges"),
-            Self::Open(None) => format!("{label} will complete when its pull request merges"),
+            Self::Opening => "Completes when its pull request opens and merges".into(),
+            Self::Open(Some(number)) => format!("Completes when PR #{number} merges"),
+            Self::Open(None) => "Completes when its pull request merges".into(),
             Self::Closed(_) => return None,
         })
     }
@@ -73,7 +71,7 @@ impl QueuedCompletion {
     pub fn of(label: &str, hold: Option<CompletionHold>, error: Option<&str>) -> Self {
         use QueuedCompletionStatus::{Failed, Waiting};
         let (status, word, sentence) = match (hold, error) {
-            (Some(hold), _) => match hold.wait(label) {
+            (Some(hold), _) => match hold.wait() {
                 Some(wait) => (Waiting, "Completes on merge", wait),
                 None => (Failed, "Completion failed", hold.refusal()),
             },
@@ -187,13 +185,19 @@ mod tests {
                 CompletionHold::Opening,
                 Waiting,
                 "Completes on merge",
-                "LOO-12 will complete when its pull request opens and merges",
+                "Completes when its pull request opens and merges",
             ),
             (
                 CompletionHold::Open(Some(1979)),
                 Waiting,
                 "Completes on merge",
-                "LOO-12 will complete when PR #1979 merges",
+                "Completes when PR #1979 merges",
+            ),
+            (
+                CompletionHold::Open(None),
+                Waiting,
+                "Completes on merge",
+                "Completes when its pull request merges",
             ),
             (
                 CompletionHold::Closed(Some(1979)),

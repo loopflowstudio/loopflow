@@ -1,0 +1,31 @@
+at: 4443d3f99ae9f3cf49c9a6ef7b2cb25f9e4e7c4a
+first:
+  - path: docs/server.md
+    why: the attach refusal contract and client behaviour
+  - path: docs/surfaces.md
+    why: what Mobile now shows
+  - path: docs/sessions.md
+  - path: release/unreleased/protocol-83-session-attach-take-over.md
+    why: upgrade cost of revision 83
+  - path: rust/loopflow-execution/src/ops/session.rs
+    why: the read-only attach verdict
+  - path: rust/loopflow/src/server/service.rs
+    why: attach consults the Machine store
+  - path: rust/loopflow/src/lf/commands/open/conversation.rs
+    why: CLI and Desktop fall through to open
+  - path: swift/LoopflowMobile/TerminalLink.swift
+    why: direct offer, plus the Start it again fix
+  - path: rust/loopflow-execution/src/machine/wire.rs
+    why: revision 83
+  - path: swift/Loopflow/Services/ServerProtocol.swift
+  - path: rust/loopflow-execution/src/ops/session/tests.rs
+    why: attach reads without settling
+  - path: swift/LoopflowiOSTests/
+    why: Mobile offer and restart
+  - path: .lf/qa/iphone-simulator.md
+    why: QA notes, firewall workaround
+hide:
+  - path: rust/loopflow-execution/tests/fixtures/dto/server/
+    why: revision number only
+  - path: tests/fixtures/dto/server_schema.json
+    why: revision number only

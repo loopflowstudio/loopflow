@@ -19,8 +19,8 @@ pub use loopflow_storage::sqlite::Revisions;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// Revision 82 requires retirement on every Workspace.
-pub const REVISION: u32 = 82;
+/// Revision 83 routes work.abandon to the holding Machine (compatible with 82).
+pub const REVISION: u32 = 83;
 pub const MIN_REVISION: u32 = 82;
 
 pub fn compatible_revision(revision: u32, min_revision: u32) -> Option<u32> {

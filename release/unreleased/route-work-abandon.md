@@ -10,4 +10,5 @@ the Machine online and retry. If a personal Machine is gone for good, run
 `lf machine rm <machine>` and retry on your hub (or here if you use none). If
 the dead Machine was the hub, run `lf machine hub --clear` first.
 
-No protocol revision bump or database migration is required.
+Protocol revision 83 stays compatible with revision 82 clients and peers; no
+database migration is required.

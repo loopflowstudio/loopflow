@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>QA: drop Work label from PR-wait sentence</title>
+<title>QA: the PR-wait sentence without its Work label</title>
 <style>
 /* Written by scripts/theme_catalogue.py from Loopflow Light and Loopflow Dark. Do not edit.
  * Override individual properties in .lf/theme.css. */
@@ -1217,17 +1217,57 @@ button.lf-mark-number {
 </head>
 <body>
 <main class="lf-page">
-<h1>QA: drop Work label from PR-wait sentence</h1>
-<p>Surface: CLI and wire (no Swift view changed, so no screenshots).</p>
+<h1>QA: the PR-wait sentence without its Work label</h1>
+<p>The change holds. The wait sentence is bare wherever the Work is already named, and the <code>lf work complete</code> reply keeps the label. No product fixes were needed.</p>
+
+<h2>Still rough, worst first</h2>
+<ol>
+<li><b>An unnamed Work is labelled by short ID.</b> On a real Machine, the Work titled “Resume after sleep” replied <code>a1d142: Completes when PR #912 merges</code>. Desktop and Mobile post that string as the Notice. The screenshots below show the title because the test fixture fakes the reply from the title. This predates the change and is deferred finding d1 in the plan, left for ship review.</li>
+<li><b>Closed, then merged, errors.</b> With the stand-in GitHub reporting a PR closed and later merged, <code>lf work complete</code> printed <code>invalid Task: a PR cannot be both merged and abandoned</code>. This code is outside the diff. Not tried against real GitHub.</li>
+</ol>
+
+<h2>Real CLI, private Home, stand-in GitHub</h2>
+<pre>$ lf work complete docs
+docs: Completes when PR #912 merges
+$ lf work show docs
+docs · Docs
+  completion: Completes when PR #912 merges
+$ lf work list
+docs · QA · Completes when PR #912 merges · #912 open · Docs
+
+$ lf work complete opening          # gh pr create had failed
+opening: Completes when its pull request opens and merges
+$ lf work complete a1d142           # PR closed
+Error: PR #912 was closed without merging; publish again or abandon the Task
+$ lf work complete docs             # GitHub unreachable
+Error: GitHub read for PR #912 failed: error connecting to api.github.com
+$ lf work complete docs             # PR merged
+docs done</pre>
+<p><code>lf work status</code> and <code>lf machine state --json</code> carried the bare sentence. It survived the end of a Run, and <code>--json</code> returned <code>pending</code>.</p>
+
+<h2>Tests</h2>
 <ul>
-<li>storage <code>work_local</code> tests: 6 pass. The sentence reads "Completes when PR #2 merges".</li>
-<li>execution <code>ops::task</code> lib tests: 109 pass, 2 ignored.</li>
-<li>CLI integration (<code>pr_tests</code>, <code>task_graph_launch</code>, DTO filter): 53 pass. These run <code>lf work complete</code> and check the prefixed reply and the bare <code>completion.sentence</code>.</li>
-<li>Swift tests were not run: they need Xcode, and only fixture strings changed.</li>
-<li>Nothing is still broken.</li>
+<li>Swift <code>DTOFixtureTests</code>, <code>WorkPortfolioTests</code>, <code>WorkDesktopNavigationTests</code>: the first parallel run had 10 one-minute timeouts in Navigation at load average 164. Navigation rerun serially: 54 of 54 pass.</li>
+<li>iOS <code>testQueuedCompletionReturnsOpenWithUndo</code>: passes.</li>
+<li>Desktop captures: the full set of 117 had 6 timeouts beside the iOS build, on other surfaces. The queued and leaf-waiting surfaces were rerun alone and pass. The full set was not rerun.</li>
 </ul>
+
+<h2>Not reached</h2>
+<p>Real GitHub, the built Desktop app and a physical iPhone. Sidebar tooltips don't render in offscreen captures; <code>WorkPortfolioTests</code> checks their text.</p>
+<h2>Desktop Notice</h2>
+<p><img width="1680" height="1120" data-lf-src="screenshots/desktop-work-notice-leaf-waiting-narrow-loopflow-dark.png"   alt="Desktop Notice, loopflow-dark"></p>
+<p><img width="1680" height="1120" data-lf-src="screenshots/desktop-work-notice-leaf-waiting-narrow-loopflow-light.png"   alt="Desktop Notice, loopflow-light"></p>
+<p><img width="1680" height="1120" data-lf-src="screenshots/desktop-work-notice-leaf-waiting-narrow-terracotta.png"   alt="Desktop Notice, terracotta"></p>
+<h2>Brief → Workflow</h2>
+<p><img width="2880" height="1800" data-lf-src="screenshots/desktop-queued-waiting-wide-loopflow-dark.png"   alt="Brief → Workflow, loopflow-dark"></p>
+<p><img width="2880" height="1800" data-lf-src="screenshots/desktop-queued-waiting-wide-loopflow-light.png"   alt="Brief → Workflow, loopflow-light"></p>
+<p><img width="2880" height="1800" data-lf-src="screenshots/desktop-queued-waiting-wide-terracotta.png"   alt="Brief → Workflow, terracotta"></p>
+<h2>Mobile Notice</h2>
+<p><img width="1125" height="2532" data-lf-src="screenshots/ios/notice-leaf-waiting-Loopflow-Dark.png"   alt="Mobile Notice, Loopflow-Dark"></p>
+<p><img width="1125" height="2532" data-lf-src="screenshots/ios/notice-leaf-waiting-Loopflow-Light.png"   alt="Mobile Notice, Loopflow-Light"></p>
+<p><img width="1125" height="2532" data-lf-src="screenshots/ios/notice-leaf-waiting-Terracotta.png"   alt="Mobile Notice, Terracotta"></p>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"30f2b0"},"steer":{"kind":"work","work_id":"30f2b094-70e7-81d1-8d23-cb676c667700"},"operations":[],"images":[],"base":"29676bea233d5a9244a5bbad8cac38411c8a4006","head":"00538c9a36","path":".lf/scratch/qa.html","build_id":"41150a6c5ac17f88","controls":[],"protocol":{"revision":81,"min_revision":81}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"30f2b0"},"steer":{"kind":"work","work_id":"30f2b094-70e7-81d1-8d23-cb676c667700"},"operations":[],"images":[{"src":"screenshots/desktop-queued-waiting-wide-loopflow-dark.png","path":".lf/scratch/screenshots/desktop-queued-waiting-wide-loopflow-dark.png","sha256":"9945733266ea096e4d779d25efbe2f385ba098bfbe90ac45ae1c961ca9a84b5f","width":2880,"height":1800,"mime":"image/png"},{"src":"screenshots/desktop-queued-waiting-wide-loopflow-light.png","path":".lf/scratch/screenshots/desktop-queued-waiting-wide-loopflow-light.png","sha256":"b2b1c62a494d0d4331ed8e71dc0cef14c64fbcc838408a0c1682973e463b02a0","width":2880,"height":1800,"mime":"image/png"},{"src":"screenshots/desktop-queued-waiting-wide-terracotta.png","path":".lf/scratch/screenshots/desktop-queued-waiting-wide-terracotta.png","sha256":"9e344282bc60fd372f526e1f53ba62fbcc4f0054a220971608c96dcb34caee48","width":2880,"height":1800,"mime":"image/png"},{"src":"screenshots/desktop-work-notice-leaf-waiting-narrow-loopflow-dark.png","path":".lf/scratch/screenshots/desktop-work-notice-leaf-waiting-narrow-loopflow-dark.png","sha256":"be6c0e74efb1528ac93c3d5265fe52554f1dd1e8dbe67adacb3873b3aa6ed446","width":1680,"height":1120,"mime":"image/png"},{"src":"screenshots/desktop-work-notice-leaf-waiting-narrow-loopflow-light.png","path":".lf/scratch/screenshots/desktop-work-notice-leaf-waiting-narrow-loopflow-light.png","sha256":"f768b9651298587e736e2a5242c02fe9fb7a18ce0ece4596e9aeb2b9f216f954","width":1680,"height":1120,"mime":"image/png"},{"src":"screenshots/desktop-work-notice-leaf-waiting-narrow-terracotta.png","path":".lf/scratch/screenshots/desktop-work-notice-leaf-waiting-narrow-terracotta.png","sha256":"76d2ba69afc9f515ade9b8960e71b6b8065574bec6d57e762610265eeca213d8","width":1680,"height":1120,"mime":"image/png"},{"src":"screenshots/ios/notice-leaf-waiting-Loopflow-Dark.png","path":".lf/scratch/screenshots/ios/notice-leaf-waiting-Loopflow-Dark.png","sha256":"7e46bbab3c3f60445d5796541414f3298f7febecb68bb3a22ebc67a446f55c26","width":1125,"height":2532,"mime":"image/png"},{"src":"screenshots/ios/notice-leaf-waiting-Loopflow-Light.png","path":".lf/scratch/screenshots/ios/notice-leaf-waiting-Loopflow-Light.png","sha256":"d2cfa826620a3b939b013020defd6e91feca0de73ce6b043345f0dd4033d6947","width":1125,"height":2532,"mime":"image/png"},{"src":"screenshots/ios/notice-leaf-waiting-Terracotta.png","path":".lf/scratch/screenshots/ios/notice-leaf-waiting-Terracotta.png","sha256":"c78872dba3ef5da7011b85898a2b96c29edde87cf13397b40909f88a0741ad9b","width":1125,"height":2532,"mime":"image/png"}],"base":"17585a278447f5c4c55b3fcb200fe02e9e30b7d2","head":"ff27cdf7a0","path":".lf/scratch/qa.html","build_id":"d385b324ac92427b","controls":[],"protocol":{"revision":81,"min_revision":81}}</script>
 <script>
 (function () {
   "use strict";

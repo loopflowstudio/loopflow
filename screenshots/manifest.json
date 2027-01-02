@@ -1,0 +1,167 @@
+[
+  {
+    "density" : "compact",
+    "file" : "desktop-queued-table-narrow-loopflow-dark.png",
+    "group" : "desktop",
+    "height" : 1440,
+    "host" : "appkit",
+    "surface" : "desktop-queued-table",
+    "theme" : "Loopflow Dark",
+    "view" : "LoopflowMac.WorkWindowView · Queued completion rows",
+    "width" : 1800
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-queued-table-narrow-loopflow-light.png",
+    "group" : "desktop",
+    "height" : 1440,
+    "host" : "appkit",
+    "surface" : "desktop-queued-table",
+    "theme" : "Loopflow Light",
+    "view" : "LoopflowMac.WorkWindowView · Queued completion rows",
+    "width" : 1800
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-queued-table-narrow-terracotta.png",
+    "group" : "desktop",
+    "height" : 1440,
+    "host" : "appkit",
+    "surface" : "desktop-queued-table",
+    "theme" : "Terracotta",
+    "view" : "LoopflowMac.WorkWindowView · Queued completion rows",
+    "width" : 1800
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-queued-waiting-wide-loopflow-dark.png",
+    "group" : "desktop",
+    "height" : 1800,
+    "host" : "appkit",
+    "surface" : "desktop-queued-waiting",
+    "theme" : "Loopflow Dark",
+    "view" : "LoopflowMac.WorkWindowView · Completes on merge",
+    "width" : 2880
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-queued-waiting-wide-loopflow-light.png",
+    "group" : "desktop",
+    "height" : 1800,
+    "host" : "appkit",
+    "surface" : "desktop-queued-waiting",
+    "theme" : "Loopflow Light",
+    "view" : "LoopflowMac.WorkWindowView · Completes on merge",
+    "width" : 2880
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-queued-waiting-wide-terracotta.png",
+    "group" : "desktop",
+    "height" : 1800,
+    "host" : "appkit",
+    "surface" : "desktop-queued-waiting",
+    "theme" : "Terracotta",
+    "view" : "LoopflowMac.WorkWindowView · Completes on merge",
+    "width" : 2880
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-queued-failed-wide-loopflow-dark.png",
+    "group" : "desktop",
+    "height" : 1800,
+    "host" : "appkit",
+    "surface" : "desktop-queued-failed",
+    "theme" : "Loopflow Dark",
+    "view" : "LoopflowMac.WorkWindowView · Completion failed",
+    "width" : 2880
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-queued-failed-wide-loopflow-light.png",
+    "group" : "desktop",
+    "height" : 1800,
+    "host" : "appkit",
+    "surface" : "desktop-queued-failed",
+    "theme" : "Loopflow Light",
+    "view" : "LoopflowMac.WorkWindowView · Completion failed",
+    "width" : 2880
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-queued-failed-wide-terracotta.png",
+    "group" : "desktop",
+    "height" : 1800,
+    "host" : "appkit",
+    "surface" : "desktop-queued-failed",
+    "theme" : "Terracotta",
+    "view" : "LoopflowMac.WorkWindowView · Completion failed",
+    "width" : 2880
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-queued-children-wide-loopflow-dark.png",
+    "group" : "desktop",
+    "height" : 1800,
+    "host" : "appkit",
+    "surface" : "desktop-queued-children",
+    "theme" : "Loopflow Dark",
+    "view" : "LoopflowMac.WorkWindowView · Queued children",
+    "width" : 2880
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-queued-children-wide-loopflow-light.png",
+    "group" : "desktop",
+    "height" : 1800,
+    "host" : "appkit",
+    "surface" : "desktop-queued-children",
+    "theme" : "Loopflow Light",
+    "view" : "LoopflowMac.WorkWindowView · Queued children",
+    "width" : 2880
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-queued-children-wide-terracotta.png",
+    "group" : "desktop",
+    "height" : 1800,
+    "host" : "appkit",
+    "surface" : "desktop-queued-children",
+    "theme" : "Terracotta",
+    "view" : "LoopflowMac.WorkWindowView · Queued children",
+    "width" : 2880
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-work-notice-leaf-waiting-narrow-loopflow-dark.png",
+    "group" : "desktop",
+    "height" : 1120,
+    "host" : "appkit",
+    "surface" : "desktop-work-notice-leaf-waiting",
+    "theme" : "Loopflow Dark",
+    "view" : "LoopflowMac.WorkWindowView · Leaf waiting for merge",
+    "width" : 1680
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-work-notice-leaf-waiting-narrow-loopflow-light.png",
+    "group" : "desktop",
+    "height" : 1120,
+    "host" : "appkit",
+    "surface" : "desktop-work-notice-leaf-waiting",
+    "theme" : "Loopflow Light",
+    "view" : "LoopflowMac.WorkWindowView · Leaf waiting for merge",
+    "width" : 1680
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-work-notice-leaf-waiting-narrow-terracotta.png",
+    "group" : "desktop",
+    "height" : 1120,
+    "host" : "appkit",
+    "surface" : "desktop-work-notice-leaf-waiting",
+    "theme" : "Terracotta",
+    "view" : "LoopflowMac.WorkWindowView · Leaf waiting for merge",
+    "width" : 1680
+  }
+]

@@ -1,9 +1,49 @@
-<h1>QA: drop Work label from PR-wait sentence</h1>
-<p>Surface: CLI and wire (no Swift view changed, so no screenshots).</p>
+<h1>QA: the PR-wait sentence without its Work label</h1>
+<p>The change holds. The wait sentence is bare wherever the Work is already named, and the <code>lf work complete</code> reply keeps the label. No product fixes were needed.</p>
+
+<h2>Still rough, worst first</h2>
+<ol>
+<li><b>An unnamed Work is labelled by short ID.</b> On a real Machine, the Work titled “Resume after sleep” replied <code>a1d142: Completes when PR #912 merges</code>. Desktop and Mobile post that string as the Notice. The screenshots below show the title because the test fixture fakes the reply from the title. This predates the change and is deferred finding d1 in the plan, left for ship review.</li>
+<li><b>Closed, then merged, errors.</b> With the stand-in GitHub reporting a PR closed and later merged, <code>lf work complete</code> printed <code>invalid Task: a PR cannot be both merged and abandoned</code>. This code is outside the diff. Not tried against real GitHub.</li>
+</ol>
+
+<h2>Real CLI, private Home, stand-in GitHub</h2>
+<pre>$ lf work complete docs
+docs: Completes when PR #912 merges
+$ lf work show docs
+docs · Docs
+  completion: Completes when PR #912 merges
+$ lf work list
+docs · QA · Completes when PR #912 merges · #912 open · Docs
+
+$ lf work complete opening          # gh pr create had failed
+opening: Completes when its pull request opens and merges
+$ lf work complete a1d142           # PR closed
+Error: PR #912 was closed without merging; publish again or abandon the Task
+$ lf work complete docs             # GitHub unreachable
+Error: GitHub read for PR #912 failed: error connecting to api.github.com
+$ lf work complete docs             # PR merged
+docs done</pre>
+<p><code>lf work status</code> and <code>lf machine state --json</code> carried the bare sentence. It survived the end of a Run, and <code>--json</code> returned <code>pending</code>.</p>
+
+<h2>Tests</h2>
 <ul>
-<li>storage <code>work_local</code> tests: 6 pass. The sentence reads "Completes when PR #2 merges".</li>
-<li>execution <code>ops::task</code> lib tests: 109 pass, 2 ignored.</li>
-<li>CLI integration (<code>pr_tests</code>, <code>task_graph_launch</code>, DTO filter): 53 pass. These run <code>lf work complete</code> and check the prefixed reply and the bare <code>completion.sentence</code>.</li>
-<li>Swift tests were not run: they need Xcode, and only fixture strings changed.</li>
-<li>Nothing is still broken.</li>
+<li>Swift <code>DTOFixtureTests</code>, <code>WorkPortfolioTests</code>, <code>WorkDesktopNavigationTests</code>: the first parallel run had 10 one-minute timeouts in Navigation at load average 164. Navigation rerun serially: 54 of 54 pass.</li>
+<li>iOS <code>testQueuedCompletionReturnsOpenWithUndo</code>: passes.</li>
+<li>Desktop captures: the full set of 117 had 6 timeouts beside the iOS build, on other surfaces. The queued and leaf-waiting surfaces were rerun alone and pass. The full set was not rerun.</li>
 </ul>
+
+<h2>Not reached</h2>
+<p>Real GitHub, the built Desktop app and a physical iPhone. Sidebar tooltips don't render in offscreen captures; <code>WorkPortfolioTests</code> checks their text.</p>
+<h2>Desktop Notice</h2>
+<p><img src="screenshots/desktop-work-notice-leaf-waiting-narrow-loopflow-dark.png" width="100%" alt="Desktop Notice, loopflow-dark"></p>
+<p><img src="screenshots/desktop-work-notice-leaf-waiting-narrow-loopflow-light.png" width="100%" alt="Desktop Notice, loopflow-light"></p>
+<p><img src="screenshots/desktop-work-notice-leaf-waiting-narrow-terracotta.png" width="100%" alt="Desktop Notice, terracotta"></p>
+<h2>Brief → Workflow</h2>
+<p><img src="screenshots/desktop-queued-waiting-wide-loopflow-dark.png" width="100%" alt="Brief → Workflow, loopflow-dark"></p>
+<p><img src="screenshots/desktop-queued-waiting-wide-loopflow-light.png" width="100%" alt="Brief → Workflow, loopflow-light"></p>
+<p><img src="screenshots/desktop-queued-waiting-wide-terracotta.png" width="100%" alt="Brief → Workflow, terracotta"></p>
+<h2>Mobile Notice</h2>
+<p><img src="screenshots/ios/notice-leaf-waiting-Loopflow-Dark.png" width="320" alt="Mobile Notice, Loopflow-Dark"></p>
+<p><img src="screenshots/ios/notice-leaf-waiting-Loopflow-Light.png" width="320" alt="Mobile Notice, Loopflow-Light"></p>
+<p><img src="screenshots/ios/notice-leaf-waiting-Terracotta.png" width="320" alt="Mobile Notice, Terracotta"></p>

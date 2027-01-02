@@ -267,6 +267,30 @@ pub struct HistoryFile {
     pub(crate) usage_reader: Mutex<Option<HistoryReader>>,
 }
 
+/// Device and inode identify the same file across ordinary writes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct FileId(u64, u64);
+
+impl FileId {
+    pub(crate) fn read(path: &Path) -> std::io::Result<Self> {
+        path.metadata().map(|meta| Self::from(&meta))
+    }
+}
+
+impl From<&Metadata> for FileId {
+    fn from(meta: &Metadata) -> Self {
+        Self(meta.dev(), meta.ino())
+    }
+}
+
+pub(crate) fn file_id(store: &Path) -> std::io::Result<Option<FileId>> {
+    match FileId::read(&history_path(store)) {
+        Ok(id) => Ok(Some(id)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
 #[derive(Debug, Default)]
 pub(crate) struct RollupState {
     pub(crate) published: Option<FileStamp>,
@@ -284,8 +308,8 @@ pub(crate) struct HistoryReader {
 /// connections belong to the same pair of files. History may not exist yet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct FileIds {
-    store: (u64, u64),
-    history: Option<(u64, u64)>,
+    store: FileId,
+    history: Option<FileId>,
 }
 
 impl FileIds {
@@ -294,12 +318,12 @@ impl FileIds {
     }
 
     fn with_history(store: &Path, history: Option<&Metadata>) -> StoreResult<Self> {
-        let meta = fs::metadata(store).map_err(|error| {
+        let store_id = FileId::read(store).map_err(|error| {
             StoreError::InvalidData(format!("cannot stat {}: {error}", store.display()))
         })?;
         Ok(Self {
-            store: (meta.dev(), meta.ino()),
-            history: history.map(|meta| (meta.dev(), meta.ino())),
+            store: store_id,
+            history: history.map(FileId::from),
         })
     }
 }
@@ -311,9 +335,11 @@ pub(crate) fn reader<'a>(
     let files = FileIds::read(path)?;
     if slot.as_ref().is_none_or(|held| held.files != files) {
         *slot = None;
+        let conn = crate::sqlite::read_connection(path)?;
+        conn.pragma_update(None, "query_only", true)?;
         *slot = Some(HistoryReader {
             files,
-            conn: crate::sqlite::read_connection(path)?,
+            conn,
             validated: None,
         });
     }
@@ -535,12 +561,12 @@ fn attach_initialized(conn: &Connection, store: &Path) -> StoreResult<()> {
     attach_existing(conn, store)?;
     // SQLite creates the file before the writer commits its schema and version.
     // Leave the connection free to attach it again after that commit.
-    let version = history_version(conn);
-    if matches!(version, Ok(1..)) {
+    let empty = uninitialized(conn);
+    if matches!(empty, Ok(false)) {
         return Ok(());
     }
     conn.execute_batch("DETACH DATABASE history")?;
-    version?;
+    empty?;
     Err(crate::StoreError::NotFound)
 }
 
@@ -548,10 +574,18 @@ fn attach_initialized(conn: &Connection, store: &Path) -> StoreResult<()> {
 /// missing or unreadable one. Never create a file or attach an empty substitute.
 pub(crate) fn attach_existing(conn: &Connection, store: &Path) -> StoreResult<()> {
     conn.execute(
-        &format!("ATTACH ?1 AS {ALIAS}"),
+        "ATTACH ?1 AS history",
         [read_only_uri(&history_path(store))],
     )?;
     Ok(())
+}
+
+/// A new file can be attached without any tables. Keep a partial or
+/// incompatible schema visible so a read error isn't mistaken for no data.
+pub(crate) fn uninitialized(conn: &Connection) -> StoreResult<bool> {
+    Ok(!conn
+        .prepare_cached("SELECT 1 FROM history.sqlite_schema LIMIT 1")?
+        .exists([])?)
 }
 
 fn history_version(conn: &Connection) -> StoreResult<i64> {
@@ -683,7 +717,7 @@ mod tests {
 
     use super::history_path;
     use crate::sqlite::SqliteStore;
-    use rusqlite::Connection;
+    use rusqlite::{Connection, OptionalExtension};
 
     fn append(store: &SqliteStore, receipt: &str) -> Option<i64> {
         store.write_history("session history", |tx| {
@@ -697,6 +731,67 @@ mod tests {
             )?;
             Ok(tx.last_insert_rowid())
         })
+    }
+
+    #[test]
+    fn readers_follow_history_through_initialization_replacement_and_removal() {
+        use crate::test_fixture;
+
+        const INSERT: &str =
+            "INSERT INTO turns(session_id,provider_thread,provider_turn,input_tokens)
+             VALUES('s','chat','first',?1)";
+        let home = tempfile::tempdir().unwrap();
+        let path = home.path().join("loopflow.db");
+        crate::test_database::copy(&path).unwrap();
+        let history = history_path(&path);
+        let read = |expected: Option<u64>| {
+            let check = |store: SqliteStore| {
+                assert_eq!(store.session_usage("s").unwrap().input_tokens, expected);
+                let conn = store.conn.lock().unwrap();
+                let tokens: Option<u64> = conn
+                    .query_row("SELECT input_tokens FROM history.turns", [], |r| r.get(0))
+                    .optional()
+                    .unwrap();
+                assert_eq!(tokens, expected);
+                if expected.is_some() {
+                    assert!(conn.is_readonly("history").unwrap());
+                }
+                assert!(conn.execute("DELETE FROM history.turns", []).is_err());
+                assert!(conn.execute("CREATE TEMP TABLE probe(x)", []).is_err());
+            };
+            check(SqliteStore::open_read_only(&path, test_fixture::key).unwrap());
+            let validated = SqliteStore::open_read_only_validated(
+                &path,
+                true,
+                false,
+                &test_fixture::build(),
+                &test_fixture::observers(),
+                test_fixture::key,
+            );
+            check(validated.unwrap());
+        };
+        let initialize = |file: &std::path::Path, tokens: i64| {
+            let conn = Connection::open(file).unwrap();
+            super::upgrade(&conn).unwrap();
+            conn.execute(INSERT, [tokens]).unwrap();
+        };
+
+        std::fs::write(&history, []).unwrap();
+        read(None);
+        assert_eq!(std::fs::metadata(&history).unwrap().len(), 0);
+        initialize(&history, 12);
+        read(Some(12));
+        let replacement = home.path().join("replacement.db");
+        initialize(&replacement, 34);
+        std::fs::rename(replacement, &history).unwrap();
+        read(Some(34));
+        std::fs::remove_file(&history).unwrap();
+        read(None);
+        assert!(!history.exists());
+
+        let writer = test_fixture::open(&path).unwrap();
+        writer.execute_history(INSERT, [56]).unwrap();
+        read(Some(56));
     }
 
     #[test]

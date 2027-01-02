@@ -95,7 +95,10 @@ pub(super) fn print_subscription(
 }
 
 pub fn run(command: &ServerCommand, json: bool) -> anyhow::Result<()> {
+    use loopflow_execution::installation::server::{self, StartMode};
     match command {
+        ServerCommand::Hold => server::set_start_mode(StartMode::Held),
+        ServerCommand::Resume => server::set_start_mode(StartMode::Normal),
         ServerCommand::Receipt {
             request_id,
             task,

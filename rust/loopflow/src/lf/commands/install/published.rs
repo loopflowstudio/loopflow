@@ -71,9 +71,13 @@ pub fn parse_revision_pin(value: &str) -> Result<String, String> {
 }
 
 /// A pin replaces one build. Only explicitly choosing a stream records it.
-pub(super) fn install(selection: Option<Selection<'_>>, private_bin: Option<&Path>) -> Result<()> {
+pub(super) fn install(
+    selection: Option<Selection<'_>>,
+    private_bin: Option<&Path>,
+    hold: bool,
+) -> Result<()> {
     let private = private_bin.is_some();
-    if !private {
+    if !private && !hold {
         super::recover_switch(None)?;
     }
     let directory = install_dir(private_bin)?;
@@ -84,11 +88,12 @@ pub(super) fn install(selection: Option<Selection<'_>>, private_bin: Option<&Pat
     };
     let install_main = |pin: Option<&str>| {
         let root = (!private).then(installation::root).transpose()?;
-        main_build(pin, &directory, root.as_deref())
+        let store = loopflow_execution::store::production_database_path();
+        main_build(pin, &directory, root.as_deref(), &store, hold)
     };
     let updated = match target {
         Selection::Release(tag) => {
-            install_release_tag(&http_client()?, tag, &directory, private)?;
+            install_release_tag(&http_client()?, tag, &directory, private, hold)?;
             true
         }
         Selection::Revision(pin) => {
@@ -100,7 +105,7 @@ pub(super) fn install(selection: Option<Selection<'_>>, private_bin: Option<&Pat
             if stream == Stream::Dev {
                 install_main(None)?
             } else {
-                install_release(stream, &directory, private)?
+                install_release(stream, &directory, private, hold)?
             }
         }
     };
@@ -197,7 +202,7 @@ fn stream_release(client: &Client, stream: Stream) -> Result<String> {
 }
 
 /// Returns whether the selected release was installed or repaired.
-fn install_release(stream: Stream, directory: &Path, private: bool) -> Result<bool> {
+fn install_release(stream: Stream, directory: &Path, private: bool, hold: bool) -> Result<bool> {
     let client = http_client()?;
     let tag = stream_release(&client, stream)?;
     let stream = stream.as_str();
@@ -210,14 +215,23 @@ fn install_release(stream: Stream, directory: &Path, private: bool) -> Result<bo
     if let Some(version) =
         kept_release_version(installed.as_deref().unwrap_or(&cli), &tag, private)?
     {
+        if hold {
+            super::hold_installation(&loopflow_execution::store::production_database_path())?;
+        }
         println!("{stream} {tag} is not newer than the installed {version}; keeping it");
         return Ok(false);
     }
-    install_release_tag(&client, &tag, directory, private)?;
+    install_release_tag(&client, &tag, directory, private, hold)?;
     Ok(true)
 }
 
-fn install_release_tag(client: &Client, tag: &str, directory: &Path, private: bool) -> Result<()> {
+fn install_release_tag(
+    client: &Client,
+    tag: &str,
+    directory: &Path,
+    private: bool,
+    hold: bool,
+) -> Result<()> {
     let cli = directory.join("lf");
     if private {
         let temporary = tempfile::tempdir()?;
@@ -230,7 +244,7 @@ fn install_release_tag(client: &Client, tag: &str, directory: &Path, private: bo
     if is_current(directory, tag, app.as_deref()) {
         // Matching files can still have an interrupted receipt or a stale gate.
         // Let the same promotion owner reconcile them before reporting success.
-        promote_build(&cli, directory, app.as_deref().map(|app| (app, app)))?;
+        promote_build(&cli, directory, app.as_deref().map(|app| (app, app)), hold)?;
         println!("{tag} is already installed.");
         return Ok(());
     }
@@ -241,6 +255,7 @@ fn install_release_tag(client: &Client, tag: &str, directory: &Path, private: bo
         temporary.path(),
         tag,
         RELEASE_INSTALLER,
+        hold,
     )?;
     println!("release: {tag}\ninstalled: {}", cli.display());
     Ok(())
@@ -268,6 +283,7 @@ pub(super) fn adopt() -> Result<()> {
             legacy_app_target: None,
         },
         true,
+        false,
         false,
     )?;
     schedule(None)
@@ -350,14 +366,23 @@ fn main_targets(cli: &Path) -> installation::ActivationTargets {
 }
 
 /// Install a green main build using the Machine's `gh` login.
-fn main_build(pin: Option<&str>, directory: &Path, machine_root: Option<&Path>) -> Result<bool> {
+fn main_build(
+    pin: Option<&str>,
+    directory: &Path,
+    machine_root: Option<&Path>,
+    store: &Path,
+    hold: bool,
+) -> Result<bool> {
     let target = package_target(std::env::consts::OS, std::env::consts::ARCH)
         .ok_or_else(|| anyhow!("no main package is built for this platform"))?;
     let (run, revision) = main_run(pin)?;
     let cli = directory.join("lf");
     let app = if let Some(root) = machine_root {
         let activation = main_targets(&cli);
-        if super::published_revision_is_active(root, &revision, &activation) {
+        if super::published_revision_is_active(root, &revision, &activation, store) {
+            if hold {
+                super::hold_installation(store)?;
+            }
             println!("main: {revision} is already installed.");
             return Ok(false);
         }
@@ -392,7 +417,12 @@ fn main_build(pin: Option<&str>, directory: &Path, machine_root: Option<&Path>) 
         })
         .transpose()?;
     let source = image.as_ref().map(DiskImage::app);
-    promote_build(&candidate, directory, source.as_deref().zip(app.as_deref()))?;
+    promote_build(
+        &candidate,
+        directory,
+        source.as_deref().zip(app.as_deref()),
+        hold,
+    )?;
     println!("main: {revision}\ninstalled: {}", cli.display());
     Ok(true)
 }
@@ -559,13 +589,21 @@ fn legacy_app_target(app: &Path) -> PathBuf {
     app.with_file_name("Concerto.app")
 }
 
-fn promote_build(candidate: &Path, directory: &Path, app: Option<(&Path, &Path)>) -> Result<()> {
+fn promote_build(
+    candidate: &Path,
+    directory: &Path,
+    app: Option<(&Path, &Path)>,
+    hold: bool,
+) -> Result<()> {
     let mut promote = Command::new(candidate);
     super::isolate_candidate_command(&mut promote);
     promote
         .args(["install", "promote", "--cli-target"])
         .arg(directory.join("lf"))
         .arg("--sync-skills");
+    if hold {
+        promote.arg("--hold");
+    }
     if let Some((source, target)) = app {
         promote
             .arg("--app-source")
@@ -823,6 +861,7 @@ fn run_release_installer(
     temporary: &Path,
     tag: &str,
     installer: &[u8],
+    hold: bool,
 ) -> Result<()> {
     // The invoking lf supplies the store check even when installing an older release.
     // The script verifies the package assets against the selected release's manifest.
@@ -839,6 +878,9 @@ fn run_release_installer(
             "LF_APPLICATIONS_DIR",
             app.parent().context("app destination has no parent")?,
         );
+    }
+    if hold {
+        command.arg("--hold");
     }
     let status = command.status().context("start the published installer")?;
     if !status.success() {
@@ -1427,12 +1469,20 @@ mod tests {
         assert!(super::app_destination(&temp.path().join("lf")).is_none());
         let payload =
             b"#!/bin/sh\nprintf '%s' \"$LF_INSTALL_CLI_ONLY\" > \"$LF_INSTALL_DIR/mode\"\n";
-        run_release_installer(temp.path(), None, temp.path(), "v9.9.9", payload).unwrap();
+        run_release_installer(temp.path(), None, temp.path(), "v9.9.9", payload, false).unwrap();
         assert_eq!(fs::read_to_string(temp.path().join("mode")).unwrap(), "1");
         fs::create_dir(temp.path().join("Loopflow.app")).unwrap();
         let app = super::app_destination(&temp.path().join("lf"));
         assert!(app.is_some());
-        run_release_installer(temp.path(), app.as_deref(), temp.path(), "v9.9.9", payload).unwrap();
+        run_release_installer(
+            temp.path(),
+            app.as_deref(),
+            temp.path(),
+            "v9.9.9",
+            payload,
+            false,
+        )
+        .unwrap();
         assert_eq!(fs::read_to_string(temp.path().join("mode")).unwrap(), "0");
     }
 
@@ -1503,6 +1553,7 @@ printf updated > "$LF_APPLICATIONS_DIR/Loopflow.app/Contents/MacOS/lf"
                     temp.path(),
                     "v9.9.9",
                     payload,
+                    false,
                 )
                 .unwrap();
                 assert_eq!(fs::read_to_string(&helper).unwrap(), "updated");
@@ -1543,7 +1594,7 @@ printf updated > "$LF_APPLICATIONS_DIR/Loopflow.app/Contents/MacOS/lf"
         let cli = temp.path().join("lf");
         fs::write(&cli, "#!/bin/sh\nexit 23\n").unwrap();
         fs::set_permissions(&cli, fs::Permissions::from_mode(0o755)).unwrap();
-        let error = super::promote_build(&cli, temp.path(), None).unwrap_err();
+        let error = super::promote_build(&cli, temp.path(), None, false).unwrap_err();
         assert!(error.to_string().contains("installation promotion failed"));
     }
 
@@ -1735,11 +1786,30 @@ printf updated > "$LF_APPLICATIONS_DIR/Loopflow.app/Contents/MacOS/lf"
     }
 
     #[test]
+    fn hold_reaches_release_and_dev_candidates() {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path();
+        let payload = b"#!/bin/sh\ntest \"$*\" = '--version v9.9.9 --hold'\n";
+        run_release_installer(dir, None, dir, "v9.9.9", payload, true).unwrap();
+
+        let cli = dir.join("candidate");
+        fs::write(
+            &cli,
+            r#"#!/bin/sh
+test "$1 $2" = "install promote" && test "$6" = "--hold"
+"#,
+        )
+        .unwrap();
+        fs::set_permissions(&cli, fs::Permissions::from_mode(0o755)).unwrap();
+        super::promote_build(&cli, dir, None, true).unwrap();
+    }
+
+    #[test]
     fn installer_receives_the_pinned_release() {
         let temp = tempfile::tempdir().unwrap();
         let payload = b"#!/bin/sh\nprintf '%s' \"$2\" > \"$LF_INSTALL_DIR/installed\"\n";
         let tag = release_tag("/loopflowstudio/loopflow/releases/tag/v9.9.9").unwrap();
-        run_release_installer(temp.path(), None, temp.path(), &tag, payload).unwrap();
+        run_release_installer(temp.path(), None, temp.path(), &tag, payload, false).unwrap();
         assert_eq!(
             fs::read_to_string(temp.path().join("installed")).unwrap(),
             "v9.9.9"
@@ -1815,7 +1885,7 @@ esac
                 activation.app.as_deref(),
             )
             .unwrap(),
-            store: loopflow_execution::store::production_database_path(),
+            store: bin.join("loopflow.db"),
         };
         activate_cli_targets(&root, &cli, &activation).unwrap();
         let mut receipt = advancing_switch(target, activation);
@@ -1831,7 +1901,7 @@ esac
     }
 
     fn expect_download(bin: &Path, root: &Path) {
-        let error = super::main_build(None, bin, Some(root))
+        let error = super::main_build(None, bin, Some(root), &bin.join("loopflow.db"), false)
             .unwrap_err()
             .to_string();
         assert!(
@@ -1849,15 +1919,16 @@ esac
             expect_download(bin, root);
             settle(root, &receipt);
             fs::remove_file(bin.join("calls")).unwrap();
+            let store = &receipt.target.store;
             for pin in [None, Some(MAIN_SHA)] {
-                assert!(!super::main_build(pin, bin, Some(root)).unwrap());
+                assert!(!super::main_build(pin, bin, Some(root), store, false).unwrap());
             }
             let calls = fs::read_to_string(bin.join("calls")).unwrap();
             assert_eq!(calls.lines().count(), 2);
             assert!(calls.lines().all(|call| call.starts_with("run list ")));
             assert!(calls.contains(&format!("--commit {MAIN_SHA}")));
 
-            let private = super::main_build(None, bin, None).unwrap_err();
+            let private = super::main_build(None, bin, None, store, false).unwrap_err();
             assert!(private.to_string().starts_with("download of lf-"));
 
             let public = bin.join("lf");
@@ -1870,6 +1941,28 @@ esac
             installation::install_entry_gate(root, &role, &bin.join("selected")).unwrap();
             installation::write_switch(root, &receipt).unwrap();
             expect_download(bin, root);
+        });
+    }
+
+    #[test]
+    fn main_holds_an_active_revision_without_downloading() {
+        use installation::server::{start_mode, StartMode};
+
+        with_main_install(false, |bin, root, receipt| {
+            settle(root, &receipt);
+            assert_eq!(start_mode(bin).unwrap(), StartMode::Normal);
+            assert!(!super::main_build(
+                Some(MAIN_SHA),
+                bin,
+                Some(root),
+                &receipt.target.store,
+                true,
+            )
+            .unwrap());
+            assert_eq!(start_mode(bin).unwrap(), StartMode::Held);
+            let calls = fs::read_to_string(bin.join("calls")).unwrap();
+            assert_eq!(calls.lines().count(), 1);
+            assert!(calls.starts_with("run list "));
         });
     }
 
@@ -1906,7 +1999,9 @@ esac
             settle(root, &receipt);
             // The stream check trusts the record, leaving tree verification to promotion.
             fs::write(bin.join("Loopflow.app/Contents/resource"), "changed").unwrap();
-            assert!(!super::main_build(None, bin, Some(root)).unwrap());
+            assert!(
+                !super::main_build(None, bin, Some(root), &receipt.target.store, false).unwrap()
+            );
             let legacy = bin.join("Concerto.app");
             fs::create_dir(&legacy).unwrap();
             expect_download(bin, root);
@@ -1983,6 +2078,7 @@ esac
             super::install(
                 Some(super::Selection::Revision("5c9c22ac3")),
                 Some(&destination),
+                false,
             )
         };
         install().unwrap();
@@ -2135,8 +2231,8 @@ esac
     fn failed_installer_remains_a_failure() {
         let temp = tempfile::tempdir().unwrap();
         let payload = b"#!/bin/sh\nexit 23\n";
-        let error =
-            run_release_installer(temp.path(), None, temp.path(), "v9.9.9", payload).unwrap_err();
+        let error = run_release_installer(temp.path(), None, temp.path(), "v9.9.9", payload, false)
+            .unwrap_err();
         assert!(error.to_string().contains("published installation failed"));
     }
 

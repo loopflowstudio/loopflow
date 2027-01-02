@@ -47,11 +47,12 @@ private let defaultWait: Duration = .seconds(10)
 @MainActor
 extension XCTestCase {
     static func until(for limit: Duration = defaultWait, file: StaticString = #filePath, line: UInt = #line,
+                      message: @autoclosure () -> String? = nil,
                       _ condition: () async -> Bool) async throws {
         let deadline = ContinuousClock.now + limit
         while await !condition() {
             guard ContinuousClock.now < deadline else {
-                XCTFail("Condition did not hold within \(limit)", file: file, line: line)
+                XCTFail(message() ?? "Condition did not hold within \(limit)", file: file, line: line)
                 throw UntilTimeout()
             }
             try await Task.sleep(for: .milliseconds(10))

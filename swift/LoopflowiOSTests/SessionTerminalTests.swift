@@ -140,7 +140,7 @@ final class SessionTerminalTests: XCTestCase {
         let link = TerminalLink(client: client, work: work, target: .session(try XCTUnwrap(work.primarySession)))
         defer { link.close() }
         link.fit(columns: 46, rows: 40)
-        try await Self.until { carrier.waiting }
+        try await Self.until(for: .seconds(5), message: "terminal did not start receiving bytes") { carrier.waiting }
         link.close()
         XCTAssertTrue(carrier.closed)
     }
@@ -499,7 +499,7 @@ final class SessionTerminalTests: XCTestCase {
         let feed = WorkFeed(client: client)
         addTeardownBlock { @MainActor in try feed.forget() }
         await feed.start()
-        try await Self.until { feed.loaded }
+        try await Self.until(for: .seconds(5), message: "work feed did not load") { feed.loaded }
         return (server, feed, MobileWork(try XCTUnwrap(feed.shown(in: WorkId(HeldServer.repository)).rows.first)))
     }
 
@@ -623,29 +623,46 @@ final class SessionTerminalTests: XCTestCase {
         XCTAssertNil(RemoteAttachment.replyBytes("\u{1b}\u{7}", bracketed: true))
     }
 
-    func testEarlierLinesStayPutWhileOutputArrives() {
+    private func waitForScroll(_ message: String, file: StaticString = #filePath, line: UInt = #line,
+                               until ready: () -> Bool) async throws {
+        try await Self.until(for: .seconds(5), file: file, line: line,
+                             message: "\(message) (\(scroll), grid rows \(String(describing: grid?.rows)))") {
+            if ready() { return true }
+            // Ghostty publishes the scrollbar on draw. The fixture is offscreen.
+            terminal.prepareFrame()
+            return false
+        }
+    }
+
+    private func fillScrollback() async throws {
+        // Layout reports the new grid while the renderer can still be using its initial size.
+        let rows = try XCTUnwrap(grid).rows
+        try await waitForScroll("renderer did not reach the fitted grid") { scroll.visible == rows && rows > 0 }
         feed((1...300).map { "line \($0)\r\n" }.joined())
-        wait("no scrollback reported") { scroll.total > scroll.visible }
+        try await waitForScroll("no scrollback reported") { scroll.total > scroll.visible }
+    }
+
+    func testEarlierLinesStayPutWhileOutputArrives() async throws {
+        try await fillScrollback()
         XCTAssertFalse(scroll.readingEarlier)
 
         terminal.scroll(toRow: 40)
-        wait("did not scroll up") { scroll.offset == 40 }
+        try await waitForScroll("did not scroll up") { scroll.offset == 40 }
         XCTAssertTrue(scroll.readingEarlier)
 
         let before = scroll.total
         feed((301...400).map { "line \($0)\r\n" }.joined())
-        wait("new output was not counted") { scroll.total > before }
+        try await waitForScroll("new output was not counted") { scroll.total > before }
         XCTAssertEqual(scroll.offset, 40)
 
         terminal.scrollToLatest()
-        wait("Latest did not return to the end") { !scroll.readingEarlier }
+        try await waitForScroll("Latest did not return to the end") { !scroll.readingEarlier }
     }
 
-    func testAClearedScreenDropsItsHistory() {
-        feed((1...300).map { "line \($0)\r\n" }.joined())
-        wait("no scrollback reported") { scroll.total > scroll.visible }
+    func testAClearedScreenDropsItsHistory() async throws {
+        try await fillScrollback()
         feed("\u{1b}c")
-        wait("history survived the reset") { scroll.total == scroll.visible }
+        try await waitForScroll("history survived the reset") { scroll.total == scroll.visible }
     }
 
     func testEveryBundledThemeLoadsWithoutComplaint() throws {

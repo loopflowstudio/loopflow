@@ -55,23 +55,36 @@ pub(super) fn roster() -> Result<Roster> {
 }
 
 pub(crate) fn read_offline(status: Option<&[WorkExecutionStatus]>) -> Result<Value> {
-    observe::Cache::shared().read_once(|| read(status, &PeerPool::default(), || None))
+    use loopflow_execution::installation::server::{start_mode, StartMode};
+    let pool = (start_mode(&store::lf_home_dir())? == StartMode::Normal).then(PeerPool::default);
+    observe::Cache::shared().read_once(|| read(status, pool.as_ref(), || None))
 }
 
 pub(super) fn read(
     status: Option<&[WorkExecutionStatus]>,
-    pool: &PeerPool,
+    pool: Option<&PeerPool>,
     held_local: impl FnOnce() -> Option<MachineState>,
 ) -> Result<Value> {
     let Roster { local, peers } = roster()?;
+    let read_local = || {
+        let state = loopflow_execution::ops::machine_state::machine();
+        named(&local, resolve(&local, state, held_local))
+    };
+    let Some(pool) = pool else {
+        let peers = peers.iter().map(|peer| {
+            named(
+                peer,
+                unreachable(peer, "held for store verification".to_owned()),
+            )
+        });
+        return assemble(std::iter::once(read_local()).chain(peers).collect(), status);
+    };
     let readings = std::thread::scope(|scope| {
         let reads = peers
             .iter()
             .map(|peer| scope.spawn(move || read_peer(pool, peer)))
             .collect::<Vec<_>>();
-        let state = loopflow_execution::ops::machine_state::machine();
-        let local = named(&local, resolve(&local, state, held_local));
-        std::iter::once(local)
+        std::iter::once(read_local())
             .chain(
                 reads
                     .into_iter()

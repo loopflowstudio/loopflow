@@ -7,17 +7,15 @@ clears it. See [Which value wins](../config.md#which-value-wins).
 An edit with `--global` records only the edited portable key on `My Work`.
 The file stays intact. The cutover copies no personal file contents or
 `forward.env` entries into Work settings, Hub sync or a migration journal.
-The shared runbook owner will reconcile C.1.2 and C.2.2 separately.
 
 ## Step 6 checks
 
 - For an unedited portable key, `lf config get --global <key> --json` should
   report the personal file path. Use `lf config explain <key>` to see what
   wins in the checkout.
-- Check the public Machine name after server start. `store::copy_public_name`
-  copies `machine.public` into `machines.public_name` and sets it to `NULL`
-  when absent. To restore a name previously held only in SQLite, run
-  `lf config set --global machine.public <name>`.
+- [Preserve the public Machine name](cutover-verification.md#preserve-machinespublic_name)
+  before resume. After resume, check the name and use
+  `lf config set --global machine.public <name>` to correct it if needed.
 - Two Machines can keep different file values for the same key. Once the
   Hub syncs an edit on `My Work`, the new value takes effect on both.
   A synced clear suppresses that key in both files, even if the values differ.

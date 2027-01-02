@@ -20,6 +20,67 @@ mod linux;
 #[cfg(target_os = "linux")]
 use linux::SupervisorJob;
 
+const HOLD: &str = "verification-hold";
+pub const HELD: &str =
+    "This Machine is held for store verification. Run `lf server resume` to start it.";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StartMode {
+    Normal,
+    Held,
+}
+
+/// Presence alone holds the Machine, even if the timestamp is unreadable.
+pub fn start_mode(home: &Path) -> Result<StartMode> {
+    match fs::symlink_metadata(home.join(HOLD)) {
+        Ok(_) => Ok(StartMode::Held),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(StartMode::Normal),
+        Err(error) => Err(error).context("check Machine verification hold"),
+    }
+}
+
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+struct Hold {
+    held_at: String,
+}
+
+pub fn held_since(home: &Path) -> Result<Option<String>> {
+    if start_mode(home)? == StartMode::Normal {
+        return Ok(None);
+    }
+    let hold: Hold = serde_json::from_slice(&fs::read(home.join(HOLD))?)?;
+    Ok(Some(hold.held_at))
+}
+
+/// Change mode with registration and direct starts excluded. A server can
+/// own admission before its socket is listening, or while draining after unlink.
+pub fn set_start_mode(mode: StartMode) -> Result<()> {
+    delegate_selected()?;
+    let home = crate::store::lf_home_dir();
+    fs::create_dir_all(&home)?;
+    let mut fence = EpochFence::lock(&home)?;
+    let start = match (start_mode(&home)?, mode) {
+        (StartMode::Held, StartMode::Held) => return Ok(()),
+        (StartMode::Normal, StartMode::Held) => {
+            let running = fence.was_running()?;
+            fence.hold()?;
+            running
+        }
+        (StartMode::Held, StartMode::Normal) => {
+            fence.stop_server()?;
+            fs::remove_file(home.join(HOLD))?;
+            super::sync_directory(&home)?;
+            true
+        }
+        (StartMode::Normal, StartMode::Normal) => true,
+    };
+    if start {
+        drop(fence.admission.take());
+        start_locked(&fence.home, &fence.socket, false)?;
+    }
+    Ok(())
+}
+
 pub fn ensure() -> Result<Status> {
     start(false)
 }
@@ -34,9 +95,13 @@ fn start(restart: bool) -> Result<Status> {
     let home = home.canonicalize()?;
     let socket = crate::machine::socket_path_at(&home)?;
     let _lock = install_lock(&socket)?;
+    start_locked(&home, &socket, restart)
+}
+
+fn start_locked(home: &Path, socket: &Path, restart: bool) -> Result<Status> {
     let selected = super::file_sha256(&std::env::current_exe()?)?;
     super::authorize_server_start(&selected)?;
-    let probe = || status_at(&socket);
+    let probe = || status_at(socket);
     let before = if restart {
         probe()
     } else {
@@ -47,9 +112,9 @@ fn start(restart: bool) -> Result<Status> {
         status
     };
     let executable = crate::os_process::resolve_lf_binary()?;
-    register(&home, &executable, restart || before.listening)?;
+    register(home, &executable, restart || before.listening)?;
     wait_until_ready(
-        &socket,
+        socket,
         &selected,
         Target::Selected(before.instance.as_deref()),
     )
@@ -246,8 +311,25 @@ impl EpochFence {
         Ok(self.prior_server.is_some() || !self.running_supervisors()?.is_empty())
     }
 
+    /// Drain an existing normal server, then keep every subsequent start held.
+    /// A promotion keeps this fence until the candidate owns the store.
+    pub fn hold(&mut self) -> Result<()> {
+        self.stop_server()?;
+        if start_mode(&self.home)? == StartMode::Held {
+            return Ok(());
+        }
+        let held_at = time::OffsetDateTime::now_utc()
+            .format(&time::format_description::well_known::Rfc3339)?;
+        let mut bytes = serde_json::to_vec(&Hold { held_at })?;
+        bytes.push(b'\n');
+        crate::config::files::atomic_write(&self.home.join(HOLD), &bytes)
+    }
+
     /// Stop supervised and detached servers, then hold admission until selection commits.
     pub fn stop_server(&mut self) -> Result<()> {
+        if self.admission.is_some() {
+            return Ok(());
+        }
         let admission = open_lock(&self.socket.with_extension("lock"))?;
         let mut processes: Vec<_> = self.prior_server.take().into_iter().collect();
         processes.extend(serving_process(&self.socket)?);

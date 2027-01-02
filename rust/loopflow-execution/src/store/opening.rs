@@ -1,5 +1,7 @@
 //! Application selection of the Machine home and migration frontier.
 
+use crate::installation::server::{start_mode, StartMode};
+
 use super::sqlite::{SqliteStore, SQLITE_WRITE_BUSY_TIMEOUT};
 use super::{FrontierAdvance, StoreError, StoreResult};
 use std::path::Path;
@@ -18,10 +20,16 @@ pub fn open_sqlite(path: &Path) -> StoreResult<SqliteStore> {
 /// Open for reading only with the same frontier checks as [`open_sqlite`].
 pub fn open_read_only_validated(path: &Path) -> StoreResult<SqliteStore> {
     let shared = shared_database(path, &super::machine_home_dir())?;
+    // A private home normally migrates on first read. Verification must
+    // leave even a missing or partially migrated database alone.
+    let may_apply = !shared
+        && start_mode(path.parent().expect("database has a directory"))
+            .map_err(|error| StoreError::InvalidData(error.to_string()))?
+            == StartMode::Normal;
     SqliteStore::open_read_only_validated(
         path,
         shared,
-        !shared,
+        may_apply,
         &super::migrations::build(),
         &super::migrations::observers(),
         crate::store::token_key::encryption_key,

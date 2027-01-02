@@ -6,6 +6,7 @@ use std::path::Path;
 use anyhow::{anyhow, Result};
 
 use loopflow_execution::disk::Footprint;
+use loopflow_execution::installation::server::{start_mode, StartMode};
 use loopflow_execution::output::Colors;
 use loopflow_execution::process::diagnosis::{Check, Status};
 use loopflow_execution::process::OsProcess;
@@ -39,7 +40,7 @@ struct StoreReport {
 
 pub fn run(json: bool) -> Result<()> {
     #[cfg(target_os = "macos")]
-    let report = report_with(cli_file_access())?;
+    let report = report_with(cli_file_access)?;
     #[cfg(not(target_os = "macos"))]
     let report = report()?;
     if json {
@@ -81,62 +82,88 @@ fn cli_file_access() -> Result<Option<FileAccess>> {
 
 /// Served machine.doctor already runs under the server's responsibility.
 pub fn report() -> Result<DoctorReport> {
-    report_with(Ok(loopflow_execution::file_access::read()))
+    report_with(|| Ok(loopflow_execution::file_access::read()))
 }
 
-fn report_with(reading: Result<Option<FileAccess>>) -> Result<DoctorReport> {
+fn report_with(
+    read_file_access: impl FnOnce() -> Result<Option<FileAccess>>,
+) -> Result<DoctorReport> {
     let database_path = loopflow_execution::store::database_path_from_env()?;
     let store_report = inspect_store(&database_path);
     let mut checks = vec![match &store_report.migration_error {
         Some(error) => Check::fail("store", error.clone()),
         None => Check::ok("store", "selected database is compatible with this build"),
     }];
-    // Binary freshness remains useful when the store cannot open.
-    checks.extend(check_installation(&database_path));
-    checks.push(check_history(
-        &database_path,
-        time::OffsetDateTime::now_utc().unix_timestamp(),
-    ));
-    checks.push(check_running_binaries());
-    checks.push(check_strays(&database_path));
-    checks.push(check_binary_freshness());
-    checks.push(check_contention(
-        &loopflow_execution::diagnostic_log::log_path(),
-        time::OffsetDateTime::now_utc().unix_timestamp() - CONTENTION_WINDOW_SECONDS,
-    ));
-    checks.push(loopflow_execution::desktop_exits::check());
-    checks.push(check_ptys());
-    checks.push(loopflow_execution::disk::doctor_check(
-        &loopflow_execution::store::lf_home_dir(),
-        dirs::home_dir().as_deref(),
-    ));
-    let footprint = loopflow_execution::observe::footprint(&database_path);
-    checks.push(footprint.check());
-    let file_access = match reading {
-        Ok(Some(access)) => {
-            checks.push(file_access_check(&access));
-            Some(access)
+    let home = loopflow_execution::store::lf_home_dir();
+    // Held verification must skip external diagnostics, including Git and process inspection.
+    let file_access = match loopflow_execution::installation::server::held_since(&home) {
+        Ok(None) => {
+            checks.extend(machine_checks(&database_path, &home));
+            match read_file_access() {
+                Ok(Some(access)) => {
+                    checks.push(file_access_check(&access));
+                    Some(access)
+                }
+                Ok(None) => None,
+                Err(error) => {
+                    use loopflow_model::contract::{FileAccessSubject, FullDiskAccess};
+                    let access =
+                        FileAccess::new(FileAccessSubject::Unknown, FullDiskAccess::Unknown);
+                    checks.push(Check::warn(
+                        "file-access",
+                        format!(
+                            "{} The running server did not answer: {error:#}",
+                            access.sentence
+                        ),
+                    ));
+                    Some(access)
+                }
+            }
         }
-        Ok(None) => None,
-        Err(error) => {
-            use loopflow_model::contract::{FileAccessSubject, FullDiskAccess};
-            let access = FileAccess::new(FileAccessSubject::Unknown, FullDiskAccess::Unknown);
+        Ok(Some(since)) => {
             checks.push(Check::warn(
-                "file-access",
-                format!(
-                    "{} The running server did not answer: {error:#}",
-                    access.sentence
-                ),
+                "verification-hold",
+                format!("Machine is held for store verification since {since}. Run `lf server resume` to start effects"),
             ));
-            Some(access)
+            None
+        }
+        Err(error) => {
+            checks.push(Check::fail(
+                "verification-hold",
+                format!("Cannot read verification hold: {error:#}"),
+            ));
+            None
         }
     };
+    // The footprint scan reads filesystem metadata only, including during verification.
+    let footprint = loopflow_execution::observe::footprint(&database_path);
+    checks.push(footprint.check());
     Ok(DoctorReport {
         store: store_report,
         footprint,
         file_access,
         checks,
     })
+}
+
+fn machine_checks(database_path: &Path, home: &Path) -> Vec<Check> {
+    let now = time::OffsetDateTime::now_utc().unix_timestamp();
+    let mut checks = check_installation(database_path);
+    checks.push(check_history(database_path, now));
+    checks.push(check_running_binaries());
+    checks.push(check_strays(database_path));
+    checks.push(check_binary_freshness());
+    checks.push(check_contention(
+        &loopflow_execution::diagnostic_log::log_path(),
+        now - CONTENTION_WINDOW_SECONDS,
+    ));
+    checks.push(loopflow_execution::desktop_exits::check());
+    checks.push(check_ptys());
+    checks.push(loopflow_execution::disk::doctor_check(
+        home,
+        dirs::home_dir().as_deref(),
+    ));
+    checks
 }
 
 fn file_access_check(access: &FileAccess) -> Check {
@@ -503,14 +530,23 @@ fn inspect_store(path: &Path) -> StoreReport {
         .and_then(|mut connection| {
             let snapshot = connection.savepoint()?;
             latest_applied_migration = migrations::latest_applied_version_sqlite(&snapshot)?;
-            // A private home migrates itself on its next open.
-            match migrations::validate_sqlite(&snapshot)? {
-                Some(pending) if !custom_home_selected() => Err(StoreError::InvalidData(format!(
+            let Some(pending) = migrations::validate_sqlite(&snapshot)? else {
+                return Ok(());
+            };
+            let home = path.parent().expect("database has a directory");
+            if start_mode(home)? == StartMode::Held {
+                anyhow::bail!(
+                    "selected database needs migration {} before read-only verification",
+                    pending.version
+                );
+            }
+            if !custom_home_selected() {
+                return Err(StoreError::InvalidData(format!(
                     "selected database is missing {}; run `lf install` to finish installing this build",
                     pending.version
-                )).into()),
-                _ => Ok(()),
+                )).into());
             }
+            Ok(())
         });
         validation.err().map(|error| error.to_string())
     } else {

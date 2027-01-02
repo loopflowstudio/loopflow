@@ -625,3 +625,79 @@ def test_replacement_at_the_same_frontier_names_both_builds(
     assert result.returncode == 0, result.stderr
     assert f"replacing 0.16.10+abc (build abc on v0.16.0) with {candidate}" in result.stdout
     assert entry.read_text().startswith("#!/bin/sh\nprintf '%s\\n' \"$*\"")
+
+
+@pytest.mark.parametrize("args", [["--hold"], []])
+def test_hold_reaches_the_downloaded_candidate_before_recovery(
+    args: list[str], installer: Path, env: dict[str, str], tmp_path: Path
+) -> None:
+    if not args:
+        env["LF_INSTALL_HOLD"] = "1"
+    # Only run a fixture copy with fake downloads, CLI and supervisor commands.
+    script = tmp_path / "installer"
+    script.write_bytes(installer.read_bytes())
+    result = _run(script, ["--version", "9.9.9", *args], env)
+    assert result.returncode == 0, result.stderr
+    calls = (tmp_path / "candidate.log").read_text().splitlines()
+    assert "install recover-switch" not in calls
+    assert [call for call in calls if call.startswith("install promote")] == [
+        f"install promote --cli-target {tmp_path}/dest/lf --hold --sync-skills"
+    ]
+
+
+@pytest.mark.parametrize("system", ["Darwin", "Linux"])
+def test_cutover_uses_the_staged_candidate_and_matching_server(
+    system: str, env: dict[str, str], tmp_path: Path
+) -> None:
+    import hashlib
+
+    runbook = (REPO_ROOT / "docs/dev/cutover-verification.md").read_text()
+    step = runbook.split("## 2. Install under a hold")[1].split("```bash\n")[1].split("```")[0]
+    target = Path(env["HOME"]) / ".local/bin/lf"
+    target.parent.mkdir(parents=True)
+    target.write_text("#!/bin/sh\nexit 64\n")  # The old CLI must never choose the build.
+    target.chmod(0o755)
+    app = tmp_path / "Staged App/Loopflow.app"
+    helper = app / "Contents/MacOS/lf"
+    helper.parent.mkdir(parents=True)
+    helper.write_text('#!/bin/sh\ntest "$*" = "machine doctor"\n')
+    helper.chmod(0o755)
+    candidate = tmp_path / "Staged CLI"
+    candidate.write_text(
+        """#!/bin/sh
+set -eu
+case "$*" in
+    'server describe --json') echo '{"x-revision":1234}' ;;
+    'machine doctor') exit 0 ;;
+    'install promote '*)
+        printf '%s\\n' "$@" > "$LFTEST_PROMOTE_LOG"
+        mkdir -p "$HOME/.lf"
+        touch "$HOME/.lf/verification-hold"
+        if [ "$(uname -s)" = Darwin ]; then
+            cp "$CANDIDATE_APP/Contents/MacOS/lf" "$CLI_TARGET"
+        else
+            cp "$0" "$CLI_TARGET"
+        fi ;;
+    *) exit 65 ;;
+esac
+"""
+    )
+    candidate.chmod(0o755)
+    destination = tmp_path / "Applications/Loopflow.app"
+    env.update(
+        LFTEST_UNAME_SYSTEM=system,
+        PATH=f"{target.parent}:{env['PATH']}",
+        CANDIDATE=str(candidate),
+        CLI_TARGET=str(target),
+        CANDIDATE_APP=str(app),
+        APP_TARGET=str(destination),
+    )
+    script = tmp_path / "cutover"
+    script.write_text(step + '\nprintf "%s %s" "$revision" "$digest"\n')
+    result = subprocess.run(["bash", str(script)], capture_output=True, text=True, env=env)
+    assert result.returncode == 0, result.stderr
+    args = ["install", "promote", "--hold", "--cli-target", str(target), "--sync-skills"]
+    if system == "Darwin":
+        args.extend(["--app-source", str(app), "--app-target", str(destination)])
+    assert (tmp_path / "promote.log").read_text().splitlines() == args
+    assert result.stdout == f"1234 {hashlib.sha256(target.read_bytes()).hexdigest()}"

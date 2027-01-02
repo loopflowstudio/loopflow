@@ -2981,8 +2981,7 @@ fn the_last_publication_survives_pairing_with_a_hub_and_changes_on_reconnect() {
         String::from_utf8(output.stdout).unwrap()
     };
     let lf = env!("CARGO_BIN_EXE_lf");
-    let mini_home = fixture.root.path().join("remote/store");
-    let mini = MachineServer::start(lf, &mini_home);
+    let mini = served_mini(&fixture);
     let _laptop = MachineServer::start_with_path(
         lf,
         &fixture.root.path().join("local"),
@@ -3118,7 +3117,7 @@ fn the_last_publication_survives_pairing_with_a_hub_and_changes_on_reconnect() {
     shown(42, "open");
     on_mini(41);
 
-    let _mini = MachineServer::start(lf, &mini_home);
+    let _mini = served_mini(&fixture);
     fs::remove_file(flags.join("down")).unwrap();
     laptop(&["machine", "hub", "sync"]);
     shown(42, "open");

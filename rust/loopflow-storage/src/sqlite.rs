@@ -308,19 +308,24 @@ impl SqliteStore {
         key: Option<PoolKey>,
         token_key: token_crypto::TokenKeySource,
         writer_timeout: Option<Duration>,
-    ) -> Self {
+    ) -> StoreResult<Self> {
         let PooledConn {
             conn,
             history,
             validated,
         } = pooled;
-        let history = history.unwrap_or_else(|| {
+        let history = if let Some(history) = history {
+            history
+        } else {
             // Disk accounting reads history separately.
             if writer_timeout.is_some() || !DISK_PREVIEW.get() {
                 crate::history::attach(&conn, path);
             }
+            if writer_timeout.is_none() {
+                conn.pragma_update(None, "query_only", true)?;
+            }
             crate::history::HistoryFile::beside(Some(path))
-        });
+        };
         let conn = Arc::new(Mutex::new(conn));
         let lease = key.map(|key| {
             Arc::new(crate::pool::PoolLease::new(
@@ -331,12 +336,12 @@ impl SqliteStore {
                 writer_timeout,
             ))
         });
-        Self {
+        Ok(Self {
             conn,
             token_key,
             history,
             lease,
-        }
+        })
     }
 
     fn history_conn(&self) -> std::sync::MutexGuard<'_, Connection> {
@@ -432,7 +437,7 @@ pub(crate) fn read_connection(path: &Path) -> StoreResult<Connection> {
     conn.set_prepared_statement_cache_capacity(crate::pool::STATEMENT_CACHE_CAPACITY);
     crate::instrumentation::record_connection_open();
     crate::instrumentation::observe_sqlite(&conn);
-    conn.execute_batch("PRAGMA query_only = ON; PRAGMA busy_timeout = 5000;")?;
+    conn.execute_batch("PRAGMA busy_timeout = 5000;")?;
     Ok(conn)
 }
 
@@ -541,6 +546,7 @@ fn copy_test_store(path: &Path) -> StoreResult<()> {
 /// Open a registry read-only without migrating it.
 fn open_unmigrated(path: &Path) -> StoreResult<Connection> {
     let conn = read_connection(path)?;
+    conn.pragma_update(None, "query_only", true)?;
     super::migration_runner::check_reader_floor(&conn)?;
     Ok(conn)
 }
@@ -911,7 +917,7 @@ impl SqliteStore {
             *frontier = stamp.as_ref().and_then(ValidatedStamp::frontier);
             pooled.validated = stamp;
         }
-        Ok(Self::finish_open(path, pooled, key, token_key, Some(busy)))
+        Self::finish_open(path, pooled, key, token_key, Some(busy))
     }
 
     /// Open without schema or token writes: readers use this when a source
@@ -944,7 +950,7 @@ impl SqliteStore {
             }
         };
         validate(&mut reader, key.as_ref())?;
-        Ok(Self::finish_open(path, reader, key, token_key, None))
+        Self::finish_open(path, reader, key, token_key, None)
     }
 
     /// Open for reading only with the same schema and frontier checks as

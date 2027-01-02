@@ -153,9 +153,10 @@ main() {
   version=""
   channel=""
   cli_only="${LF_INSTALL_CLI_ONLY:-0}"
+  hold="${LF_INSTALL_HOLD:-0}"
 
   usage() {
-    echo "Usage: install.sh [--channel stable|preview] [--version <X>] [--cli-only] [VERSION]" >&2
+    echo "Usage: install.sh [--channel stable|preview] [--version <X>] [--cli-only] [--hold] [VERSION]" >&2
   }
 
   while [ $# -gt 0 ]; do
@@ -186,6 +187,7 @@ main() {
         ;;
       --channel=*) channel="${1#--channel=}"; shift ;;
       --cli-only) cli_only="1"; shift ;;
+      --hold) hold=1; shift ;;
       -*) echo "Unknown option: $1" >&2; usage; exit 1 ;;
       *) version="$1"; shift ;;
     esac
@@ -209,6 +211,14 @@ main() {
     private_bin="$lf_home/bin"
   else
     : "${home:?Set HOME to the installation home}"
+  fi
+  case "$hold" in
+    0|1) ;;
+    *) echo "LF_INSTALL_HOLD must be 0 or 1" >&2; exit 1 ;;
+  esac
+  if [ "$hold" = 1 ] && [ -n "$private_bin" ]; then
+    echo "Private installs only copy the CLI. Use lf server hold in the selected Home." >&2
+    exit 1
   fi
   stream_config="$lf_home/config.yaml"
   install_dir="$(resolve_install_dir)"
@@ -395,11 +405,15 @@ promote_candidate() {
   check_candidate
   # Published older candidates require a receipt id and recover during promotion.
   # New candidates can finish that switch before destination discovery as well.
-  if ! "$src" install recover-switch --help | grep -q '^Usage:.*--switch'; then
+  if [ "$hold" = 0 ] && ! "$src" install recover-switch --help | grep -q '^Usage:.*--switch'; then
     "$src" install recover-switch
   fi
   report_replacement
   set -- install promote --cli-target "$dst"
+  if [ "$hold" = 1 ]; then
+    # An older candidate must reject the flag before it can migrate the store.
+    set -- "$@" --hold
+  fi
   existing_app=$(linked_app)
   applications_dir="${LF_APPLICATIONS_DIR:-${existing_app%/Loopflow.app}}"
   applications_dir="${applications_dir:-/Applications}"

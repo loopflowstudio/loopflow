@@ -1,11 +1,11 @@
 //! Process-wide SQLite connection pool keyed by database identity `(canonical
-//! path, dev, ino)` and access mode (`Write` vs `ReadOnly`).
+//! path, dev, ino)`, history file identity and access mode (`Write` vs `ReadOnly`).
 //!
 //! Readers and writers share a validated frontier for the lifetime of a file’s
 //! handles. The caller supplies `token_key` on every checkout. `PoolLease::drop`
 //! returns a connection only when no extra `Arc<Mutex<Connection>>` clone
-//! escaped, the connection is in autocommit mode, and the underlying file still
-//! has the same `(dev, ino)`.
+//! escaped, the connection is in autocommit mode, and both database file
+//! identities still match.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -14,7 +14,7 @@ use std::time::Duration;
 
 use rusqlite::Connection;
 
-use crate::history::HistoryFile;
+use crate::history::{self, FileId, HistoryFile};
 
 /// Prepared statement LRU cache size per pooled connection (rusqlite default is 16).
 pub(crate) const STATEMENT_CACHE_CAPACITY: usize = 256;
@@ -32,25 +32,16 @@ pub(crate) enum PoolMode {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct DbId {
     path: PathBuf,
-    dev: u64,
-    ino: u64,
+    id: FileId,
 }
 
 impl DbId {
     fn for_path(path: &Path, mode: PoolMode) -> Option<Self> {
         let canonical = std::fs::canonicalize(path).ok()?;
-        let metadata = std::fs::metadata(&canonical).ok()?;
-        #[cfg(unix)]
-        let (dev, ino) = {
-            use std::os::unix::fs::MetadataExt;
-            (metadata.dev(), metadata.ino())
-        };
-        #[cfg(not(unix))]
-        let (dev, ino) = (0, 0);
+        let id = FileId::read(&canonical).ok()?;
         let db = Self {
             path: canonical,
-            dev,
-            ino,
+            id,
         };
         #[cfg(unix)]
         if !is_accessible(&db.path, mode) {
@@ -68,6 +59,7 @@ type Frontier = Mutex<Option<ValidatedFrontier>>;
 #[derive(Debug)]
 pub(crate) struct PoolKey {
     db: DbId,
+    history_id: Option<FileId>,
     mode: PoolMode,
     pub(crate) frontier: Arc<Frontier>,
 }
@@ -76,12 +68,15 @@ impl PoolKey {
     /// A newly created database has no identity until SQLite has opened it.
     pub(crate) fn created(path: &Path) -> Option<Self> {
         let db = DbId::for_path(path, PoolMode::Write)?;
-        let (key, _evicted) = POOL.lock().ok()?.register(db, PoolMode::Write);
+        let history_id = history::file_id(path).ok()?;
+        let (key, _evicted) = POOL.lock().ok()?.register(db, history_id, PoolMode::Write);
         Some(key)
     }
 
     fn matches(&self, other: &Self) -> bool {
-        self.mode == other.mode && Arc::ptr_eq(&self.frontier, &other.frontier)
+        self.mode == other.mode
+            && self.history_id == other.history_id
+            && Arc::ptr_eq(&self.frontier, &other.frontier)
     }
 
     pub(crate) fn still_current(&self) -> bool {
@@ -247,8 +242,15 @@ impl Drop for PoolLease {
         if !conn.is_autocommit() {
             return;
         }
-        // Skip pooling if the database file was removed or replaced on disk.
-        if !key.still_current() {
+        // Only cache a private schema while the file is absent. An existing
+        // empty file can gain tables without changing its inode.
+        match (key.history_id, conn.is_readonly("history")) {
+            (Some(_), Ok(true)) => {}
+            (None, Ok(false)) => {}
+            _ => return,
+        }
+        // Skip pooling if either database was removed or replaced on disk.
+        if !key.still_current() || history::file_id(&key.db.path).ok() != Some(key.history_id) {
             return;
         }
         put(
@@ -278,14 +280,36 @@ impl PoolState {
             .collect()
     }
 
-    fn register(&mut self, db: DbId, mode: PoolMode) -> (PoolKey, Vec<(PoolKey, PooledConn)>) {
-        if let Some(frontier) = self.databases.get(&db).and_then(Weak::upgrade) {
-            return (PoolKey { db, mode, frontier }, Vec::new());
-        }
-        let evicted = self.evict(&db.path);
-        let frontier = Arc::new(Mutex::new(None));
-        self.databases.insert(db.clone(), Arc::downgrade(&frontier));
-        (PoolKey { db, mode, frontier }, evicted)
+    fn register(
+        &mut self,
+        db: DbId,
+        history_id: Option<FileId>,
+        mode: PoolMode,
+    ) -> (PoolKey, Vec<(PoolKey, PooledConn)>) {
+        let (frontier, evicted) =
+            if let Some(frontier) = self.databases.get(&db).and_then(Weak::upgrade) {
+                let evicted = self
+                    .idle
+                    .extract_if(.., |(idle, _)| {
+                        idle.db == db && idle.history_id != history_id
+                    })
+                    .collect();
+                (frontier, evicted)
+            } else {
+                let evicted = self.evict(&db.path);
+                let frontier = Arc::new(Mutex::new(None));
+                self.databases.insert(db.clone(), Arc::downgrade(&frontier));
+                (frontier, evicted)
+            };
+        (
+            PoolKey {
+                db,
+                history_id,
+                mode,
+                frontier,
+            },
+            evicted,
+        )
     }
 
     fn put(&mut self, key: PoolKey, item: PooledConn) -> Option<PooledConn> {
@@ -309,10 +333,13 @@ pub(crate) fn checkout(path: &Path, mode: PoolMode) -> (Option<PoolKey>, Option<
     let Some(db) = DbId::for_path(path, mode) else {
         return (None, None);
     };
+    let Ok(history_id) = history::file_id(path) else {
+        return (None, None);
+    };
     let Ok(mut pool) = POOL.lock() else {
         return (None, None);
     };
-    let (key, evicted) = pool.register(db, mode);
+    let (key, evicted) = pool.register(db, history_id, mode);
     let idle = pool
         .idle
         .iter()
@@ -338,11 +365,12 @@ fn put(key: PoolKey, item: PooledConn) {
 #[cfg(test)]
 fn idle_count(path: &Path, mode: PoolMode) -> usize {
     let db = DbId::for_path(path, mode).unwrap();
+    let history_id = history::file_id(path).unwrap();
     POOL.lock()
         .unwrap()
         .idle
         .iter()
-        .filter(|(key, _)| key.db == db && key.mode == mode)
+        .filter(|(key, _)| key.db == db && key.history_id == history_id && key.mode == mode)
         .count()
 }
 

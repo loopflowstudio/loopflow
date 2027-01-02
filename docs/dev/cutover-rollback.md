@@ -113,9 +113,14 @@ its sidecars have open handles. Do not delete locks or sidecars yourself.
 
 ## During the switch
 
-Keep refresh disabled and unloaded until both bundles are retired.
-`lf install` attempts to load refresh **after** switching builds and
-**before** scheduling cleanup. If launchd rejects the disabled job, expect
+Keep refresh disabled and unloaded until both bundles are retired. Use
+[the staged candidate under a hold](cutover-verification.md#2-install-under-a-hold).
+During verification, `lf machine doctor` should report `store` as `ok` and
+`verification-hold` as `warn`. Check processes manually while held. A ready
+server can still be held.
+
+A stream update with `lf install` attempts to load refresh **after** switching
+builds and **before** scheduling cleanup. If launchd rejects the disabled job, expect
 `could not load the com.loopflow.refresh schedule` and a possible nonzero
 exit. The switch has already happened at that point. Cleanup may still have
 the old definition. Leave it unloaded.
@@ -219,7 +224,9 @@ you retry the held migration.
 Only retire after the target cutover passes on **both** Machines.
 
 - [ ] `lf --version` and `lf server status` confirm the expected build and a ready server.
-- [ ] `lf machine doctor --json` passes with matching migrations and no store or lock errors.
+- [ ] After resume, `lf machine doctor --json` shows matching migrations, no
+      `verification-hold` row, no store or lock errors, and `ok` for `store`,
+      `lf-binaries` and `strays`.
 - [ ] Existing Work and Sessions read cleanly, and Runs behave normally.
 - [ ] Peer exchange is healthy and no rollback or displaced data is still needed.
 

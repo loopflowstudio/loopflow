@@ -128,8 +128,10 @@ fn resume_refuses_a_run_and_leaves_its_provider_running() {
             )?;
             let opened = super::open(&store, home, &session.id, None, None, super::ResumeMode::Resume, true, Default::default()).await;
             let forked = super::open(&store, home, &session.id, None, None, super::ResumeMode::Fork, true, Default::default()).await;
+            let attach = super::attach_refusal(&store.sqlite, &session.id)?;
             let running = provider.try_wait()?.is_none();
             provider.kill().await?;
+            assert_eq!(attach.code, crate::engine::ErrorCode::NotFound);
             assert!(running, "resume stopped the batch's provider");
             for refused in [opened, forked] {
                 let message = refused.unwrap_err().to_string();
@@ -1367,6 +1369,27 @@ fn take_over_required_matches_the_shared_refusal() {
     assert_eq!(serde_json::to_value(decoded).unwrap(), expected);
 }
 
+#[allow(clippy::await_holding_lock)]
+#[tokio::test]
+async fn attach_reads_the_unshared_client_without_settling_its_exit() {
+    let _lock = crate::journal::test_env_lock();
+    let fixture = LiveSessionFixture::new().await;
+    let store = &fixture.store.sqlite;
+    let id = "unshared";
+    let attach = || super::attach_refusal(store, id).unwrap();
+    let missing = attach();
+    assert_eq!(missing.code, crate::engine::ErrorCode::NotFound);
+    assert_eq!(missing.data, Some(serde_json::json!({ "session": id })));
+    let session = fixture.codex_session(id, None);
+    assert_eq!(attach(), missing, "saved Session");
+    let provider = fixture.run(&session);
+    let holder = store.session_attachment(id).unwrap().unwrap();
+    assert_eq!(attach(), super::take_over_required(id));
+    drop(provider);
+    assert_eq!(attach(), missing, "dead client with no recorded exit");
+    assert_eq!(store.session_attachment(id).unwrap(), Some(holder));
+}
+
 #[test]
 fn opening_an_admitted_holder_of_unknown_liveness_requires_take_over() {
     let _lock = crate::journal::test_env_lock();
@@ -1430,6 +1453,10 @@ fn opening_an_admitted_holder_of_unknown_liveness_requires_take_over() {
             .downcast::<crate::engine::Error>()
             .unwrap();
         assert_eq!(error, super::take_over_required(&session.id));
+        assert_eq!(
+            super::attach_refusal(&store.sqlite, &session.id).unwrap(),
+            error
+        );
         let rollover = super::prepare_held_input(
             &store,
             session.clone(),

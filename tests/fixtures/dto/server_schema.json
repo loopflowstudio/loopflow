@@ -12124,7 +12124,7 @@
       "oneOf": [
         {
           "additionalProperties": false,
-          "description": "A ticket for the Session's held terminal, answered `{ticket,\nterminal_id, expires_in_ms}`. A new connection presents the ticket as\nits first message (`attach`) and becomes the bridge; this connection\nstays a client. An orderly terminal sends a final `0x07` frame with\nJSON `{reason: replaced|finished|retired}` (see `x-terminal-close`).\nAfter `replaced`, attaching by the same Session reaches its next terminal.\nBare EOF leaves the reason unknown. A Session no terminal\nruns is `not_found`; attaching never starts a provider. A Session\nanother Machine runs is attached there and bridged through here.",
+          "description": "A ticket for the Session's held terminal, answered `{ticket,\nterminal_id, expires_in_ms}`. A new connection presents the ticket as\nits first message (`attach`) and becomes the bridge; this connection\nstays a client. An orderly terminal sends a final `0x07` frame with\nJSON `{reason: replaced|finished|retired}` (see `x-terminal-close`).\nAfter `replaced`, attaching by the same Session reaches its next terminal.\nBare EOF leaves the reason unknown. Without a terminal ID or a held\nor pending terminal, a live or possibly live unshared interactive\nclient gives `conflict` (`take_over_required`), otherwise `not_found`.\nAttaching never starts a provider or settles an exit. A Session\nanother Machine runs is attached there and bridged through here.",
           "examples": [
             {
               "kind": "session.attach",
@@ -23191,8 +23191,8 @@
     }
   ],
   "title": "Loopflow server protocol",
-  "x-min-revision": 82,
-  "x-revision": 83,
+  "x-min-revision": 84,
+  "x-revision": 84,
   "x-terminal-close": {
     "payload": {
       "$ref": "#/$defs/Close"

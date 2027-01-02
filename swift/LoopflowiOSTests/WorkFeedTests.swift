@@ -91,12 +91,13 @@ actor HeldServer: ServerCarrier {
     private(set) var patchReads: [JSONValue] = []
     private var terminalTicket: Bool
     private(set) var sessionOpens: [JSONValue] = []
-    private var openErrors: [String] = []
+    private var sessionErrors: [String] = []
 
-    func refuseSessionOpens(_ errors: [String]) {
+    func refuseSessionRequests(_ errors: [String]) {
         terminalTicket = false
-        openErrors = errors
+        sessionErrors = errors
     }
+
     private var transcriptReaders: [String: String] = [:]
     private var deliveryReaders: [String: String] = [:]
     private var outgoing: [Data] = []
@@ -494,6 +495,9 @@ actor HeldServer: ServerCarrier {
         }
         if json["type"] as? String == "request" {
             requestCounts[kind, default: 0] += 1
+            if kind == "session.open" {
+                sessionOpens.append(try JSONDecoder().decode(JSONValue.self, from: message)["operation"])
+            }
             if case .offline = peer, operation?["machine"] as? String == "mini",
                kind == "workspace.file.read" || kind == "work.review.page" {
                 return notFound(id)
@@ -617,20 +621,17 @@ actor HeldServer: ServerCarrier {
             } else {
                 heldWrites.append(try XCTUnwrap(id))
             }
-        case "request" where kind == "session.open":
-            sessionOpens.append(try JSONDecoder().decode(JSONValue.self, from: message)["operation"])
-            if openErrors.isEmpty {
-                terminalTicket = true
-                answer(id, result: ["terminal_id": "fixture-terminal"])
-            } else {
-                var error = try fixtureMessage(openErrors.removeFirst())
-                error["id"] = id
-                if var data = error["data"] as? [String: Any] {
-                    data["session_id"] = operation?["session_id"]
-                    error["data"] = data
-                }
-                deliver(error)
+        case "request" where ["session.attach", "session.open"].contains(kind) && !sessionErrors.isEmpty:
+            var error = try fixtureMessage(sessionErrors.removeFirst())
+            error["id"] = id
+            if var data = error["data"] as? [String: Any] {
+                data["session_id"] = operation?["session_id"]
+                error["data"] = data
             }
+            deliver(error)
+        case "request" where kind == "session.open":
+            terminalTicket = true
+            answer(id, result: ["terminal_id": "fixture-terminal"])
         case "request" where terminalTicket && ["session.attach", "workspace.shell.attach"].contains(kind):
             answer(id, result: ["ticket": "fixture-attachment", "expires_in_ms": 60_000])
         case "request" where kind == "work.link.resolve":

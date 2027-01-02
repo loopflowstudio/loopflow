@@ -19,9 +19,9 @@ pub use loopflow_storage::sqlite::Revisions;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// Revision 83 routes work.abandon to the holding Machine (compatible with 82).
-pub const REVISION: u32 = 83;
-pub const MIN_REVISION: u32 = 82;
+/// Revision 84 reports unshared clients on session.attach so clients can offer take-over.
+pub const REVISION: u32 = 84;
+pub const MIN_REVISION: u32 = 84;
 
 pub fn compatible_revision(revision: u32, min_revision: u32) -> Option<u32> {
     let selected = REVISION.min(revision);
@@ -265,8 +265,10 @@ pub enum ServerOperation {
     /// stays a client. An orderly terminal sends a final `0x07` frame with
     /// JSON `{reason: replaced|finished|retired}` (see `x-terminal-close`).
     /// After `replaced`, attaching by the same Session reaches its next terminal.
-    /// Bare EOF leaves the reason unknown. A Session no terminal
-    /// runs is `not_found`; attaching never starts a provider. A Session
+    /// Bare EOF leaves the reason unknown. Without a terminal ID or a held
+    /// or pending terminal, a live or possibly live unshared interactive
+    /// client gives `conflict` (`take_over_required`), otherwise `not_found`.
+    /// Attaching never starts a provider or settles an exit. A Session
     /// another Machine runs is attached there and bridged through here.
     #[serde(rename = "session.attach")]
     #[schemars(extend("x-result" = generator.subschema_for::<SessionAttached>()))]

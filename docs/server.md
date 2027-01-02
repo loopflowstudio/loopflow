@@ -16,8 +16,8 @@ running build (`executable_sha256`) and [Work readiness](#server-readiness-and-s
 Older servers that answer only the legacy probe report `unknown`.
 
 Update Loopflow Desktop, Loopflow Mobile, the CLI, and all connected Machine
-servers together. Protocol revision 82 requires an exact match
-(`x-revision: 82`, `x-min-revision: 82`). Older clients receive `incompatible`.
+servers together. Protocol revision 84 requires an exact match
+(`x-revision: 84`, `x-min-revision: 84`). Older clients receive `incompatible`.
 
 Run `lf server describe --json` to see the request and response schemas.
 Each operation lists its permitted callers (`x-callers`), visibility
@@ -705,22 +705,31 @@ leaves its `creation_id` available for reuse. Replaying a completed
 
 ### Unshared live Session
 
+`session.attach` never starts a provider or settles an exit. When no
+`terminal_id` is supplied and no terminal is held or pending, it checks the
+Machine store.
+
+- [`conflict`](../rust/loopflow-execution/tests/fixtures/dto/server/error_take_over_required.json)
+  with `data.reason = "take_over_required"` means an interactive Session has
+  an unshared client that is running or whose status is unknown.
+- `not_found` means the Session is unknown, headless or has no live client.
+- `unavailable` means the store is missing or unreadable.
+
 [`session.open`](../rust/loopflow-execution/tests/fixtures/dto/server/session_open.json)
 requires a `take_over` boolean. Opening a shared terminal adds a viewer.
-For an unshared client that is running or whose status is unknown,
-`take_over: false` leaves the client running and returns a
-[`conflict`](../rust/loopflow-execution/tests/fixtures/dto/server/error_take_over_required.json).
-Offer **Take over…** only when `data.reason` is `take_over_required` and
-`data.session_id` matches the requested Session. Show `data.summary` in the
-terminal and `data.cost` in the confirmation.
+For an unshared client, `take_over: false` returns the same conflict.
 
-Send `take_over: true` once per explicit confirmation. Desktop sends a
-`take_over` action over `LF_SERVER_STATUS` so the waiting pane can repeat
-`session.open`. Mobile repeats the request directly. The CLI requires
-`lf resume <session> --take-over`. Recovery and wake always use `false`.
+On either request, offer **Take over…** only for `take_over_required` with
+a matching `data.session_id`. Show `data.summary` in the terminal and
+`data.cost` in the confirmation.
 
-After `outcome_unknown`, check for a held terminal before trying again.
-The next `session.open` starts with `take_over: false`.
+Each confirmation permits one `session.open` with `take_over: true`. Mobile
+sends it directly. Desktop signals the waiting pane over `LF_SERVER_STATUS`
+with the `take_over` action. The CLI requires `lf resume <session> --take-over`.
+Recovery and wake always use `false`.
+
+After `outcome_unknown`, call `session.attach` again. Ask for fresh confirmation
+on `take_over_required`. If no client is running, start with `take_over: false`.
 
 ### Previewing and settling open children
 

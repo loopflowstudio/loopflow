@@ -8925,7 +8925,7 @@ fn remote_pane_waits_for_take_over_and_reports_a_failed_stop() {
     let fixture = preview_machines();
     let remote = fixture.root.path().join("remote");
     let _peer = served_mini(&fixture);
-    let (_server, _) = served(&fixture);
+    let (_server, socket) = served(&fixture);
     let session = import_claude_conversation(
         &remote,
         &remote,
@@ -8949,6 +8949,22 @@ fn remote_pane_waits_for_take_over_and_reports_a_failed_stop() {
     )
     .unwrap();
 
+    let mini = store.saved_local_machine().unwrap();
+    let attach = loopflow_execution::machine::client::Connection::open_at(Path::new(&socket))
+        .unwrap()
+        .session_ticket(&session.as_str().into(), None, None, Some(&mini.id))
+        .unwrap_err();
+    assert!(
+        loopflow_execution::ops::session::is_take_over_required(&attach),
+        "{attach:?}"
+    );
+    let data = attach
+        .downcast::<loopflow_execution::engine::Error>()
+        .unwrap()
+        .data
+        .unwrap();
+    assert_eq!(data["session_id"], session);
+
     let status = support::connection::ConnectionStatus::new(fixture.root.path().join("pane.sock"));
     let _pane = Child(
         fixture
@@ -8964,6 +8980,8 @@ fn remote_pane_waits_for_take_over_and_reports_a_failed_stop() {
         "This Session is running in another terminal."
     );
     assert!(refused["take_over_cost"].is_string());
+    assert_eq!(data["summary"], refused["message"]);
+    assert_eq!(data["cost"], refused["take_over_cost"]);
     status.take_over();
     let failed = status.wait_for("ended", 0);
     assert_eq!(failed["take_over_cost"], Value::Null);

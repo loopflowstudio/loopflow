@@ -164,6 +164,9 @@ public final class TerminalLink {
         } catch is WorkNotStarted {
             guard opening == generation else { return }
             state = .notStarted
+        } catch let refusal as ServerError {
+            guard opening == generation else { return }
+            handle(refusal)
         } catch {
             guard opening == generation else { return }
             fail(machineConnectionMessage(error))
@@ -180,6 +183,14 @@ public final class TerminalLink {
     public func takeOver(_ offer: TakeOver) async {
         guard state == .takeOverRequired(offer) else { return }
         await begin(takeOver: true)
+    }
+
+    private func handle(_ refusal: ServerError) {
+        if case .session(let session) = target, let offer = refusal.takeOverRefusal(for: session) {
+            state = .takeOverRequired(TakeOver(summary: offer.summary, cost: offer.cost))
+        } else {
+            fail(refusal.failure)
+        }
     }
 
     private func begin(takeOver: Bool = false) async {
@@ -202,11 +213,7 @@ public final class TerminalLink {
             state = .notStarted
         } catch let refusal as ServerError where !refusal.mayHaveHappened {
             guard opening == generation else { return }
-            if case .session(let session) = target, let offer = refusal.takeOverRefusal(for: session) {
-                state = .takeOverRequired(TakeOver(summary: offer.summary, cost: offer.cost))
-            } else {
-                fail(FailureText(refusal))
-            }
+            handle(refusal)
         } catch {
             guard opening == generation else { return }
             switch target {
@@ -284,7 +291,8 @@ public final class TerminalLink {
             state = sizing ? .live : .elsewhere
             if state == .live, let size, sentSize != size { fit(columns: size.columns, rows: size.rows) }
         case .ended:
-            close()
+            // Keep the grid: Start it again needs it.
+            disconnect()
             state = .ended
         case .disconnected(let reason): fail(.sentence(reason))
         case .geometry, .programStatus: break

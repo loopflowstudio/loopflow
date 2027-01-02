@@ -54,7 +54,7 @@ final class SessionTerminalTests: XCTestCase {
         for theme in [ThemeDefinition.light, .dark, terracotta] {
             let carrier = HeldTerminal()
             let (server, client, work) = try await remoteWork(terminal: carrier)
-            await server.refuseSessionOpens(["error_take_over_required"])
+            await server.refuseSessionRequests(["error_take_over_required"])
             let session = try XCTUnwrap(work.primarySession)
             let link = TerminalLink(client: client, work: work, target: .session(session))
             defer { link.close() }
@@ -62,8 +62,7 @@ final class SessionTerminalTests: XCTestCase {
                                     openLink: { _ in }, showChanges: {})
             try await withWindow(view.scene(theme), width: 390) { window in
                 window.overrideUserInterfaceStyle = theme.colorScheme == .dark ? .dark : .light
-                try await Self.until { link.state == .notRunning }
-                await link.start()
+                try await Self.until { link.state != .opening }
                 guard case .takeOverRequired(let offer) = link.state else { return XCTFail("Expected an offer") }
                 XCTAssertEqual(offer.summary, "This Session is running in another terminal.")
                 try await capture(window, name: "terminal-take-over-\(theme.name)")
@@ -81,29 +80,28 @@ final class SessionTerminalTests: XCTestCase {
                 try await capture(window, name: "terminal-confirm-take-over-\(theme.name)")
                 offer.isConfirming = false
                 try await Self.until { window.rootViewController?.presentedViewController == nil }
-                let before = await server.sessionOpens
-                XCTAssertEqual(before.map { $0["take_over"] }, [.bool(false)])
+                let before = await server.terminalOperations
+                XCTAssertEqual(before, ["session.attach"])
 
                 let confirmation = Task { await link.takeOver(offer) }
                 try await carrier.attach()
                 await confirmation.value
                 try await Self.until { link.state == .live }
                 let opens = await server.sessionOpens
-                XCTAssertEqual(opens.map { $0["take_over"] }, [.bool(false), .bool(true)])
+                XCTAssertEqual(opens.map { $0["take_over"] }, [.bool(true)])
                 XCTAssertTrue(opens.allSatisfy { $0["session_id"] == .string(session) && $0["work_id"] == .string(work.id.rawValue) })
-                XCTAssertNotEqual(opens.first?["request"], opens.last?["request"])
             }
         }
     }
 
     func testTakeOverIsConsumedEvenOnRefusalOrUnknownOutcome() async throws {
         let (server, client, work) = try await remoteWork()
-        await server.refuseSessionOpens(["error_take_over_required", "error_take_over_required",
-                                        "error_outcome_unknown", "error_take_over_required"])
         let link = TerminalLink(client: client, work: work, target: .session(try XCTUnwrap(work.primarySession)))
         defer { link.close() }
         link.fit(columns: 46, rows: 40)
         try await Self.until { link.state == .notRunning }
+        await server.refuseSessionRequests(["error_take_over_required", "error_take_over_required",
+                                            "error_outcome_unknown"])
         await link.start()
         guard case .takeOverRequired(let first) = link.state else { return XCTFail("Expected an offer") }
         await link.takeOver(first)
@@ -113,12 +111,32 @@ final class SessionTerminalTests: XCTestCase {
         await link.takeOver(second)
         guard case .disconnected(let reason) = link.state else { return XCTFail("Expected Reconnect") }
         XCTAssertTrue(reason.line.contains("Starting was not confirmed"))
+        await server.refuseSessionRequests(["error_take_over_required"])
         await link.open()
-        XCTAssertEqual(link.state, .notRunning)
-        await link.start()
-        guard case .takeOverRequired = link.state else { return XCTFail("Expected a fresh offer") }
+        guard case .takeOverRequired(let fresh) = link.state else { return XCTFail("Expected a fresh offer") }
+        await link.takeOver(second)
+        XCTAssertEqual(link.state, .takeOverRequired(fresh))
         let opens = await server.sessionOpens
-        XCTAssertEqual(opens.map { $0["take_over"] }, [.bool(false), .bool(true), .bool(true), .bool(false)])
+        XCTAssertEqual(opens.map { $0["take_over"] }, [.bool(false), .bool(true), .bool(true)])
+        XCTAssertNotEqual(opens.first?["request"], opens.last?["request"])
+    }
+
+    func testAnEndedSessionStartsAgain() async throws {
+        let carrier = HeldTerminal()
+        let (server, client, work) = try await remoteWork(terminal: carrier)
+        let link = TerminalLink(client: client, work: work, target: .session(try XCTUnwrap(work.primarySession)))
+        defer { link.close() }
+        link.fit(columns: 46, rows: 40)
+        try await carrier.attach()
+        try await Self.until { link.state == .live }
+        try await carrier.finish()
+        try await Self.until { link.state == .ended }
+        let start = Task { await link.start() }
+        try await carrier.attach()
+        await start.value
+        try await Self.until { link.state == .live }
+        let opens = await server.sessionOpens
+        XCTAssertEqual(opens.map { $0["take_over"] }, [.bool(false)])
     }
 
     func testClosingBeforeTheFirstGridAttachCancelsTheQueuedOpen() async throws {
@@ -519,6 +537,12 @@ final class SessionTerminalTests: XCTestCase {
             let reply = Data(#"{"answers":1,"seq":2,"kind":"attached","viewer":"phone","nonce":"fixture","terminal":true,"owner":"phone"}"#.utf8)
             let resize = Data("\u{1b}_lf1;fixture;{\"seq\":3,\"type\":\"resize\",\"rows\":40,\"cols\":46}\u{1b}\\".utf8)
             receive?.resume(returning: try OwnerStream.frame(.reply, body: reply) + OwnerStream.frame(.out, body: resize))
+            receive = nil
+        }
+
+        func finish(line: UInt = #line) async throws {
+            try await SessionTerminalTests.until(line: line) { waiting }
+            receive?.resume(returning: try OwnerStream.frame(.close, body: Data(#"{"reason":"finished"}"#.utf8)))
             receive = nil
         }
 

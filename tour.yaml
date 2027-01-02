@@ -1,0 +1,24 @@
+at: 52038e93365cc9de4036354399bac684e8f06b2a
+first:
+  - path: docs/server.md
+    why: wire contract, pending is the bare sentence
+  - path: docs/surfaces.md
+    why: how each app names the Work
+  - path: docs/work.md
+  - path: rust/loopflow/src/lf/commands/waves.rs
+    why: what crosses the wire
+  - path: rust/loopflow-execution/src/ops/task.rs
+    why: label and wait returned separately
+  - path: rust/loopflow/src/lf/commands/mutation.rs
+    why: CLI composes its own line
+  - path: swift/Loopflow/Models/WorkScopes.swift
+    why: shared Notice formatter
+  - path: swift/LoopflowMac/Work/WorkWindow.swift
+    why: Desktop naming
+  - path: swift/LoopflowiOS/WorkListView.swift
+    why: Mobile naming and name budget
+  - path: swift/Loopflow/Services/Notice.swift
+    why: line cap lifted for enlarged text
+  - path: swift/LoopflowTests/
+  - path: swift/LoopflowiOSTests/
+  - path: tests/fixtures/dto/

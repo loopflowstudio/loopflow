@@ -1221,14 +1221,12 @@ button.lf-mark-number {
 
 <p>
   <strong>Area:</strong> how a queued completion is put into words, for one laptop running <code>lf</code> and
-  Loopflow Desktop with a phone beside it. Task <code>30f2b0</code>, built review at <code>00538c9a36</code>
-  (three commits, 21 files, +65 −60).
+  Loopflow Desktop with a phone beside it. Task <code>30f2b0</code>, built review at <code>41a77d1898</code>
+  (25 files, +98 −71, of which 23 lines are a QA runbook).
 </p>
 <p>
-  <strong>Verdict:</strong> the code matches the model. One fact, two readers, one string each, one Rust producer
-  per string. The docs do not all match yet: two lines still call <code>pending</code> "the waiting sentence",
-  which is now the name of a different string. That is the one review target. Decision: <strong>iterate</strong>,
-  docs only.
+  <strong>Verdict:</strong> code and docs match the model. One fact, two readers, one string each, one Rust
+  producer per string. The one review target from the last pass (t1) is met. Decision: <strong>advance</strong>.
 </p>
 
 <h2>Domain vs code concepts</h2>
@@ -1239,78 +1237,68 @@ button.lf-mark-number {
   </thead>
   <tbody>
     <tr>
-      <td><strong>Standing fact</strong> — read beneath something that already names the Work (Brief → Workflow, row tooltip, <code>lf work show</code>)</td>
-      <td><code>CompletionHold::wait()</code> takes no label; all four <code>QueuedCompletion.sentence</code> variants describe only the wait</td>
-      <td>Yes. <code>rg "will complete when" rust swift docs tests</code> finds nothing</td>
+      <td><strong>Standing fact</strong> — read beneath something that already names the Work (Brief → Workflow, row tooltip, <code>lf work show</code>, <code>lf work list</code>)</td>
+      <td><code>CompletionHold::wait()</code> takes no label; no <code>QueuedCompletion.sentence</code> opens with one</td>
+      <td>Yes. <code>rg "will complete when" rust swift docs tests release</code> finds nothing</td>
     </tr>
     <tr>
       <td><strong>One-shot reply</strong> — read alone (<code>lf work complete</code> stdout, Desktop and Mobile Notice)</td>
       <td><code>TaskCompletion::Waiting.reply = format!("{label}: {wait}")</code>, composed once in <code>task_complete</code>; stdout, <code>--json</code>, RPC and both Notices read it verbatim</td>
-      <td>Yes in code and in <code>docs/server.md</code>. No in <code>docs/work.md:1769</code> and <code>docs/surfaces.md:1458</code> — see <a href="#t1">t1</a></td>
+      <td>Yes, in code and in all three docs</td>
     </tr>
     <tr>
       <td><strong>The name a Notice uses for a Work</strong></td>
-      <td>Rust label in <code>pending</code>; Mobile's own <code>noticeName</code> in the Notice it replaces; Desktop's title in failure Notices. The Swift fixture transport fakes <code>pending</code> with the title (<code>Resume after sleep: Completes when…</code>), which the real Machine never sends for a Work with a label</td>
-      <td>No — <a href="#d1">d1</a>, older than this Task, deferred</td>
+      <td>Rust label in <code>pending</code>; Mobile's own <code>noticeName</code> in the Notice it replaces; Desktop's title in failure Notices</td>
+      <td>No — <a href="#d1">d1</a>, older than this Task, deferred. QA now has it on a real Machine</td>
     </tr>
   </tbody>
 </table>
 
 <h2>Review targets</h2>
-<p>
-  The plan carried none into this pass. Both plan-review fixes landed: the field is <code>reply</code> (f2) and the
-  <code>pending</code> doc comment and schema annotation say "Reply naming the Work" (f1). This pass adds one.
-</p>
+
+<table>
+  <thead><tr><th>Target</th><th>State</th><th>Evidence</th></tr></thead>
+  <tbody>
+    <tr>
+      <td>t1 — no doc calls <code>pending</code> "the waiting sentence"</td>
+      <td><strong>Met</strong> in <code>a2d7fd2bc6</code></td>
+      <td><code>rg -i "waiting sentence" docs release rust swift tests</code> finds nothing. <code>docs/work.md</code>, <code>docs/surfaces.md</code> and <code>docs/server.md</code> all say <code>&lt;label&gt;: &lt;sentence&gt;</code></td>
+    </tr>
+  </tbody>
+</table>
 
 <h2>Biggest mismatch and recommendation</h2>
 
 <p>
-  The same change that made "waiting sentence" mean <code>completion.sentence</code> left two doc lines using that
-  phrase for <code>pending</code>. <code>docs/server.md</code> and <code>docs/work.md</code> now describe one
-  <code>--json</code> key two ways, and <code>docs/work.md</code> contradicts its own example 1,100 lines up.
+  Nothing left inside this change. What it set out to remove is gone: the PR wait was the only sentence that
+  repeated the Work's name under the Work's name.
 </p>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-    <p>At HEAD. The reference and the guide disagree:</p>
-    <div class="lf-codeblock" data-path="docs/server.md"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">docs/server.md</span><span class="lf-codeblock-range">:766-770</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="766"><td class="lf-ln lf-ln-single">766</td><td>the Task fields, `children`, and `pending`. While queued, `children` is empty</td></tr>
-<tr class="lf-code-row" data-line="767"><td class="lf-ln lf-ln-single">767</td><td>and `pending` holds the `&lt;label&gt;: &lt;sentence&gt;` reply (such as</td></tr>
-<tr class="lf-code-row" data-line="768"><td class="lf-ln lf-ln-single">768</td><td>`LOO-12: Completes when PR #1979 merges`) for the one-shot receipt and Notice.</td></tr>
-<tr class="lf-code-row" data-line="769"><td class="lf-ln lf-ln-single">769</td><td>Once completed, `pending` is `null`. The standing queued state on live reads</td></tr>
-<tr class="lf-code-row" data-line="770"><td class="lf-ln lf-ln-single">770</td><td>lives on [`WorkExecution.completion`](#work-and-agent-fields).</td></tr>
-</tbody></table></div></div>
-    <div class="lf-codeblock" data-path="docs/work.md"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">docs/work.md</span><span class="lf-codeblock-range">:1767-1770</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="1767"><td class="lf-ln lf-ln-single">1767</td><td>[`lf work complete`](#finish) can queue completion for a leaf or ask how to</td></tr>
-<tr class="lf-code-row" data-line="1768"><td class="lf-ln lf-ln-single">1768</td><td>handle open children. Its `--json` result always includes `pending` and `children`.</td></tr>
-<tr class="lf-code-row" data-line="1769"><td class="lf-ln lf-ln-single">1769</td><td>While queued, `pending` holds the waiting sentence and `children` is empty.</td></tr>
-<tr class="lf-code-row" data-line="1770"><td class="lf-ln lf-ln-single">1770</td><td>Once completed, `pending` is `null`. To check a queued request later, read</td></tr>
-</tbody></table></div></div>
-    <div class="lf-codeblock" data-path="docs/surfaces.md"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">docs/surfaces.md</span><span class="lf-codeblock-range">:1456-1459</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="1456"><td class="lf-ln lf-ln-single">1456</td><td>Completing a leaf skips the check and keeps offline queueing and **Undo**.</td></tr>
-<tr class="lf-code-row" data-line="1457"><td class="lf-ln lf-ln-single">1457</td><td>If the PR is open or publishing, Mobile replaces the completion Notice with</td></tr>
-<tr class="lf-code-row" data-line="1458"><td class="lf-ln lf-ln-single">1458</td><td>the Machine’s waiting sentence. **Undo** cancels the request. The row returns</td></tr>
-<tr class="lf-code-row" data-line="1459"><td class="lf-ln lf-ln-single">1459</td><td>open when the feed catches up.</td></tr>
-</tbody></table></div></div>
+    <p>One string served both readers, so the standing line carried the label:</p>
+    <pre>$ lf work show LOO-12
+LOO-12 · Docs
+  completion: LOO-12 will complete when PR #1979 merges</pre>
   
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-    <p><strong>Proposed</strong> for the next <code>implement</code> pass:</p>
-    <pre><code>While queued, `pending` holds the reply `lf work complete` prints
-(`&lt;label&gt;: &lt;sentence&gt;`) and `children` is empty.</code></pre>
-    <pre><code>If the PR is open or publishing, Mobile replaces the completion Notice with
-the Machine’s reply, such as `LOO-12: Completes when PR #1979 merges`.</code></pre>
-    <p>Exact wording is the writer's; the check is that neither line calls <code>pending</code> the waiting sentence.</p>
+    <p>QA on the built <code>lf</code>, private Home:</p>
+    <pre>$ lf work complete docs
+docs: Completes when PR #912 merges
+$ lf work show docs
+docs · Docs
+  completion: Completes when PR #912 merges</pre>
   
   </div>
 </div>
 
 
-<p>What produces the two strings:</p>
+<p>The two producers:</p>
 <div class="lf-codeblock" data-path="rust/loopflow-model/src/delivery.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-model/src/delivery.rs</span><span class="lf-codeblock-range">:24-32</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-code-row" data-line="24"><td class="lf-ln lf-ln-single">24</td><td>impl CompletionHold {</td></tr>
 <tr class="lf-code-row" data-line="25"><td class="lf-ln lf-ln-single">25</td><td>    pub fn wait(self) -&gt; Option&lt;String&gt; {</td></tr>
@@ -1338,28 +1326,12 @@ the Machine’s reply, such as `LOO-12: Completes when PR #1979 merges`.</code><
 <tr class="lf-code-row" data-line="2484"><td class="lf-ln lf-ln-single">2484</td><td>        }</td></tr>
 </tbody></table></div></div>
 
+<p>
+  The largest mismatch still in the area is d1: the reply names the Work by Rust's label while the Notices around
+  it use the name the surface shows. It is outside this Task.
+</p>
+
 <h2>Findings</h2>
-
-<div class="lf-decision" data-decision-id="t1">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">t1 · Two doc lines still call `pending` the waiting sentence</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-  <p>
-    <em>This work; review target.</em> Someone scripting against <code>lf work complete --json</code> who reads
-    <code>docs/work.md:1769</code> would expect <code>pending == execution.completion.sentence</code>. Before this
-    change that held. Now it is off by the <code>LOO-12: </code> prefix. Plan review caught the same slip in the Rust
-    doc comment (f1); these two lines are the rest of it. Cost: two sentences, no code, no fixture.
-  </p>
-</div>
-  <div data-choice="t1" data-label="t1 · Two doc lines still call `pending` the waiting sentence">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
 
 <div class="lf-decision" data-decision-id="d1">
   <div class="lf-decision-head">
@@ -1368,11 +1340,10 @@ the Machine’s reply, such as `LOO-12: Completes when PR #1979 merges`.</code><
   </div>
   <div class="lf-decision-body">
   <p>
-    <em>Separate outcome, deferred to <code>ship-review</code>.</em> Unchanged from plan review. On Mobile,
-    completing a leaf posts <code>Completed &lt;shortName ?? identifier ?? title&gt;</code>, then swaps in
-    <code>pending</code>, which Rust labels <code>&lt;path name | tracker identifier | short ID&gt;</code>. For an
-    untracked Work titled "Docs" with short ID <code>a1b2c3</code>: <code>Completed Docs</code>, then
-    <code>a1b2c3: Completes when PR #1979 merges</code>.
+    <em>Separate outcome, deferred to <code>ship-review</code>.</em> On Mobile, completing a leaf posts
+    <code>Completed &lt;shortName ?? identifier ?? title&gt;</code>, then swaps in <code>pending</code>, which Rust
+    labels <code>&lt;path name | tracker identifier | short ID&gt;</code>. QA saw it on a real Machine: the Work
+    titled "Resume after sleep" replied <code>a1d142: Completes when PR #912 merges</code>.
   </p>
   <div class="lf-codeblock" data-path="swift/LoopflowiOS/WorkListView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowiOS/WorkListView.swift</span><span class="lf-codeblock-range">:233-240</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-code-row" data-line="233"><td class="lf-ln lf-ln-single">233</td><td>            notices.post(Notice(&quot;Completed \(row.noticeName)&quot;, key: key, action: action))</td></tr>
@@ -1385,14 +1356,36 @@ the Machine’s reply, such as `LOO-12: Completes when PR #1979 merges`.</code><
 <tr class="lf-code-row" data-line="240"><td class="lf-ln lf-ln-single">240</td><td>                    }</td></tr>
 </tbody></table></div></div>
   <p>
-    New evidence at HEAD: <code>swift/LoopflowTests/WorkFixtureTransport.swift</code> builds its fake
-    <code>pending</code> from <code>node.displayName</code>, so the Desktop snapshot and navigation tests pin
-    <code>Resume after sleep: Completes when PR #1979 merges</code>. The tests show the title form; the Machine sends
-    the label form. The alternative stands: <code>pending</code> carries the bare sentence and each surface prefixes
-    the name it already shows. Reversible either way.
+    The screenshots in the QA page show <code>Resume after sleep: Completes when…</code> because
+    <code>swift/LoopflowTests/WorkFixtureTransport.swift</code> fakes <code>pending</code> from
+    <code>node.displayName</code>. The captures show a Notice the Machine does not send for that Work.
+    Alternative: <code>pending</code> carries the bare sentence and each surface prefixes the name it already
+    shows — two Swift production lines plus the CLI reply. Reversible either way; <code>pending</code> is opaque
+    display text.
   </p>
 </div>
   <div data-choice="d1" data-label="d1 · A waiting Notice names the Work differently from the Notice it replaces">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+
+<div class="lf-decision" data-decision-id="d3">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">d3 · Closed, then merged, errors on complete</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
+  </div>
+  <div class="lf-decision-body">
+  <p>
+    <em>Separate outcome, note.</em> With a stand-in GitHub reporting a PR closed and later merged, QA got
+    <code>invalid Task: a PR cannot be both merged and abandoned</code> from <code>lf work complete</code>. The code
+    is outside this diff and the case was not tried against real GitHub, where reopening and merging a closed PR is
+    ordinary. Worth one reproduction before filing.
+  </p>
+</div>
+  <div data-choice="d3" data-label="d3 · Closed, then merged, errors on complete">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1419,22 +1412,23 @@ the Machine’s reply, such as `LOO-12: Completes when PR #1979 merges`.</code><
 <h2>Checked and fine</h2>
 <ul>
   <li><code>CompletionHold::wait</code> has two callers, <code>QueuedCompletion::of</code> and <code>task_complete</code>. <code>mutation.rs:174</code> and <code>waves.rs:1219</code> format nothing.</li>
-  <li>The model test now pins <code>Open(None)</code> too; <code>cargo test -p loopflow-model --lib delivery::</code> passes (2 tests) in this pass.</li>
-  <li>QA ran storage, execution and CLI suites against the built <code>lf</code>: bare sentence on <code>show</code>/<code>status</code>/<code>pane</code>, labelled reply on stdout and <code>pending</code>.</li>
+  <li><code>cargo test -p loopflow-model --lib delivery::</code> passes (2 tests) in this pass; the table pins <code>Open(None)</code> too.</li>
+  <li>The machine-state test compares <code>ended.sentence</code> to <code>completion.sentence</code> rather than to a literal, so exact copy lives in the model test and the CLI test only.</li>
   <li>No Swift production file changed. Desktop still dedupes <code>execution.sentence == completion.sentence</code>.</li>
-  <li>Wire shape and revision unchanged; only one schema <code>description</code> regenerated.</li>
+  <li>Wire shape and revision unchanged; one schema <code>description</code> regenerated.</li>
+  <li>QA: Swift Navigation 54 of 54 serially, iOS <code>testQueuedCompletionReturnsOpenWithUndo</code>, and the queued and leaf-waiting captures in three themes.</li>
 </ul>
 
-<h2>Left to gate and review</h2>
+<h2>Left to CI and review</h2>
 <ul>
-  <li>Swift tests (7 pins changed in 6 files) have not run here; they need Xcode.</li>
-  <li>Screenshot inspection of the Notice and Brief → Workflow, per <code>## Visual Intent</code>.</li>
+  <li>The full Desktop capture set (117) was not rerun after 6 load timeouts on other surfaces.</li>
+  <li>Real GitHub, the built Desktop app and a physical iPhone were not reached.</li>
 </ul>
 
 <h2>Open questions</h2>
-<p>None that stop the work. Questions 1–6 in <code>questions.md</code> stand; d1 supersedes question 3.</p>
+<p>None that stop the work. Questions 1–7 in <code>questions.md</code> stand; d1 supersedes question 3.</p>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"30f2b0"},"steer":{"kind":"work","work_id":"30f2b094-70e7-81d1-8d23-cb676c667700"},"operations":[],"images":[],"base":"29676bea233d5a9244a5bbad8cac38411c8a4006","head":"00538c9a36","path":".lf/scratch/concept-review.html","build_id":"a4e6d32fbed44b89","controls":[{"kind":"choice","id":"t1","label":"t1 · Two doc lines still call `pending` the waiting sentence","reference":"`.lf/scratch/concept-review.html` § t1 · Two doc lines still call `pending` the waiting sentence: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"d1","label":"d1 · A waiting Notice names the Work differently from the Notice it replaces","reference":"`.lf/scratch/concept-review.html` § d1 · A waiting Notice names the Work differently from the Notice it replaces: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"d2","label":"d2 · `completion: Completes when…` stutters in `lf work show`","reference":"`.lf/scratch/concept-review.html` § d2 · `completion: Completes when…` stutters in `lf work show`: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":81,"min_revision":81}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"30f2b0"},"steer":{"kind":"work","work_id":"30f2b094-70e7-81d1-8d23-cb676c667700"},"operations":[],"images":[],"base":"17585a278447f5c4c55b3fcb200fe02e9e30b7d2","head":"41a77d1898","path":".lf/scratch/concept-review.html","build_id":"e17717fc45b93898","controls":[{"kind":"choice","id":"d1","label":"d1 · A waiting Notice names the Work differently from the Notice it replaces","reference":"`.lf/scratch/concept-review.html` § d1 · A waiting Notice names the Work differently from the Notice it replaces: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"d3","label":"d3 · Closed, then merged, errors on complete","reference":"`.lf/scratch/concept-review.html` § d3 · Closed, then merged, errors on complete: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"d2","label":"d2 · `completion: Completes when…` stutters in `lf work show`","reference":"`.lf/scratch/concept-review.html` § d2 · `completion: Completes when…` stutters in `lf work show`: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":81,"min_revision":81}}</script>
 <script>
 (function () {
   "use strict";

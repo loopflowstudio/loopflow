@@ -1,0 +1,30 @@
+{
+  "id": "f9ff80d6-0a27-8cd4-90f1-498e6c667700",
+  "revision": 3,
+  "identifier": "f9ff80",
+  "title": "Update the guide",
+  "description": "",
+  "rank": 1,
+  "assignee": null,
+  "due_date": null,
+  "state": "unstarted",
+  "completed_at": null,
+  "tracker_id": null,
+  "tracker_synced_at": null,
+  "tracker_writeback": {
+    "state": "current"
+  },
+  "wave_id": null,
+  "repo_id": "repo_f83e6dbf35bc4d449c6ad6cdc27d7186",
+  "project_id": null,
+  "parent_task_id": null,
+  "worktree": "/private/tmp/lf-notice.lLKDOb/store/workspaces/repo-fdec0fc6/f9ff80-update-the-guide",
+  "workspace_slug": "f9ff80-update-the-guide",
+  "branch": "qa/f9ff80-update-the-guide",
+  "base_commit": "c3eca6494ee38c7f293599e5e808e4d172c22fcc",
+  "parent_pr_id": null,
+  "created_at": "2027-01-02T18:13:36Z",
+  "updated_at": "2027-01-02T18:14:30Z",
+  "pending": "Completes when PR #912 merges",
+  "children": []
+}

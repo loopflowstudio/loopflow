@@ -11,3 +11,5 @@ Kickoff ran headless; reversible choices taken with supporting probes:
 4. **Keep `TaskCompleted.pending` as `Option<String>`.** Passed over: replacing `pending` with a `QueuedCompletion` object (would require a breaking protocol revision bump for a Notice label fix).
 
 5. **Keep Desktop multi-select waiting-leaf behavior.** Completing multiple waiting leaves posts one Notice for the first in sidebar order (pre-existing, untouched).
+
+6. The 375 pt Simulator capture with an 85-character title clipped the Notice at “Completes…”. For Mobile waiting Notices only, use the first 40 characters of long names with an ellipsis so the PR number stays visible beside Undo. This is a character budget based on the capture, not a guarantee for every script or text size.

@@ -18,7 +18,7 @@ Each surface names a queued-completion Work the same way it names that Work ever
 ```bash
 U=$(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /')
 env $U cargo test -p loopflow --lib pr_tests::task_complete_queues_an_open_leaf_and_reports_it_on_show < /dev/null
-env $U cargo test -p loopflow --test dto_fixtures work_completed_requires_pending_even_when_done < /dev/null
+env $U cargo test -p loopflow --test integration dto_fixtures::work_completed_requires_pending_even_when_done < /dev/null
 env $U cargo test -p loopflow --lib server::schema::tests::the_checked_in_schema_is_what_describe_prints < /dev/null
 scripts/test_desktop.sh --filter 'DTOFixtureTests|WorkDesktopNavigationTests|WorkPortfolioTests|DesignDisciplineTests|DesignRatchetTests'
 ```
@@ -40,7 +40,13 @@ Real-CLI check per `.lf/qa/pr-states.md`: private `HOME` + stand-in `gh`, unname
 | `MobileWorkRow.noticeName` | `survives` | Existing Mobile Notice label (`shortName ?? identifier ?? title`) used in `Completed`, `EndingQuestion`, and failure Notices. |
 | `QueuedCompletion` (`WorkExecution.completion`) | `survives` | The standing queued state. `pending` is its `sentence` at request time; the two strings must be equal. |
 | CLI `work_label` / Desktop `Work.displayName` / Mobile `noticeName` | `survive` | Three per-surface naming rules by recorded direction; none may cross the wire inside a sentence. |
-| `AbandonOutcome.label` | `survives (deferred)` | Same CLI-label-on-the-wire shape, decoded and unread in Swift; see `## Deferred findings`. |
+| `AbandonOutcome.label` | `survives (deferred)` | Same CLI-label-on-the-wire shape, decoded and unread in Swift; see `## Implementation findings
+
+- Cargo rejected `--test dto_fixtures`. The fixture module is part of `rust/loopflow/tests/integration.rs`. Corrected the command above.
+- The 375 pt iPhone clipped an 85-character title at “Completes…”. With a 40-character name budget, the full sentence and Undo fit in the three-line Notice. See `.lf/scratch/screenshots/ios/notice-leaf-waiting-long-title.png`.
+- The private Machine demo returned `f9ff80: Completes when PR #912 merges` in plain text and `Completes when PR #912 merges` in both the receipt and Work execution.
+
+## Deferred findings`. |
 | `WorkFixtureTransport` `displayName`-prefixed `pending` | `deleted` | Masked the real Machine bug in Desktop tests and offscreen snapshots; replaced with bare `"Completes when \(wait)"`. |
 
 **Migration-only pieces:** None. No SQLite migration and no protocol revision bump (probed `scripts/check_repo_rules.py`: `_wire_shape()` ignores `"description"` annotations in `server_schema.json`, so updating the `pending` doc comment keeps wire shape identical at revision 83 / min 82).
@@ -83,32 +89,7 @@ Real-CLI check per `.lf/qa/pr-states.md`: private `HOME` + stand-in `gh`, unname
 
 ## Passes
 
-### Pass 1 — Rust wire contract, CLI output, and pinned schema/DTO
-
-1. Update `TaskCompletion::Waiting` to `{ task, label, wait }` in `rust/loopflow-execution/src/ops/task.rs`.
-2. Update `rust/loopflow/src/lf/commands/mutation.rs` to print `"{label}: {wait}"`.
-3. Update `TaskCompleted.pending` doc comment ("The wait sentence for a queued request, the same string as `WorkExecution.completion.sentence`; null once completed") and `task_completed` mapping in `rust/loopflow/src/lf/commands/waves.rs`.
-4. Update `tests/fixtures/dto/work_completed.json` (`"pending": "Completes when PR #912 merges"`), regenerate `tests/fixtures/dto/server_schema.json` via `cargo run -p loopflow --bin lf -- server describe --json > tests/fixtures/dto/server_schema.json`.
-5. Update Rust tests:
-   - `rust/loopflow-execution/src/ops/task/tests.rs` (`queued_completion_follows_publication_without_a_retry`: assert `label` and bare `wait`).
-   - `rust/loopflow/tests/work/pr_tests.rs` (`task_complete_queues_an_open_leaf_and_reports_it_on_show`: stdout keeps `INF-123: ...`; JSON `pending` is asserted equal to `execution.completion.sentence` read back from `lf work show INF-123 --json`).
-   - Keep `rust/loopflow/tests/work/task_graph_launch_tests.rs:225` unchanged (CLI stdout regression check).
-6. Run focused Rust tests + `uv run python scripts/check_repo_rules.py` to confirm schema sync and no protocol-bump violation.
-
-### Pass 2 — Swift composer, Desktop & Mobile call sites, tests, docs, and screenshots
-
-1. Add `TaskCompletionReceipt.waiting(naming:)` as an extension in `swift/Loopflow/Models/WorkScopes.swift`, beside `WorkEnding.question(issue:openChildren:)` (ending wording that takes a Work name). `Models/Contract/WorkContract.swift` stays a pure wire mirror.
-2. Update `swift/LoopflowMac/Work/WorkWindow.swift:193` to use `receipt.waiting(naming: work.displayName)`.
-3. Update `swift/LoopflowiOS/WorkListView.swift:238` to use `.waiting(naming: row.noticeName)`.
-4. Update `swift/LoopflowTests/WorkFixtureTransport.swift:440` to emit bare `"Completes when \(wait)"`.
-5. Update and add Swift tests:
-   - `swift/LoopflowTests/DTOFixtureTests.swift`: assert bare `receipt.pending` and `receipt.waiting(naming:)`.
-   - `swift/LoopflowTests/WorkDesktopNavigationTests.swift`: keep `fixture-6` test (now proving `WorkWindow` composes `displayName`); add test covering an unnamed, unticketed leaf (`shortName: nil, tracker: nil`) showing `<title>: Completes when PR #1979 merges` and an unnamed ticketed leaf showing `<title>: ...` (not tracker ID).
-   - `swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:533`: `"Resume after sleep: Completes when PR #1979 merges"` remains exact (now composed by `WorkWindow` for unnamed ticketed Work `LOO-12`).
-   - `swift/LoopflowTests/WorkPortfolioTests.swift:32`: update synthetic Notice example to `"Docs: Completes when PR #1979 merges"`.
-   - `swift/LoopflowiOSTests/WorkFeedTests.swift`: send bare sentence in `server.queueCompletion(...)` at L1488 and L1715 (`LOO-2` test expects `"LOO-2: Completes when PR #912 merges"`); add a test for an unnamed, unticketed leaf (`shortName: nil, identifier: nil`) proving Mobile replaces `"Completed <title>"` with `"<title>: Completes when PR #912 merges"`, never a short ID, plus a long-title capture check.
-6. Verify docs already updated ahead of implementation (`docs/server.md`, `docs/surfaces.md`, `docs/work.md`, `release/unreleased/protocol-72-pending-completion.md`) still match the implemented behavior.
-7. Run Swift tests (Desktop + iOS), `DesignDisciplineTests|DesignRatchetTests`, and render & inspect screenshots across `Loopflow Dark`, `Loopflow Light`, and `Terracotta`.
+Built both passes in `ad7b289fda` after docs `47ab27ccb0`. Four Rust tests, 19 Desktop tests, three iOS tests, repository rules, the private CLI demo and visual inspection in all three themes passed. See `.lf/scratch/cli-demo/`, `.lf/scratch/screenshots/desktop/desktop-work-notice-leaf-waiting-*.png` and `.lf/scratch/screenshots/ios/notice-leaf-waiting-*.png`.
 
 ## Docs
 
@@ -125,6 +106,12 @@ Updated ahead of implementation:
 - **Hierarchy.** Unchanged; monotonic `Heading > Content > Control/Metadata` and `sidebarFirstControl.minY == topRowStage.minY` untouched. In the Notice, the Work's surface name leads and the wait sentence follows the colon, matching the row the eye just acted on.
 - **Surfaces and themes.** Reuses `Notice`, `NoticeCenter`, `NoticeView`, and `NoticePill` as they are (`.surfaceElement` fill, `palette.border` hairline, `Typography.text`). No new primitive, color, or semantic tint; the waiting Notice stays neutral across all 24 bundled themes.
 - **Visual verification.** Render and inspect Desktop's `workNoticeLeafWaiting` screenshot via `uv run python scripts/loopflow-dev.py screenshots` and iOS's `notice-leaf-waiting-*` captures in `Loopflow Dark`, `Loopflow Light`, and `Terracotta`. Inspect one long-title waiting Notice on iPhone (375 pt) to verify `NoticePill`'s `lineLimit(3)` wraps cleanly without clipping the wait sentence.
+
+## Implementation findings
+
+- Cargo rejected `--test dto_fixtures`. The fixture module is part of `rust/loopflow/tests/integration.rs`. Corrected the command above.
+- The 375 pt iPhone clipped an 85-character title at “Completes…”. With a 40-character name budget, the full sentence and Undo fit in the three-line Notice. See `.lf/scratch/screenshots/ios/notice-leaf-waiting-long-title.png`.
+- The private Machine demo returned `f9ff80: Completes when PR #912 merges` in plain text and `Completes when PR #912 merges` in both the receipt and Work execution.
 
 ## Deferred findings
 

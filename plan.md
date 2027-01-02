@@ -2,7 +2,7 @@
 
 ## Outcome & demo
 
-- **Outcome:** Every Task PR write through `SqliteStore::update_task_pr` (and `SharedStore::update_task_pr`) enforces that `PrPhase::Merged` is final: repeating the same merged PR is a no-op, while attempting to revert, close, or change the publication or merge commit of an already-merged PR fails with `StoreError::InvalidData`. `settle_task_pr` disappears as a second write path, and `PrPhase::is_settled()` / `TaskPr::is_settled()` collapse into the existing `is_active()` predicate so no symbol implies that `Abandoned` is final.
+- **Outcome:** Every Task PR write through `SqliteStore::update_task_pr` (and `SharedStore::update_task_pr`) enforces that `PrPhase::Merged` is final: repeating the same merged PR is a no-op, while attempting to revert, close, or change the publication or merge commit of an already-merged PR fails with `StoreError::InvalidData`. `settle_task_pr` disappears as a second write path, and `PrPhase::is_settled()` / `TaskPr::is_settled()` and the SQL twin `CurrentPr::settled` collapse into one `active` predicate so no symbol implies that `Abandoned` is final.
 - **Demo (headless acceptance check):**
   ```bash
   env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow-storage --lib sqlite::workspaces::tests:: < /dev/null
@@ -25,7 +25,8 @@
 | `same_task_pr` (`workspaces.rs`) | **survives** | Defines idempotent equality for repeat writes of an already-merged PR (`id`, `task_id`, `sequence`, `slug`, `branch`, `base_commit`, `publication`, `merge_commit`). |
 | `PrPhase::is_active` & `TaskPr::is_active` | **survives** | Single boolean predicate for live PR phases (`Working \| Publishing \| Open`). |
 | `PrPhase::is_settled` & `TaskPr::is_settled` | **collapsed** | Folded into existing `PrPhase::is_active` / `TaskPr::is_active` (`!is_active()` for not-live, `is_active()` where callers previously double-negated `!is_settled()`). |
-| `CurrentPr::settled` (`workspaces.rs`) | **survives** (unchanged) | Unowned/workspace reservation row flag in `WORKSPACE_PR`; out of scope for `PrPhase` / `update_task_pr`. |
+| `CurrentPr::settled` (`workspaces.rs`) | **collapsed** | `WORKSPACE_PR` computes it as `merge_commit IS NOT NULL OR abandoned_at IS NOT NULL` — the deleted `is_settled()` predicate in SQL, on the same table. Becomes `CurrentPr::active` (`merge_commit IS NULL AND abandoned_at IS NULL`); not a wire type. Readers: `ops/workspace.rs:1719` (`.filter(|pr| pr.active)`), `ops/workspace.rs:1777` (`!current.active`), one storage test. |
+| `settle_task_pr_merged`, `settle_unowned_pr` | **survives** | Both names keep "settle": the first only ever records a merge (final), the second retires an unowned reservation row as `historical=1`. Neither claims a closed Task PR is final. |
 
 No schema migrations or migration-only pieces are needed.
 
@@ -71,7 +72,6 @@ No schema migrations or migration-only pieces are needed.
   - `SqliteStore::settle_task_pr`, `settle_task_pr_on`, `validate_task_pr_settlement` (`rust/loopflow-storage/src/sqlite/workspaces.rs`)
   - `SharedStore::settle_task_pr` (`rust/loopflow-execution/src/store/children.rs`)
 - **Exclusions:**
-  - `CurrentPr::settled` (`workspaces.rs` / `ops/workspace.rs`) stays untouched; it tracks workspace-reservation release rather than `PrPhase` finality.
   - `settle_task_pr_merged` keeps its name and `TaskPrMergeEvidenceOutcome` contract.
 
 ## Passes
@@ -85,4 +85,17 @@ No schema migrations or migration-only pieces are needed.
    - `update_task_pr` allows `Abandoned -> Open`, `Abandoned -> Merged`, and idempotent repeat of the same merged PR.
    - `update_task_pr` rejects mutating a merged PR back to `Open`, to `Abandoned`, or to a different `merge_commit` or `publication` (e.g., arming a merge request), leaving the stored row intact.
    - `settle_task_pr_merged` rejects an `Open` or `Abandoned` PR with `StoreError::InvalidData` and a missing PR with `StoreError::NotFound`.
-5. Verify with focused `cargo test` commands above and `cargo fmt --check`.
+5. Rename `CurrentPr::settled` to `CurrentPr::active`, inverting column 6 of `WORKSPACE_PR` to `merge_commit IS NULL AND abandoned_at IS NULL`, and update its two readers in `rust/loopflow-execution/src/ops/workspace.rs` and the assertion in `owned_workspace_records_publication_and_releases_the_settled_reservation`.
+6. Verify with focused `cargo test` commands above and `cargo fmt --check`. The edited integration targets are not in those suites, so also compile them (one Cargo command):
+   ```bash
+   env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow --test machine_commands --test task_pr_range_tests --no-run < /dev/null
+   ```
+   `update_task_pr` is called from about fifteen test files; any fixture that moves a row again after setting `merge_commit` now fails with "already merged". Fix the fixture order, never the guard.
+
+## Deferred findings
+
+For `ship-review`; none blocks Pass 1.
+
+- **A repeat write to a merged PR returns `Ok` without writing.** `same_task_pr` ignores `github_observation`, `ci_observation`, `linear_*` and `updated_at`, so a merged row drops those silently. This is today's `settle_task_pr_on` behavior moved verbatim, and no production caller reaches it: `refresh_task_pr` returns early on `Merged` (`delivery.rs:1103`) and nothing in production writes the Linear fields. Alternative if a post-merge observation ever needs recording: refuse only the differing write and let the matching one fall through to the ordinary `UPDATE`.
+- **A reader holding a pre-merge copy now errors instead of overwriting.** The `NotFound`/`Degraded` observation writes (`delivery.rs:1141`, `1155`) and the merge-request writes (`delivery.rs:442`, `526`) surface "Task PR … is already merged" when another process recorded the merge in between. Correct for the armed-merge writes; for a status read it is an error where a quiet re-read would do. Note only — `lock_task_pr_mutation` already serializes writers that share a checkout.
+- **`phase()` tests `abandoned_at` before `merge_commit`.** Harmless while `TaskPr::validate` rejects both set, but the order reads as "closed outranks merged", the opposite of this Task's rule.

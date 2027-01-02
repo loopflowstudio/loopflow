@@ -9,3 +9,13 @@
    - **Assumption taken:** Return `StoreError::InvalidData(format!("Task PR {} is already merged", pr.id))` instead of `"Task PR {} is already settled differently"`.
    - **Passed over:** Preserving `"already settled differently"`.
    - **Why:** No caller, doc, or test matches the old string, and "already merged" names the invariant directly without reusing "settled".
+
+3. **`CurrentPr::settled` joins the collapse (plan review)**
+   - **Assumption taken:** Rename to `CurrentPr::active` with inverted SQL; update two readers and one test.
+   - **Passed over:** Leaving it as "workspace-reservation release" state.
+   - **Why:** `WORKSPACE_PR` computes it as `merge_commit IS NOT NULL OR abandoned_at IS NOT NULL` on `pull_requests` — the same predicate and the same word the Task removes. Internal struct, no wire or schema change.
+
+4. **Merged + identical write stays a no-op**
+   - **Assumption taken:** Keep the existing `settle_task_pr_on` rule (return `Ok` without writing) inside `update_task_pr`.
+   - **Passed over:** Letting the matching write fall through to the `UPDATE` so observation fields land.
+   - **Why:** No production caller writes observations to a merged row today; the no-op keeps repeat-merge behavior byte-identical. Listed under `## Deferred findings`.

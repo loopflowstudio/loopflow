@@ -1,0 +1,61 @@
+<h1>Concept review: Task PR phase writes</h1>
+<p>Area: how one Machine's store records a Task PR moving between working, open, closed and merged — the <code>pull_requests</code> row, its two write paths, and the predicates callers use to ask "is this PR still live?". Setup: one laptop running <code>lf</code>, where a status read, a <code>land</code>, and a GitHub refresh can each hold a copy of the same row. This is a plan review; the branch has no code yet.</p>
+
+<h2>Domain vs code</h2>
+<table>
+<tr><th>Domain rule</th><th>Code at <code>HEAD</code></th><th>Plan</th></tr>
+<tr><td>A merge is final. A closed PR can reopen or merge.</td><td>Enforced only in <code>settle_task_pr_on</code>. <code>update_task_pr</code> overwrites a merged row with whatever copy the caller holds.</td><td>Matches: guard moves into <code>update_task_pr</code>, the one write every caller uses.</td></tr>
+<tr><td>One way to write a Task PR.</td><td>Three: <code>update_task_pr</code>, <code>settle_task_pr</code>, <code>settle_task_pr_merged</code>; callers pick by phase.</td><td>Two: <code>update_task_pr</code>, plus <code>settle_task_pr_merged</code> for the write-once <code>merged_at</code> evidence. Justified — it returns a distinct outcome.</td></tr>
+<tr><td>A PR is live or not live. "Not live" is not "final".</td><td><code>is_active()</code> and its exact inverse <code>is_settled()</code>, plus <code>CurrentPr::settled</code> computing the same thing in SQL.</td><td>Collapsed <code>is_settled()</code>; <strong>left <code>CurrentPr::settled</code></strong>. Fixed in the plan below.</td></tr>
+</table>
+
+<h2>Biggest mismatch: the plan kept a third copy of "settled"</h2>
+<p>The plan excluded <code>CurrentPr::settled</code> as "workspace-reservation release, not phase finality". The query says otherwise — it is the deleted predicate, on the same table, under the same word:</p>
+<lf-component name="before-after">
+<div slot="before">
+<lf-file path="rust/loopflow-storage/src/sqlite/workspaces.rs" lines="58-61"></lf-file>
+<lf-file path="rust/loopflow-model/src/delivery.rs" lines="117-123"></lf-file>
+</div>
+<div slot="after">
+<p><em>Proposed (now in plan.md, Pass 1 step 5):</em></p>
+<pre>pub struct CurrentPr {
+    pub github: Option&lt;GithubPr&gt;,
+    pub merge: Option&lt;PrMergeRequest&gt;,
+    pub active: bool,
+}
+// WORKSPACE_PR column 6:
+//   merge_commit IS NULL AND abandoned_at IS NULL
+
+// ops/workspace.rs
+.filter(|pr| pr.active)
+current.as_ref().is_some_and(|current| !current.active || …)</pre>
+<p>Two readers, one test assertion. Internal struct: no wire, schema or Swift change.</p>
+</div>
+</lf-component>
+
+<h2>The write path the plan gets right</h2>
+<p>Today the final-merge rule lives beside the write it should guard, and the refresh picks a path by phase:</p>
+<lf-file path="rust/loopflow-storage/src/sqlite/workspaces.rs" lines="1161-1175"></lf-file>
+<lf-file path="rust/loopflow-execution/src/ops/task/delivery.rs" lines="1294-1298"></lf-file>
+<p>Checked against the code: the four other production <code>update_task_pr</code> callers (<code>delivery.rs</code> 442, 526, 1141, 1155) hold a copy read earlier and can currently revert a merge recorded in between. Sibling SQL writes to <code>pull_requests</code> already filter <code>merge_commit IS NULL AND abandoned_at IS NULL</code>, as the plan says. <code>TaskPr::validate</code> rejects a row that is both merged and abandoned, so the guard cannot be sidestepped by adding <code>abandoned_at</code> to a merged copy.</p>
+
+<h2>Findings</h2>
+<lf-component name="decision" id="f1" title="1. CurrentPr::settled is the removed predicate under the removed word" recommendation="Fix here">
+<p><em>This work.</em> Applied to <code>plan.md</code>: noun inventory verdict changed to collapsed, exclusion removed, step 5 added. Cost: three call sites.</p>
+</lf-component>
+<lf-component name="decision" id="f2" title="2. Verification skipped two edited test targets" recommendation="Fix here">
+<p><em>This work.</em> The plan edits <code>tests/machine_commands.rs</code> and <code>tests/task_pr_range_tests.rs</code> but its three focused suites compile neither. Added one <code>--no-run</code> compile to step 6, and a warning that fixtures which move a row again after setting <code>merge_commit</code> will now fail — fix the fixture, not the guard.</p>
+</lf-component>
+<lf-component name="decision" id="f3" title="3. A repeat write to a merged PR returns Ok and writes nothing" recommendation="Drop">
+<p><em>Note, deferred.</em> <code>same_task_pr</code> ignores observation and Linear fields, so they are dropped silently on a merged row. No production caller reaches this: the refresh returns early on <code>Merged</code>, and nothing in production writes the Linear fields. The plan keeps today's behavior verbatim. Alternative if post-merge observations ever matter: refuse only the differing write, let the matching one run the normal <code>UPDATE</code>.</p>
+</lf-component>
+<lf-component name="decision" id="f4" title="4. A status read holding a pre-merge copy now gets an error" recommendation="Drop">
+<p><em>Note, deferred.</em> What someone sees: <code>lf</code> reports "Task PR … is already merged" if another process recorded the merge between this read and its observation write. Rare — writers sharing a checkout are already serialized — and the next read is correct. A quiet re-read would be friendlier; separate outcome if it ever shows up in a real run.</p>
+</lf-component>
+<lf-component name="decision" id="f5" title="5. phase() tests abandoned_at before merge_commit" recommendation="Drop">
+<p><em>Note, deferred.</em> Unreachable while validation rejects both, but the order reads as the opposite of this Task's rule.</p>
+<lf-file path="rust/loopflow-storage/src/work/task/mod.rs" lines="249-254"></lf-file>
+</lf-component>
+
+<h2>Names that keep "settle"</h2>
+<p><code>settle_task_pr_merged</code> only records a merge, so "settle" is accurate there. <code>settle_unowned_pr</code> retires a reservation row with no Task. Both stay. No irreversible choice is open; nothing is blocked.</p>

@@ -496,6 +496,8 @@ mod tests {
         let traced = assert_no_empty_writes(&store, || {
             statements(&store, || {
                 assert!(store.pending_retirements().unwrap().contains(&task));
+                let workspaces = store.live_workspace_facts(Some(&task)).unwrap();
+                assert_eq!(workspaces[0].retirement.as_ref().unwrap().due_at, Some(100));
                 store.task_viewer_holds(&task).unwrap();
                 store.terminal_viewer_hold(&viewer).unwrap();
                 store

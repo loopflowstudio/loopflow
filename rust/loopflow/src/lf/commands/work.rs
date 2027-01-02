@@ -293,6 +293,11 @@ pub fn show(directory: &Path, address: &str, json: bool, subscribe: bool) -> Res
         }
         for workspace in &state.workspaces {
             println!("  Workspace {} · {}", workspace.branch, workspace.path);
+            if let Some(retirement) = &workspace.retirement {
+                if retirement.sentence != state.sentence {
+                    println!("  {}", retirement.sentence);
+                }
+            }
             if let Some(landing) = &workspace.landing {
                 if !landing.state.is_terminal() && !state.sentence.contains(&landing.sentence) {
                     println!("  {}", landing.sentence);

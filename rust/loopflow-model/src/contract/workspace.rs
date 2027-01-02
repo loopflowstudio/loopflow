@@ -11,6 +11,43 @@ pub struct WorkspaceList {
     pub workspaces: Vec<Workspace>,
 }
 
+/// What kept an ended Work's checkout on this Machine.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[non_exhaustive]
+#[serde(rename_all = "snake_case")]
+pub enum RetirementCause {
+    Viewed,
+    Running,
+    UncommittedChanges,
+    UnsettledDelivery,
+    UnreadablePr,
+    Persistent,
+    Other,
+}
+
+impl RetirementCause {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Viewed => "viewed",
+            Self::Running => "running",
+            Self::UncommittedChanges => "uncommitted_changes",
+            Self::UnsettledDelivery => "unsettled_delivery",
+            Self::UnreadablePr => "unreadable_pr",
+            Self::Persistent => "persistent",
+            Self::Other => "other",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct WorkspaceRetirement {
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub cause: Option<RetirementCause>,
+    pub needs_person: bool,
+    pub sentence: String,
+}
+
 /// Machine-owned Git slot. A stack points at Work and a branch, never at a
 /// Workspace ID on another Machine.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -37,6 +74,8 @@ pub struct Workspace {
     pub primary_run_id: Option<RunId>,
     #[serde(deserialize_with = "Option::deserialize")]
     pub ended_at: Option<UnixSeconds>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub retirement: Option<WorkspaceRetirement>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

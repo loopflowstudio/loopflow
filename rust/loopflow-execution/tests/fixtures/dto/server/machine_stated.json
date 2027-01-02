@@ -116,7 +116,8 @@
             },
             "primary_run_id": "run_00000000000000000000000000000001",
             "ended_at": null,
-            "repository": "repo_00000000000000000000000000000002"
+            "repository": "repo_00000000000000000000000000000002",
+            "retirement": null
           }
         ],
         "sessions": [
@@ -158,7 +159,8 @@
         "ci_incident": null,
         "primary_run_id": null,
         "ended_at": null,
-        "repository": "repo_00000000000000000000000000000002"
+        "repository": "repo_00000000000000000000000000000002",
+        "retirement": null
       }
     ],
     "unbound_sessions": [

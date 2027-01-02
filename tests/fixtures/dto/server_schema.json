@@ -8121,6 +8121,7 @@
                   "url": null
                 },
                 "repository": "repo_00000000000000000000000000000002",
+                "retirement": null,
                 "stack_parent_branch": null,
                 "stack_parent_work_id": null,
                 "work_id": null
@@ -8210,6 +8211,7 @@
                       "url": "https://example.com/studio/pull/42"
                     },
                     "repository": "repo_00000000000000000000000000000002",
+                    "retirement": null,
                     "stack_parent_branch": "delivery",
                     "stack_parent_work_id": "00000000-0000-4000-8000-000000000003",
                     "work_id": "00000000-0000-4000-8000-000000000004"
@@ -11180,6 +11182,19 @@
         "modified_at"
       ],
       "type": "object"
+    },
+    "RetirementCause": {
+      "description": "What kept an ended Work's checkout on this Machine.",
+      "enum": [
+        "viewed",
+        "running",
+        "uncommitted_changes",
+        "unsettled_delivery",
+        "unreadable_pr",
+        "persistent",
+        "other"
+      ],
+      "type": "string"
     },
     "Review": {
       "properties": {
@@ -19979,6 +19994,16 @@
         "repository": {
           "$ref": "#/$defs/WorkId"
         },
+        "retirement": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorkspaceRetirement"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "stack_parent_branch": {
           "type": [
             "string",
@@ -20019,7 +20044,8 @@
         "landing",
         "ci_incident",
         "primary_run_id",
-        "ended_at"
+        "ended_at",
+        "retirement"
       ],
       "type": "object"
     },
@@ -20455,6 +20481,33 @@
       },
       "required": [
         "workspaces"
+      ],
+      "type": "object"
+    },
+    "WorkspaceRetirement": {
+      "additionalProperties": false,
+      "properties": {
+        "cause": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RetirementCause"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "needs_person": {
+          "type": "boolean"
+        },
+        "sentence": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "cause",
+        "needs_person",
+        "sentence"
       ],
       "type": "object"
     },
@@ -20925,6 +20978,7 @@
                 "url": "https://example.com/studio/pull/42"
               },
               "repository": "repo_00000000000000000000000000000002",
+              "retirement": null,
               "stack_parent_branch": "delivery",
               "stack_parent_work_id": "00000000-0000-4000-8000-000000000003",
               "work_id": "00000000-0000-4000-8000-000000000004"
@@ -23137,8 +23191,8 @@
     }
   ],
   "title": "Loopflow server protocol",
-  "x-min-revision": 81,
-  "x-revision": 81,
+  "x-min-revision": 82,
+  "x-revision": 82,
   "x-terminal-close": {
     "payload": {
       "$ref": "#/$defs/Close"

@@ -26,7 +26,7 @@ struct ChromaBudgetTests {
         let theme = try #require(OffscreenSnapshot.themes(name).first)
         try await WorkWindowSnapshotFixture.use { fixture in
             let workWindow = try #require(fixture.page)
-            #expect(WorkHealthSummary(machines: workWindow.store.machines).machineCount == 0)
+            #expect(workWindow.store.projection.health.machineCount == 0)
             #expect(workWindow.store.projection.waiting.count == 1)
             if scoped {
                 let tree = workWindow.store.projection

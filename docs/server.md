@@ -16,8 +16,8 @@ running build (`executable_sha256`) and [Work readiness](#server-readiness-and-s
 Older servers that answer only the legacy probe report `unknown`.
 
 Update Loopflow Desktop, Loopflow Mobile, the CLI, and all connected Machine
-servers together. Protocol revision 81 requires an exact match
-(`x-revision: 81`, `x-min-revision: 81`). Older clients receive `incompatible`.
+servers together. Protocol revision 82 requires an exact match
+(`x-revision: 82`, `x-min-revision: 82`). Older clients receive `incompatible`.
 
 Run `lf server describe --json` to see the request and response schemas.
 Each operation lists its permitted callers (`x-callers`), visibility
@@ -772,7 +772,9 @@ lives on [`WorkExecution.completion`](#work-and-agent-fields).
 for the named Work, excluding descendants. Both keys are required and extra
 keys are rejected. For example, `{ "label": "LOO-18", "retained": null }`
 means [cleanup](work.md#end-work) finished or there was nothing to retire.
-Otherwise `retained` holds the sentence shown by the CLI, Desktop, and Mobile.
+When cleanup is blocked, `retained` holds
+`{label} is canceled. {retirement.sentence}` for a [retained checkout](#workspace-retirement)
+or a generic warning if only branches or PRs remain.
 
 The Machine checks the choice inside the transaction that settles the
 parent and its children. Completion also rechecks the PR. A missing choice
@@ -983,6 +985,38 @@ and `lf work status <ID> --json` at `runtime.completion` when those objects
 are present. At Run end the queued sentence replaces a paused Task’s
 completion refusal or a finished Task’s prompt to complete.
 
+#### Workspace retirement
+
+Every `Workspace` in `machine.state`, `workspace.ls`, and `work.show` requires
+a `retirement` key. It is `null` unless the Machine has a pending cleanup
+record for that Work ID and checkout path. A dirty canceled checkout has
+this `WorkspaceRetirement` value.
+
+```json
+{
+  "cause": "uncommitted_changes",
+  "needs_person": true,
+  "sentence": "Checkout has uncommitted changes. Discard them: lf work abandon 9c4e12 --force"
+}
+```
+
+| `cause` | `needs_person` | Meaning |
+|---|---|---|
+| `null` | `false` | Scheduled for removal after its grace deadline, or queued for the next cleanup pass. |
+| `viewed` | `false` | Held open by a Task terminal or Workspace shell viewer. |
+| `running` | `false` | Held by a running Session, Flow, or shell job. |
+| `persistent` | `false` | Branch is marked persistent and stays on disk. |
+| `uncommitted_changes` | `true` | Save the edits or discard them with the printed command. |
+| `unsettled_delivery` | `true` | Resolve the PR or review the retained branch before removal. |
+| `unreadable_pr` | `true` | Correct the linked PR’s URL or check GitHub access. |
+| `other` | `true` after 3 consecutive failures | Cleanup retries with backoff. Inspect the checkout before removing it. |
+
+`WorkExecution.sentence` uses `retirement.sentence` when it would otherwise
+show the checkout path. Desktop lists live checkouts with `needs_person: true`
+in Machine health. Reads use the last recorded cause without probing Git.
+Abandonment and the hourly [cleanup pass](workspaces.md#failure-and-worktree-cleanup)
+refresh the cause.
+
 #### Answering a checkpoint
 
 Send `work_id` with every `run.answer`, and set `machine` to the reporting
@@ -1087,7 +1121,8 @@ the Work's next `generation`. A reply to an interrupted step returns `conflict`.
 A replay of an earlier answer returns `already_answered`. A Workspace or
 Session can still keep the Work in `machine.state` or `machines.state`.
 When `lf work abandon` removes the checkout, it retires the
-Workspace at once.
+Workspace at once. If cleanup is blocked, the Workspace stays in
+`machine.state` with its `retirement` sentence until removed.
 
 ```text
 $ lf machine state

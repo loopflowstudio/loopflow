@@ -11,8 +11,14 @@ struct WorkCLIFixture: Sendable {
         // The Machine and Desktop sockets both need short paths on macOS.
         root = URL(fileURLWithPath: "/private/tmp/work-cli-\(UUID().uuidString)")
         repo = root.appendingPathComponent("repo")
-        lf = try BuiltLf(home: root, cwd: repo)
+        let bin = root.appendingPathComponent("bin")
+        lf = try BuiltLf(home: root, cwd: repo, overriding: ["PATH": bin.path + ":/usr/bin:/bin:/usr/sbin:/sbin"])
         try FileManager.default.createDirectory(at: repo, withIntermediateDirectories: true)
+        // This bare local remote has no PRs. Forced cleanup checks before deleting the checkout.
+        try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+        let gh = bin.appendingPathComponent("gh")
+        try Data("#!/bin/sh\n[ \"$1 $2\" = 'pr list' ] || exit 1\necho '[]'\n".utf8).write(to: gh)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: gh.path)
     }
 
     func prepare() async throws {

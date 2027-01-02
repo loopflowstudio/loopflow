@@ -104,11 +104,13 @@ fn task_abandonment_cli_saves_offline_and_preserves_unresolved_work() {
                 "{}",
                 String::from_utf8_lossy(&output.stderr)
             );
-            assert!(
-                String::from_utf8_lossy(&output.stderr).contains("retained checkout/PR"),
-                "{}",
-                String::from_utf8_lossy(&output.stderr)
-            );
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            assert!(!stderr.contains("retained checkout/PR"), "{stderr}");
+            let pending = store
+                .sqlite
+                .live_workspace_facts(Some(&registered.task.id))
+                .unwrap();
+            assert!(pending[0].retirement.is_some());
             // A cancellation reaches the tracker as one `state` action, kept
             // across repeats; a Task with no tracker object queues none.
             let saved: Vec<(String, String, String)> = db

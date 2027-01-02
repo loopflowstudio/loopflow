@@ -84,7 +84,25 @@ struct LiveWorkTransportTests {
             if let file {
                 #expect(try Data(contentsOf: file) == Data("keep".utf8))
                 let label = work.rawValue.replacingOccurrences(of: "task_", with: "").prefix(6)
-                #expect(window.notices.event?.text == "\(label) is canceled, but cleanup didn’t finish. Its checkout, branch or PR may remain.")
+                #expect(window.notices.event?.text == "\(label) is canceled. Checkout has uncommitted changes. Discard them: lf work abandon \(label) --force")
+                let show = try #require(window.notices.event?.action)
+                #expect(show.title == "Show")
+                try await awaitWorkChange { window.store.projection.work(work) == nil }
+                show.perform()
+                let checkout = try #require(window.store.projection.workspace(window.canvas)?.value)
+                #expect(checkout.workId == work)
+                try await awaitWorkChange {
+                    window.store.projection.workspace(window.canvas)?.value.retirement?.cause == .uncommittedChanges
+                }
+                #expect(!window.store.canOperateWorkspace(window.canvas))
+                let address = try #require(window.store.projection.checkouts(for: window.canvas).first)
+                let changes = try await window.deck.query.workspaceChanges(address)
+                #expect(changes.files.contains { $0.path == "unsaved" && $0.untracked })
+                #expect(try await window.deck.query.workspaceFile(address, path: "unsaved").content == "keep")
+                let result = try await fixture.run(["work", "abandon", String(label), "--force"])
+                try #require(result == "\(label): canceled\n")
+                try await awaitWorkChange { window.store.projection.workspace(address.place) == nil }
+                #expect(!FileManager.default.fileExists(atPath: checkout.path))
             } else {
                 #expect(window.notices.current == nil)
             }
@@ -175,7 +193,7 @@ struct LiveWorkTransportTests {
                 try await awaitWorkChange {
                     store.projection.work(work) != nil && store.localMachineId.map(store.isLive) == true
                 }
-                try await test(store.window())
+                try await test(store.fixtureWindow(query: fixture.lf.query(server)))
             }
         } catch {
             await server.stop()

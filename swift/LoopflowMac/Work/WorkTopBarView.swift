@@ -6,7 +6,6 @@ struct WorkTopBarView: View {
     let window: WorkWindow
 
     var body: some View {
-        let health = WorkHealthSummary(machines: window.store.machines)
         WindowHeader(location: location, navigation: .init(sidebarCollapsed: window.state.sidebarCollapsed,
             canGoBack: window.canStep(.back), canGoForward: window.canStep(.forward)),
             perform: perform, openCrumb: openCrumb) {
@@ -14,8 +13,8 @@ struct WorkTopBarView: View {
                     if !window.store.projection.waiting.isEmpty {
                         WaitingPopover(window: window)
                     }
-                    if health.machineCount > 0 {
-                        MachineHealthPopover(summary: health, retry: window.store.retryFleet)
+                    if !window.store.projection.health.rows.isEmpty {
+                        MachineHealthPopover(window: window)
                     }
                 }
             }
@@ -115,7 +114,7 @@ private struct WaitingPopover: View {
 }
 
 struct WorkHealthSummary: Equatable {
-    enum Kind: Hashable { case diskLow, diskUnknown, cached, unreachable }
+    enum Kind: Hashable { case diskLow, diskUnknown, cached, unreachable, cleanup(WorkspaceId) }
 
     struct Row: Equatable, Identifiable {
         struct ID: Hashable {
@@ -124,90 +123,124 @@ struct WorkHealthSummary: Equatable {
         }
 
         let id: ID
-        let machineName: String
+        let title: String
         let sentence: String
         let evidence: String?
+
+        var destination: ViewAddress.Place? {
+            guard case .cleanup(let workspace) = id.kind else { return nil }
+            return .workspace(machineId: id.machine, id: workspace)
+        }
     }
 
-    let rows: [Row]
+    var rows: [Row] = []
 
-    init(machines: [String: MachineReport]) {
-        rows = machines.sorted { $0.key < $1.key }.flatMap { id, machine -> [Row] in
-            var rows: [Row] = []
-            if let state = machine.state, let disk = state.disk {
-                let kind: Kind = disk.condition == .warning ? .diskLow : .diskUnknown
-                rows.append(Row(id: .init(machine: id, kind: kind), machineName: machine.displayName,
-                                sentence: disk.sentence, evidence: MachineReport.asOf(state.observedAt)))
-            }
-            let kind: Kind
-            switch machine.stateReach {
-            case .live: return rows
-            case .cached: kind = .cached
-            case .unreachable: kind = .unreachable
-            }
-            rows.append(Row(id: .init(machine: id, kind: kind), machineName: machine.displayName,
-                            sentence: machine.freshness, evidence: nil))
-            return rows
+    mutating func record(_ machine: MachineReport, id: String) {
+        if let state = machine.state, let disk = state.disk {
+            let kind: Kind = disk.condition == .warning ? .diskLow : .diskUnknown
+            rows.append(Row(id: .init(machine: id, kind: kind), title: machine.displayName,
+                            sentence: disk.sentence, evidence: MachineReport.asOf(state.observedAt)))
         }
+        let kind: Kind
+        switch machine.stateReach {
+        case .live: return
+        case .cached: kind = .cached
+        case .unreachable: kind = .unreachable
+        }
+        rows.append(Row(id: .init(machine: id, kind: kind), title: machine.displayName,
+                        sentence: machine.freshness, evidence: nil))
     }
 
     var machineCount: Int { Set(rows.map(\.id.machine)).count }
 
     var tone: WorkTone? {
-        rows.contains { $0.id.kind == .diskLow || $0.id.kind == .unreachable } ? .warning : nil
+        rows.contains {
+            switch $0.id.kind {
+            case .cleanup, .diskLow, .unreachable: true
+            case .cached, .diskUnknown: false
+            }
+        } ? .warning : nil
     }
 }
 
 struct MachineHealthPopover: View {
-    let summary: WorkHealthSummary
-    let retry: () -> Void
+    let window: WorkWindow
     @State private var presented = false
     @Environment(\.palette) private var palette
 
     var body: some View {
+        let summary = window.store.projection.health
+        let machineCount = summary.machineCount
         Button { presented.toggle() } label: {
             HStack(spacing: Spacing.xs) {
                 Image(systemName: "exclamationmark.triangle")
                     .font(Typography.text)
                     .foregroundStyle(summary.tone?.ink(in: palette) ?? palette.textTertiary)
-                Text(summary.machineCount.formatted())
+                Text(machineCount.formatted())
                     .font(Typography.meta.monospacedDigit())
                     .foregroundStyle(palette.text)
             }
         }
         .buttonStyle(LoopflowButtonStyle(.quiet))
-        .accessibilityLabel("Machine health, \(summary.machineCount) affected")
+        .accessibilityLabel("Machine health, \(machineCount) affected")
         .accessibilityIdentifier("work-machine-health")
         .help("Show Machine Health")
         .popover(isPresented: $presented) {
-            VStack(alignment: .leading, spacing: Spacing.md) {
-                ViewThatFits(in: .vertical) {
-                    rows
-                    ScrollView { rows }
-                }
-                Button("Retry", action: retry).buttonStyle(LoopflowButtonStyle(.quiet))
-            }
-            .padding(Spacing.lg)
-            .frame(width: 340)
-            .frame(maxHeight: 340)
-            .ground(.surface)
+            MachineHealthContent(window: window) { presented = false }
         }
+    }
+}
+
+struct MachineHealthContent: View {
+    let window: WorkWindow
+    let close: () -> Void
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.md) {
+            ViewThatFits(in: .vertical) {
+                rows
+                ScrollView { rows }
+            }
+            if window.store.projection.health.rows.contains(where: { $0.destination == nil }) {
+                Button("Retry", action: window.store.retryFleet)
+                    .buttonStyle(LoopflowButtonStyle(.quiet))
+                    .help("Retry Machine reports")
+            }
+        }
+        .padding(Spacing.lg)
+        .frame(width: 340)
+        .frame(maxHeight: 340)
+        .ground(.surface)
     }
 
     private var rows: some View {
         VStack(alignment: .leading, spacing: Spacing.md) {
-            ForEach(summary.rows) { row in
-                VStack(alignment: .leading, spacing: Spacing.xxs) {
-                    Text(verbatim: row.machineName).font(Typography.textStrong)
-                    Text(verbatim: row.sentence).font(Typography.meta)
-                    if let evidence = row.evidence {
-                        MetaText(evidence)
+            ForEach(window.store.projection.health.rows) { row in
+                if let destination = row.destination {
+                    RowChrome(select: {
+                        close()
+                        window.navigate(to: .init(place: destination, target: .brief))
+                    }) {
+                        label(row).accessibilityHint("Open Workspace")
                     }
+                } else {
+                    label(row).padding(.horizontal, Spacing.xs).textSelection(.enabled)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .foregroundStyle(palette.text)
-        .textSelection(.enabled)
+    }
+
+    private func label(_ row: WorkHealthSummary.Row) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.xxs) {
+            Text(verbatim: row.title).font(Typography.textStrong)
+            Text(verbatim: row.sentence).font(Typography.meta)
+            if let evidence = row.evidence {
+                MetaText(evidence)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

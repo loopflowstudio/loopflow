@@ -9,3 +9,15 @@
    - *Chosen:* Store step-level `action_style` directly in `OccurrenceSettings.values["action_style"]` (validated as `Option<String>` in `SkillMapping`), read by `CapturedSkill::resolved()` and `SkillInvocation::read()`, and ignored by `config::settings::resolve_with` (which already retains only catalog-defined keys).
    - *Passed over:* Adding `action_style` to `config::catalog::DEFINITIONS` (would expose it in `lf config catalog`, `.lf/config.yaml`, Desktop Settings UI, and wire schemas when the brief only asks to move step-level `action_style` into `OccurrenceSettings.values`).
    - *Reversible:* Yes, adding a catalog definition later is additive.
+
+3. **No compatibility fold for PR #2553 transition rows (plan review):**
+   - *Chosen:* A content-less captured binding ignores a top-level `action_style`; nothing folds it into `occurrence.values`.
+   - *Evidence:* #2553 merged 2027-01-01 and is untagged; no repository Flow sets step-level `action_style`; `~/.lf/loopflow.db` on the dev Machine has 0 such bindings in 5958 `runs` and 1100 `task_graphs` rows. Other Machines were not read.
+   - *Cost if wrong:* one in-flight step on an unreleased build runs with the Skill's own `action_style` instead of the step's.
+   - *Reversible:* Yes, the fold is additive.
+
+4. **`CapturedSkill` as an enum with `Frozen(Box<Skill>)`; recipe inputs never parse as `CapturedSkill` (plan review):**
+   - *Chosen:* One enum instead of `CapturedSkill { binding: SkillBinding }` + `FrozenSkill`; `StoredSkillInvocation` reads `Resolved(Skill) | Reference { name, occurrence }`.
+   - *Passed over:* Reading recipe inputs as `SkillBinding::Builtin` and loading from the repository — a recipe names repository Skills too, so `Builtin` would mean two things.
+   - *Reversible:* Yes, internal types; stored and exported JSON unchanged.
+

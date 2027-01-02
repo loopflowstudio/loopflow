@@ -91,7 +91,11 @@ for captures, and `xcrun simctl ui "$U"` for `appearance dark` or `content_size 
 
 If the firewall holds an ad-hoc `lf` (ready, but connections time out), leave
 it on. A temporary XCTest can give `RemoteMobileClient` a `ServerEndpoint` and
-`openTerminal` over its Unix socket; this skips pairing and WebSocket. Stop its `lf holder run` afterwards.
+`openTerminal` over its Unix socket; this skips pairing and WebSocket. Both
+carriers are newline JSON; after `bridged` the ticketed socket carries raw
+terminal bytes. Build the Work with `MobileWork(MobileWorkRow(id:title:))`,
+since an unstarted Task gets no row in the phone's tree. Delete the test and
+stop its `lf holder run` afterwards.
 
 ## Disposable Tasks on the live Machine
 

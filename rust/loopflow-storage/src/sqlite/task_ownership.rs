@@ -118,15 +118,7 @@ pub struct Reading {
 
 struct StandingLog<'a> {
     entries: Vec<&'a TaskOwnershipEntry>,
-    rejected: Vec<(&'a OwnershipEntryId, ClaimRejection)>,
-}
-
-impl StandingLog<'_> {
-    fn rejection(&self, id: &OwnershipEntryId) -> Option<&ClaimRejection> {
-        self.rejected
-            .iter()
-            .find_map(|(key, why)| (*key == id).then_some(why))
-    }
+    rejected: HashMap<&'a OwnershipEntryId, ClaimRejection>,
 }
 
 /// Only a claim that saw the holder may displace it. An incomplete chain
@@ -134,28 +126,31 @@ impl StandingLog<'_> {
 fn standing(rows: &[TaskOwnershipEntry]) -> StandingLog<'_> {
     let mut log = StandingLog {
         entries: Vec::with_capacity(rows.len()),
-        rejected: Vec::new(),
+        rejected: HashMap::new(),
     };
-    for (index, row) in rows.iter().enumerate() {
-        if let (OwnershipKind::Claim, Some(held), Some(seen)) =
-            (&row.kind, log.entries.last(), &row.seen)
-        {
-            if held.kind != OwnershipKind::Unassign && *seen != held.id {
-                // next_order_in places each parent before its descendants.
-                let why = if let Some(parent) = log.rejection(seen) {
-                    parent.clone()
-                } else if *seen == row.id || rows[..index].iter().any(|prior| prior.id == *seen) {
-                    ClaimRejection::Lost
-                } else {
-                    ClaimRejection::MissingAncestry {
-                        missing: seen.clone(),
-                    }
-                };
-                log.rejected.push((&row.id, why));
+    for row in rows {
+        let seen = match (&row.kind, log.entries.last(), &row.seen) {
+            (OwnershipKind::Claim, Some(held), Some(seen))
+                if held.kind == OwnershipKind::Claim && *seen != held.id =>
+            {
+                seen
+            }
+            _ => {
+                log.entries.push(row);
                 continue;
             }
-        }
-        log.entries.push(row);
+        };
+        // Parents sort first. A rejected parent passes its reason down the branch.
+        let why = if let Some(parent) = log.rejected.get(seen) {
+            parent.clone()
+        } else if *seen == row.id || log.entries.iter().any(|prior| prior.id == *seen) {
+            ClaimRejection::Lost
+        } else {
+            ClaimRejection::MissingAncestry {
+                missing: seen.clone(),
+            }
+        };
+        log.rejected.insert(&row.id, why);
     }
     log
 }
@@ -952,7 +947,7 @@ fn notify_superseded_in(
                 row.kind == OwnershipKind::Claim && row.machine_id.as_ref() == Some(&local)
             });
             if matches!(
-                latest.and_then(|row| log.rejection(&row.id)),
+                latest.and_then(|row| log.rejected.get(&row.id)),
                 Some(ClaimRejection::MissingAncestry { .. })
             ) {
                 return Ok(());
@@ -1153,7 +1148,9 @@ pub(super) fn require_arrival_owner_in(
     Err(StoreError::MoveRefused {
         task: task.clone(),
         holder,
-        why: claim.and_then(|sent| standing.rejection(&sent.id)).cloned(),
+        why: claim
+            .and_then(|sent| standing.rejected.get(&sent.id))
+            .cloned(),
     })
 }
 
@@ -1531,33 +1528,30 @@ mod tests {
     fn descendants_inherit_a_loss_or_the_first_missing_entry() {
         use crate::ClaimRejection::{Lost, MissingAncestry};
         let peer = MachineId::new();
-        let claim = || row(OwnershipKind::Claim, "Ada", &peer, &peer);
-        let mut first = claim();
-        first.seen = Some(first.id.clone());
-        let mut second = claim();
-        second.seen = Some(first.id.clone());
-        let mut root = claim();
-        root.seen = Some(root.id.clone());
-        let mut sibling = claim();
-        sibling.seen = Some(first.id.clone());
-        let mut child = claim();
-        child.seen = Some(sibling.id.clone());
+        let claim = |parent: Option<&TaskOwnershipEntry>| {
+            let mut entry = row(OwnershipKind::Claim, "Ada", &peer, &peer);
+            entry.seen = Some(parent.unwrap_or(&entry).id.clone());
+            entry
+        };
+        let first = claim(None);
+        let second = claim(Some(&first));
+        let root = claim(None);
+        let sibling = claim(Some(&first));
+        let child = claim(Some(&sibling));
         let mut release = row(OwnershipKind::Unassign, "Ada", &peer, &peer);
         release.seen = Some(second.id.clone());
-        let mut moved = claim();
-        moved.seen = Some(release.id.clone());
-        let mut next = claim();
-        next.seen = Some(moved.id.clone());
-        let tracker = claim();
+        let moved = claim(Some(&release));
+        let next = claim(Some(&moved));
+        let tracker = row(OwnershipKind::Claim, "Ada", &peer, &peer);
         let rows = [first, second, root, sibling, child, moved, next, tracker];
         let log = super::standing(&rows);
         assert_eq!(log.entries, [&rows[0], &rows[1], &rows[7]]);
         for entry in &rows[2..5] {
-            assert_eq!(log.rejection(&entry.id), Some(&Lost));
+            assert_eq!(log.rejected.get(&entry.id), Some(&Lost));
         }
         for entry in &rows[5..7] {
             assert_eq!(
-                log.rejection(&entry.id),
+                log.rejected.get(&entry.id),
                 Some(&MissingAncestry {
                     missing: release.id.clone()
                 })

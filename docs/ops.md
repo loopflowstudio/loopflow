@@ -484,24 +484,15 @@ instead of failing on missing transcript files.
 
 If the destination doesn’t know the Task yet, it asks its Machine server to
 sync with its hub. The move carries the Task’s ownership history, so you can
-retry after a failed push without waiting for the next plan sync. When the
-carried claim is not the Task’s standing claim on the destination, arrival
-refuses without changing destination state and says whether retrying can work:
+retry after a failed push without waiting for the next plan sync.
 
-```text
-# Destination lacks an ownership entry the move builds on (for example, an older sender sent only the final claim)
-Task task_a1b2c3's move did not arrive: this Machine has not received ownership entry own_9f8e7d, which the move builds on. Ada on mini holds it now. Nothing changed here. The move can arrive once this Machine's plan has that history.
+If the destination refuses the move, it keeps its current ownership state.
 
-# Another Machine claimed the Task first on a hub-synced plan
-Task task_a1b2c3's move did not arrive: Ada on mini claimed it first. Nothing changed here. Running the move again cannot arrive.
-```
-
-When the refusal names a missing ownership entry, sync the destination’s plan
-(`lf --machine mini machine hub sync`) and retry `lf work move LOO-12 --to mini`.
-When another Machine claimed the Task first, retrying the move cannot arrive;
-leave the Task with the current holder or take it over explicitly with
-`lf work claim LOO-12`. An earlier claim superseded by a newer standing claim
-refuses with `Task <id>'s move did not arrive. <holder> holds it now. Nothing changed here.`
+- **Missing ownership entry.** Sync the destination’s plan with
+  `lf --machine mini machine hub sync`, then retry `lf work move LOO-12 --to mini`.
+- **Another Machine claimed it first.** Retrying the same move won’t work.
+  Leave the Task with its holder or take it over with `lf work claim LOO-12`.
+- **A newer claim superseded the move.** The refusal says who holds the Task now.
 
 The destination stages the checkout and conversation before committing
 ownership, Workspace placement, Run, steers, pause/`auto` state, and its arrival

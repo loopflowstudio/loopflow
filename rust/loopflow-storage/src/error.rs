@@ -72,7 +72,7 @@ pub enum StoreError {
     #[error("{identifier} is held by {holder}; run `lf work claim {identifier}` to take it over")]
     TaskHeld {
         identifier: String,
-        holder: Box<loopflow_model::durable::TaskOwner>,
+        holder: Box<TaskOwner>,
     },
     #[error("Task {task}'s move did not arrive{}", move_refusal(.holder.as_deref(), .why.as_ref()))]
     MoveRefused {

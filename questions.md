@@ -21,3 +21,5 @@
    - *Passed over:* Reading recipe inputs as `SkillBinding::Builtin` and loading from the repository — a recipe names repository Skills too, so `Builtin` would mean two things.
    - *Reversible:* Yes, internal types; stored and exported JSON unchanged.
 
+
+5. **Preflight resolution and authored references (implementation).** Resolve the selected steps once in `task_graph::reachable_skills` and return `Result<Vec<Skill>, LoadError>`. All three launch sites need that same result and map failures to preflight errors. The alternative duplicates the resolution loop in each caller. For authored steps, `parse_inline_graph` also calls `retain_origin`, so it moves values into the occurrence with `mem::take`. This avoids a second copy of the overrides. The single-Skill adapter and programmatic steps still get an occurrence at compile time.

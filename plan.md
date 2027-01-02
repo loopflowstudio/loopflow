@@ -76,48 +76,9 @@ Proves end-to-end: (1) a builtin step with `action_style: exploratory` serialize
 
 ## Passes
 
-### Pass 1: Core types, occurrence `action_style`, and `loopflow-execution` cutover
-
-Proves the type split compiles cleanly across the engine crate and eliminates every conflated state.
-
-1. **`Skill`, `CapturedSkill`, `SkillReference`, `StepTarget`:**
-   - Narrow `Skill` (`graph/mod.rs`) to `content: String` (always serialized, no `skip_serializing_if`) and make `Skill::named` `#[cfg(test)]`.
-   - Remove `body` from `SkillOrigin` (`skills/catalog.rs`).
-   - Define the `CapturedSkill` enum with custom `Serialize`/`Deserialize` matching the existing SQLite JSON shapes (`Frozen` delegates to `Skill`'s derive).
-   - Move `resolved()` to `CapturedSkill::resolved(&self) -> Result<Skill, LoadError>`, applying `self.occurrence.as_deref().and_then(OccurrenceSettings::action_style)` uniformly across all three variants.
-   - Narrow `definition::Target` to `{ Skill(Skill), Graph(GraphDefinition) }`, introduce `StepTarget` and `SkillReference` for `Step`, and have `DefinitionLoader` share name resolution between `resolve` (`-> Target`, loading skills directly) and `resolve_step` (`-> StepTarget`, keeping authored `SkillReference` under the selected catalog name, so compile captures the same source the parse selected). `graph::load_graph` calls `resolve_step` and `Target::into_graph` is deleted.
-2. **Occurrence `action_style` & capture simplification:**
-   - Update `SkillMapping` (`graph/mod.rs`) to parse `{ name, id, action_style, settings }` directly without deserializing `Skill`.
-   - Replace `OccurrenceSettings::capture(..., &Skill)` with `OccurrenceSettings::capture_values(settings, action_style)` + `OccurrenceSettings::from_values(...)` + `OccurrenceSettings::action_style(&self) -> Option<&str>`.
-   - Delete `resolve_skill_reference`; have `compile_steps` and `compile_branch` call `catalog.capture_skill(...)` directly and attach `OccurrenceSettings`.
-3. **Update all `loopflow-execution` consumers & tests:**
-   - Update `ConcreteSkill.skill`, `ConcreteXor.router`, `ResolvedGraphItem::Xor.router`, `task_graph::reachable_skills`, `task_graph::CapturedGraph::rebase_sources`, and `graph::instructions`.
-   - Update `skills/mod.rs::render_graph_export` and `skills/invocation.rs::SkillInvocation::read` (via private `StoredSkillInvocation` with `Resolved(Skill) | Reference { name, occurrence }`, applying `occurrence.action_style()` on recipe loads).
-   - Remove implicit `.resolved()` calls from `config/definitions.rs::candidates` and `prompt/process.rs::prepare_prompt`; resolve `CapturedSkill` explicitly in `engine/config.rs::graph_steps` and `ops/run/admission.rs::validate_agents`.
-   - Remove the empty-tag branch in `prompt/mod.rs::format_skill_tag` (and `format_prompt_with_skill_no_content`) and the `"vendor_skill"` branch in `prompt/attribution.rs`.
-   - Update `loopflow-execution` unit tests and `tests/support/mod.rs`.
-4. **Focused check:**
-   - Run `cargo test -p loopflow-execution --lib` on `graph::`, `skills::`, `config::`, `prompt::`, `task_graph::`, `definition::`.
-
-### Pass 2: CLI crate cutover, compatibility tests, and final verification
-
-1. **Update `rust/loopflow` callers and tests:**
-   - `bin/lf.rs`: simplify `execute_target` match (`Target::Skill` / `Target::Graph`) and resolve `reachable_skills` before `check_launch_agents`.
-   - `lf/commands/graph.rs`: resolve `reachable_skills` before `check_launch_agents`, verify `run_skill` passes `skill.skill.resolved()?`, update unit tests to `CapturedSkill::named`.
-   - `lf/navigation.rs`: drop unreachable `Target` arm, read `skill.content` directly without `unwrap_or_default()`, update `landing_tests` assertions (`CapturedSkill::resolved()` / arm inspection).
-   - `adapter_tests.rs`, `tests/cli_discovery.rs` (update line 1081 to serialize `compile_graph(&graph, ...)` and assert via `step.skill.resolved()`), `tests/work/graph_tests.rs` (`StepTarget`).
-2. **Add regression coverage:**
-   - Assert builtin capture with step-level `action_style` serializes strictly as `{"name": ..., "occurrence": ...}` (no top-level `action_style`), and resolves with `action_style` applied.
-   - Assert custom/frozen skill with step-level `action_style` also resolves with the step-level override.
-   - Assert malformed JSON (`source` present without `content` or `source.body`) fails deserialization cleanly.
-   - Assert exported native recipe with step-level `action_style` retains that `action_style` through `SkillInvocation::read`, for a builtin step and for a repository Skill step.
-   - Assert a Flow whose bare step names a Skill file with malformed frontmatter still fails `load_graph` + `compile_graph` with that file's error, and a bare step naming no definition still fails at parse with `TargetNotFound`.
-3. **Verification:**
-   - Run the acceptance check commands above plus `cargo fmt --check`, `uv run python scripts/check_architecture.py`, and `uv run python scripts/check_repo_rules.py`.
+Built both passes together in `52f7d41de1`. All 26 focused tests passed, including all four acceptance cases, along with formatting, architecture and repository rules. A temporary repository showed the step style in `lf config show --graph demo --step write --json`. Preflight resolves reachable Skills in one place in `task_graph.rs`.
 
 ## Review targets
-
-Set by the plan review (no code yet); the built review checks each.
 
 - `CapturedSkill` is one enum with a `Frozen(Box<Skill>)` arm; no `FrozenSkill` or `SkillBinding` type exists, and no field or method on `CapturedSkill` returns Skill text without `resolved()`.
 - `CapturedSkill` is named only by stored-Graph types (`ConcreteSkill`, `ConcreteXor`, `ResolvedGraphItem`, `CapturedGraph` walkers). `skills/invocation.rs` and `render_graph_export` do not mention it; a recipe input for a repository Skill loads that Skill from the launch repository.
@@ -127,6 +88,4 @@ Set by the plan review (no code yet); the built review checks each.
 
 ## Deferred findings
 
-- **`SkillReference.values` beside `occurrence.values` (note).** An authored step holds its overrides twice once `retain_origin` attaches the occurrence. Kept: parse has no Flow name to build an `OccurrenceSettings`, and inline graphs never pass through `retain_origin`. Alternative for `ship-review`: give the parser the Flow name so `SkillReference` is `{ name, occurrence }` and the recipe `Reference` shape is the same type.
 - **`action_style` as a non-catalog key in `occurrence.values` (challenge to recorded direction, not acted on).** `values` becomes catalog settings plus one Skill declaration read by a dedicated accessor. Every other reader filters by the catalog, so it holds today; a second non-catalog step declaration would be the moment to give step declarations their own typed field.
-- **`Step` / `StepTarget` derive `Serialize`/`Deserialize` though no authored Step is persisted** (only `CapturedGraph` is). Drop the derives if nothing else needs them once the split compiles.

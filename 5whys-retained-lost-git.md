@@ -1,6 +1,6 @@
 # 5-Whys: Retained Task Checkouts Without `.git`
 
-**Status:** Open (investigation complete; fix planned in `.lf/scratch/plan.md`, not yet implemented).
+**Status** — Investigation complete. Fixes built in `7a7c034895` and `2dccd08675`. See `.lf/scratch/plan.md` for verification and the separate LaunchAgent follow-up.
 
 ## What failed and who it affected
 
@@ -31,7 +31,7 @@ Separately, a probe against `git worktree remove --force` (Git 2.50.1) showed a 
 
 ## Causal chains
 
-### Chain 1 (Loopflow bug, still open): `etude.fdba33-hosted-view-a`
+### Chain 1 (Loopflow bug): `etude.fdba33-hosted-view-a`
 
 1. **Why did `/Users/jack/src/etude.fdba33-hosted-view-a` exist without `.git`?**
    It was created from scratch at `2026-12-05 22:50:30 PST` (`btime` matches to the second) by `prompt::write_prompt_log()` writing `.lf/prompts/20261205-225030-RvtJ7S-steer.md` (and a retry 23s later: `20261205-225053-SHtfe2-steer.md`).
@@ -52,25 +52,10 @@ Separately, a probe against `git worktree remove --force` (Git 2.50.1) showed a 
 2. **Why did `task_retirements` pick them up in December?**
    Their `workspaces` rows migrated on Dec 6 (`workspace_delivery`) with `ended_at IS NULL`; when `end_finished_work_state` ran on Dec 7, `pending_retirements()` enqueued them (`due_at` Dec 7 09:18:49 PST).
 
-### Chain 3 (Loopflow retirement bug, still open): infinite `fatal: not a git repository` loop
+### Chain 3 (Loopflow retirement bug): infinite `fatal: not a git repository` loop
 
 1. **Why did all four rows fail 537–556 hourly sweeps instead of reporting a clear hold?**
    `retirement::advance()` (`rust/loopflow-execution/src/ops/task/retirement.rs:291`) checks `checkout.is_dir()` and immediately calls `lock_task_pr_mutation(checkout)`, which runs `git rev-parse --absolute-git-dir`. On any directory without valid `.git` metadata (resurrected plain dir, external dir, or dangling `.git` after a partial `git worktree remove` failure), this fails with `GitError::CommandFailed` before `unsettled_work`, `close_shells`, or `prepare_deletion` can run, and `record_retained()` classifies it as `RetirementCause::Other` with hourly backoff forever.
 2. **Why would even reaching `wt.rs` fail or give bad advice?**
    - `wt::retained_delivery()` calls `git::current_branch(checkout)` and returns raw `GitError` when `.git` is missing/dangling.
    - `wt::BranchDeletion::require_checkout()` (hit by both completed and abandoned retirement) calls `mismatched_checkout(checkout)`, which tells the user to run `git -C <path> worktree remove .`—a command that fails with `fatal: not a git repository` on a plain or partially torn-down directory.
-
-## Sized prevention (proposals; not yet applied)
-
-1. **Code/types — never resurrect a vanished checkout (`prompt::prompts_dir`, `steer::render`, `antigravity::launch_folder`, `git::scratch::ensure`):**
-   - Require `repo_root.is_dir()` before creating `.lf/prompts` or `.lf/scratch` (returning `io::ErrorKind::NotFound` if the checkout root itself is absent). Share one `prompt::prompts_dir` helper between `write_prompt_log` and `antigravity::launch_folder`.
-   - In `steer::render()`, mirror `context_block::write_context_file()`: when `!repo.is_dir()`, write the steer JSON into `home.join("context-deliveries")` (which `file_retention` already prunes) instead of recreating `repo`.
-2. **Code/types — classify non-git and partially torn-down checkouts cleanly in retirement (`wt.rs`, `retirement.rs`):**
-   - Add a `wt::is_git_checkout(path)` check (`path.is_dir()` + `path.join(".git").try_exists()?` + `git::absolute_git_dir(path)` succeeds, treating only `"not a git repository"` as `false` and propagating I/O errors).
-   - Guard `lock_task_pr_mutation(checkout)` on `wt::is_git_checkout(checkout)?`.
-   - When `checkout` exists on disk but `!wt::is_git_checkout(checkout)?`, return `RetirementCause::UnsettledDelivery` with safe manual-inspection wording (`Checkout is no longer a Git worktree. Inspect <path> and save any work. Delete the directory only if it is safe to remove.`)—never auto-deleting unknown files, never looping as `Other`, and never suggesting broken `git -C <path> worktree remove .`.
-3. **Automated tests:**
-   - Unit tests verifying `write_prompt_log`, `steer::claim` / `claim_chat_wake` / `claim_launch`, `antigravity::launch_folder`, and `scratch::ensure` never create a missing checkout directory (and steers fall back to `context-deliveries`).
-   - Retirement tests covering (a) a plain directory without `.git` (completed with merged PR, completed without PR, and abandoned), (b) a partially torn-down worktree with a dangling `.git` after a failed `git worktree remove --force`, and (c) clean retirement on the next sweep once the directory is removed.
-4. **Live Machine follow-up (outside code change, for the Machine owner):**
-   - Unload/remove the stale `~/Library/LaunchAgents/{com.manabot.etu125-*,gg.manabot.mtg181.grid-follower,gg.manabot.mtg174.training-report}.plist` jobs (especially `mtg174`, which is still writing stderr continuously) and remove the four plain directories after inspecting them.

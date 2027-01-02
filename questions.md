@@ -10,3 +10,8 @@
    `lf session steers <session> --source <id>`. Reverse by restoring the `write_prompt_log` call in
    `steer::render`; anything that reads steer files from `.lf/prompts` as delivery evidence would
    need the store instead.
+
+## Implementation choices
+
+- Create each prompt subdirectory non-recursively so checkout removal between the root check and mkdir cannot recreate the checkout. Reuse this on context manifest cache misses. Return io::Result from write_prompt_log to preserve NotFound until the calling boundary.
+- Git current_branch maps all unsuccessful symbolic-ref commands to detached HEAD. Validate a mismatched checkout with absolute_git_dir before suggesting removal. Reuse the existing PR mutation lock's absolute_git_dir result during completion to avoid a second Git process.

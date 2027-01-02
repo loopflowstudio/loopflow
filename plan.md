@@ -23,10 +23,12 @@ a gone checkout instead of a person-held one.
 
 **Headless acceptance check:**
 ```bash
-env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow-execution --lib \
+env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow-execution --lib -- \
   ops::task::retirement::tests:: \
   prompt::tests::write_prompt_log \
-  steer:: < /dev/null
+  steer::tests::claims_cite \
+  antigravity::tests::launch_folder \
+  ops::wt::tests::deletion_removes_checkout < /dev/null
 ```
 Proving:
 - `steer::claim` / `claim_chat_wake` / `claim_launch` for a Session whose checkout path is deleted
@@ -92,37 +94,8 @@ No new schema tables, columns, wire types, `RetirementCause` variants, CLI flags
 
 ## Passes
 
-### Pass 1 — Steers stop writing files; prompt logs refuse a missing root
-- `rust/loopflow-execution/src/steer.rs`: `render` drops its `repo` parameter and the
-  `write_prompt_log` call; each item ends
-  `Complete source: lf session steers <session> --source <steer-id>`. Drop the now-unused `cwd`
-  plumbing in `claim`, `claim_launch`, `claim_chat_wake`, and `render_terminal_claim` as far as
-  callers allow. Keep the 1024-byte item budget.
-- `rust/loopflow-execution/src/prompt/mod.rs`: add
-  `pub(crate) fn prompts_dir(repo_root: &Path) -> io::Result<PathBuf>` returning `NotFound` when
-  `!repo_root.is_dir()`, else creating `.lf/prompts` and calling `git::exclude`. Use it in
-  `write_prompt_log`.
-- `rust/loopflow-execution/src/harness/antigravity.rs`: `launch_folder` uses `prompts_dir(cwd)?`.
-- Tests: steer claims on a deleted path and on a live checkout; `write_prompt_log` and
-  `launch_folder` on a missing root. Remove tests and fixtures that assert a steer file exists.
-
-### Pass 2 — Retirement: gone means no `.git`; dangling `.git` is one clear hold
-- `rust/loopflow-execution/src/ops/wt.rs`:
-  - `pub(super) fn checkout_gone(path: &Path) -> io::Result<bool>`:
-    `!path.try_exists()? || !path.join(".git").try_exists()?`.
-  - `BranchDeletion::require_checkout`: when `self.worktree.is_none()`, a checkout that is
-    `checkout_gone` is not a change.
-  - `pub(super) fn non_git_checkout(checkout: &Path) -> OpsError` (`UnsettledDelivery`):
-    `Checkout removal did not finish. Inspect <path>, save anything needed, then delete the directory.`
-  - `retained_delivery`: map `current_branch`'s `not a git repository` failure to
-    `non_git_checkout` instead of returning the raw `GitError`.
-- `rust/loopflow-execution/src/ops/task/retirement.rs`:
-  - `retire_missing_checkout` uses `wt::checkout_gone`.
-  - In `advance`, take `lock_task_pr_mutation` only when `git::absolute_git_dir(checkout)`
-    succeeds; on `not a git repository`, continue without the lock and have `prepare_deletion`
-    return `wt::non_git_checkout(checkout)` after shells close.
-- Tests in `retirement_tests.rs`: the plain-directory cases and the partial-teardown case from the
-  acceptance check; `merged_work_on_a_different_branch_offers_only_checkout_removal` stays green.
+- Pass 1 built in `7a7c034895`. Hooks and terminal wakes cite stored steers. Prompt, manifest and Antigravity writers create each directory below an existing root. Seven focused tests passed.
+- Pass 2 built in `2dccd08675`. Retirement releases directories without a local `.git` entry and holds broken gitdir pointers for inspection. All 26 focused retirement, branch deletion, manifest and Antigravity tests passed. A read-only checkout reproduced Git exit 255 and a dangling pointer in a temporary repository.
 
 ## Deferred findings
 
@@ -131,8 +104,7 @@ No new schema tables, columns, wire types, `RetirementCause` variants, CLI flags
   `prune_context_deliveries`' extension filter. Separate outcome, small: let the pruner age out
   `.md` too, or name the directory's contents honestly.
 - `agent::write_context_file`-style launch writes (`agent/mod.rs:461`, `harness/context.rs:171`)
-  now fail with `NotFound` when a resume targets a vanished cwd. Note, unobserved: confirm the
-  launch error a person sees names the missing checkout.
+  report `Missing checkout at <path>` for a vanished cwd. Interactive resume remains unobserved.
 - A plain directory retired as gone may still have a stale `<main>/.git/worktrees/<name>`
   registration if someone deleted only `.git`. Note, unobserved; `git worktree prune` clears it.
 - Live Machine follow-up stays with its owner: unload the stale `LaunchAgents` plists listed in the

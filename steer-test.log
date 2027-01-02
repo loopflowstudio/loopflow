@@ -1,0 +1,22 @@
+warning: ignoring `registry.global-min-publish-age` without `-Zmin-publish-age`
+   Compiling loopflow-storage v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/aec216-investigate-why-retained/rust/loopflow-storage)
+   Compiling loopflow-model v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/aec216-investigate-why-retained/rust/loopflow-model)
+   Compiling loopflow-definitions v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/aec216-investigate-why-retained/rust/loopflow-definitions)
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/aec216-investigate-why-retained/rust/loopflow-execution)
+   Compiling loopflow-harness v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/aec216-investigate-why-retained/rust/loopflow-harness)
+   Compiling loopflow-terminal v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/aec216-investigate-why-retained/rust/loopflow-terminal)
+   Compiling loopflow-test-support v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/aec216-investigate-why-retained/rust/loopflow-test-support)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 8m 18s
+     Running unittests src/lib.rs (target/debug/deps/loopflow_execution-a875ce42a99a1668)
+
+running 7 tests
+test prompt::tests::write_prompt_log_leaves_a_missing_checkout_absent ... ok
+test prompt::tests::write_prompt_log_with_sources ... ok
+test prompt::tests::write_prompt_log_creates_file ... ok
+test prompt::tests::write_prompt_log_retains_each_invocations_context ... ok
+test harness::antigravity::tests::launch_folder_leaves_a_missing_checkout_absent ... ok
+test steer::tests::claims_cite_the_complete_steer_without_writing_to_live_or_retired_checkouts ... ok
+test prompt::tests::write_prompt_log_stays_out_of_git_without_editing_gitignore ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 2129 filtered out; finished in 1.62s
+

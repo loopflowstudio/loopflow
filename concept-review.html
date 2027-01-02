@@ -1221,16 +1221,17 @@ button.lf-mark-number {
 
 <p>
   Area: ending Work across Machines, for one laptop and one always-on Machine
-  (<code>mini</code>) that holds most claims. This is a plan review. No code
-  exists on the branch yet, so every excerpt below is the code as it stands
-  and every proposal is marked as proposed.
+  (<code>mini</code>) that holds most claims. This is a built review of
+  <code>def3990c5c</code>: served routing, CLI routing, the Desktop gate and
+  hold, docs and release note are all on the branch.
 </p>
 
 <p>
-  <strong>Verdict:</strong> the plan's model is right and checks out against
-  the code. Two places spelled one rule twice; both are fixed in
-  <code>.lf/scratch/plan.md</code>. Nothing needs a decision before
-  <code>implement</code>.
+  <strong>Verdict: advance.</strong> The code matches the domain model the plan
+  settled on. The two duplications the plan review removed stayed removed, and
+  nothing found here blocks the outcome or contradicts recorded direction. Two
+  new below-bar findings join <code>## Deferred findings</code> in
+  <code>.lf/scratch/plan.md</code>.
 </p>
 
 <section data-region="concepts">
@@ -1238,77 +1239,98 @@ button.lf-mark-number {
 
   <table>
     <thead>
-      <tr><th>Domain concept</th><th>Code today</th><th>Plan</th><th>Aligned?</th></tr>
+      <tr><th>Domain concept</th><th>Code at HEAD</th><th>Aligned?</th></tr>
     </thead>
     <tbody>
       <tr>
         <td>Abandon cancels the Work and clears its checkout, branch and PR where the Work lives</td>
-        <td><code>work.abandon</code> runs on whichever Machine received it. Its refusals and cleanup read only that Machine's store.</td>
-        <td><code>Runs::OnHolder</code>: the Machine holding your claim, else here</td>
-        <td>Yes, after the plan</td>
+        <td><code>write("work.abandon").fresh_peer().runs(OnHolder)</code>. The holder runs its own stopping-Session and live-descendant refusals, then cleanup.</td>
+        <td>Yes</td>
       </tr>
       <tr>
         <td>"Your claim on another Machine"</td>
-        <td><code>Reading::claimed_machine</code> → <code>TaskExecutionSource::Owner</code>. One definition in storage.</td>
-        <td>Draft spelled it three times: <code>remote_holder</code>, an inlined copy in the CLI, and <code>owner == routes[id]</code> in Swift</td>
-        <td>CLI copy removed. Swift copy stays as a hint (finding 2).</td>
+        <td>One Rust rule, <code>remote_holder(store, work)</code>. The server (<code>Write::run_with</code>) and the CLI (<code>work_route::resolve_task</code>) both call it. Desktop still reads it from <code>owner == routes[id]</code>.</td>
+        <td>Rust: yes. Swift: a hint only (deferred 1)</td>
       </tr>
       <tr>
         <td>"This Mac has seen the abandon"</td>
-        <td><code>pendingEnded</code> compares the answer's revision to <code>work.ls</code>. Sound only when both counters come from one Machine.</td>
-        <td>Draft chose between two hold rules from a guess at where the server routed</td>
-        <td>Fixed: one rule (biggest mismatch, below)</td>
+        <td><code>confirmAbandoned</code> holds the row as <code>.unconfirmed</code> until this Mac's list drops or ends it. No counter from another Machine is compared.</td>
+        <td>Yes</td>
       </tr>
       <tr>
         <td>Complete vs Abandon</td>
-        <td>Both <code>Runs::Here</code></td>
-        <td>Complete stays here, Abandon follows the claim</td>
-        <td>Yes. Abandon closes conversations, deletes a branch and closes a PR, and refuses on a stop in progress. Complete records a merged outcome and needs none of that.</td>
+        <td><code>work.complete</code> stays <code>Here</code>. <code>endRoute</code> picks the target by ending.</td>
+        <td>Yes</td>
+      </tr>
+      <tr>
+        <td>Unreachable holder writes nothing</td>
+        <td><code>PeerPipe::Fresh</code>, and the integration test asserts both stores and the checkout are untouched after <code>unavailable</code>.</td>
+        <td>Yes</td>
       </tr>
     </tbody>
   </table>
 
-  <p>The catalog row this work changes, beside the ownership writes it resembles:</p>
-  <div class="lf-codeblock" data-path="rust/loopflow/src/server/catalog.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/server/catalog.rs</span><span class="lf-codeblock-range">:281-287</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="281"><td class="lf-ln lf-ln-single">281</td><td>    write(&quot;work.auto&quot;).fresh_peer().runs(OnWork),</td></tr>
-<tr class="lf-code-row" data-line="282"><td class="lf-ln lf-ln-single">282</td><td>    write(&quot;work.complete&quot;),</td></tr>
-<tr class="lf-code-row" data-line="283"><td class="lf-ln lf-ln-single">283</td><td>    write(&quot;work.reopen&quot;),</td></tr>
-<tr class="lf-code-row" data-line="284"><td class="lf-ln lf-ln-single">284</td><td>    write(&quot;work.abandon&quot;),</td></tr>
-<tr class="lf-code-row" data-line="285"><td class="lf-ln lf-ln-single">285</td><td>    write(&quot;work.update&quot;),</td></tr>
-<tr class="lf-code-row" data-line="286"><td class="lf-ln lf-ln-single">286</td><td>    write(&quot;work.claim&quot;).fresh_peer().runs(OnHub),</td></tr>
-<tr class="lf-code-row" data-line="287"><td class="lf-ln lf-ln-single">287</td><td>    write(&quot;work.unassign&quot;).fresh_peer().runs(OnHub),</td></tr>
+  <p>The one definition, and its two callers:</p>
+  <div class="lf-codeblock" data-path="rust/loopflow-execution/src/machine/task.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/machine/task.rs</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -1,5 +1,5 @@</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1" data-line="1"><td class="lf-ln lf-ln-old">1</td><td class="lf-ln lf-ln-new">1</td><td class="lf-sign"> </td><td>//! Task routing and what a command or operation sent over SSH carries.</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="2"><td class="lf-ln lf-ln-old">2</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>use crate::durable::TaskExecutionRoute;</td></tr>
+<tr class="lf-add lf-code-row" data-line="2"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2</td><td class="lf-sign">+</td><td>use crate::durable::{TaskExecutionRoute, TaskExecutionSource};</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="3" data-line="3"><td class="lf-ln lf-ln-old">3</td><td class="lf-ln lf-ln-new">3</td><td class="lf-sign"> </td><td>use crate::ops::task::remote::TaskSource;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="4" data-line="4"><td class="lf-ln lf-ln-old">4</td><td class="lf-ln lf-ln-new">4</td><td class="lf-sign"> </td><td>use crate::store::ownership::task_execution_route;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="5" data-line="5"><td class="lf-ln lf-ln-old">5</td><td class="lf-ln lf-ln-new">5</td><td class="lf-sign"> </td><td>use anyhow::{Context, Result};</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -177,14 +177,21 @@ fn task_route_in(store: &amp;SqliteStore, work: &amp;WorkId) -&gt; Result&lt;Option&lt;TaskExecut</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="177" data-line="177"><td class="lf-ln lf-ln-old">177</td><td class="lf-ln lf-ln-new">177</td><td class="lf-sign"> </td><td>/// a move from here has not arrived, which leaves the next entry here. A sent</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="178" data-line="178"><td class="lf-ln lf-ln-old">178</td><td class="lf-ln lf-ln-new">178</td><td class="lf-sign"> </td><td>/// move&#39;s target is asked first: one that took the Task in, its answer lost,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="179" data-line="179"><td class="lf-ln lf-ln-old">179</td><td class="lf-ln lf-ln-new">179</td><td class="lf-sign"> </td><td>/// writes it like any Task that runs there.</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="180"><td class="lf-ln lf-ln-old">180</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>pub fn remote_ownership_writer(work: &amp;WorkId) -&gt; Result&lt;Option&lt;TaskExecutionRoute&gt;&gt; {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="181"><td class="lf-ln lf-ln-old">181</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    let Some(store) = read_registry()? else {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="182"><td class="lf-ln lf-ln-old">182</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        return Ok(None);</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="183"><td class="lf-ln lf-ln-old">183</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    };</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="184"><td class="lf-ln lf-ln-old">184</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    let Some(route) = remote_task_in(&amp;store, work)? else {</td></tr>
+<tr class="lf-add lf-code-row" data-line="180"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">180</td><td class="lf-sign">+</td><td>pub fn remote_ownership_writer(</td></tr>
+<tr class="lf-add lf-code-row" data-line="181"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">181</td><td class="lf-sign">+</td><td>    store: &amp;SqliteStore,</td></tr>
+<tr class="lf-add lf-code-row" data-line="182"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">182</td><td class="lf-sign">+</td><td>    work: &amp;WorkId,</td></tr>
+<tr class="lf-add lf-code-row" data-line="183"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">183</td><td class="lf-sign">+</td><td>) -&gt; Result&lt;Option&lt;TaskExecutionRoute&gt;&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="184"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">184</td><td class="lf-sign">+</td><td>    let Some(route) = remote_task_in(store, work)? else {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="185" data-line="185"><td class="lf-ln lf-ln-old">185</td><td class="lf-ln lf-ln-new">185</td><td class="lf-sign"> </td><td>        return Ok(None);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="186" data-line="186"><td class="lf-ln lf-ln-old">186</td><td class="lf-ln lf-ln-new">186</td><td class="lf-sign"> </td><td>    };</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="187"><td class="lf-ln lf-ln-old">187</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    Ok((!move_awaiting_arrival(&amp;store, &amp;route.task_id)?).then_some(route))</td></tr>
+<tr class="lf-add lf-code-row" data-line="187"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">187</td><td class="lf-sign">+</td><td>    Ok((!move_awaiting_arrival(store, work)?).then_some(route))</td></tr>
+<tr class="lf-add lf-code-row" data-line="188"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">188</td><td class="lf-sign">+</td><td>}</td></tr>
+<tr class="lf-add lf-code-row" data-line="189"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">189</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="190"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">190</td><td class="lf-sign">+</td><td>/// The Machine holding your claim elsewhere. A default for new Tasks</td></tr>
+<tr class="lf-add lf-code-row" data-line="191"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">191</td><td class="lf-sign">+</td><td>/// doesn&#39;t move cleanup off this Machine.</td></tr>
+<tr class="lf-add lf-code-row" data-line="192"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">192</td><td class="lf-sign">+</td><td>pub fn remote_holder(store: &amp;SqliteStore, work: &amp;WorkId) -&gt; Result&lt;Option&lt;TaskExecutionRoute&gt;&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="193"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">193</td><td class="lf-sign">+</td><td>    Ok(remote_ownership_writer(store, work)?</td></tr>
+<tr class="lf-add lf-code-row" data-line="194"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">194</td><td class="lf-sign">+</td><td>        .filter(|route| route.source == TaskExecutionSource::Owner))</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="188" data-line="195"><td class="lf-ln lf-ln-old">188</td><td class="lf-ln lf-ln-new">195</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="189" data-line="196"><td class="lf-ln lf-ln-old">189</td><td class="lf-ln lf-ln-new">196</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="190" data-line="197"><td class="lf-ln lf-ln-old">190</td><td class="lf-ln lf-ln-new">197</td><td class="lf-sign"> </td><td>/// While an outgoing move is waiting to arrive, writes still belong here.</td></tr>
+</tbody></table></div></div>
+  <div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/work_route.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/work_route.rs</span><span class="lf-codeblock-range">:1051-1063</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="1051"><td class="lf-ln lf-ln-single">1051</td><td>    let Some(task) = resolve_task_id(store, selector, repo.as_deref())? else {</td></tr>
+<tr class="lf-code-row" data-line="1052"><td class="lf-ln lf-ln-single">1052</td><td>        return Ok(None);</td></tr>
+<tr class="lf-code-row" data-line="1053"><td class="lf-ln lf-ln-single">1053</td><td>    };</td></tr>
+<tr class="lf-code-row" data-line="1054"><td class="lf-ln lf-ln-single">1054</td><td>    use loopflow_execution::store::ownership::{task_execution_route, task_pause_route};</td></tr>
+<tr class="lf-code-row" data-line="1055"><td class="lf-ln lf-ln-single">1055</td><td>    match cli.command {</td></tr>
+<tr class="lf-code-row" data-line="1056"><td class="lf-ln lf-ln-single">1056</td><td>        Some(Commands::Task {</td></tr>
+<tr class="lf-code-row" data-line="1057"><td class="lf-ln lf-ln-single">1057</td><td>            cmd: TaskCommand::Abandon { .. },</td></tr>
+<tr class="lf-code-row" data-line="1058"><td class="lf-ln lf-ln-single">1058</td><td>        }) =&gt; remote_holder(store, &amp;task),</td></tr>
+<tr class="lf-code-row" data-line="1059"><td class="lf-ln lf-ln-single">1059</td><td>        Some(Commands::Task {</td></tr>
+<tr class="lf-code-row" data-line="1060"><td class="lf-ln lf-ln-single">1060</td><td>            cmd: TaskCommand::Pause { .. },</td></tr>
+<tr class="lf-code-row" data-line="1061"><td class="lf-ln lf-ln-single">1061</td><td>        }) =&gt; Ok(Some(task_pause_route(store, &amp;task)?)),</td></tr>
+<tr class="lf-code-row" data-line="1062"><td class="lf-ln lf-ln-single">1062</td><td>        _ =&gt; Ok(Some(task_execution_route(store, &amp;task)?)),</td></tr>
+<tr class="lf-code-row" data-line="1063"><td class="lf-ln lf-ln-single">1063</td><td>    }</td></tr>
 </tbody></table></div></div>
 
   <p>
-    <code>OnHolder</code> earns its place against <code>OnHub</code>.
-    <code>remote_ownership_writer</code> returns the hub for unclaimed Work on
-    a spoke, so reusing <code>OnHub</code> would make a never-started idea
-    impossible to abandon from a laptop that can't reach <code>mini</code>.
-    Unclaimed Work has no checkout anywhere, so there is nothing for the hub
-    to refuse or clean.
-  </p>
-  <div class="lf-codeblock" data-path="rust/loopflow-execution/src/machine/task.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/machine/task.rs</span><span class="lf-codeblock-range">:176-188</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="176"><td class="lf-ln lf-ln-single">176</td><td>/// The other Machine that writes the Task&#39;s ownership: where it runs, unless</td></tr>
-<tr class="lf-code-row" data-line="177"><td class="lf-ln lf-ln-single">177</td><td>/// a move from here has not arrived, which leaves the next entry here. A sent</td></tr>
-<tr class="lf-code-row" data-line="178"><td class="lf-ln lf-ln-single">178</td><td>/// move&#39;s target is asked first: one that took the Task in, its answer lost,</td></tr>
-<tr class="lf-code-row" data-line="179"><td class="lf-ln lf-ln-single">179</td><td>/// writes it like any Task that runs there.</td></tr>
-<tr class="lf-code-row" data-line="180"><td class="lf-ln lf-ln-single">180</td><td>pub fn remote_ownership_writer(work: &amp;WorkId) -&gt; Result&lt;Option&lt;TaskExecutionRoute&gt;&gt; {</td></tr>
-<tr class="lf-code-row" data-line="181"><td class="lf-ln lf-ln-single">181</td><td>    let Some(store) = read_registry()? else {</td></tr>
-<tr class="lf-code-row" data-line="182"><td class="lf-ln lf-ln-single">182</td><td>        return Ok(None);</td></tr>
-<tr class="lf-code-row" data-line="183"><td class="lf-ln lf-ln-single">183</td><td>    };</td></tr>
-<tr class="lf-code-row" data-line="184"><td class="lf-ln lf-ln-single">184</td><td>    let Some(route) = remote_task_in(&amp;store, work)? else {</td></tr>
-<tr class="lf-code-row" data-line="185"><td class="lf-ln lf-ln-single">185</td><td>        return Ok(None);</td></tr>
-<tr class="lf-code-row" data-line="186"><td class="lf-ln lf-ln-single">186</td><td>    };</td></tr>
-<tr class="lf-code-row" data-line="187"><td class="lf-ln lf-ln-single">187</td><td>    Ok((!move_awaiting_arrival(&amp;store, &amp;route.task_id)?).then_some(route))</td></tr>
-<tr class="lf-code-row" data-line="188"><td class="lf-ln lf-ln-single">188</td><td>}</td></tr>
-</tbody></table></div></div>
-
-  <p>
-    Both refusals the plan promises do exist in the abandon path and do read
-    local state only, which is the reason to route:
-    <code>task_pause::require_settled_in</code> inside
-    <code>abandon_task_in</code>, and <code>live_abandon_refusal</code> inside
-    <code>check_child_choice</code>.
+    The compress pass also folded <code>Write::remote()</code> into
+    <code>run_with</code>, which touches every <code>Runs</code> kind. Read arm
+    by arm against the old pair of functions, each kind lands where it did:
+    pinned kinds return early as before, <code>OnWork</code> still passes its
+    pin to <code>route_to</code>, and a write with no Work address still runs
+    here.
   </p>
 </section>
 
@@ -1316,92 +1338,174 @@ button.lf-mark-number {
   <h2>Review targets</h2>
   <p>
     <code>plan.md</code> records no <code>## Review targets</code>, and this
-    pass adds none: with no code built, clear fixes went straight into the
-    plan.
+    pass adds none. Against the plan's outcome:
+  </p>
+  <table>
+    <thead><tr><th>Promised behavior</th><th>Evidence</th><th>Met?</th></tr></thead>
+    <tbody>
+      <tr>
+        <td>Holder enforces refusals, retires checkout, branch and PR, returns its sentence</td>
+        <td><code>served_abandon_runs_on_the_holder_and_never_falls_back_locally</code>: "still stopping" refusal, PR 7 closed on mini, branch gone, <code>retained</code> sentence for a dirty checkout</td>
+        <td>Met</td>
+      </tr>
+      <tr>
+        <td>Unreachable holder refuses, nothing written on either Machine</td>
+        <td>Same test, SSH offline: <code>Unavailable</code> naming <code>mini</code>, both task states and the checkout unchanged</td>
+        <td>Met</td>
+      </tr>
+      <tr>
+        <td>Unclaimed Work and a teammate's claim abandon here</td>
+        <td><code>served_abandon_stays_here_for_a_default_or_a_teammates_claim</code></td>
+        <td>Met</td>
+      </tr>
+      <tr>
+        <td>Both CLI forms carry the exact Work and options</td>
+        <td><code>served_abandon_cli_preserves_the_target_and_cleanup_options</code></td>
+        <td>Met</td>
+      </tr>
+      <tr>
+        <td>Desktop disables Abandon only when its target Machine is offline, and names it</td>
+        <td><code>abandonFollowsTheLiveHolderWhileCompleteRequiresThisMac</code>, <code>abandonWaitsForTheListToEndOrDropTheRow</code></td>
+        <td>Met</td>
+      </tr>
+    </tbody>
+  </table>
+  <p>
+    All five Rust tests and twelve Swift tests passed in the compress pass
+    (<code>.lf/scratch/compress-rust.log</code>,
+    <code>compress-swift.log</code>). The only commit since is docs. Not rerun
+    here; <code>gate</code> and CI own the suites.
   </p>
 </section>
 
 <section data-region="mismatch">
-  <h2>Biggest mismatch: the hold asked which Machine answered, and nothing says</h2>
+  <h2>Biggest mismatch: Desktop still guesses the holder, but the guess no longer decides anything</h2>
 
   <p>
-    After an abandon, Desktop keeps the row ended until a reading catches up.
-    Today that means "this Mac's <code>work.ls</code> revision covers the
-    answer's revision".
-  </p>
-  <div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkStore.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkStore.swift</span><span class="lf-codeblock-range">:281-302</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="281"><td class="lf-ln lf-ln-single">281</td><td>    func confirm(_ id: WorkId, ended: Bool, at revisions: Revisions?) {</td></tr>
-<tr class="lf-code-row" data-line="282"><td class="lf-ln lf-ln-single">282</td><td>        pendingEnded.hold(id, ended, at: revisions)</td></tr>
-<tr class="lf-code-row" data-line="283"><td class="lf-ln lf-ln-single">283</td><td>        releaseEnded(at: projection.list?.revisions)</td></tr>
-<tr class="lf-code-row" data-line="284"><td class="lf-ln lf-ln-single">284</td><td>        if ended { completedWork.insert(id) }</td></tr>
-<tr class="lf-code-row" data-line="285"><td class="lf-ln lf-ln-single">285</td><td>        else { completedWork.remove(id) }</td></tr>
-<tr class="lf-code-row" data-line="286"><td class="lf-ln lf-ln-single">286</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="287"><td class="lf-ln lf-ln-single">287</td><td></td></tr>
-<tr class="lf-code-row" data-line="288"><td class="lf-ln lf-ln-single">288</td><td>    func ended(_ id: WorkId) -&gt; Bool? {</td></tr>
-<tr class="lf-code-row" data-line="289"><td class="lf-ln lf-ln-single">289</td><td>        if let write = pendingEnded.entries[id] { return write.value }</td></tr>
-<tr class="lf-code-row" data-line="290"><td class="lf-ln lf-ln-single">290</td><td>        if let work = projection.work(id) { return work.ended != nil }</td></tr>
-<tr class="lf-code-row" data-line="291"><td class="lf-ln lf-ln-single">291</td><td>        // The open-only list also omits open children of ended parents.</td></tr>
-<tr class="lf-code-row" data-line="292"><td class="lf-ln lf-ln-single">292</td><td>        return completedWork.contains(id) ? true : nil</td></tr>
-<tr class="lf-code-row" data-line="293"><td class="lf-ln lf-ln-single">293</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="294"><td class="lf-ln lf-ln-single">294</td><td></td></tr>
-<tr class="lf-code-row" data-line="295"><td class="lf-ln lf-ln-single">295</td><td>    private func releaseEnded(at revisions: Revisions?) {</td></tr>
-<tr class="lf-code-row" data-line="296"><td class="lf-ln lf-ln-single">296</td><td>        guard let revisions else { return }</td></tr>
-<tr class="lf-code-row" data-line="297"><td class="lf-ln lf-ln-single">297</td><td>        let remaining = pendingEnded.releasing { _, phase in</td></tr>
-<tr class="lf-code-row" data-line="298"><td class="lf-ln lf-ln-single">298</td><td>            guard case .answered(let answer) = phase else { return false }</td></tr>
-<tr class="lf-code-row" data-line="299"><td class="lf-ln lf-ln-single">299</td><td>            return revisions.covers(answer)</td></tr>
-<tr class="lf-code-row" data-line="300"><td class="lf-ln lf-ln-single">300</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="301"><td class="lf-ln lf-ln-single">301</td><td>        if let remaining { pendingEnded = remaining }</td></tr>
-<tr class="lf-code-row" data-line="302"><td class="lf-ln lf-ln-single">302</td><td>    }</td></tr>
-</tbody></table></div></div>
-
-  <p>
-    A forwarded abandon answers with <code>mini</code>'s counter. The draft
-    plan noticed and added <code>confirm(…, on machine:)</code>: fence by
-    revision when the abandon ran here, wait for the list when it ran
-    elsewhere. But the answer is a bare <code>[domain: revision]</code> map.
-    It names no Machine. Desktop would pass its own guess, and wherever that
-    guess differs from the server's route the cross-Machine comparison comes
-    back: a row that reappears open, or one that stays ended.
+    The plan review's worry was a hold rule chosen from Desktop's guess at
+    where the server routed. What was built keeps the guess for one job only:
+    whether the control is enabled and which Machine the tooltip names.
   </p>
 
   <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-      <h4>Draft plan (proposed, not built)</h4>
-      <pre><code>func confirm(_ id: WorkId, ended: Bool,
-             at revisions: Revisions?,
-             on machine: String? = nil) {
-    if machine == nil || machine == localMachineId {
-        pendingEnded.hold(id, ended, at: revisions)   // fence
-    } else {
-        pendingEnded.entries[id] = .init(value: ended, phase: .unconfirmed)
-    }
-    …
-}
-// WorkWindow
-store.confirm(id, ended: true, at: revisions,
-              on: store.abandonMachine(for: id))      // a guess</code></pre>
-      <p>Two rules, picked by a Swift copy of Rust's routing.</p>
+      <h4>Before this branch</h4>
+      <div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkStore.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkStore.swift</span><span class="lf-codeblock-range">:281-321 at base</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="281"><td class="lf-ln lf-ln-single">281</td><td>    func confirm(_ id: WorkId, ended: Bool, at revisions: Revisions?) {</td></tr>
+<tr class="lf-code-row" data-old-line="282"><td class="lf-ln lf-ln-single">282</td><td>        pendingEnded.hold(id, ended, at: revisions)</td></tr>
+<tr class="lf-code-row" data-old-line="283"><td class="lf-ln lf-ln-single">283</td><td>        releaseEnded(at: projection.list?.revisions)</td></tr>
+<tr class="lf-code-row" data-old-line="284"><td class="lf-ln lf-ln-single">284</td><td>        if ended { completedWork.insert(id) }</td></tr>
+<tr class="lf-code-row" data-old-line="285"><td class="lf-ln lf-ln-single">285</td><td>        else { completedWork.remove(id) }</td></tr>
+<tr class="lf-code-row" data-old-line="286"><td class="lf-ln lf-ln-single">286</td><td>    }</td></tr>
+<tr class="lf-code-row" data-old-line="287"><td class="lf-ln lf-ln-single">287</td><td></td></tr>
+<tr class="lf-code-row" data-old-line="288"><td class="lf-ln lf-ln-single">288</td><td>    func ended(_ id: WorkId) -&gt; Bool? {</td></tr>
+<tr class="lf-code-row" data-old-line="289"><td class="lf-ln lf-ln-single">289</td><td>        if let write = pendingEnded.entries[id] { return write.value }</td></tr>
+<tr class="lf-code-row" data-old-line="290"><td class="lf-ln lf-ln-single">290</td><td>        if let work = projection.work(id) { return work.ended != nil }</td></tr>
+<tr class="lf-code-row" data-old-line="291"><td class="lf-ln lf-ln-single">291</td><td>        // The open-only list also omits open children of ended parents.</td></tr>
+<tr class="lf-code-row" data-old-line="292"><td class="lf-ln lf-ln-single">292</td><td>        return completedWork.contains(id) ? true : nil</td></tr>
+<tr class="lf-code-row" data-old-line="293"><td class="lf-ln lf-ln-single">293</td><td>    }</td></tr>
+<tr class="lf-code-row" data-old-line="294"><td class="lf-ln lf-ln-single">294</td><td></td></tr>
+<tr class="lf-code-row" data-old-line="295"><td class="lf-ln lf-ln-single">295</td><td>    private func releaseEnded(at revisions: Revisions?) {</td></tr>
+<tr class="lf-code-row" data-old-line="296"><td class="lf-ln lf-ln-single">296</td><td>        guard let revisions else { return }</td></tr>
+<tr class="lf-code-row" data-old-line="297"><td class="lf-ln lf-ln-single">297</td><td>        let remaining = pendingEnded.releasing { _, phase in</td></tr>
+<tr class="lf-code-row" data-old-line="298"><td class="lf-ln lf-ln-single">298</td><td>            guard case .answered(let answer) = phase else { return false }</td></tr>
+<tr class="lf-code-row" data-old-line="299"><td class="lf-ln lf-ln-single">299</td><td>            return revisions.covers(answer)</td></tr>
+<tr class="lf-code-row" data-old-line="300"><td class="lf-ln lf-ln-single">300</td><td>        }</td></tr>
+<tr class="lf-code-row" data-old-line="301"><td class="lf-ln lf-ln-single">301</td><td>        if let remaining { pendingEnded = remaining }</td></tr>
+<tr class="lf-code-row" data-old-line="302"><td class="lf-ln lf-ln-single">302</td><td>    }</td></tr>
+<tr class="lf-code-row" data-old-line="303"><td class="lf-ln lf-ln-single">303</td><td></td></tr>
+<tr class="lf-code-row" data-old-line="304"><td class="lf-ln lf-ln-single">304</td><td>    /// An offline route names one blocking Machine when it can.</td></tr>
+<tr class="lf-code-row" data-old-line="305"><td class="lf-ln lf-ln-single">305</td><td>    enum WriteRoute: Equatable { case live, offline(String?) }</td></tr>
+<tr class="lf-code-row" data-old-line="306"><td class="lf-ln lf-ln-single">306</td><td></td></tr>
+<tr class="lf-code-row" data-old-line="307"><td class="lf-ln lf-ln-single">307</td><td>    private func isOpenInRepository(_ id: WorkId) -&gt; Bool {</td></tr>
+<tr class="lf-code-row" data-old-line="308"><td class="lf-ln lf-ln-single">308</td><td>        guard let work = projection.work(id), ended(id) == false, !work.isRepository else { return false }</td></tr>
+<tr class="lf-code-row" data-old-line="309"><td class="lf-ln lf-ln-single">309</td><td>        return projection.ancestors(of: id).contains(where: \.isRepository)</td></tr>
+<tr class="lf-code-row" data-old-line="310"><td class="lf-ln lf-ln-single">310</td><td>    }</td></tr>
+<tr class="lf-code-row" data-old-line="311"><td class="lf-ln lf-ln-single">311</td><td></td></tr>
+<tr class="lf-code-row" data-old-line="312"><td class="lf-ln lf-ln-single">312</td><td>    /// Both endings run on this Mac. Abandon also waits out cached-only reports.</td></tr>
+<tr class="lf-code-row" data-old-line="313"><td class="lf-ln lf-ln-single">313</td><td>    func endRoute(_ ending: WorkEnding, for id: WorkId) -&gt; WriteRoute? {</td></tr>
+<tr class="lf-code-row" data-old-line="314"><td class="lf-ln lf-ln-single">314</td><td>        guard isOpenInRepository(id) else { return nil }</td></tr>
+<tr class="lf-code-row" data-old-line="315"><td class="lf-ln lf-ln-single">315</td><td>        if ending == .abandon, let reports = projection.states[id], let first = reports.first,</td></tr>
+<tr class="lf-code-row" data-old-line="316"><td class="lf-ln lf-ln-single">316</td><td>           reports.allSatisfy({ $0.cachedAt != nil }) {</td></tr>
+<tr class="lf-code-row" data-old-line="317"><td class="lf-ln lf-ln-single">317</td><td>            return .offline(reports.allSatisfy { $0.machine == first.machine } ? first.machine : nil)</td></tr>
+<tr class="lf-code-row" data-old-line="318"><td class="lf-ln lf-ln-single">318</td><td>        }</td></tr>
+<tr class="lf-code-row" data-old-line="319"><td class="lf-ln lf-ln-single">319</td><td>        guard let localMachineId, isLive(localMachineId) else { return .offline(localMachineId) }</td></tr>
+<tr class="lf-code-row" data-old-line="320"><td class="lf-ln lf-ln-single">320</td><td>        return .live</td></tr>
+<tr class="lf-code-row" data-old-line="321"><td class="lf-ln lf-ln-single">321</td><td>    }</td></tr>
+</tbody></table></div></div>
+      <p>
+        Abandon ran on this Mac whoever held the Work, gated on cached reports,
+        and fenced by a revision that had to come from this Mac.
+      </p>
     
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-      <h4>Plan now (proposed)</h4>
-      <pre><code>func confirmAbandoned(_ id: WorkId) {
-    pendingEnded.entries[id] = .init(value: true, phase: .unconfirmed)
-    completedWork.insert(id)
-}
-// releaseEnded: an .unconfirmed entry goes once
-//   projection.work(id) == nil || projection.work(id)?.ended != nil
-// WorkWindow
-store.confirmAbandoned(id)</code></pre>
+      <h4>At HEAD</h4>
+      <div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkStore.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkStore.swift</span><span class="lf-codeblock-range">:281-336</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="281"><td class="lf-ln lf-ln-single">281</td><td>    func confirm(_ id: WorkId, ended: Bool, at revisions: Revisions?) {</td></tr>
+<tr class="lf-code-row" data-line="282"><td class="lf-ln lf-ln-single">282</td><td>        pendingEnded.hold(id, ended, at: revisions)</td></tr>
+<tr class="lf-code-row" data-line="283"><td class="lf-ln lf-ln-single">283</td><td>        releaseEnded(in: projection)</td></tr>
+<tr class="lf-code-row" data-line="284"><td class="lf-ln lf-ln-single">284</td><td>        if ended { completedWork.insert(id) }</td></tr>
+<tr class="lf-code-row" data-line="285"><td class="lf-ln lf-ln-single">285</td><td>        else { completedWork.remove(id) }</td></tr>
+<tr class="lf-code-row" data-line="286"><td class="lf-ln lf-ln-single">286</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="287"><td class="lf-ln lf-ln-single">287</td><td></td></tr>
+<tr class="lf-code-row" data-line="288"><td class="lf-ln lf-ln-single">288</td><td>    // Abandon may answer with a peer’s revision. Only this Mac’s list can</td></tr>
+<tr class="lf-code-row" data-line="289"><td class="lf-ln lf-ln-single">289</td><td>    // confirm that the change has arrived here.</td></tr>
+<tr class="lf-code-row" data-line="290"><td class="lf-ln lf-ln-single">290</td><td>    func confirmAbandoned(_ id: WorkId) {</td></tr>
+<tr class="lf-code-row" data-line="291"><td class="lf-ln lf-ln-single">291</td><td>        pendingEnded.entries[id] = .init(value: true, phase: .unconfirmed)</td></tr>
+<tr class="lf-code-row" data-line="292"><td class="lf-ln lf-ln-single">292</td><td>        releaseEnded(in: projection)</td></tr>
+<tr class="lf-code-row" data-line="293"><td class="lf-ln lf-ln-single">293</td><td>        completedWork.insert(id)</td></tr>
+<tr class="lf-code-row" data-line="294"><td class="lf-ln lf-ln-single">294</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="295"><td class="lf-ln lf-ln-single">295</td><td></td></tr>
+<tr class="lf-code-row" data-line="296"><td class="lf-ln lf-ln-single">296</td><td>    func ended(_ id: WorkId) -&gt; Bool? {</td></tr>
+<tr class="lf-code-row" data-line="297"><td class="lf-ln lf-ln-single">297</td><td>        if let write = pendingEnded.entries[id] { return write.value }</td></tr>
+<tr class="lf-code-row" data-line="298"><td class="lf-ln lf-ln-single">298</td><td>        if let work = projection.work(id) { return work.ended != nil }</td></tr>
+<tr class="lf-code-row" data-line="299"><td class="lf-ln lf-ln-single">299</td><td>        // The open-only list also omits open children of ended parents.</td></tr>
+<tr class="lf-code-row" data-line="300"><td class="lf-ln lf-ln-single">300</td><td>        return completedWork.contains(id) ? true : nil</td></tr>
+<tr class="lf-code-row" data-line="301"><td class="lf-ln lf-ln-single">301</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="302"><td class="lf-ln lf-ln-single">302</td><td></td></tr>
+<tr class="lf-code-row" data-line="303"><td class="lf-ln lf-ln-single">303</td><td>    private func releaseEnded(in reading: WorkTreeProjection) {</td></tr>
+<tr class="lf-code-row" data-line="304"><td class="lf-ln lf-ln-single">304</td><td>        guard let list = reading.list else { return }</td></tr>
+<tr class="lf-code-row" data-line="305"><td class="lf-ln lf-ln-single">305</td><td>        let remaining = pendingEnded.releasing { id, phase in</td></tr>
+<tr class="lf-code-row" data-line="306"><td class="lf-ln lf-ln-single">306</td><td>            switch phase {</td></tr>
+<tr class="lf-code-row" data-line="307"><td class="lf-ln lf-ln-single">307</td><td>            case .answered(let answer): return list.revisions.covers(answer)</td></tr>
+<tr class="lf-code-row" data-line="308"><td class="lf-ln lf-ln-single">308</td><td>            case .unconfirmed: return reading.work(id)?.isOpen != true</td></tr>
+<tr class="lf-code-row" data-line="309"><td class="lf-ln lf-ln-single">309</td><td>            case .sending: return false</td></tr>
+<tr class="lf-code-row" data-line="310"><td class="lf-ln lf-ln-single">310</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="311"><td class="lf-ln lf-ln-single">311</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="312"><td class="lf-ln lf-ln-single">312</td><td>        if let remaining { pendingEnded = remaining }</td></tr>
+<tr class="lf-code-row" data-line="313"><td class="lf-ln lf-ln-single">313</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="314"><td class="lf-ln lf-ln-single">314</td><td></td></tr>
+<tr class="lf-code-row" data-line="315"><td class="lf-ln lf-ln-single">315</td><td>    /// An offline route names one blocking Machine when it can.</td></tr>
+<tr class="lf-code-row" data-line="316"><td class="lf-ln lf-ln-single">316</td><td>    enum WriteRoute: Equatable { case live, offline(String?) }</td></tr>
+<tr class="lf-code-row" data-line="317"><td class="lf-ln lf-ln-single">317</td><td></td></tr>
+<tr class="lf-code-row" data-line="318"><td class="lf-ln lf-ln-single">318</td><td>    private func isOpenInRepository(_ id: WorkId) -&gt; Bool {</td></tr>
+<tr class="lf-code-row" data-line="319"><td class="lf-ln lf-ln-single">319</td><td>        guard let work = projection.work(id), ended(id) == false, !work.isRepository else { return false }</td></tr>
+<tr class="lf-code-row" data-line="320"><td class="lf-ln lf-ln-single">320</td><td>        return projection.ancestors(of: id).contains(where: \.isRepository)</td></tr>
+<tr class="lf-code-row" data-line="321"><td class="lf-ln lf-ln-single">321</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="322"><td class="lf-ln lf-ln-single">322</td><td></td></tr>
+<tr class="lf-code-row" data-line="323"><td class="lf-ln lf-ln-single">323</td><td>    // Only a claim that matches the execution route points Abandon away</td></tr>
+<tr class="lf-code-row" data-line="324"><td class="lf-ln lf-ln-single">324</td><td>    // from this Mac. The server resolves the claim again when writing.</td></tr>
+<tr class="lf-code-row" data-line="325"><td class="lf-ln lf-ln-single">325</td><td>    private func abandonMachine(for id: WorkId) -&gt; String? {</td></tr>
+<tr class="lf-code-row" data-line="326"><td class="lf-ln lf-ln-single">326</td><td>        guard let owner = projection.work(id)?.owner?.machineId,</td></tr>
+<tr class="lf-code-row" data-line="327"><td class="lf-ln lf-ln-single">327</td><td>              owner == projection.list?.routes[id] else { return localMachineId }</td></tr>
+<tr class="lf-code-row" data-line="328"><td class="lf-ln lf-ln-single">328</td><td>        return owner</td></tr>
+<tr class="lf-code-row" data-line="329"><td class="lf-ln lf-ln-single">329</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="330"><td class="lf-ln lf-ln-single">330</td><td></td></tr>
+<tr class="lf-code-row" data-line="331"><td class="lf-ln lf-ln-single">331</td><td>    func endRoute(_ ending: WorkEnding, for id: WorkId) -&gt; WriteRoute? {</td></tr>
+<tr class="lf-code-row" data-line="332"><td class="lf-ln lf-ln-single">332</td><td>        guard isOpenInRepository(id) else { return nil }</td></tr>
+<tr class="lf-code-row" data-line="333"><td class="lf-ln lf-ln-single">333</td><td>        let target = ending == .abandon ? abandonMachine(for: id) : localMachineId</td></tr>
+<tr class="lf-code-row" data-line="334"><td class="lf-ln lf-ln-single">334</td><td>        guard let target, isLive(target) else { return .offline(target) }</td></tr>
+<tr class="lf-code-row" data-line="335"><td class="lf-ln lf-ln-single">335</td><td>        return .live</td></tr>
+<tr class="lf-code-row" data-line="336"><td class="lf-ln lf-ln-single">336</td><td>    }</td></tr>
+</tbody></table></div></div>
       <p>
-        One rule: wait until this Mac's list drops or ends the row. A stale
-        reading that still shows it open can't release the hold, wherever the
-        abandon ran. <code>confirm(_:ended:at:)</code> is untouched for
-        Complete and Reopen.
+        One hold rule for every abandon. <code>abandonMachine</code> feeds
+        <code>endRoute</code> and nothing else.
       </p>
     
   </div>
@@ -1409,12 +1513,15 @@ store.confirmAbandoned(id)</code></pre>
 
 
   <p>
-    What someone sees: abandon a Work claimed on <code>mini</code>, the row
+    What someone sees: abandon a Work claimed on <code>mini</code>, and the row
     leaves the sidebar at once and stays gone while plan sync brings the
-    cancellation to this Mac. Same for a Work abandoned here. Cost accepted:
-    if another client reopens the Work before this Mac's next list reading,
-    the row shows ended until the window reloads. No real case of that was
-    found.
+    cancellation here. With <code>mini</code> asleep, <strong>Abandon…</strong>
+    is disabled and the tooltip reads <code>Mini is offline.</code> Where the
+    Swift guess and Rust disagree (a move not yet arrived, a teammate's claim
+    on your default Machine) the control is enabled or disabled wrongly, the
+    server still decides, and a refusal reaches the Notice path with no hold
+    left behind. Recommendation unchanged: carry the claim on
+    <code>work.ls</code> as a separate outcome.
   </p>
 </section>
 
@@ -1423,35 +1530,18 @@ store.confirmAbandoned(id)</code></pre>
 
   <div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">1. CLI inlined the holder rule the server gets from remote_holder</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">1. Desktop derives “your claim” from owner == routes[id]</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
     <p>
-      <em>This work. Applied to the plan.</em> The noun inventory said
-      <code>remote_holder</code> gives server and CLI one definition, while
-      the CLI step re-spelled <code>source == Owner</code> plus the move
-      check. The existing ownership branch shows how such copies drift: it
-      already uses a different move rule than the server.
-    </p>
-    <div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/work_route.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/work_route.rs</span><span class="lf-codeblock-range">:747-756</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="747"><td class="lf-ln lf-ln-single">747</td><td>    let ownership = matches!(</td></tr>
-<tr class="lf-code-row" data-line="748"><td class="lf-ln lf-ln-single">748</td><td>        cli.command,</td></tr>
-<tr class="lf-code-row" data-line="749"><td class="lf-ln lf-ln-single">749</td><td>        Some(Commands::Task {</td></tr>
-<tr class="lf-code-row" data-line="750"><td class="lf-ln lf-ln-single">750</td><td>            cmd: TaskCommand::Claim { .. } | TaskCommand::Unassign { .. }</td></tr>
-<tr class="lf-code-row" data-line="751"><td class="lf-ln lf-ln-single">751</td><td>        })</td></tr>
-<tr class="lf-code-row" data-line="752"><td class="lf-ln lf-ln-single">752</td><td>    );</td></tr>
-<tr class="lf-code-row" data-line="753"><td class="lf-ln lf-ln-single">753</td><td>    // A move from here that has not arrived leaves the next entry here.</td></tr>
-<tr class="lf-code-row" data-line="754"><td class="lf-ln lf-ln-single">754</td><td>    if ownership &amp;&amp; store.task_move_in_flight(&amp;route.task_id)?.is_some() {</td></tr>
-<tr class="lf-code-row" data-line="755"><td class="lf-ln lf-ln-single">755</td><td>        return Ok(None);</td></tr>
-<tr class="lf-code-row" data-line="756"><td class="lf-ln lf-ln-single">756</td><td>    }</td></tr>
-</tbody></table></div></div>
-    <p>
-      The plan now has <code>remote_holder_in(&amp;SqliteStore, &amp;WorkId)</code>
-      hold the rule; the CLI calls it with the store it already has.
+      <em>Separate outcome, about half a day (wire shape, Rust and Swift
+      fixtures). Already deferred.</em> Carrying the claim on
+      <code>work.ls</code> beside <code>routes</code> gives Pause, Attend and
+      Abandon one predicate and retires <code>abandonMachine</code>.
     </p>
   </div>
-  <div data-choice="f1" data-label="1. CLI inlined the holder rule the server gets from remote_holder">
+  <div data-choice="f1" data-label="1. Desktop derives “your claim” from owner == routes[id]">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1461,25 +1551,62 @@ store.confirmAbandoned(id)</code></pre>
 
   <div class="lf-decision" data-decision-id="f2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">2. Desktop derives “your claim” from owner == routes[id]</span>
+    <span class="lf-decision-title">2. OnHolder and OnHub look up the peer Machine two ways</span>
     <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
     <p>
-      <em>Separate outcome, about half a day (wire shape, Rust and Swift
-      fixtures). Deferred to ship-review.</em> The style guide wants
-      predicates shared by CLI and Desktop to live once in Rust. The Swift
-      copy disagrees with Rust in two cases: a move from here that has not
-      arrived, and a teammate's claim on a Machine that is also your
-      <code>machine.tasks</code> default. Either way only the enabled state
-      and tooltip are wrong. The server still decides, and the plan now says
-      so: the gate is a hint, a disagreement surfaces as the server's answer
-      or an <code>unavailable</code> Notice, and no hold is left behind.
-      Carrying the claim on <code>work.ls</code> would give Pause, Attend and
-      Abandon one predicate.
+      <em>Separate outcome, small. New this pass.</em> The shared tail of
+      <code>run_with</code> asks <code>spec.runs == Runs::OnHolder</code>
+      twice: once to pick the rule, once to pick
+      <code>owner_machine</code> (registry, then the hub for a rental) over
+      <code>find_machine</code> (registered Machines only). Abandon needs the
+      rental lookup, since a hub-delegated rental can hold your claim. Whether
+      Claim and Unassign on a rental need it too is the real question; if
+      they do, every Work-routed write takes <code>owner_machine</code> and
+      the second branch goes.
     </p>
+    <div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/write.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/write.rs</span><span class="lf-codeblock-range">:1122-1158</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="1122"><td class="lf-ln lf-ln-single">1122</td><td>            (Runs::OnHub | Runs::OnHolder, Some(work), _) =&gt; {</td></tr>
+<tr class="lf-code-row" data-line="1123"><td class="lf-ln lf-ln-single">1123</td><td>                let Some(store) = read_registry()? else {</td></tr>
+<tr class="lf-code-row" data-line="1124"><td class="lf-ln lf-ln-single">1124</td><td>                    return self.execute(None, steering, context);</td></tr>
+<tr class="lf-code-row" data-line="1125"><td class="lf-ln lf-ln-single">1125</td><td>                };</td></tr>
+<tr class="lf-code-row" data-line="1126"><td class="lf-ln lf-ln-single">1126</td><td>                if spec.runs == Runs::OnHolder {</td></tr>
+<tr class="lf-code-row" data-line="1127"><td class="lf-ln lf-ln-single">1127</td><td>                    remote_holder(&amp;store, work)?</td></tr>
+<tr class="lf-code-row" data-line="1128"><td class="lf-ln lf-ln-single">1128</td><td>                } else {</td></tr>
+<tr class="lf-code-row" data-line="1129"><td class="lf-ln lf-ln-single">1129</td><td>                    remote_ownership_writer(&amp;store, work)?</td></tr>
+<tr class="lf-code-row" data-line="1130"><td class="lf-ln lf-ln-single">1130</td><td>                }</td></tr>
+<tr class="lf-code-row" data-line="1131"><td class="lf-ln lf-ln-single">1131</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="1132"><td class="lf-ln lf-ln-single">1132</td><td>            (Runs::Here | Runs::AllMachines | Runs::OnMachine | Runs::OnSession, _, _)</td></tr>
+<tr class="lf-code-row" data-line="1133"><td class="lf-ln lf-ln-single">1133</td><td>            | (_, None, _) =&gt; None,</td></tr>
+<tr class="lf-code-row" data-line="1134"><td class="lf-ln lf-ln-single">1134</td><td>        };</td></tr>
+<tr class="lf-code-row" data-line="1135"><td class="lf-ln lf-ln-single">1135</td><td>        let Some(route) = route else {</td></tr>
+<tr class="lf-code-row" data-line="1136"><td class="lf-ln lf-ln-single">1136</td><td>            return self.execute(None, steering, context);</td></tr>
+<tr class="lf-code-row" data-line="1137"><td class="lf-ln lf-ln-single">1137</td><td>        };</td></tr>
+<tr class="lf-code-row" data-line="1138"><td class="lf-ln lf-ln-single">1138</td><td>        // A launch there takes this Machine&#39;s secrets, and auto its Task source.</td></tr>
+<tr class="lf-code-row" data-line="1139"><td class="lf-ln lf-ln-single">1139</td><td>        let auto = matches!(self, Self::WorkAuto { auto: true, .. });</td></tr>
+<tr class="lf-code-row" data-line="1140"><td class="lf-ln lf-ln-single">1140</td><td>        let launching = auto || matches!(self, Self::RunContinue { .. });</td></tr>
+<tr class="lf-code-row" data-line="1141"><td class="lf-ln lf-ln-single">1141</td><td>        let source = if auto {</td></tr>
+<tr class="lf-code-row" data-line="1142"><td class="lf-ln lf-ln-single">1142</td><td>            loopflow_execution::runtime::block_on(task_source(&amp;route.task_id))?</td></tr>
+<tr class="lf-code-row" data-line="1143"><td class="lf-ln lf-ln-single">1143</td><td>        } else {</td></tr>
+<tr class="lf-code-row" data-line="1144"><td class="lf-ln lf-ln-single">1144</td><td>            None</td></tr>
+<tr class="lf-code-row" data-line="1145"><td class="lf-ln lf-ln-single">1145</td><td>        };</td></tr>
+<tr class="lf-code-row" data-line="1146"><td class="lf-ln lf-ln-single">1146</td><td>        let machine = if spec.runs == Runs::OnHolder {</td></tr>
+<tr class="lf-code-row" data-line="1147"><td class="lf-ln lf-ln-single">1147</td><td>            super::work_route::owner_machine(&amp;route.machine_id)?</td></tr>
+<tr class="lf-code-row" data-line="1148"><td class="lf-ln lf-ln-single">1148</td><td>        } else {</td></tr>
+<tr class="lf-code-row" data-line="1149"><td class="lf-ln lf-ln-single">1149</td><td>            find_machine(route.machine_id.as_str())?</td></tr>
+<tr class="lf-code-row" data-line="1150"><td class="lf-ln lf-ln-single">1150</td><td>        };</td></tr>
+<tr class="lf-code-row" data-line="1151"><td class="lf-ln lf-ln-single">1151</td><td>        Remote::new(</td></tr>
+<tr class="lf-code-row" data-line="1152"><td class="lf-ln lf-ln-single">1152</td><td>            machine,</td></tr>
+<tr class="lf-code-row" data-line="1153"><td class="lf-ln lf-ln-single">1153</td><td>            route.repository_id,</td></tr>
+<tr class="lf-code-row" data-line="1154"><td class="lf-ln lf-ln-single">1154</td><td>            self.clone(),</td></tr>
+<tr class="lf-code-row" data-line="1155"><td class="lf-ln lf-ln-single">1155</td><td>            launching,</td></tr>
+<tr class="lf-code-row" data-line="1156"><td class="lf-ln lf-ln-single">1156</td><td>            source,</td></tr>
+<tr class="lf-code-row" data-line="1157"><td class="lf-ln lf-ln-single">1157</td><td>        )?</td></tr>
+<tr class="lf-code-row" data-line="1158"><td class="lf-ln lf-ln-single">1158</td><td>        .forward(context, save)</td></tr>
+</tbody></table></div></div>
   </div>
-  <div data-choice="f2" data-label="2. Desktop derives “your claim” from owner == routes[id]">
+  <div data-choice="f2" data-label="2. OnHolder and OnHub look up the peer Machine two ways">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1489,24 +1616,36 @@ store.confirmAbandoned(id)</code></pre>
 
   <div class="lf-decision" data-decision-id="f3">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">3. An asleep holder blocks Abandon, and Unassign is no way around it</span>
-    <span class="lf-decision-rec">Recommended: Drop</span>
+    <span class="lf-decision-title">3. CLI and server route Claim/Unassign differently during a move</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
     <p>
-      <em>Challenged constraint, kept.</em> <code>work.unassign</code> routes
-      to the same Machine, so with <code>mini</code> asleep the laptop can
-      neither abandon nor release the claim. That is the recorded direction
-      (no silent local fallback), and it reverses what the CLI did after
-      #2554: <code>lf abandon</code> used to cancel locally. The plan now
-      makes the release note say that plainly, has
-      <code>docs/work.md</code> name the two ways out (wake the Machine, or
-      <code>lf machine rm</code> for a dead one), and has the peer test
-      assert the refusal names the Machine. A hub-delegated claim on a dead
-      rental still has no way out; see <code>questions.md</code> #2.
+      <em>Separate outcome, small. Pre-existing, already deferred.</em> The
+      CLI keeps ownership writes here whenever
+      <code>task_move_in_flight</code> is set; the server uses
+      <code>move_awaiting_arrival</code>. Abandon does not share the problem:
+      both entry points reach the move check through
+      <code>remote_holder</code>.
     </p>
+    <div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/work_route.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/work_route.rs</span><span class="lf-codeblock-range">:776-789</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="776"><td class="lf-ln lf-ln-single">776</td><td>        Some(TaskCommand::Claim { .. } | TaskCommand::Unassign { .. }) =&gt; {</td></tr>
+<tr class="lf-code-row" data-line="777"><td class="lf-ln lf-ln-single">777</td><td>            // A move from here that has not arrived leaves the next entry here.</td></tr>
+<tr class="lf-code-row" data-line="778"><td class="lf-ln lf-ln-single">778</td><td>            if store.task_move_in_flight(&amp;route.task_id)?.is_some() {</td></tr>
+<tr class="lf-code-row" data-line="779"><td class="lf-ln lf-ln-single">779</td><td>                return Ok(None);</td></tr>
+<tr class="lf-code-row" data-line="780"><td class="lf-ln lf-ln-single">780</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="781"><td class="lf-ln lf-ln-single">781</td><td>            let mut forwarded = args[1..].to_vec();</td></tr>
+<tr class="lf-code-row" data-line="782"><td class="lf-ln lf-ln-single">782</td><td>            // Ownership needs no checkout on the writer; name the exact Task in place.</td></tr>
+<tr class="lf-code-row" data-line="783"><td class="lf-ln lf-ln-single">783</td><td>            match forwarded.iter().rposition(|arg| arg == selector) {</td></tr>
+<tr class="lf-code-row" data-line="784"><td class="lf-ln lf-ln-single">784</td><td>                Some(position) =&gt; forwarded[position] = route.task_id.to_string(),</td></tr>
+<tr class="lf-code-row" data-line="785"><td class="lf-ln lf-ln-single">785</td><td>                None =&gt; forwarded.extend([&quot;--work&quot;.into(), route.task_id.to_string()]),</td></tr>
+<tr class="lf-code-row" data-line="786"><td class="lf-ln lf-ln-single">786</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="787"><td class="lf-ln lf-ln-single">787</td><td>            forwarded</td></tr>
+<tr class="lf-code-row" data-line="788"><td class="lf-ln lf-ln-single">788</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="789"><td class="lf-ln lf-ln-single">789</td><td>        // Placement already chose this Machine; the destination runs in place.</td></tr>
+</tbody></table></div></div>
   </div>
-  <div data-choice="f3" data-label="3. An asleep holder blocks Abandon, and Unassign is no way around it">
+  <div data-choice="f3" data-label="3. CLI and server route Claim/Unassign differently during a move">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1516,19 +1655,19 @@ store.confirmAbandoned(id)</code></pre>
 
   <div class="lf-decision" data-decision-id="f4">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">4. CLI and server route Claim/Unassign differently during a move</span>
-    <span class="lf-decision-rec">Recommended: File Task</span>
+    <span class="lf-decision-title">4. An asleep holder blocks Abandon, and Unassign is no way around it</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
     <p>
-      <em>Separate outcome, small. Pre-existing.</em> The CLI keeps ownership
-      writes here whenever <code>task_move_in_flight</code> is set (excerpt
-      under finding 1). The server's <code>OnHub</code> uses
-      <code>move_awaiting_arrival</code>, which sends them on once a sent move
-      has arrived. Same command, two answers depending on entry point.
+      <em>Challenged constraint, kept.</em> Recorded direction is no silent
+      local fallback. The release note says the CLI behavior reversed, and
+      <code>docs/work.md</code> names the ways out and where to run them by hub
+      arrangement. A hub-recorded claim on a Machine gone for good still needs
+      the hub; see <code>questions.md</code> #2 and #9.
     </p>
   </div>
-  <div data-choice="f4" data-label="4. CLI and server route Claim/Unassign differently during a move">
+  <div data-choice="f4" data-label="4. An asleep holder blocks Abandon, and Unassign is no way around it">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1539,16 +1678,20 @@ store.confirmAbandoned(id)</code></pre>
   <h3>Notes</h3>
   <ul>
     <li>
-      <strong>"Holder" stays.</strong> Storage already says a person
-      <code>holds</code> a claim. Desktop's <code>holders(of:)</code> means
-      attendance, so the <code>Runs::OnHolder</code> comment must say "your
-      claim". Worth settling now because <code>x-runs: "on_holder"</code>
-      lands in the schema fixture.
+      <strong><code>resolve_task</code> answers a different question per
+      command.</strong> Pause gets the pause route, Abandon gets the remote
+      holder or nothing, everything else the execution route. For Abandon,
+      <code>None</code> now means "run here" as well as "no such Task". Both
+      callers treat the two alike, so nothing misbehaves. Worth naming if a
+      fourth command joins.
     </li>
     <li>
-      <strong>Descendants on a third Machine</strong> are settled in the
-      parent's transaction on the parent's holder and cleaned up by sync.
-      Speculative for a two-Machine setup; left as the plan has it.
+      <strong>Reopen elsewhere inside the hold window</strong> shows the row
+      ended until reload. No real case found.
+    </li>
+    <li>
+      <strong>Descendants on a third Machine</strong> are settled on the
+      parent's holder and cleaned by sync. Speculative for two Machines.
     </li>
   </ul>
 </section>
@@ -1556,12 +1699,13 @@ store.confirmAbandoned(id)</code></pre>
 <section data-region="open">
   <h2>Open questions</h2>
   <p>
-    None that block. The one choice that is hard to undo once shipped is the
-    <code>on_holder</code> name in the schema, and it is settled above.
+    None that block. The one choice that is hard to undo once shipped,
+    <code>x-runs: "on_holder"</code> in the schema fixture, was settled in the
+    plan review and is built as settled.
   </p>
 </section>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"9819e8"},"steer":{"kind":"work","work_id":"9819e829-0375-8da7-902a-69286c667700"},"operations":[],"images":[],"base":"5927912ae27fc881b487630cc0994172c4889150","head":"5927912ae2","path":".lf/scratch/concept-review.html","build_id":"3c2d92c5afe41224","controls":[{"kind":"choice","id":"f1","label":"1. CLI inlined the holder rule the server gets from remote_holder","reference":"`.lf/scratch/concept-review.html` § 1. CLI inlined the holder rule the server gets from remote_holder: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"2. Desktop derives “your claim” from owner == routes[id]","reference":"`.lf/scratch/concept-review.html` § 2. Desktop derives “your claim” from owner == routes[id]: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"3. An asleep holder blocks Abandon, and Unassign is no way around it","reference":"`.lf/scratch/concept-review.html` § 3. An asleep holder blocks Abandon, and Unassign is no way around it: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"4. CLI and server route Claim/Unassign differently during a move","reference":"`.lf/scratch/concept-review.html` § 4. CLI and server route Claim/Unassign differently during a move: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":81,"min_revision":81}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"9819e8"},"steer":{"kind":"work","work_id":"9819e829-0375-8da7-902a-69286c667700"},"operations":[],"images":[],"base":"4938e91f3f62679ce56c473695af04c66e8cd369","head":"def3990c5c","path":".lf/scratch/concept-review.html","build_id":"b20c446a6498a00e","controls":[{"kind":"choice","id":"f1","label":"1. Desktop derives “your claim” from owner == routes[id]","reference":"`.lf/scratch/concept-review.html` § 1. Desktop derives “your claim” from owner == routes[id]: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"2. OnHolder and OnHub look up the peer Machine two ways","reference":"`.lf/scratch/concept-review.html` § 2. OnHolder and OnHub look up the peer Machine two ways: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"3. CLI and server route Claim/Unassign differently during a move","reference":"`.lf/scratch/concept-review.html` § 3. CLI and server route Claim/Unassign differently during a move: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"4. An asleep holder blocks Abandon, and Unassign is no way around it","reference":"`.lf/scratch/concept-review.html` § 4. An asleep holder blocks Abandon, and Unassign is no way around it: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":82,"min_revision":82}}</script>
 <script>
 (function () {
   "use strict";

@@ -1269,7 +1269,11 @@ final class SessionChatTests: XCTestCase {
             (ThemeDefinition.light, DynamicTypeSize.large, 17, "Light"),
             (.dark, .large, 17, "Dark"),
             (terracotta, .large, 17, "Terracotta"),
-            (.light, .large, 30, "last"),
+            // At .large, forced draws kept the toolbar shadow changing past 4 s.
+            // Unforced sampling avoided the timeout, but 36 of 336 captures differed
+            // across runs. Repeated forced draws bring Liquid Glass to the same state.
+            // .xLarge settles and keeps two columns with wrapped titles.
+            (.light, .xLarge, 30, "last"),
             (.dark, .accessibility3, 17, "large"),
         ] {
             let root = try await agentsDeck(scope: HeldServer.repository)

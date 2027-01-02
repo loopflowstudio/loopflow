@@ -227,28 +227,24 @@ extension XCTestCase {
         var unchangedSince = ContinuousClock.now
         let deadline = unchangedSince + .seconds(4)
         var previous: CFData?
-        // Forcing every draw keeps the iOS 26.5 Agents toolbar shadow changing past 4 s.
         while true {
-            var drawn = false
-            let sample = renderer.image { _ in
-                drawn = window.drawHierarchy(in: window.bounds, afterScreenUpdates: false)
+            let image = renderer.image { _ in
+                XCTAssertTrue(window.drawHierarchy(in: window.bounds, afterScreenUpdates: true))
             }
+            let pixels = try XCTUnwrap(image.cgImage?.dataProvider?.data)
             let now = ContinuousClock.now
             if now > deadline {
                 XCTFail("\(name) is still changing after 4 s. Freeze the animation or wait for it in interact.")
-                break
+                return image
             }
-            let pixels = drawn ? try XCTUnwrap(sample.cgImage?.dataProvider?.data) : nil
-            if pixels == nil || pixels != previous {
+            // The iOS 26.5 Agents toolbar shadow changed after 651 ms of identical frames.
+            if pixels != previous {
                 previous = pixels
                 unchangedSince = now
             } else if now - unchangedSince >= .milliseconds(600) {
-                break
+                return image
             }
             try await Task.sleep(for: .milliseconds(16))
-        }
-        return renderer.image { _ in
-            XCTAssertTrue(window.drawHierarchy(in: window.bounds, afterScreenUpdates: true))
         }
     }
 }

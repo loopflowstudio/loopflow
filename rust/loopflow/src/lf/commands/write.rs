@@ -1823,12 +1823,6 @@ fn origin_sender(repository: RepositoryId) -> anyhow::Result<Sender> {
     })
 }
 
-pub(crate) fn find_machine(selector: &str) -> anyhow::Result<Machine> {
-    loopflow_execution::runtime::block_on(
-        loopflow_execution::machine::connection::find_registered_machine(selector),
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use super::Write;

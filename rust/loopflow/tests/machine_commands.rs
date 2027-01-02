@@ -2505,13 +2505,17 @@ esac
         "modal"
     );
     assert!(local.rentals(None).unwrap().is_empty());
-    wait_for("the placement on the laptop", &|| {
-        local
-            .saved_task_ownership(&parent)
+    let owned_by_rental = |store: &loopflow_storage::sqlite::SqliteStore,
+                           task: &loopflow_model::id::WorkId| {
+        store
+            .saved_task_ownership(task)
             .unwrap()
             .1
             .owner
             .is_some_and(|owner| owner.machine.id.as_ref() == Some(&rented_id))
+    };
+    wait_for("the placement on the laptop", &|| {
+        owned_by_rental(&local, &parent)
     });
     let resumed = fixture
         .command(&[
@@ -2589,20 +2593,14 @@ esac
     );
 
     // Both ownership transports must reach the rental without adding it locally.
-    for task in [&in_wave, &standalone] {
+    let tasks = [&in_wave, &standalone];
+    for task in tasks {
         loopflow_execution::store::ownership::move_claim(&hub, task, &rented_id).unwrap();
     }
     wait_for("hub claims on the laptop and rental", &|| {
-        [&in_wave, &standalone].into_iter().all(|task| {
-            [&local, &rental_store].into_iter().all(|store| {
-                store
-                    .saved_task_ownership(task)
-                    .unwrap()
-                    .1
-                    .owner
-                    .is_some_and(|owner| owner.machine.id.as_ref() == Some(&rented_id))
-            })
-        })
+        tasks
+            .into_iter()
+            .all(|task| owned_by_rental(&local, task) && owned_by_rental(&rental_store, task))
     });
     assert!(local.saved_machine(&rented_id).unwrap().is_none());
     Connection::open()
@@ -2614,7 +2612,7 @@ esac
         ))
         .unwrap();
     assert_success(&fixture.run(&["work", "unassign", standalone.as_str()]));
-    for task in [&in_wave, &standalone] {
+    for task in tasks {
         assert!(rental_store
             .saved_task_ownership(task)
             .unwrap()

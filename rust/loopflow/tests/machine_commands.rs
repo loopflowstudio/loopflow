@@ -2915,7 +2915,7 @@ fn a_published_pull_request_reaches_the_laptop_through_the_hub() {
     fs::write(flags.join("down"), "").unwrap();
     drop(mini);
     pr.merge_commit = Some("merged".into());
-    plan.remote.settle_task_pr(&pr).unwrap();
+    plan.remote.update_task_pr(&pr).unwrap();
     shown("open");
 
     let _mini = served_mini(&fixture);
@@ -3015,7 +3015,7 @@ fn the_last_publication_survives_pairing_with_a_hub_and_changes_on_reconnect() {
     )
     .unwrap();
     laptop_pr.merge_commit = Some("merged".into());
-    plan.local.settle_task_pr(&laptop_pr).unwrap();
+    plan.local.update_task_pr(&laptop_pr).unwrap();
 
     let mut draft = TaskPr {
         id: TaskPrId::new(),

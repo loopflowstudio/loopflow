@@ -1517,7 +1517,7 @@ async fn watched_landing_completes_task_only_from_merged_pr_evidence() {
     assert_eq!(store.work_status(&work).await.unwrap(), WorkStatus::Ready);
 
     pr.merge_commit = Some(landed_head);
-    store.settle_task_pr(&pr).await.unwrap();
+    store.update_task_pr(&pr).await.unwrap();
     let follow_up = loopflow_storage::work::task::TaskFollowUp {
         outcome: "Installed latency meets budget".into(),
         evidence: "20 samples below 1s p95".into(),
@@ -2364,7 +2364,7 @@ async fn task_preparation_stacks_on_a_placed_parent_with_an_abandoned_pr() {
         .unwrap();
     assert_eq!(recorded.sequence, previous.sequence + 1);
     assert_eq!(recorded.branch, parent.task.branch);
-    assert!(!recorded.is_settled());
+    assert!(recorded.is_active());
     assert!(recorded.publication.is_none());
     assert_eq!(prepared.pr(&child.id).parent_pr_id, Some(recorded.id));
     assert_eq!(
@@ -3195,7 +3195,7 @@ async fn completion_on_a_saved_merge_respects_abandonment_and_new_children() {
             store.seed_open_child(&fx.task, "WORK-2");
         }
         pr.merge_commit = Some("merged".into());
-        fx.store.settle_task_pr(&pr).await.unwrap();
+        fx.store.update_task_pr(&pr).await.unwrap();
         super::reconcile_task_pr(&fx.store, &mut fx.task)
             .await
             .unwrap()
@@ -3632,7 +3632,7 @@ async fn task_snapshot_owns_breakpoint_actions_across_pr_phases_and_blocked_auto
         .unwrap();
     let local = fx.store.sqlite.saved_local_machine().unwrap().id;
 
-    // 1. Open PR + parked at after-ship-review recommends Run with breakpoint sentence, NOT `lf land`.
+    // An open PR at after-ship-review recommends Run.
     let mut pr = fx.store.active_task_pr(&fx.task.id).await.unwrap().unwrap();
     pr.publication = Some(PrPublication {
         requested_at: time::OffsetDateTime::now_utc(),
@@ -3663,23 +3663,7 @@ async fn task_snapshot_owns_breakpoint_actions_across_pr_phases_and_blocked_auto
         crate::task_graph::TaskGraphPosition::Breakpoint { blocker: None, .. }
     ));
 
-    // Merging a PR while this Graph is parked leaves the review available.
-    pr.merge_commit = Some("deadbeef".into());
-    fx.store.update_task_pr(&pr).await.unwrap();
-    park_task(&fx, "after-explore", None);
-    let snap = super::snapshot::snapshot_here(&fx.store, fx.task.clone(), local.clone(), |_| false)
-        .await
-        .unwrap();
-    assert_eq!(
-        snap.actions.recommended,
-        Some(crate::ops::task_actions::TaskAction::Run)
-    );
-    assert_eq!(snap.actions.reason, "At breakpoint after-explore.");
-
-    // 3. Blocked worker verdict under auto:on/-b (non-zero GraphHeld::EXIT) -> NoAction with blocked sentence
-    //    and the worker's blocker on the position.
-    pr.merge_commit = None;
-    fx.store.update_task_pr(&pr).await.unwrap();
+    // A blocked worker leaves its reason on the breakpoint and offers no action.
     park_task(
         &fx,
         "after-ship-review",
@@ -3688,7 +3672,7 @@ async fn task_snapshot_owns_breakpoint_actions_across_pr_phases_and_blocked_auto
             summary: "Two incompatible schema migrations".into(),
         }),
     );
-    let snap = super::snapshot::snapshot_here(&fx.store, fx.task.clone(), local, |_| false)
+    let snap = super::snapshot::snapshot_here(&fx.store, fx.task.clone(), local.clone(), |_| false)
         .await
         .unwrap();
     assert_eq!(
@@ -3704,6 +3688,19 @@ async fn task_snapshot_owns_breakpoint_actions_across_pr_phases_and_blocked_auto
         crate::task_graph::TaskGraphPosition::Breakpoint { blocker: Some(reason), .. }
             if reason == "Two incompatible schema migrations"
     ));
+
+    // Merging a PR while this Graph is parked leaves the review available.
+    pr.merge_commit = Some("deadbeef".into());
+    fx.store.update_task_pr(&pr).await.unwrap();
+    park_task(&fx, "after-explore", None);
+    let snap = super::snapshot::snapshot_here(&fx.store, fx.task.clone(), local, |_| false)
+        .await
+        .unwrap();
+    assert_eq!(
+        snap.actions.recommended,
+        Some(crate::ops::task_actions::TaskAction::Run)
+    );
+    assert_eq!(snap.actions.reason, "At breakpoint after-explore.");
 }
 
 #[tokio::test]

@@ -214,11 +214,6 @@ impl Store {
         run_sqlite(&self.sqlite, move |store| store.active_task_pr(&task_id)).await
     }
 
-    pub async fn settle_task_pr(&self, settled: &TaskPr) -> StoreResult<()> {
-        let settled = settled.clone();
-        run_sqlite(&self.sqlite, move |store| store.settle_task_pr(&settled)).await
-    }
-
     pub async fn settle_task_pr_merged(
         &self,
         settled: &TaskPr,

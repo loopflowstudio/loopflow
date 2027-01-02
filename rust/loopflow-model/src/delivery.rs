@@ -117,10 +117,6 @@ impl PrPhase {
     pub fn is_active(self) -> bool {
         matches!(self, Self::Working | Self::Publishing | Self::Open)
     }
-
-    pub fn is_settled(self) -> bool {
-        matches!(self, Self::Merged | Self::Abandoned)
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]

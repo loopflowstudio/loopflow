@@ -227,6 +227,33 @@ mod tests {
     use loopflow_model::id::WorkId;
 
     #[test]
+    fn earlier_work_restrictions_allow_personal_work_and_removed_checkouts() {
+        let (dir, store, id) = crate::test_fixture::unowned_task();
+        store
+            .require_selected_plan(&WorkId::personal_root())
+            .unwrap();
+        let check = |title: &str| {
+            let task = store.task(&id).unwrap().unwrap();
+            store.validate_task_planning(&task).unwrap();
+            store.require_task_run(&id).unwrap();
+            store
+                .edit_task(
+                    &id,
+                    task.revision,
+                    &TaskUpdate {
+                        title: Some(title.into()),
+                        ..Default::default()
+                    },
+                )
+                .unwrap();
+        };
+        check("Selected");
+        let path = dir.path().canonicalize().unwrap();
+        assert!(store.remove_registration(path.to_str().unwrap()).unwrap());
+        check("Removed checkout");
+    }
+
+    #[test]
     fn rank_edits_stay_within_repository_and_project_membership() {
         let home = tempfile::tempdir().unwrap();
         let store = crate::test_fixture::open(&home.path().join("db")).unwrap();

@@ -2421,6 +2421,73 @@ mod tests {
     }
 
     #[test]
+    fn earlier_work_closes_locally_then_follows_first_exchange_on_rebind() {
+        use crate::execution::TaskState;
+
+        let dir = tempfile::tempdir().unwrap();
+        let laptop = machine(&dir, "laptop");
+        let hub = machine(&dir, "hub");
+        let (wave, id) = task(&laptop, "Invoice");
+        rename_wave(&laptop, &wave, "shared");
+        exchange(&laptop, &hub);
+        let (_, local) = task(&laptop, "Local only");
+        let selected = crate::test_fixture::rebind_repository(&laptop, REPO);
+        let other = crate::test_fixture::open(&dir.path().join("other")).unwrap();
+        crate::test_fixture::bind_repository(&other, REPO, &selected);
+        exchange(&laptop, &other);
+
+        let invoice = laptop.task(&id).unwrap().unwrap();
+        let patch = TaskUpdate {
+            title: Some("Changed".into()),
+            ..Default::default()
+        };
+        for result in [
+            laptop.validate_task_planning(&invoice),
+            laptop.require_task_run(&id),
+            laptop.edit_task(&id, invoice.revision, &patch).map(drop),
+        ] {
+            assert!(
+                matches!(result, Err(StoreError::EarlierPlan { repository, .. }) if repository == fixture_repository())
+            );
+        }
+        let sequence = || {
+            let conn = laptop.conn.lock().unwrap();
+            conn.query_row(
+                "SELECT seq FROM plan_changes WHERE repo=?1 AND owner_table='tasks' AND owner_id=?2",
+                params![REPO, id],
+                |row| row.get::<_, i64>(0),
+            ).unwrap()
+        };
+        let before = sequence();
+        laptop.complete_task_now(&invoice, None, None).unwrap();
+        let completed = sequence();
+        assert!(completed > before);
+        laptop.reopen_task(&id, None).unwrap();
+        let reopened = sequence();
+        assert!(reopened > completed);
+        laptop.abandon_task_now(&id, "Retired", None).unwrap();
+        assert!(sequence() > reopened);
+        let local_task = laptop.task(&local).unwrap().unwrap();
+        laptop.complete_task_now(&local_task, None, None).unwrap();
+        assert_eq!(laptop.task_state(&id).unwrap(), TaskState::Abandoned);
+        assert_eq!(unsent(&laptop), 0);
+        exchange(&laptop, &other);
+        assert!(other.task(&id).unwrap().is_none());
+        assert!(other.task(&local).unwrap().is_none());
+
+        let inputs = laptop.repository_registration(REPO).unwrap();
+        laptop
+            .register_repository(REPO, &inputs, &fixture_repository(), true, None)
+            .unwrap();
+        exchange(&laptop, &hub);
+        // The hub supplies shared records first. Only missing records upload.
+        for store in [&laptop, &hub] {
+            assert_eq!(store.task_state(&id).unwrap(), TaskState::Unstarted);
+            assert_eq!(store.task_state(&local).unwrap(), TaskState::Done);
+        }
+    }
+
+    #[test]
     fn rebinding_syncs_only_the_selected_work_and_its_attachments() {
         use crate::test_fixture::{bind_repository, upload};
         use loopflow_model::comment::{TaskComment, TaskCommentAuthor};

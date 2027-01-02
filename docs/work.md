@@ -1111,8 +1111,11 @@ c77b2e done
   binding back also switches hub sync to that plan.
 - **Close and tend live work without rebinding:** `lf work complete`,
   `lf work reopen`, and `lf work abandon` work on earlier Work by name or ID.
-  The change is recorded locally and sent to the hub when that plan is next
-  selected. Existing conversations (`lf resume <session>` or `lf resume <work>`
+  The change is local. **Binding back can undo it.** The first exchange
+  takes the hub's copy of any Task both Machines hold and uploads Tasks
+  the hub lacks. To close a shared Task on both Machines, bind its plan,
+  sync with the hub, then close the Task and sync again.
+  Existing conversations (`lf resume <session>` or `lf resume <work>`
   when a Session already exists) and already-live Runs (`lf run pause`,
   `lf work interrupt`, `lf attend` / `lf unattend`, `lf steer`, and a Run
   reaching its end) keep working without rebinding.

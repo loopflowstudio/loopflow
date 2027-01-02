@@ -141,7 +141,7 @@ pub enum WorkAccess {
 }
 
 /// Only a retained, unselected local plan prevents new work.
-/// Personal Work and plans without a local checkout have no such row.
+/// Removing a checkout retains the selected plan. Personal Work has no plan.
 pub(super) fn require_selected_plan_in(conn: &Connection, id: &WorkId) -> StoreResult<()> {
     let earlier: Option<RepositoryId> = conn
         .query_row(

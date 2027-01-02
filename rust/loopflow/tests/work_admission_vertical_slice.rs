@@ -704,3 +704,85 @@ fn unplaced_task_runs_use_the_fetched_revision_without_updating_the_default_chec
         "- loop: plan\n"
     );
 }
+
+#[test]
+fn served_earlier_work_can_close_but_edits_and_admission_need_its_plan() {
+    use loopflow_model::durable::RepositoryId;
+    use loopflow_model::id::WorkId;
+
+    let home = tempfile::tempdir().unwrap();
+    let _env = support::EnvGuard::with_home(&[], Some(home.path()));
+    let home = home.path().canonicalize().unwrap();
+    std::env::set_var("LF_HOME", &home);
+    support::seed_store(&home);
+    let repo = TestRepo::new();
+    repo.create_file(".lf/graphs/proof.yaml", "- breakpoint: review\n");
+    repo.stage_all();
+    repo.commit("Wait for review");
+    repo.push();
+    let path = repo.path();
+    let old = read(path, &home, &["repo"], None);
+    let old = old.trim();
+    let create = |title| {
+        let created = json_cli(path, &home, &["work", "create", title, "--json"]);
+        WorkId::parse(created["task"]["id"].as_str().unwrap()).unwrap()
+    };
+    let work = create("Invoice fix");
+    let idle = create("Retired invoice");
+    let bind = |id: &str| read(path, &home, &["repo", "--bind", id], None);
+    bind(RepositoryId::new().as_str());
+    let _server = Server::start(path, &home);
+    let mut peer = Connection::open().unwrap();
+    let update = Write::WorkUpdate {
+        work_id: work.clone(),
+        notes: Some("Revised brief".into()),
+        rank: None,
+    };
+    let admit = change(work.as_str(), "invoice-run", None);
+    for write in [
+        update.clone(),
+        admit.clone(),
+        Write::RunContinue {
+            work_id: work.clone(),
+            flow: Some("proof".into()),
+            from: None,
+            agent: None,
+            machine: None,
+        },
+    ] {
+        let error = peer.request(Operation::Write(write)).unwrap_err();
+        let refusal = error.downcast_ref::<Error>().unwrap();
+        assert_eq!(refusal.code, ErrorCode::Conflict, "{refusal}");
+        assert!(
+            refusal.to_string().contains(&format!(
+                "belongs to earlier ID {old}. Run `lf repo --bind {old}`"
+            )),
+            "{refusal}"
+        );
+    }
+    for write in [
+        Write::WorkComplete {
+            work_id: work.clone(),
+            children: None,
+        },
+        Write::WorkReopen {
+            work_id: work.clone(),
+        },
+        Write::WorkAbandon {
+            work_id: idle,
+            children: None,
+        },
+    ] {
+        peer.request(Operation::Write(write)).unwrap();
+    }
+    bind(old);
+    peer.request(Operation::Write(update)).unwrap();
+    wait_for(|| {
+        let result = peer
+            .request(Operation::Write(admit.clone()))
+            .unwrap()
+            .result;
+        let run: RunAdmitResult = serde_json::from_value(result).unwrap();
+        (run.state == RunState::Waiting).then_some(())
+    });
+}

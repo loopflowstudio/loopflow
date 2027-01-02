@@ -27,3 +27,5 @@
 6. **Occurrence construction (compress).** Build occurrences while parsing each authored position and reuse the resulting name and occurrence as the recipe reference. The one-Skill adapter keeps its unaddressed occurrence. XOR routers still have no step settings. This removes the temporary overrides map and the second walk without changing saved JSON.
 
 7. **Settings fixture (CI repair).** Treat the literal in `captured_defaults_keep_fallback_meaning_and_explicit_empty_docs` as a resolved Skill fixture, since it supplies its own defaults and feeds `resolve_layers`. Give it prompt content and keep the existing assertions.
+
+8. **Docs fixture (CI repair).** Give `captured_docs_preserve_omission_reset_and_addition` the same resolved Skill prompt content as its sibling fixture. Keep the JSON round trip and all four docs declarations.

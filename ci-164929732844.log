@@ -1,0 +1,1518 @@
+﻿2027-01-02T06:05:08.3601460Z Current runner version: '2.338.2'
+2027-01-02T06:05:08.3619471Z ##[group]Runner Image Provisioner
+2027-01-02T06:05:08.3620030Z Hosted Compute Agent
+2027-01-02T06:05:08.3620413Z Version: 20261216.650
+2027-01-02T06:05:08.3620790Z Commit: 986ba954cf47196e0e30b8eb79190c7831863610
+2027-01-02T06:05:08.3621199Z Build Date: 2026-12-16T19:58:31Z
+2027-01-02T06:05:08.3621621Z Worker ID: {4f46e304-f847-4857-8b64-39d96d7a7d6b}
+2027-01-02T06:05:08.3622050Z Region: southcentralus
+2027-01-02T06:05:08.3622428Z Cloud: Azure
+2027-01-02T06:05:08.3622750Z ##[endgroup]
+2027-01-02T06:05:08.3623499Z ##[group]Operating System
+2027-01-02T06:05:08.3623884Z Ubuntu
+2027-01-02T06:05:08.3624215Z 26.04.1
+2027-01-02T06:05:08.3624501Z LTS
+2027-01-02T06:05:08.3624841Z ##[endgroup]
+2027-01-02T06:05:08.3625170Z ##[group]Runner Image
+2027-01-02T06:05:08.3625543Z Image: ubuntu-26.04
+2027-01-02T06:05:08.3625909Z Version: 20261220.41.1
+2027-01-02T06:05:08.3626651Z Included Software: https://github.com/actions/runner-images/blob/ubuntu26/20261220.41/images/ubuntu/Ubuntu2604-Readme.md
+2027-01-02T06:05:08.3627613Z Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu26%2F20261220.41
+2027-01-02T06:05:08.3628173Z ##[endgroup]
+2027-01-02T06:05:08.3628913Z ##[group]GITHUB_TOKEN Permissions
+2027-01-02T06:05:08.3630278Z Contents: read
+2027-01-02T06:05:08.3630613Z Metadata: read
+2027-01-02T06:05:08.3630929Z Packages: read
+2027-01-02T06:05:08.3631328Z ##[endgroup]
+2027-01-02T06:05:08.3632688Z Secret source: Actions
+2027-01-02T06:05:08.3633270Z Cache mode: write
+2027-01-02T06:05:08.3633859Z Prepare workflow directory
+2027-01-02T06:05:08.3900218Z Prepare all required actions
+2027-01-02T06:05:08.3943503Z Getting action download info
+2027-01-02T06:05:08.7652255Z Download action repository 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1' (SHA:3d3c42e5aac5ba805825da76410c181273ba90b1)
+2027-01-02T06:05:08.8675079Z Download action repository 'dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca' (SHA:39008827e6b4319a349e9a42dfc90579dd25f1ca)
+2027-01-02T06:05:09.0578615Z Download action repository 'astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78' (SHA:37802adc94f370d6bfd71619e3f0bf239e1f3b78)
+2027-01-02T06:05:09.6208426Z Download action repository 'taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39' (SHA:cfdb7ed4ccc7c7dce37759eae89dc5674b469b39)
+2027-01-02T06:05:10.0978990Z Download action repository 'actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333' (SHA:9000827ccba6bdab643e8b6fd33ac0654aef8333)
+2027-01-02T06:05:10.6135996Z Complete job name: rust-test (library, 2, 5)
+2027-01-02T06:05:10.6727121Z ##[group]Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+2027-01-02T06:05:10.6727527Z with:
+2027-01-02T06:05:10.6727698Z   repository: loopflowstudio/loopflow
+2027-01-02T06:05:10.6729316Z   token: ***
+2027-01-02T06:05:10.6729465Z   ssh-strict: true
+2027-01-02T06:05:10.6729618Z   ssh-user: git
+2027-01-02T06:05:10.6729778Z   persist-credentials: true
+2027-01-02T06:05:10.6729949Z   clean: true
+2027-01-02T06:05:10.6730133Z   sparse-checkout-cone-mode: true
+2027-01-02T06:05:10.6730317Z   fetch-depth: 1
+2027-01-02T06:05:10.6730473Z   fetch-tags: false
+2027-01-02T06:05:10.6730632Z   show-progress: true
+2027-01-02T06:05:10.6730796Z   lfs: false
+2027-01-02T06:05:10.6730938Z   submodules: false
+2027-01-02T06:05:10.6731092Z   set-safe-directory: true
+2027-01-02T06:05:10.6731269Z   allow-unsafe-pr-checkout: false
+2027-01-02T06:05:10.6731510Z env:
+2027-01-02T06:05:10.6731656Z   CARGO_PROFILE_DEV_DEBUG: 0
+2027-01-02T06:05:10.6731824Z   CARGO_PROFILE_TEST_DEBUG: 0
+2027-01-02T06:05:10.6732032Z ##[endgroup]
+2027-01-02T06:05:10.7397734Z Syncing repository: loopflowstudio/loopflow
+2027-01-02T06:05:10.7398653Z ##[group]Getting Git version info
+2027-01-02T06:05:10.7398918Z Working directory is '/home/runner/work/loopflow/loopflow'
+2027-01-02T06:05:10.7399273Z [command]/usr/bin/git version
+2027-01-02T06:05:10.7399455Z git version 2.56.1
+2027-01-02T06:05:10.7404059Z ##[endgroup]
+2027-01-02T06:05:10.7411824Z Temporarily overriding HOME='/home/runner/work/_temp/4bcbc95c-174b-4a50-860d-cbe2376fd141' before making global git config changes
+2027-01-02T06:05:10.7412937Z Adding repository directory to the temporary git global config as a safe directory
+2027-01-02T06:05:10.7415874Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/loopflow/loopflow
+2027-01-02T06:05:10.7465513Z Deleting the contents of '/home/runner/work/loopflow/loopflow'
+2027-01-02T06:05:10.7467496Z ##[group]Determining repository object format
+2027-01-02T06:05:10.7468749Z ##[endgroup]
+2027-01-02T06:05:10.7469346Z ##[group]Initializing the repository
+2027-01-02T06:05:10.7471358Z [command]/usr/bin/git init /home/runner/work/loopflow/loopflow
+2027-01-02T06:05:10.7554482Z hint: Using 'master' as the name for the initial branch. This default branch name
+2027-01-02T06:05:10.7554919Z hint: will change to "main" in Git 3.0. To configure the initial branch name
+2027-01-02T06:05:10.7555236Z hint: to use in all of your new repositories, which will suppress this warning,
+2027-01-02T06:05:10.7555511Z hint: call:
+2027-01-02T06:05:10.7555651Z hint:
+2027-01-02T06:05:10.7555859Z hint: 	git config --global init.defaultBranch <name>
+2027-01-02T06:05:10.7556066Z hint:
+2027-01-02T06:05:10.7556268Z hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+2027-01-02T06:05:10.7556576Z hint: 'development'. The just-created branch can be renamed via this command:
+2027-01-02T06:05:10.7556819Z hint:
+2027-01-02T06:05:10.7557244Z hint: 	git branch -m <name>
+2027-01-02T06:05:10.7558622Z hint:
+2027-01-02T06:05:10.7558874Z hint: Disable this message with "git config set advice.defaultBranchName false"
+2027-01-02T06:05:10.7578286Z Initialized empty Git repository in /home/runner/work/loopflow/loopflow/.git/
+2027-01-02T06:05:10.7588595Z [command]/usr/bin/git remote add origin https://github.com/loopflowstudio/loopflow
+2027-01-02T06:05:10.7674625Z ##[endgroup]
+2027-01-02T06:05:10.7675196Z ##[group]Disabling automatic garbage collection
+2027-01-02T06:05:10.7677423Z [command]/usr/bin/git config --local gc.auto 0
+2027-01-02T06:05:10.7710218Z ##[endgroup]
+2027-01-02T06:05:10.7710534Z ##[group]Setting up auth
+2027-01-02T06:05:10.7710850Z Removing SSH command configuration
+2027-01-02T06:05:10.7714639Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2027-01-02T06:05:10.7763423Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2027-01-02T06:05:10.8453909Z Removing HTTP extra header
+2027-01-02T06:05:10.8458267Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2027-01-02T06:05:10.8510345Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2027-01-02T06:05:10.8729677Z Removing includeIf entries pointing to credentials config files
+2027-01-02T06:05:10.8733803Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2027-01-02T06:05:10.8763808Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2027-01-02T06:05:10.8985941Z [command]/usr/bin/git config --file /home/runner/work/_temp/git-credentials-82c17594-88cd-4d24-8ac5-69d36f7d463d.config http.https://github.com/.extraheader AUTHORIZATION: basic ***
+2027-01-02T06:05:10.9018004Z [command]/usr/bin/git config --local includeIf.gitdir:/home/runner/work/loopflow/loopflow/.git.path /home/runner/work/_temp/git-credentials-82c17594-88cd-4d24-8ac5-69d36f7d463d.config
+2027-01-02T06:05:10.9044873Z [command]/usr/bin/git config --local includeIf.gitdir:/home/runner/work/loopflow/loopflow/.git/worktrees/*.path /home/runner/work/_temp/git-credentials-82c17594-88cd-4d24-8ac5-69d36f7d463d.config
+2027-01-02T06:05:10.9073801Z [command]/usr/bin/git config --local includeIf.gitdir:/github/workspace/.git.path /github/runner_temp/git-credentials-82c17594-88cd-4d24-8ac5-69d36f7d463d.config
+2027-01-02T06:05:10.9099508Z [command]/usr/bin/git config --local includeIf.gitdir:/github/workspace/.git/worktrees/*.path /github/runner_temp/git-credentials-82c17594-88cd-4d24-8ac5-69d36f7d463d.config
+2027-01-02T06:05:10.9123775Z ##[endgroup]
+2027-01-02T06:05:10.9124122Z ##[group]Fetching the repository
+2027-01-02T06:05:10.9128596Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +cd34228b5ae1a112623567f273058c3805d8f86c:refs/remotes/pull/2564/merge
+2027-01-02T06:05:12.2782374Z From https://github.com/loopflowstudio/loopflow
+2027-01-02T06:05:12.2782882Z  * [new ref]         cd34228b5ae1a112623567f273058c3805d8f86c -> pull/2564/merge
+2027-01-02T06:05:12.2792209Z ##[endgroup]
+2027-01-02T06:05:12.2792710Z ##[group]Determining the checkout info
+2027-01-02T06:05:12.2793088Z ##[endgroup]
+2027-01-02T06:05:12.2793369Z [command]/usr/bin/git sparse-checkout disable
+2027-01-02T06:05:12.2842982Z [command]/usr/bin/git config --local --unset-all extensions.worktreeConfig
+2027-01-02T06:05:12.2871063Z ##[group]Checking out the ref
+2027-01-02T06:05:12.2874919Z [command]/usr/bin/git checkout --progress --force refs/remotes/pull/2564/merge
+2027-01-02T06:05:12.4710907Z Note: switching to 'refs/remotes/pull/2564/merge'.
+2027-01-02T06:05:12.4711196Z 
+2027-01-02T06:05:12.4711401Z You are in 'detached HEAD' state. You can look around, make experimental
+2027-01-02T06:05:12.4711870Z changes and commit them, and you can discard any commits you make in this
+2027-01-02T06:05:12.4712286Z state without impacting any branches by switching back to a branch.
+2027-01-02T06:05:12.4712550Z 
+2027-01-02T06:05:12.4712757Z If you want to create a new branch to retain commits you create, you may
+2027-01-02T06:05:12.4713126Z do so (now or later) by using -c with the switch command. Example:
+2027-01-02T06:05:12.4713277Z 
+2027-01-02T06:05:12.4713350Z   git switch -c <new-branch-name>
+2027-01-02T06:05:12.4713464Z 
+2027-01-02T06:05:12.4713534Z Or undo this operation with:
+2027-01-02T06:05:12.4713625Z 
+2027-01-02T06:05:12.4713683Z   git switch -
+2027-01-02T06:05:12.4713779Z 
+2027-01-02T06:05:12.4713926Z Turn off this advice by setting config variable advice.detachedHead to false
+2027-01-02T06:05:12.4714100Z 
+2027-01-02T06:05:12.4714288Z HEAD is now at cd34228 Merge e141d81aa4381e98ec47610ce94ca6f4d7614223 into 89fa15ce1c14b326549597c4e6bc1e50f1449692
+2027-01-02T06:05:12.4727987Z ##[endgroup]
+2027-01-02T06:05:12.4773001Z [command]/usr/bin/git log -1 --format=%H
+2027-01-02T06:05:12.4797184Z cd34228b5ae1a112623567f273058c3805d8f86c
+2027-01-02T06:05:12.4969320Z ##[group]Run git config --global user.email ci@loopflow.invalid && git config --global user.name "Loopflow CI"
+2027-01-02T06:05:12.4969802Z git config --global user.email ci@loopflow.invalid && git config --global user.name "Loopflow CI"
+2027-01-02T06:05:12.5026650Z shell: /usr/bin/bash -e {0}
+2027-01-02T06:05:12.5026850Z env:
+2027-01-02T06:05:12.5027217Z   CARGO_PROFILE_DEV_DEBUG: 0
+2027-01-02T06:05:12.5027385Z   CARGO_PROFILE_TEST_DEBUG: 0
+2027-01-02T06:05:12.5027529Z ##[endgroup]
+2027-01-02T06:05:12.5241171Z ##[group]Run dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca
+2027-01-02T06:05:12.5241433Z with:
+2027-01-02T06:05:12.5241560Z   toolchain: stable
+2027-01-02T06:05:12.5241678Z env:
+2027-01-02T06:05:12.5241800Z   CARGO_PROFILE_DEV_DEBUG: 0
+2027-01-02T06:05:12.5241945Z   CARGO_PROFILE_TEST_DEBUG: 0
+2027-01-02T06:05:12.5242081Z ##[endgroup]
+2027-01-02T06:05:12.5287571Z ##[start-action display=Parse toolchain version;id=__dtolnay_rust-toolchain.parse]
+2027-01-02T06:05:12.5324679Z ##[group]Run if [[ -z $toolchain ]]; then
+2027-01-02T06:05:12.5324918Z if [[ -z $toolchain ]]; then
+2027-01-02T06:05:12.5325228Z   # GitHub does not enforce `required: true` inputs itself. https://github.com/actions/runner/issues/1070
+2027-01-02T06:05:12.5325540Z   echo "'toolchain' is a required input" >&2
+2027-01-02T06:05:12.5325876Z   exit 1
+2027-01-02T06:05:12.5326124Z elif [[ $toolchain =~ ^stable' '[0-9]+' '(year|month|week|day)s?' 'ago$ ]]; then
+2027-01-02T06:05:12.5326357Z   if [[ Linux == macOS ]]; then
+2027-01-02T06:05:12.5326661Z     echo "toolchain=1.$((($(date -v-$(sed 's/stable \([0-9]*\) \(.\).*/\1\2/' <<< $toolchain) +%s)/60/60/24-16569)/7/6))" >> $GITHUB_OUTPUT
+2027-01-02T06:05:12.5327069Z   else
+2027-01-02T06:05:12.5327300Z     echo "toolchain=1.$((($(date --date "${toolchain#stable }" +%s)/60/60/24-16569)/7/6))" >> $GITHUB_OUTPUT
+2027-01-02T06:05:12.5327552Z   fi
+2027-01-02T06:05:12.5327733Z elif [[ $toolchain =~ ^stable' 'minus' '[0-9]+' 'releases?$ ]]; then
+2027-01-02T06:05:12.5328035Z   echo "toolchain=1.$((($(date +%s)/60/60/24-16569)/7/6-${toolchain//[^0-9]/}))" >> $GITHUB_OUTPUT
+2027-01-02T06:05:12.5328291Z elif [[ $toolchain =~ ^1\.[0-9]+$ ]]; then
+2027-01-02T06:05:12.5328592Z   echo "toolchain=1.$((i=${toolchain#1.}, c=($(date +%s)/60/60/24-16569)/7/6, i+9*i*(10*i<=c)+90*i*(100*i<=c)))" >> $GITHUB_OUTPUT
+2027-01-02T06:05:12.5328870Z else
+2027-01-02T06:05:12.5328989Z   delimiter=EOF
+2027-01-02T06:05:12.5329170Z   while [[ $toolchain == *$delimiter* ]]; do delimiter+=_; done
+2027-01-02T06:05:12.5329461Z   printf 'toolchain<<%s\n%s\n%s\n' "$delimiter" "$toolchain" "$delimiter" >> $GITHUB_OUTPUT
+2027-01-02T06:05:12.5329697Z fi
+2027-01-02T06:05:12.5364663Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2027-01-02T06:05:12.5364866Z env:
+2027-01-02T06:05:12.5364993Z   CARGO_PROFILE_DEV_DEBUG: 0
+2027-01-02T06:05:12.5365137Z   CARGO_PROFILE_TEST_DEBUG: 0
+2027-01-02T06:05:12.5365277Z   toolchain: stable
+2027-01-02T06:05:12.5365400Z ##[endgroup]
+2027-01-02T06:05:12.5443134Z ##[end-action id=__dtolnay_rust-toolchain.parse;outcome=success;conclusion=success;duration_ms=15]
+2027-01-02T06:05:12.5446352Z ##[start-action display=Set $CARGO_HOME;id=__dtolnay_rust-toolchain.__run]
+2027-01-02T06:05:12.5506560Z ##[group]Run echo CARGO_HOME=${CARGO_HOME:-"$HOME/.cargo"} >> $GITHUB_ENV
+2027-01-02T06:05:12.5506858Z echo CARGO_HOME=${CARGO_HOME:-"$HOME/.cargo"} >> $GITHUB_ENV
+2027-01-02T06:05:12.5539126Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2027-01-02T06:05:12.5539321Z env:
+2027-01-02T06:05:12.5539443Z   CARGO_PROFILE_DEV_DEBUG: 0
+2027-01-02T06:05:12.5539605Z   CARGO_PROFILE_TEST_DEBUG: 0
+2027-01-02T06:05:12.5539743Z ##[endgroup]
+2027-01-02T06:05:12.5593187Z ##[end-action id=__dtolnay_rust-toolchain.__run;outcome=success;conclusion=success;duration_ms=14]
+2027-01-02T06:05:12.5594728Z ##[start-action display=Install rustup if needed;id=__dtolnay_rust-toolchain.__run_2]
+2027-01-02T06:05:12.5638129Z ##[group]Run if ! command -v rustup &>/dev/null; then
+2027-01-02T06:05:12.5638368Z if ! command -v rustup &>/dev/null; then
+2027-01-02T06:05:12.5638789Z   curl --proto '=https' --tlsv1.2 --retry 10 --retry-connrefused --location --silent --show-error --fail https://sh.rustup.rs | sh -s -- --default-toolchain none -y
+2027-01-02T06:05:12.5639354Z   echo "$CARGO_HOME/bin" >> $GITHUB_PATH
+2027-01-02T06:05:12.5639518Z fi
+2027-01-02T06:05:12.5669447Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2027-01-02T06:05:12.5669632Z env:
+2027-01-02T06:05:12.5669754Z   CARGO_PROFILE_DEV_DEBUG: 0
+2027-01-02T06:05:12.5669896Z   CARGO_PROFILE_TEST_DEBUG: 0
+2027-01-02T06:05:12.5670041Z   CARGO_HOME: /home/runner/.cargo
+2027-01-02T06:05:12.5670181Z ##[endgroup]
+2027-01-02T06:05:12.5723742Z ##[end-action id=__dtolnay_rust-toolchain.__run_2;outcome=success;conclusion=success;duration_ms=12]
+2027-01-02T06:05:12.5725418Z ##[start-action display=Install rustup if needed on windows;id=__dtolnay_rust-toolchain.__run_3]
+2027-01-02T06:05:12.5731040Z ##[end-action id=__dtolnay_rust-toolchain.__run_3;outcome=skipped;conclusion=skipped;duration_ms=0]
+2027-01-02T06:05:12.5740921Z ##[start-action display=rustup toolchain install stable;id=__dtolnay_rust-toolchain.__run_4]
+2027-01-02T06:05:12.5758903Z ##[group]Run set -f  # split targets and components on commas and whitespace, without glob expansion
+2027-01-02T06:05:12.5759303Z set -f  # split targets and components on commas and whitespace, without glob expansion
+2027-01-02T06:05:12.5759549Z flags=()
+2027-01-02T06:05:12.5759710Z for t in ${targets//,/ }; do flags+=(--target "$t"); done
+2027-01-02T06:05:12.5759945Z for c in ${components//,/ }; do flags+=(--component "$c"); done
+2027-01-02T06:05:12.5760220Z if [[ $toolchain == nightly && -n $components ]]; then flags+=(--allow-downgrade); fi
+2027-01-02T06:05:12.5760456Z log=$(mktemp)
+2027-01-02T06:05:12.5760596Z trap 'rm -f "$log"' EXIT
+2027-01-02T06:05:12.5760750Z for attempt in 1 2 3 4 5; do
+2027-01-02T06:05:12.5761067Z   if rustup toolchain install "$toolchain" "${flags[@]}" --profile minimal --no-self-update --force-non-host 2>&1 | tee "$log"; then
+2027-01-02T06:05:12.5761382Z     break
+2027-01-02T06:05:12.5761501Z   else
+2027-01-02T06:05:12.5761625Z     status=$?
+2027-01-02T06:05:12.5761752Z   fi
+2027-01-02T06:05:12.5761922Z   if [[ $attempt == 5 ]] || ! grep -Fq 'checksum failed for ' "$log" \
+2027-01-02T06:05:12.5762232Z       || ! grep -Fq 'this is likely due to an ongoing update of the official release server' "$log"; then
+2027-01-02T06:05:12.5762489Z     exit "$status"
+2027-01-02T06:05:12.5762622Z   fi
+2027-01-02T06:05:12.5762825Z   echo "Retrying rustup toolchain install in 30 seconds (retry $attempt of 4)" >&2
+2027-01-02T06:05:12.5763055Z   sleep 30
+2027-01-02T06:05:12.5763176Z done
+2027-01-02T06:05:12.5793947Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2027-01-02T06:05:12.5794134Z env:
+2027-01-02T06:05:12.5794254Z   CARGO_PROFILE_DEV_DEBUG: 0
+2027-01-02T06:05:12.5794401Z   CARGO_PROFILE_TEST_DEBUG: 0
+2027-01-02T06:05:12.5794545Z   CARGO_HOME: /home/runner/.cargo
+2027-01-02T06:05:12.5794688Z   toolchain: stable
+2027-01-02T06:05:12.5794817Z   targets: 
+2027-01-02T06:05:12.5794931Z   components: 
+2027-01-02T06:05:12.5795055Z   RUSTUP_PERMIT_COPY_RENAME: 1
+2027-01-02T06:05:12.5795196Z ##[endgroup]
+2027-01-02T06:05:13.4446437Z info: syncing channel updates for stable-x86_64-unknown-linux-gnu
+2027-01-02T06:05:13.8091960Z info: latest update on 2026-12-24 for version 1.101.0 (4fe83d837 2026-12-22)
+2027-01-02T06:05:13.8282430Z info: removing previous version of component rustfmt
+2027-01-02T06:05:13.8336848Z info: removing previous version of component clippy
+2027-01-02T06:05:13.8345192Z info: removing previous version of component cargo
+2027-01-02T06:05:13.8377440Z info: removing previous version of component rust-std
+2027-01-02T06:05:13.8456144Z info: removing previous version of component rustc
+2027-01-02T06:05:13.8491841Z info: downloading 5 components
+2027-01-02T06:05:20.8269410Z 
+2027-01-02T06:05:20.8325356Z   stable-x86_64-unknown-linux-gnu updated - rustc 1.101.0 (4fe83d837 2026-12-22) (from rustc 1.100.1 (20ddd0171 2026-11-25))
+2027-01-02T06:05:20.8325648Z 
+2027-01-02T06:05:20.8493903Z ##[end-action id=__dtolnay_rust-toolchain.__run_4;outcome=success;conclusion=success;duration_ms=8275]
+2027-01-02T06:05:20.8499664Z ##[start-action display=rustup default stable;id=__dtolnay_rust-toolchain.__run_5]
+2027-01-02T06:05:20.8513341Z ##[group]Run rustup default "$toolchain" --force-non-host
+2027-01-02T06:05:20.8513580Z rustup default "$toolchain" --force-non-host
+2027-01-02T06:05:20.8547942Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2027-01-02T06:05:20.8548125Z env:
+2027-01-02T06:05:20.8548240Z   CARGO_PROFILE_DEV_DEBUG: 0
+2027-01-02T06:05:20.8548380Z   CARGO_PROFILE_TEST_DEBUG: 0
+2027-01-02T06:05:20.8548523Z   CARGO_HOME: /home/runner/.cargo
+2027-01-02T06:05:20.8548658Z   toolchain: stable
+2027-01-02T06:05:20.8548775Z ##[endgroup]
+2027-01-02T06:05:20.8629459Z info: using existing install for stable-x86_64-unknown-linux-gnu
+2027-01-02T06:05:20.8635430Z info: default toolchain set to stable-x86_64-unknown-linux-gnu
+2027-01-02T06:05:20.8635595Z 
+2027-01-02T06:05:20.8686324Z   stable-x86_64-unknown-linux-gnu unchanged - rustc 1.101.0 (4fe83d837 2026-12-22)
+2027-01-02T06:05:20.8686596Z 
+2027-01-02T06:05:20.8700809Z ##[end-action id=__dtolnay_rust-toolchain.__run_5;outcome=success;conclusion=success;duration_ms=20]
+2027-01-02T06:05:20.8703720Z ##[start-action display=Create cachekey;id=__dtolnay_rust-toolchain.rustc-version]
+2027-01-02T06:05:20.8716827Z ##[group]Run DATE=$(rustc +"$toolchain" --version --verbose | sed -ne 's/^commit-date: \(20[0-9][0-9]\)-\([01][0-9]\)-\([0-3][0-9]\)$/\1\2\3/p')
+2027-01-02T06:05:20.8717462Z DATE=$(rustc +"$toolchain" --version --verbose | sed -ne 's/^commit-date: \(20[0-9][0-9]\)-\([01][0-9]\)-\([0-3][0-9]\)$/\1\2\3/p')
+2027-01-02T06:05:20.8717822Z HASH=$(rustc +"$toolchain" --version --verbose | sed -ne 's/^commit-hash: //p')
+2027-01-02T06:05:20.8718106Z echo "cachekey=$(echo $DATE$HASH | head -c12)" >> $GITHUB_OUTPUT
+2027-01-02T06:05:20.8749640Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2027-01-02T06:05:20.8749823Z env:
+2027-01-02T06:05:20.8749943Z   CARGO_PROFILE_DEV_DEBUG: 0
+2027-01-02T06:05:20.8750083Z   CARGO_PROFILE_TEST_DEBUG: 0
+2027-01-02T06:05:20.8750227Z   CARGO_HOME: /home/runner/.cargo
+2027-01-02T06:05:20.8750367Z   toolchain: stable
+2027-01-02T06:05:20.8750484Z ##[endgroup]
+2027-01-02T06:05:20.9014524Z ##[end-action id=__dtolnay_rust-toolchain.rustc-version;outcome=success;conclusion=success;duration_ms=31]
+2027-01-02T06:05:20.9016366Z ##[start-action display=Disable incremental compilation;id=__dtolnay_rust-toolchain.__run_6]
+2027-01-02T06:05:20.9031098Z ##[group]Run if [ -z "${CARGO_INCREMENTAL+set}" ]; then
+2027-01-02T06:05:20.9031334Z if [ -z "${CARGO_INCREMENTAL+set}" ]; then
+2027-01-02T06:05:20.9031515Z   echo CARGO_INCREMENTAL=0 >> $GITHUB_ENV
+2027-01-02T06:05:20.9031695Z fi
+2027-01-02T06:05:20.9064181Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2027-01-02T06:05:20.9064376Z env:
+2027-01-02T06:05:20.9064487Z   CARGO_PROFILE_DEV_DEBUG: 0
+2027-01-02T06:05:20.9064623Z   CARGO_PROFILE_TEST_DEBUG: 0
+2027-01-02T06:05:20.9064761Z   CARGO_HOME: /home/runner/.cargo
+2027-01-02T06:05:20.9064895Z ##[endgroup]
+2027-01-02T06:05:20.9115916Z ##[end-action id=__dtolnay_rust-toolchain.__run_6;outcome=success;conclusion=success;duration_ms=9]
+2027-01-02T06:05:20.9117585Z ##[start-action display=Enable colors in Cargo output;id=__dtolnay_rust-toolchain.__run_7]
+2027-01-02T06:05:20.9130991Z ##[group]Run if [ -z "${CARGO_TERM_COLOR+set}" ]; then
+2027-01-02T06:05:20.9131199Z if [ -z "${CARGO_TERM_COLOR+set}" ]; then
+2027-01-02T06:05:20.9131387Z   echo CARGO_TERM_COLOR=always >> $GITHUB_ENV
+2027-01-02T06:05:20.9131577Z fi
+2027-01-02T06:05:20.9161577Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2027-01-02T06:05:20.9161776Z env:
+2027-01-02T06:05:20.9161894Z   CARGO_PROFILE_DEV_DEBUG: 0
+2027-01-02T06:05:20.9162061Z   CARGO_PROFILE_TEST_DEBUG: 0
+2027-01-02T06:05:20.9162339Z   CARGO_HOME: /home/runner/.cargo
+2027-01-02T06:05:20.9162477Z   CARGO_INCREMENTAL: 0
+2027-01-02T06:05:20.9162597Z ##[endgroup]
+2027-01-02T06:05:20.9214260Z ##[end-action id=__dtolnay_rust-toolchain.__run_7;outcome=success;conclusion=success;duration_ms=9]
+2027-01-02T06:05:20.9217148Z ##[start-action display=Enable Cargo sparse registry;id=__dtolnay_rust-toolchain.__run_8]
+2027-01-02T06:05:20.9230635Z ##[group]Run # implemented in 1.66, stabilized in 1.68, made default in 1.70
+2027-01-02T06:05:20.9230919Z # implemented in 1.66, stabilized in 1.68, made default in 1.70
+2027-01-02T06:05:20.9231298Z if [ -z "${CARGO_REGISTRIES_CRATES_IO_PROTOCOL+set}" -o -f "/home/runner/work/_temp"/.implicit_cargo_registries_crates_io_protocol ]; then
+2027-01-02T06:05:20.9231693Z   if rustc +"$toolchain" --version --verbose | grep -q '^release: 1\.6[89]\.'; then
+2027-01-02T06:05:20.9232163Z     touch "/home/runner/work/_temp"/.implicit_cargo_registries_crates_io_protocol || true
+2027-01-02T06:05:20.9232454Z     echo CARGO_REGISTRIES_CRATES_IO_PROTOCOL=sparse >> $GITHUB_ENV
+2027-01-02T06:05:20.9232737Z   elif rustc +"$toolchain" --version --verbose | grep -q '^release: 1\.6[67]\.'; then
+2027-01-02T06:05:20.9233045Z     touch "/home/runner/work/_temp"/.implicit_cargo_registries_crates_io_protocol || true
+2027-01-02T06:05:20.9233321Z     echo CARGO_REGISTRIES_CRATES_IO_PROTOCOL=git >> $GITHUB_ENV
+2027-01-02T06:05:20.9233509Z   fi
+2027-01-02T06:05:20.9233617Z fi
+2027-01-02T06:05:20.9261863Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2027-01-02T06:05:20.9262046Z env:
+2027-01-02T06:05:20.9262164Z   CARGO_PROFILE_DEV_DEBUG: 0
+2027-01-02T06:05:20.9262304Z   CARGO_PROFILE_TEST_DEBUG: 0
+2027-01-02T06:05:20.9262452Z   CARGO_HOME: /home/runner/.cargo
+2027-01-02T06:05:20.9262592Z   CARGO_INCREMENTAL: 0
+2027-01-02T06:05:20.9262715Z   CARGO_TERM_COLOR: always
+2027-01-02T06:05:20.9262845Z   toolchain: stable
+2027-01-02T06:05:20.9262961Z ##[endgroup]
+2027-01-02T06:05:20.9492579Z ##[end-action id=__dtolnay_rust-toolchain.__run_8;outcome=success;conclusion=success;duration_ms=27]
+2027-01-02T06:05:20.9495735Z ##[start-action display=Work around spurious network errors in curl 8.0;id=__dtolnay_rust-toolchain.__run_9]
+2027-01-02T06:05:20.9510027Z ##[group]Run # https://rust-lang.zulipchat.com/#narrow/stream/246057-t-cargo/topic/timeout.20investigation
+2027-01-02T06:05:20.9510458Z # https://rust-lang.zulipchat.com/#narrow/stream/246057-t-cargo/topic/timeout.20investigation
+2027-01-02T06:05:20.9510804Z if rustc +"$toolchain" --version --verbose | grep -q '^release: 1\.7[01]\.'; then
+2027-01-02T06:05:20.9511071Z   echo CARGO_HTTP_MULTIPLEXING=false >> $GITHUB_ENV
+2027-01-02T06:05:20.9511248Z fi
+2027-01-02T06:05:20.9544097Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2027-01-02T06:05:20.9544282Z env:
+2027-01-02T06:05:20.9555254Z   CARGO_PROFILE_DEV_DEBUG: 0
+2027-01-02T06:05:20.9555411Z   CARGO_PROFILE_TEST_DEBUG: 0
+2027-01-02T06:05:20.9555554Z   CARGO_HOME: /home/runner/.cargo
+2027-01-02T06:05:20.9555697Z   CARGO_INCREMENTAL: 0
+2027-01-02T06:05:20.9555823Z   CARGO_TERM_COLOR: always
+2027-01-02T06:05:20.9555958Z   toolchain: stable
+2027-01-02T06:05:20.9556075Z ##[endgroup]
+2027-01-02T06:05:20.9698521Z ##[end-action id=__dtolnay_rust-toolchain.__run_9;outcome=success;conclusion=success;duration_ms=20]
+2027-01-02T06:05:20.9702352Z ##[start-action display=rustc +stable --version --verbose;id=__dtolnay_rust-toolchain.__run_10]
+2027-01-02T06:05:20.9715621Z ##[group]Run rustc +"$toolchain" --version --verbose
+2027-01-02T06:05:20.9715841Z rustc +"$toolchain" --version --verbose
+2027-01-02T06:05:20.9747358Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2027-01-02T06:05:20.9747563Z env:
+2027-01-02T06:05:20.9747685Z   CARGO_PROFILE_DEV_DEBUG: 0
+2027-01-02T06:05:20.9747825Z   CARGO_PROFILE_TEST_DEBUG: 0
+2027-01-02T06:05:20.9748090Z   CARGO_HOME: /home/runner/.cargo
+2027-01-02T06:05:20.9748231Z   CARGO_INCREMENTAL: 0
+2027-01-02T06:05:20.9748353Z   CARGO_TERM_COLOR: always
+2027-01-02T06:05:20.9748481Z   toolchain: stable
+2027-01-02T06:05:20.9748597Z ##[endgroup]
+2027-01-02T06:05:20.9873589Z rustc 1.101.0 (4fe83d837 2026-12-22)
+2027-01-02T06:05:20.9873866Z binary: rustc
+2027-01-02T06:05:20.9874097Z commit-hash: 4fe83d837d4fb63f0c49e9bf5c74ea07cb8ced25
+2027-01-02T06:05:20.9874378Z commit-date: 2026-12-22
+2027-01-02T06:05:20.9874587Z host: x86_64-unknown-linux-gnu
+2027-01-02T06:05:20.9874805Z release: 1.101.0
+2027-01-02T06:05:20.9874988Z LLVM version: 23.1.8
+2027-01-02T06:05:20.9887091Z ##[end-action id=__dtolnay_rust-toolchain.__run_10;outcome=success;conclusion=success;duration_ms=18]
+2027-01-02T06:05:20.9971863Z ##[group]Run astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78
+2027-01-02T06:05:20.9972201Z with:
+2027-01-02T06:05:20.9972328Z   activate-environment: false
+2027-01-02T06:05:20.9972504Z   working-directory: /home/runner/work/loopflow/loopflow
+2027-01-02T06:05:20.9973935Z   github-token: ***
+2027-01-02T06:05:20.9974054Z   enable-cache: auto
+2027-01-02T06:05:20.9974362Z   cache-dependency-glob: **/*requirements*.txt
+**/*requirements*.in
+**/*constraints*.txt
+**/*constraints*.in
+**/pyproject.toml
+**/uv.lock
+**/*.py.lock
+
+2027-01-02T06:05:20.9974690Z   restore-cache: true
+2027-01-02T06:05:20.9974810Z   save-cache: true
+2027-01-02T06:05:20.9974924Z   prune-cache: true
+2027-01-02T06:05:20.9975038Z   cache-python: false
+2027-01-02T06:05:20.9975170Z   ignore-nothing-to-cache: false
+2027-01-02T06:05:20.9975317Z   ignore-empty-workdir: false
+2027-01-02T06:05:20.9975459Z   add-problem-matchers: true
+2027-01-02T06:05:20.9975600Z   resolution-strategy: highest
+2027-01-02T06:05:20.9975770Z env:
+2027-01-02T06:05:20.9975884Z   CARGO_PROFILE_DEV_DEBUG: 0
+2027-01-02T06:05:20.9976026Z   CARGO_PROFILE_TEST_DEBUG: 0
+2027-01-02T06:05:20.9976166Z   CARGO_HOME: /home/runner/.cargo
+2027-01-02T06:05:20.9976301Z   CARGO_INCREMENTAL: 0
+2027-01-02T06:05:20.9976429Z   CARGO_TERM_COLOR: always
+2027-01-02T06:05:20.9976555Z ##[endgroup]
+2027-01-02T06:05:21.1061174Z Trying to find version for uv in: /home/runner/work/loopflow/loopflow/uv.toml
+2027-01-02T06:05:21.1061614Z Could not find file: /home/runner/work/loopflow/loopflow/uv.toml
+2027-01-02T06:05:21.1062053Z Trying to find version for uv in: /home/runner/work/loopflow/loopflow/pyproject.toml
+2027-01-02T06:05:21.1065482Z Could not determine uv version from uv.toml or pyproject.toml. Falling back to latest.
+2027-01-02T06:05:21.1067057Z Fetching version data from https://raw.githubusercontent.com/astral-sh/versions/main/v1/uv.ndjson ...
+2027-01-02T06:05:21.2262708Z Downloading uv from "https://releases.astral.sh/github/uv/releases/download/0.14.0/uv-x86_64-unknown-linux-gnu.tar.gz" ...
+2027-01-02T06:05:21.4650754Z [command]/usr/bin/tar xz --warning=no-unknown-keyword --overwrite -C /home/runner/work/_temp/afc5ca53-ac60-4b18-b922-9ecc01da03a9 -f /home/runner/work/_temp/ed0576e9-9433-47e4-900f-85fed4aaeb52
+2027-01-02T06:05:21.7663236Z Added /home/runner/.local/bin to the path
+2027-01-02T06:05:21.7669276Z Added /opt/hostedtoolcache/uv/0.14.0/x86_64 to the path
+2027-01-02T06:05:21.7669912Z Set UV_PYTHON_INSTALL_DIR to /home/runner/work/_temp/uv-python-dir
+2027-01-02T06:05:21.7670437Z Added /home/runner/work/_temp/uv-python-dir to the path
+2027-01-02T06:05:21.7688180Z Set UV_CACHE_DIR to /home/runner/work/_temp/setup-uv-cache
+2027-01-02T06:05:21.7688523Z Successfully installed uv version 0.14.0
+2027-01-02T06:05:21.8476999Z Searching files using cache dependency glob: /home/runner/work/loopflow/loopflow/**/*requirements*.txt,/home/runner/work/loopflow/loopflow/**/*requirements*.in,/home/runner/work/loopflow/loopflow/**/*constraints*.txt,/home/runner/work/loopflow/loopflow/**/*constraints*.in,/home/runner/work/loopflow/loopflow/**/pyproject.toml,/home/runner/work/loopflow/loopflow/**/uv.lock,/home/runner/work/loopflow/loopflow/**/*.py.lock
+2027-01-02T06:05:21.8694922Z /home/runner/work/loopflow/loopflow/pyproject.toml
+2027-01-02T06:05:22.0419286Z /home/runner/work/loopflow/loopflow/uv.lock
+2027-01-02T06:05:22.0442640Z /home/runner/work/loopflow/loopflow/website/pyproject.toml
+2027-01-02T06:05:22.0470900Z /home/runner/work/loopflow/loopflow/website/uv.lock
+2027-01-02T06:05:22.0476243Z Found 4 files to hash.
+2027-01-02T06:05:22.0550427Z Trying to restore cache from GitHub Actions cache with key: setup-uv-2-x86_64-unknown-linux-gnu-ubuntu-26.04-3.14.4-pruned-c3a90ed0de32ecc7af43db325b7d7d34e10adaa701b80f307c432c159b58803b
+2027-01-02T06:05:22.1968214Z Cache hit for: setup-uv-2-x86_64-unknown-linux-gnu-ubuntu-26.04-3.14.4-pruned-c3a90ed0de32ecc7af43db325b7d7d34e10adaa701b80f307c432c159b58803b
+2027-01-02T06:05:23.3521949Z Received 36499267 of 40693571 (89.7%), 34.8 MBs/sec
+2027-01-02T06:05:24.3526290Z Received 36499267 of 40693571 (89.7%), 17.4 MBs/sec
+2027-01-02T06:05:25.1824494Z Received 40693571 of 40693571 (100.0%), 13.7 MBs/sec
+2027-01-02T06:05:25.1824838Z Cache Size: ~39 MB (40693571 B)
+2027-01-02T06:05:25.1911052Z [command]/usr/bin/tar -xf /home/runner/work/_temp/cca8adfa-46c0-44d1-840d-04a568d67932/cache.tzst -P -C /home/runner/work/loopflow/loopflow --use-compress-program unzstd
+2027-01-02T06:05:25.3377080Z Cache restored successfully
+2027-01-02T06:05:25.3397768Z cache restored from GitHub Actions cache with key: setup-uv-2-x86_64-unknown-linux-gnu-ubuntu-26.04-3.14.4-pruned-c3a90ed0de32ecc7af43db325b7d7d34e10adaa701b80f307c432c159b58803b
+2027-01-02T06:05:25.4037316Z ##[group]Run uv sync
+2027-01-02T06:05:25.4037485Z uv sync
+2027-01-02T06:05:25.4073141Z shell: /usr/bin/bash -e {0}
+2027-01-02T06:05:25.4073293Z env:
+2027-01-02T06:05:25.4073410Z   CARGO_PROFILE_DEV_DEBUG: 0
+2027-01-02T06:05:25.4073549Z   CARGO_PROFILE_TEST_DEBUG: 0
+2027-01-02T06:05:25.4073696Z   CARGO_HOME: /home/runner/.cargo
+2027-01-02T06:05:25.4073838Z   CARGO_INCREMENTAL: 0
+2027-01-02T06:05:25.4073980Z   CARGO_TERM_COLOR: always
+2027-01-02T06:05:25.4074153Z   UV_PYTHON_INSTALL_DIR: /home/runner/work/_temp/uv-python-dir
+2027-01-02T06:05:25.4074371Z   UV_CACHE_DIR: /home/runner/work/_temp/setup-uv-cache
+2027-01-02T06:05:25.4074536Z ##[endgroup]
+2027-01-02T06:05:25.4505301Z Using CPython 3.14.4 interpreter at: /usr/bin/python3
+2027-01-02T06:05:25.4505585Z Creating virtual environment at: .venv
+2027-01-02T06:05:25.4529047Z Resolved 55 packages in 0.78ms
+2027-01-02T06:05:25.5164144Z Downloading pygments (1.2MiB)
+2027-01-02T06:05:25.5316127Z Downloading cryptography (4.5MiB)
+2027-01-02T06:05:25.5319790Z Downloading pillow (6.8MiB)
+2027-01-02T06:05:25.5323684Z Downloading botocore (13.9MiB)
+2027-01-02T06:05:25.5324425Z Downloading ruff (10.1MiB)
+2027-01-02T06:05:25.6188096Z  Downloaded pygments
+2027-01-02T06:05:25.6358387Z  Downloaded cryptography
+2027-01-02T06:05:25.6457935Z  Downloaded pillow
+2027-01-02T06:05:25.6669333Z  Downloaded ruff
+2027-01-02T06:05:25.7065127Z  Downloaded botocore
+2027-01-02T06:05:25.7066828Z Prepared 28 packages in 253ms
+2027-01-02T06:05:25.7581416Z Installed 28 packages in 51ms
+2027-01-02T06:05:25.7581718Z  + boto3==1.42.44
+2027-01-02T06:05:25.7581911Z  + botocore==1.42.44
+2027-01-02T06:05:25.7582174Z  + cffi==2.1.1
+2027-01-02T06:05:25.7582361Z  + click==8.3.1
+2027-01-02T06:05:25.7582541Z  + cryptography==50.0.2
+2027-01-02T06:05:25.7582736Z  + iniconfig==2.3.0
+2027-01-02T06:05:25.7582922Z  + jmespath==1.1.0
+2027-01-02T06:05:25.7583113Z  + markdown-it-py==4.0.0
+2027-01-02T06:05:25.7583310Z  + mdurl==0.1.2
+2027-01-02T06:05:25.7583522Z  + packaging==26.0
+2027-01-02T06:05:25.7583716Z  + pillow==13.0.0
+2027-01-02T06:05:25.7583892Z  + pluggy==1.6.0
+2027-01-02T06:05:25.7584065Z  + pycparser==3.12
+2027-01-02T06:05:25.7584246Z  + pygments==2.19.2
+2027-01-02T06:05:25.7584428Z  + pyte==0.8.2
+2027-01-02T06:05:25.7584599Z  + pytest==9.0.2
+2027-01-02T06:05:25.7584793Z  + python-dateutil==2.9.0.post0
+2027-01-02T06:05:25.7585003Z  + pyyaml==6.0.3
+2027-01-02T06:05:25.7585175Z  + rich==14.3.2
+2027-01-02T06:05:25.7585362Z  + ruff==0.17.5
+2027-01-02T06:05:25.7585540Z  + s3transfer==0.16.0
+2027-01-02T06:05:25.7585726Z  + shellingham==1.5.4
+2027-01-02T06:05:25.7585911Z  + six==1.17.0
+2027-01-02T06:05:25.7586039Z  + tomlkit==0.15.2
+2027-01-02T06:05:25.7586150Z  + typer==0.21.1
+2027-01-02T06:05:25.7586273Z  + typing-extensions==4.15.0
+2027-01-02T06:05:25.7586408Z  + urllib3==2.6.3
+2027-01-02T06:05:25.7586521Z  + wcwidth==0.9.2
+2027-01-02T06:05:25.7690119Z ##[group]Run taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39
+2027-01-02T06:05:25.7690353Z with:
+2027-01-02T06:05:25.7690465Z   tool: nextest
+2027-01-02T06:05:25.7690583Z   checksum: true
+2027-01-02T06:05:25.7690704Z   fallback: cargo-binstall
+2027-01-02T06:05:25.7690835Z env:
+2027-01-02T06:05:25.7690948Z   CARGO_PROFILE_DEV_DEBUG: 0
+2027-01-02T06:05:25.7691094Z   CARGO_PROFILE_TEST_DEBUG: 0
+2027-01-02T06:05:25.7691313Z   CARGO_HOME: /home/runner/.cargo
+2027-01-02T06:05:25.7691486Z   CARGO_INCREMENTAL: 0
+2027-01-02T06:05:25.7691743Z   CARGO_TERM_COLOR: always
+2027-01-02T06:05:25.7691919Z   UV_PYTHON_INSTALL_DIR: /home/runner/work/_temp/uv-python-dir
+2027-01-02T06:05:25.7692128Z   UV_CACHE_DIR: /home/runner/work/_temp/setup-uv-cache
+2027-01-02T06:05:25.7692297Z ##[endgroup]
+2027-01-02T06:05:25.7696554Z ##[start-action display=Run bail() {;id=__taiki-e_install-action.__run]
+2027-01-02T06:05:25.7721315Z ##[group]Run bail() {
+2027-01-02T06:05:25.7721539Z bail() {
+2027-01-02T06:05:25.7721690Z   printf '::error::install-action: %s\n' "$*"
+2027-01-02T06:05:25.7721861Z   exit 1
+2027-01-02T06:05:25.7721976Z }
+2027-01-02T06:05:25.7722177Z # If /bin/sh is dash, environment variable containing % is not imported, but is fine
+2027-01-02T06:05:25.7722472Z # because it also means that it will not be exposed to subprocess.
+2027-01-02T06:05:25.7722703Z if /usr/bin/env | grep -Eq '^BASH_FUNC_'; then
+2027-01-02T06:05:25.7722996Z   bail 'bash function injection via BASH_FUNC_ environment variable is not allowed for security reasons'
+2027-01-02T06:05:25.7723268Z fi
+2027-01-02T06:05:25.7723396Z if ! command -v bash >/dev/null; then
+2027-01-02T06:05:25.7723585Z   if grep -Eq '^ID=alpine' /etc/os-release; then
+2027-01-02T06:05:25.7723829Z     printf '::group::Install packages required for install-action (bash)\n'
+2027-01-02T06:05:25.7724068Z     # NB: sync with apk_install in main.sh
+2027-01-02T06:05:25.7724247Z     if command -v sudo >/dev/null; then
+2027-01-02T06:05:25.7724421Z       sudo apk --no-cache add bash
+2027-01-02T06:05:25.7724595Z     elif command -v doas >/dev/null; then
+2027-01-02T06:05:25.7724767Z       doas apk --no-cache add bash
+2027-01-02T06:05:25.7724912Z     else
+2027-01-02T06:05:25.7725038Z       apk --no-cache add bash
+2027-01-02T06:05:25.7725177Z     fi
+2027-01-02T06:05:25.7725301Z     printf '::endgroup::\n'
+2027-01-02T06:05:25.7725444Z   else
+2027-01-02T06:05:25.7725576Z     bail 'this action requires bash'
+2027-01-02T06:05:25.7725726Z   fi
+2027-01-02T06:05:25.7725832Z fi
+2027-01-02T06:05:25.7725990Z bash --noprofile --norc "${GITHUB_ACTION_PATH:?}/main.sh"
+2027-01-02T06:05:25.7726846Z shell: /usr/bin/env -u ENV -u BASH_ENV -u CDPATH -u SHELLOPTS -u BASHOPTS /bin/sh -eu {0}
+2027-01-02T06:05:25.7727220Z env:
+2027-01-02T06:05:25.7727335Z   CARGO_PROFILE_DEV_DEBUG: 0
+2027-01-02T06:05:25.7727481Z   CARGO_PROFILE_TEST_DEBUG: 0
+2027-01-02T06:05:25.7727621Z   CARGO_HOME: /home/runner/.cargo
+2027-01-02T06:05:25.7727761Z   CARGO_INCREMENTAL: 0
+2027-01-02T06:05:25.7727885Z   CARGO_TERM_COLOR: always
+2027-01-02T06:05:25.7728055Z   UV_PYTHON_INSTALL_DIR: /home/runner/work/_temp/uv-python-dir
+2027-01-02T06:05:25.7728270Z   UV_CACHE_DIR: /home/runner/work/_temp/setup-uv-cache
+2027-01-02T06:05:25.7728439Z   INPUT_TOOL: nextest
+2027-01-02T06:05:25.7728559Z   INPUT_CHECKSUM: true
+2027-01-02T06:05:25.7728694Z   INPUT_FALLBACK: cargo-binstall
+2027-01-02T06:05:25.7730173Z   DEFAULT_GITHUB_TOKEN: ***
+2027-01-02T06:05:25.7730395Z   ACTION_USER_AGENT: taiki-e/install-action (cfdb7ed4ccc7c7dce37759eae89dc5674b469b39)
+2027-01-02T06:05:25.7730625Z   RUNNER_OS: Linux
+2027-01-02T06:05:25.7730739Z   RUNNER_ARCH: X64
+2027-01-02T06:05:25.7730855Z ##[endgroup]
+2027-01-02T06:05:25.7861426Z info: host platform: x86_64_linux
+2027-01-02T06:05:25.8060449Z info: installing cargo-nextest@latest
+2027-01-02T06:05:25.8229749Z info: downloading https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-0.9.151/cargo-nextest-0.9.151-x86_64-unknown-linux-gnu.tar.gz
+2027-01-02T06:05:26.1867739Z info: verifying sha256 checksum for cargo-nextest-0.9.151-x86_64-unknown-linux-gnu.tar.gz
+2027-01-02T06:05:26.3138457Z info: cargo-nextest installed at /home/runner/.cargo/bin/cargo-nextest
+2027-01-02T06:05:26.3140845Z + cargo-nextest nextest --version
+2027-01-02T06:05:26.3163705Z cargo-nextest 0.9.151 (6b3f99457 2026-11-02)
+2027-01-02T06:05:26.3164253Z release: 0.9.151
+2027-01-02T06:05:26.3164413Z commit-hash: 6b3f994577a98874a2e0ea5bef77fbbab3434044
+2027-01-02T06:05:26.3164592Z commit-date: 2026-11-02
+2027-01-02T06:05:26.3164731Z host: x86_64-unknown-linux-gnu
+2027-01-02T06:05:26.3168401Z 
+2027-01-02T06:05:26.3178062Z ##[end-action id=__taiki-e_install-action.__run;outcome=success;conclusion=success;duration_ms=548]
+2027-01-02T06:05:26.3181883Z ##[start-action display=Run Set-StrictMode -Version Latest;id=__taiki-e_install-action.__run_2]
+2027-01-02T06:05:26.3184210Z ##[end-action id=__taiki-e_install-action.__run_2;outcome=skipped;conclusion=skipped;duration_ms=0]
+2027-01-02T06:05:26.3215317Z ##[group]Run actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+2027-01-02T06:05:26.3215540Z with:
+2027-01-02T06:05:26.3215654Z   name: rust-library
+2027-01-02T06:05:26.3215784Z   path: /home/runner/work/_temp
+2027-01-02T06:05:26.3215935Z   merge-multiple: false
+2027-01-02T06:05:26.3216072Z   repository: loopflowstudio/loopflow
+2027-01-02T06:05:26.3216229Z   run-id: 53257522076
+2027-01-02T06:05:26.3216350Z   skip-decompress: false
+2027-01-02T06:05:26.3216484Z   digest-mismatch: error
+2027-01-02T06:05:26.3216604Z env:
+2027-01-02T06:05:26.3216715Z   CARGO_PROFILE_DEV_DEBUG: 0
+2027-01-02T06:05:26.3216855Z   CARGO_PROFILE_TEST_DEBUG: 0
+2027-01-02T06:05:26.3217196Z   CARGO_HOME: /home/runner/.cargo
+2027-01-02T06:05:26.3217337Z   CARGO_INCREMENTAL: 0
+2027-01-02T06:05:26.3217464Z   CARGO_TERM_COLOR: always
+2027-01-02T06:05:26.3217633Z   UV_PYTHON_INSTALL_DIR: /home/runner/work/_temp/uv-python-dir
+2027-01-02T06:05:26.3217875Z   UV_CACHE_DIR: /home/runner/work/_temp/setup-uv-cache
+2027-01-02T06:05:26.3218040Z ##[endgroup]
+2027-01-02T06:05:26.4157557Z Downloading single artifact
+2027-01-02T06:05:26.6139987Z Preparing to download the following artifacts:
+2027-01-02T06:05:26.6140605Z - rust-library (ID: 18448214387, Size: 173406942, Expected Digest: sha256:ace691cfdb3110e78b862425ad059e3a0b6c557f28d0e5d83edff4feca0133c2)
+2027-01-02T06:05:26.9549134Z Redirecting to blob download url: https://productionresultssa14.blob.core.windows.net/actions-results/f6b39b54-56a4-8de3-859d-1d304a190f99/workflow-job-run-42430e5d-3b2a-52b9-8b9e-74bf5e24fbc1/artifacts/efdd2ab580c1ece88ddc11c9293721c8d4eec69e47159c28c67b4f43a0a8c072.zip
+2027-01-02T06:05:26.9550096Z Starting download of artifact to: /home/runner/work/_temp
+2027-01-02T06:05:27.1862487Z (node:2375) [DEP0005] DeprecationWarning: Buffer() is deprecated due to security and usability issues. Please use the Buffer.alloc(), Buffer.allocUnsafe(), or Buffer.from() methods instead.
+2027-01-02T06:05:27.1863032Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2027-01-02T06:05:30.0577551Z SHA256 digest of downloaded artifact is ace691cfdb3110e78b862425ad059e3a0b6c557f28d0e5d83edff4feca0133c2
+2027-01-02T06:05:30.0577930Z Artifact download completed successfully.
+2027-01-02T06:05:30.0578108Z Total of 1 artifact(s) downloaded
+2027-01-02T06:05:30.0581339Z Download artifact has finished successfully
+2027-01-02T06:05:30.0686075Z ##[group]Run /usr/bin/time -v tar --zstd -xf "$RUNNER_TEMP/rust-library.tar.zst"
+2027-01-02T06:05:30.0686392Z /usr/bin/time -v tar --zstd -xf "$RUNNER_TEMP/rust-library.tar.zst"
+2027-01-02T06:05:30.0720268Z shell: /usr/bin/bash -e {0}
+2027-01-02T06:05:30.0720416Z env:
+2027-01-02T06:05:30.0720538Z   CARGO_PROFILE_DEV_DEBUG: 0
+2027-01-02T06:05:30.0720687Z   CARGO_PROFILE_TEST_DEBUG: 0
+2027-01-02T06:05:30.0720836Z   CARGO_HOME: /home/runner/.cargo
+2027-01-02T06:05:30.0720981Z   CARGO_INCREMENTAL: 0
+2027-01-02T06:05:30.0721113Z   CARGO_TERM_COLOR: always
+2027-01-02T06:05:30.0721299Z   UV_PYTHON_INSTALL_DIR: /home/runner/work/_temp/uv-python-dir
+2027-01-02T06:05:30.0721516Z   UV_CACHE_DIR: /home/runner/work/_temp/setup-uv-cache
+2027-01-02T06:05:30.0721694Z ##[endgroup]
+2027-01-02T06:05:32.1429537Z 	Command being timed: "tar --zstd -xf /home/runner/work/_temp/rust-library.tar.zst"
+2027-01-02T06:05:32.1429988Z 	User time (seconds): 0.88
+2027-01-02T06:05:32.1430614Z 	System time (seconds): 2.03
+2027-01-02T06:05:32.1430862Z 	Percent of CPU this job got: 142%
+2027-01-02T06:05:32.1431148Z 	Elapsed (wall clock) time (h:mm:ss or m:ss): 0:02.05
+2027-01-02T06:05:32.1431441Z 	Average shared text size (kbytes): 0
+2027-01-02T06:05:32.1431712Z 	Average unshared data size (kbytes): 0
+2027-01-02T06:05:32.1431963Z 	Average stack size (kbytes): 0
+2027-01-02T06:05:32.1432197Z 	Average total size (kbytes): 0
+2027-01-02T06:05:32.1432443Z 	Maximum resident set size (kbytes): 7576
+2027-01-02T06:05:32.1432651Z 	Average resident set size (kbytes): 0
+2027-01-02T06:05:32.1432818Z 	Major (requiring I/O) page faults: 0
+2027-01-02T06:05:32.1433001Z 	Minor (reclaiming a frame) page faults: 1585
+2027-01-02T06:05:32.1433177Z 	Voluntary context switches: 97663
+2027-01-02T06:05:32.1433330Z 	Involuntary context switches: 122
+2027-01-02T06:05:32.1433479Z 	Swaps: 0
+2027-01-02T06:05:32.1433596Z 	File system inputs: 0
+2027-01-02T06:05:32.1433749Z 	File system outputs: 1803744
+2027-01-02T06:05:32.1433903Z 	Socket messages sent: 0
+2027-01-02T06:05:32.1434045Z 	Socket messages received: 0
+2027-01-02T06:05:32.1434192Z 	Signals delivered: 0
+2027-01-02T06:05:32.1434323Z 	Page size (bytes): 4096
+2027-01-02T06:05:32.1434457Z 	Exit status: 0
+2027-01-02T06:05:32.1991172Z ##[group]Run LOOPFLOW_TEST_LF="$PWD/target/debug/lf" /usr/bin/time -v cargo --config "target.\"cfg(all())\".runner = [\"uv\", \"run\", \"--no-sync\", \"python\", \"$PWD/scripts/test_network.py\"]" nextest run \
+2027-01-02T06:05:32.1992269Z LOOPFLOW_TEST_LF="$PWD/target/debug/lf" /usr/bin/time -v cargo --config "target.\"cfg(all())\".runner = [\"uv\", \"run\", \"--no-sync\", \"python\", \"$PWD/scripts/test_network.py\"]" nextest run \
+2027-01-02T06:05:32.1992890Z   --profile pr \
+2027-01-02T06:05:32.1993192Z   --binaries-metadata target/nextest/binaries-metadata.json \
+2027-01-02T06:05:32.1993612Z   --cargo-metadata target/nextest/cargo-metadata.json \
+2027-01-02T06:05:32.1993985Z   -E 'not test(native_runner_is_quiet_until_its_turn_ends)' \
+2027-01-02T06:05:32.1994447Z   --partition hash:2/5 --test-threads 6 --no-tests fail --no-fail-fast
+2027-01-02T06:05:32.2029267Z shell: /usr/bin/bash -e {0}
+2027-01-02T06:05:32.2029469Z env:
+2027-01-02T06:05:32.2029592Z   CARGO_PROFILE_DEV_DEBUG: 0
+2027-01-02T06:05:32.2029741Z   CARGO_PROFILE_TEST_DEBUG: 0
+2027-01-02T06:05:32.2029887Z   CARGO_HOME: /home/runner/.cargo
+2027-01-02T06:05:32.2030037Z   CARGO_INCREMENTAL: 0
+2027-01-02T06:05:32.2030172Z   CARGO_TERM_COLOR: always
+2027-01-02T06:05:32.2030355Z   UV_PYTHON_INSTALL_DIR: /home/runner/work/_temp/uv-python-dir
+2027-01-02T06:05:32.2030575Z   UV_CACHE_DIR: /home/runner/work/_temp/setup-uv-cache
+2027-01-02T06:05:32.2030755Z ##[endgroup]
+2027-01-02T06:05:32.3593951Z ────────────
+2027-01-02T06:05:32.3594605Z  Nextest run ID 782f3dec-e56c-4b7b-98c4-c1ed38646af7 with nextest profile: pr
+2027-01-02T06:05:32.3595436Z     Starting 807 tests across 8 binaries (2976 tests skipped)
+2027-01-02T06:05:32.3783868Z         PASS [   0.016s] (  1/807) loopflow adapter_tests::the_card_for_a_raw_conversation_carries_its_turn
+2027-01-02T06:05:32.3881804Z         PASS [   0.011s] (  2/807) loopflow graph_tests::command_item_parses_and_expands
+2027-01-02T06:05:32.3900123Z         PASS [   0.029s] (  3/807) loopflow adapter_tests::operation_spellings::every_child_spelling_parses
+2027-01-02T06:05:34.6650918Z         PASS [   2.274s] (  4/807) loopflow graph_tests::observing_and_preparing_a_task_are_not_execution
+2027-01-02T06:05:37.0820310Z         PASS [   2.417s] (  5/807) loopflow graph_tests::task_checkout_selects_parent_without_rewriting_work_or_publication
+2027-01-02T06:05:37.0985076Z         PASS [   0.018s] (  6/807) loopflow id_tests::canonical_tests::canonical_ids_work_selector_keeps_each_domain_separate
+2027-01-02T06:05:37.2739073Z         PASS [   0.173s] (  7/807) loopflow lf::commands::activity::tests::settled_activity_does_not_read_invalid_metadata_below_its_bound
+2027-01-02T06:05:37.4423037Z         PASS [   0.171s] (  8/807) loopflow lf::commands::binaries::tests::a_launcher_running_its_provider_is_no_lf_binary
+2027-01-02T06:05:37.4617578Z         PASS [   0.019s] (  9/807) loopflow lf::commands::bind_attribution::tests::a_session_bound_before_any_work_changes_no_total
+2027-01-02T06:05:37.4838527Z         PASS [   0.019s] ( 10/807) loopflow lf::commands::bind_attribution::tests::earlier_usage_moves_to_the_task_only_under_post_hoc
+2027-01-02T06:05:37.5023431Z         PASS [   0.022s] ( 11/807) loopflow lf::commands::context_cost::tests::silence_counts_only_gaps_inside_a_completed_turn
+2027-01-02T06:05:37.5259395Z         PASS [   0.021s] ( 12/807) loopflow lf::commands::graph::tests::pipeline_lines_mark_breakpoints_in_xor_paths
+2027-01-02T06:05:37.5499039Z         PASS [   0.025s] ( 13/807) loopflow lf::commands::history_transcript::tests::a_snippet_centers_on_the_match_and_ignores_case
+2027-01-02T06:05:37.5678765Z         PASS [   0.017s] ( 14/807) loopflow lf::commands::install::artifact_tests::app_replacement_leaves_session_helpers_running
+2027-01-02T06:05:37.6062262Z         PASS [   0.041s] ( 15/807) loopflow lf::commands::install::artifact_tests::recovery_checks_the_legacy_candidates_frontier_after_store_advance_starts
+2027-01-02T06:05:37.6271197Z         PASS [   0.021s] ( 16/807) loopflow lf::commands::install::artifact_tests::staging_is_content_addressed_and_rejects_replaced_bytes
+2027-01-02T06:05:37.6528717Z         PASS [   0.024s] ( 17/807) loopflow lf::commands::install::artifact_tests::staging_the_published_link_retains_independent_bytes
+2027-01-02T06:05:37.6708661Z         PASS [   0.018s] ( 18/807) loopflow lf::commands::install::compatibility_tests::a_candidate_advances_the_store_only_with_merged_migrations
+2027-01-02T06:05:37.6918714Z         PASS [   0.021s] ( 19/807) loopflow lf::commands::install::published::tests::an_installed_build_cannot_report_success_when_promotion_fails
+2027-01-02T06:05:37.7128642Z         PASS [   0.023s] ( 20/807) loopflow lf::commands::install::published::tests::installer_receives_the_pinned_release
+2027-01-02T06:05:37.7348835Z         PASS [   0.021s] ( 21/807) loopflow lf::commands::install::settle_tests::a_settled_install_keeps_its_clone_while_an_older_build_runs
+2027-01-02T06:05:37.7508670Z         PASS [   0.016s] ( 22/807) loopflow lf::commands::open::herdr::tests::panes_keep_their_command_argv
+2027-01-02T06:05:37.7708833Z         PASS [   0.016s] ( 23/807) loopflow lf::commands::page::map::tests::crossing_error_names_both_source_lines_and_the_tier_to_reorder
+2027-01-02T06:05:37.7848801Z         PASS [   0.018s] ( 24/807) loopflow lf::commands::page::map::tests::validates_focus_bindings_without_reading_html_examples_or_attribute_values
+2027-01-02T06:05:37.8079088Z         PASS [   0.020s] ( 25/807) loopflow lf::commands::page::map::tests::validates_map_structure_and_binds_nodes_at_their_source_lines
+2027-01-02T06:05:37.8639283Z         PASS [   0.059s] ( 26/807) loopflow lf::commands::page::operations::tests::memory_cannot_supply_a_missing_or_foreign_registration
+2027-01-02T06:05:37.8791609Z         PASS [   0.014s] ( 27/807) loopflow lf::commands::page::tests::rejects_page_source_extension
+2027-01-02T06:05:39.1002870Z         PASS [   6.710s] ( 28/807) loopflow graph_tests::standalone_retry_after_checkout_removal_names_missing_directory
+2027-01-02T06:05:40.1960059Z         PASS [   7.834s] ( 29/807) loopflow graph_tests::breakpoint_batch_accepts_the_verdict_without_parking
+2027-01-02T06:05:40.8649515Z         PASS [   0.667s] ( 30/807) loopflow lf::commands::run::tests::interactive_bound_skill_refreshes_scratch_and_keeps_saved_work_direction
+2027-01-02T06:05:42.1689211Z         PASS [   1.304s] ( 31/807) loopflow lf::commands::run::tests::preferred_name_uses_remote_caller_and_leaves_background_work_unattributed
+2027-01-02T06:05:42.2434829Z         PASS [   9.882s] ( 32/807) loopflow graph_tests::breakpoint_runs_the_released_pending_worker_once
+2027-01-02T06:05:42.2585555Z         PASS [   0.015s] ( 33/807) loopflow lf::commands::screens::tests::board_keeps_unavailable_planning_distinct_from_empty
+2027-01-02T06:05:42.2778924Z         PASS [   0.018s] ( 34/807) loopflow lf::commands::ssh::tests::a_routed_page_and_a_selected_reading_localize_what_they_carry
+2027-01-02T06:05:42.2892933Z         PASS [   0.012s] ( 35/807) loopflow lf::commands::ssh::tests::resident_work_rewrites_only_the_selector_before_literal_arguments
+2027-01-02T06:05:42.3013941Z         PASS [   0.012s] ( 36/807) loopflow lf::commands::target::tests::session_ids_are_sessions_and_everything_else_is_work
+2027-01-02T06:05:42.3138789Z         PASS [   0.012s] ( 37/807) loopflow lf::commands::waves::tests::hold_quiets_the_condition_until_run
+2027-01-02T06:05:42.5883218Z         PASS [   0.273s] ( 38/807) loopflow lf::commands::waves::tests::project_deletion_stays_absent_from_wave_and_roadmap_planning
+2027-01-02T06:05:42.6018716Z         PASS [   0.014s] ( 39/807) loopflow lf::commands::waves::tests::task_condition_distinguishes_clear_work_from_external_waits
+2027-01-02T06:05:42.6158689Z         PASS [   0.014s] ( 40/807) loopflow lf::commands::waves::tests::task_condition_uses_execution_evidence_before_dirty_work
+2027-01-02T06:05:42.8129570Z         PASS [   0.644s] ( 41/807) loopflow lf::commands::run::tests::prompt_diff_and_chrome_inherit_config
+2027-01-02T06:05:42.8348800Z         PASS [   0.022s] ( 42/807) loopflow lf::commands::work::tests::inventory_state_joins_the_word_and_detail_once
+2027-01-02T06:05:42.8608188Z         PASS [   0.025s] ( 43/807) loopflow lf::commands::work::tests::spend_prints_one_line_per_machine_and_names_what_is_unknown
+2027-01-02T06:05:43.0108880Z         PASS [   0.393s] ( 44/807) loopflow lf::commands::waves::tests::task_history_preserves_canceled_inventory_without_admitting_execution
+2027-01-02T06:05:43.0898896Z         PASS [   0.229s] ( 45/807) loopflow lf::commands::work_route::tests::repository_lookup_does_not_register_an_unselected_plan
+2027-01-02T06:05:43.1409802Z         PASS [   0.053s] ( 46/807) loopflow lf::navigation::landing_tests::shipping_checks_the_selected_path_up_to_its_landing
+2027-01-02T06:05:43.1778772Z         PASS [   0.031s] ( 47/807) loopflow lf::tests::an_ephemeral_flow_passes_as_one_yaml_argument
+2027-01-02T06:05:43.2068740Z         PASS [   0.028s] ( 48/807) loopflow lf::tests::ci_report_accepts_machine_wide_filters
+2027-01-02T06:05:43.2389503Z         PASS [   0.033s] ( 49/807) loopflow lf::tests::desktop_shell_targets_one_workspace_without_work_lookup
+2027-01-02T06:05:43.2620987Z         PASS [  10.901s] ( 50/807) loopflow graph_tests::authored_graph_records_each_skill_as_one_session
+2027-01-02T06:05:43.2860993Z         PASS [   0.046s] ( 51/807) loopflow lf::tests::discovery_and_named_work_reads_have_distinct_owners
+2027-01-02T06:05:43.2997606Z         PASS [   0.037s] ( 52/807) loopflow lf::tests::session_list_adds_headless_and_rejects_history_and_mode_filters
+2027-01-02T06:05:43.3155293Z         PASS [   0.308s] ( 53/807) loopflow lf::commands::write::tests::pinned_attend_runs_on_the_named_machine_without_a_sender
+2027-01-02T06:05:43.3284320Z         PASS [   0.044s] ( 54/807) loopflow lf::tests::session_work_flags_normalize_before_machine_routing
+2027-01-02T06:05:43.3399497Z         PASS [   0.040s] ( 55/807) loopflow lf::tests::steer_takes_a_message
+2027-01-02T06:05:43.3441435Z         PASS [   0.028s] ( 56/807) loopflow lf::tests::task_checkout_accepts_worktree_options_without_starting_a_worker
+2027-01-02T06:05:43.3708676Z         PASS [   0.040s] ( 57/807) loopflow lf::tests::task_create_uses_wave_and_allows_piped_title_omission
+2027-01-02T06:05:43.3898572Z         PASS [   0.049s] ( 58/807) loopflow lf::tests::task_run_takes_a_step_and_completion_is_its_own_command
+2027-01-02T06:05:43.3939577Z         PASS [   0.049s] ( 59/807) loopflow lf::tests::tracker_connect_is_a_mutation_and_excludes_status_options
+2027-01-02T06:05:47.8649129Z         PASS [   9.986s] ( 60/807) loopflow lf::commands::replay::tests::claude_replay_preserves_native_output_schema
+2027-01-02T06:05:50.6773346Z         PASS [  11.577s] ( 61/807) loopflow lf::commands::replay::tests::replay_uses_recorded_request_without_the_planning_store
+2027-01-02T06:05:53.5658966Z         PASS [  10.195s] ( 62/807) loopflow local_planning::canonical_status_retains_content_and_execution_across_acquisition_states
+2027-01-02T06:05:54.2408940Z         PASS [   0.677s] ( 63/807) loopflow local_planning::work_link_makes_only_its_own_project
+2027-01-02T06:05:56.2720261Z         PASS [  12.877s] ( 64/807) loopflow local_planning::public_local_planning_survives_restart_with_generated_identity
+2027-01-02T06:05:57.1469703Z         PASS [   9.282s] ( 65/807) loopflow local_planning::readable_checkout_names_preserve_explicit_names_and_reject_occupied_branches
+2027-01-02T06:05:57.1772635Z         PASS [   0.901s] ( 66/807) loopflow pr_tests::github_failure_leaves_publication_intent_observable
+2027-01-02T06:05:57.3543640Z         PASS [  13.965s] ( 67/807) loopflow local_planning::moving_saves_membership_offline_and_retains_inbound_changes
+2027-01-02T06:05:57.7083351Z         PASS [   0.537s] ( 68/807) loopflow pr_tests::observed_auto_merge_waits_for_an_explicit_completion_request
+2027-01-02T06:05:57.7192055Z         PASS [   0.573s] ( 69/807) loopflow pr_tests::manual_merge_observation_preserves_the_task_and_sole_pr
+2027-01-02T06:05:57.8969009Z         PASS [   0.175s] ( 70/807) loopflow server::answers::tests::a_refusal_waits_only_if_planning_advanced
+2027-01-02T06:05:58.0068094Z         PASS [   0.651s] ( 71/807) loopflow pr_tests::stacked_parent_observation_retries_a_failed_completion_on_the_saved_merge
+2027-01-02T06:05:58.0472431Z         PASS [   0.153s] ( 72/807) loopflow server::answers::tests::a_success_that_changed_nothing_names_the_current_planning_revision
+2027-01-02T06:05:58.2049428Z         PASS [   0.199s] ( 73/807) loopflow server::boundary::tests::a_boundary_with_nothing_to_settle_does_not_wait_for_another_sessions_write
+2027-01-02T06:05:58.3821707Z         PASS [   0.335s] ( 74/807) loopflow server::boundary::tests::a_first_boundary_that_is_a_prompt_leaves_the_conversation_working
+2027-01-02T06:05:58.5008852Z         PASS [   0.117s] ( 75/807) loopflow server::continuity::tests::idle_draft_expires_without_breaking_its_live_watch
+2027-01-02T06:05:58.5028372Z         PASS [   0.296s] ( 76/807) loopflow server::boundary::tests::a_turn_end_records_the_yield_and_the_hooks_gap_then_leaves_work_for_after
+2027-01-02T06:05:58.5279210Z         PASS [   0.022s] ( 77/807) loopflow server::idle_shutdown::tests::cap_counts_active_sessions_and_skips_pinned_terminals_in_lru_order
+2027-01-02T06:05:58.5735342Z         PASS [   0.050s] ( 78/807) loopflow server::live_tail::tests::live_tail_extracts_prose_and_tool_updates_from_held_harness_captures
+2027-01-02T06:05:58.6539491Z         PASS [   0.153s] ( 79/807) loopflow server::continuity::tests::sending_clears_the_claim_even_after_emptying_or_replacing_the_draft
+2027-01-02T06:05:58.6818760Z         PASS [   0.025s] ( 80/807) loopflow server::mobile::tests::configuration_round_trips_the_approved_owner
+2027-01-02T06:05:58.7008866Z         PASS [   0.022s] ( 81/807) loopflow server::outbox::tests::shared_reading_retains_its_bytes_until_the_last_consumer_releases_it
+2027-01-02T06:05:58.8253403Z         PASS [   0.125s] ( 82/807) loopflow server::peers::tests::a_lost_pooled_reply_only_repeats_a_durable_write_once
+2027-01-02T06:05:58.8460170Z         PASS [   0.269s] ( 83/807) loopflow server::mobile::tailscale::tests::discovery_skips_a_refused_socket_and_stops_at_the_first_running_host
+2027-01-02T06:05:58.8788956Z         PASS [   0.053s] ( 84/807) loopflow server::peers::tests::a_shell_close_whose_reply_is_lost_reports_an_unknown_outcome
+2027-01-02T06:05:59.2255543Z         PASS [   1.517s] ( 85/807) loopflow pr_tests::task_complete_queues_an_open_leaf_and_reports_it_on_show
+2027-01-02T06:05:59.2630467Z         PASS [   0.420s] ( 86/807) loopflow server::plan_sync::tests::a_running_watch_follows_a_replacement_then_reports_its_reader_floor
+2027-01-02T06:05:59.5809251Z         PASS [   0.700s] ( 87/807) loopflow server::plan_sync::tests::linked_upload::a_moved_claim_restores_the_missing_assignee_through_the_spokes_next_exchange
+2027-01-02T06:05:59.8159361Z         PASS [   0.589s] ( 88/807) loopflow server::plan_sync::tests::linked_upload::invalid_selection_is_not_an_absent_tracker
+2027-01-02T06:05:59.9009142Z         PASS [   0.636s] ( 89/807) loopflow server::plan_sync::tests::linked_upload::malformed_private_tracker_cannot_fall_back_to_asana
+2027-01-02T06:05:59.9247162Z         PASS [   0.025s] ( 90/807) loopflow server::pr_resync::tests::child_runs_in_checkout_and_returns_its_own_report
+2027-01-02T06:05:59.9508490Z         PASS [   0.021s] ( 91/807) loopflow server::readiness::tests::work_readiness_does_not_initialize_a_home_or_hide_a_broken_store
+2027-01-02T06:05:59.9680861Z         PASS [   0.023s] ( 92/807) loopflow server::readiness::tests::work_readiness_each_confirmation_waits_on_the_same_check
+2027-01-02T06:06:00.0835114Z         PASS [   0.269s] ( 93/807) loopflow server::plan_sync::tests::the_first_exchange_reads_the_hub
+2027-01-02T06:06:00.2999435Z         PASS [   0.331s] ( 94/807) loopflow server::recovery::tests::a_conversation_with_a_terminal_is_not_started_or_counted
+2027-01-02T06:06:00.4272100Z         PASS [   0.344s] ( 95/807) loopflow server::recovery::tests::a_failed_start_says_why_until_one_succeeds
+2027-01-02T06:06:00.5839257Z         PASS [   1.004s] ( 96/807) loopflow server::plan_sync::tests::reconcile_repository::idle_sibling_keeps_its_history_and_link_after_an_unrelated_hub_edit
+2027-01-02T06:06:00.6343768Z         PASS [   0.332s] ( 97/807) loopflow server::recovery::tests::a_floor_change_during_recovery_is_not_a_session_start_failure
+2027-01-02T06:06:00.8339723Z         PASS [   0.404s] ( 98/807) loopflow server::recovery::tests::a_missing_login_waits_without_spending_starts_and_recovers_after_sign_in
+2027-01-02T06:06:00.8567290Z         PASS [   0.024s] ( 99/807) loopflow server::remote::tests::only_owner_identity_reaches_shared_operations_on_one_connection
+2027-01-02T06:06:00.9479377Z         PASS [   0.091s] (100/807) loopflow server::remote::tests::ticket_endpoint_delivers_one_bulk_message_to_the_issuing_device
+2027-01-02T06:06:00.9967602Z         PASS [   0.049s] (101/807) loopflow server::schema::tests::current_operations_name_each_id_one_way
+2027-01-02T06:06:01.0100129Z         PASS [   0.426s] (102/807) loopflow server::recovery::tests::a_persons_start_counts_the_passs_starts_from_zero
+2027-01-02T06:06:01.0158542Z         PASS [   0.379s] (103/807) loopflow server::recovery::tests::recovery_leaves_a_live_unshared_task_conversation_alone
+2027-01-02T06:06:01.0484001Z         PASS [   0.048s] (104/807) loopflow server::schema::tests::every_operation_declares_what_it_answers
+2027-01-02T06:06:01.0812603Z         PASS [   0.067s] (105/807) loopflow server::schema::tests::kinds_appear_exactly_as_on_the_wire
+2027-01-02T06:06:01.0990806Z         PASS [   0.017s] (106/807) loopflow server::schema::tests::turn_files_require_explicit_rename_and_line_fields
+2027-01-02T06:06:01.1298944Z         PASS [   0.027s] (107/807) loopflow server::schema::tests::turn_fork_round_trips_the_work_id_and_rejects_the_display_identifier
+2027-01-02T06:06:01.1659198Z         PASS [   0.036s] (108/807) loopflow server::schema::tests::turn_patch_requires_only_the_computed_fields
+2027-01-02T06:06:01.1858809Z         PASS [   0.135s] (109/807) loopflow server::schema::tests::live_tail_request_uses_work_and_machine_selectors
+2027-01-02T06:06:01.1968508Z         PASS [   0.033s] (110/807) loopflow server::service::tests::a_hello_retries_a_failed_machine_identity_read
+2027-01-02T06:06:01.2199067Z         PASS [   0.021s] (111/807) loopflow server::service::tests::an_unknown_ticket_is_refused_before_any_bridge
+2027-01-02T06:06:01.3632124Z         PASS [   0.146s] (112/807) loopflow server::service::tests::custom_home_watcher_exits_idle_while_the_store_keeps_being_written
+2027-01-02T06:06:01.5609334Z         PASS [   0.379s] (113/807) loopflow server::service::tests::a_plan_watch_refreshes_when_a_task_changes
+2027-01-02T06:06:01.5889391Z         PASS [   0.028s] (114/807) loopflow server::service::tests::identical_subscriptions_share_one_reader_across_connections
+2027-01-02T06:06:01.6649381Z         PASS [   0.298s] (115/807) loopflow server::service::tests::greetings_and_disconnects_continue_while_identity_is_blocked
+2027-01-02T06:06:01.8007826Z         PASS [   0.210s] (116/807) loopflow server::service::tests::machine_connections_execute_target_reads_here
+2027-01-02T06:06:01.8202924Z         PASS [   0.156s] (117/807) loopflow server::service::tests::measured_write_executes_the_command_and_returns_its_receipt
+2027-01-02T06:06:02.1359102Z         PASS [   0.315s] (118/807) loopflow server::service::tests::served_memory_requires_a_registered_repository_even_without_a_page_grant
+2027-01-02T06:06:02.1809032Z         PASS [   0.381s] (119/807) loopflow server::service::tests::repositories_forward_relocation_as_a_resident_write
+2027-01-02T06:06:02.2839403Z         PASS [   0.103s] (120/807) loopflow server::service::tests::tickets_carry_uploaded_requests_and_large_answers_off_the_control_connection
+2027-01-02T06:06:02.4098740Z         PASS [   0.275s] (121/807) loopflow server::service::tests::status_probe_answers_without_hello_then_closes
+2027-01-02T06:06:02.7363924Z         PASS [   0.326s] (122/807) loopflow server::subscriptions::tests::identical_demand_shares_setup_and_coalesces_independent_checkpoints
+2027-01-02T06:06:02.9010844Z         PASS [   0.165s] (123/807) loopflow server::subscriptions::tests::production_sqlite_pulls_progress_with_saturated_outer_pool
+2027-01-02T06:06:02.9199108Z         PASS [   0.017s] (124/807) loopflow server::subscriptions::tests::timestamp_only_refresh_does_not_send_unsolicited_sibling_readings
+2027-01-02T06:06:02.9319002Z         PASS [   0.013s] (125/807) loopflow server::ticket::tests::a_bulk_ticket_survives_another_devices_attempt
+2027-01-02T06:06:02.9490392Z         PASS [   0.018s] (126/807) loopflow server::ticket::tests::any_foreign_attempt_spends_a_terminal_ticket
+2027-01-02T06:06:02.9945985Z         PASS [   1.986s] (127/807) loopflow server::schema::tests::every_response_fixture_validates_against_its_operations_result
+2027-01-02T06:06:03.2571627Z         PASS [   0.262s] (128/807) loopflow server::wake::tests::a_revision_with_nothing_new_leaves_the_conversation_alone
+2027-01-02T06:06:03.3583992Z         PASS [   0.409s] (129/807) loopflow server::wake::tests::a_killed_graph_run_shows_its_ending_in_the_step_file
+2027-01-02T06:06:03.6335341Z         PASS [   0.376s] (130/807) loopflow server::wake::tests::an_idle_chat_hears_task_updates_at_its_next_prompt
+2027-01-02T06:06:03.7680720Z         PASS [   0.409s] (131/807) loopflow server::wake::tests::an_idle_work_session_takes_updates_only_with_direction_and_leaves_any_overflow
+2027-01-02T06:06:03.9045502Z         PASS [   0.271s] (132/807) loopflow server::wake::tests::an_unreachable_inbox_leaves_its_news_for_the_next_boundary
+2027-01-02T06:06:04.1552465Z         PASS [   0.248s] (133/807) loopflow server::wake::tests::wake_leaves_a_bound_unshared_client_and_its_steer_alone
+2027-01-02T06:06:04.1692453Z         PASS [   0.014s] (134/807) loopflow server::wire::tests::a_request_another_machine_sent_carries_its_secrets_and_never_prints_them
+2027-01-02T06:06:04.1795331Z         PASS [   0.011s] (135/807) loopflow server::wire::tests::session_continuity_draft_save_keeps_text_out_of_debug_output
+2027-01-02T06:06:04.1999023Z         PASS [   0.019s] (136/807) loopflow server::wire::tests::shared_client_fixtures_decode_and_round_trip_without_defaults
+2027-01-02T06:06:04.2112146Z         PASS [   0.013s] (137/807) loopflow server::wire::tests::target_routing_requires_explicit_nullable_keys
+2027-01-02T06:06:04.2140863Z         PASS [   0.445s] (138/807) loopflow server::wake::tests::holder_input_racing_a_wake_keeps_the_steer_pending_without_a_start_failure
+2027-01-02T06:06:04.7409297Z         PASS [   2.458s] (139/807) loopflow server::subscriptions::tests::files_stall_leaves_unrelated_reads_responsive_and_resumes
+2027-01-02T06:06:05.3878207Z         PASS [  11.147s] (140/807) loopflow local_planning::work_paths_print_every_parent_and_resolve_after_clearing_a_name
+2027-01-02T06:06:10.2448532Z         PASS [  19.566s] (141/807) loopflow local_planning::saved_wave_brief_survives_legacy_files_and_graphs_still_follow_definitions
+2027-01-02T06:06:10.2901006Z         PASS [   6.072s] (142/807) loopflow status_tests::exact_task_roadmap_scopes_duplicate_identifiers_to_registered_repositories
+2027-01-02T06:06:12.4078760Z         PASS [   8.195s] (143/807) loopflow status_tests::exact_task_roadmap_retains_history_without_starting_work
+2027-01-02T06:06:12.6832800Z         PASS [   7.295s] (144/807) loopflow subscribe::a_confirmation_is_answered_even_when_nothing_changed
+2027-01-02T06:06:19.0899676Z         PASS [   8.846s] (145/807) loopflow subscribe::a_paused_watch_and_a_truncated_log_both_catch_up
+2027-01-02T06:06:19.6550786Z         PASS [   7.248s] (146/807) loopflow task_graph_launch_tests::a_held_command_stops_the_task_run_without_repeating_the_graph
+2027-01-02T06:06:19.6891575Z         PASS [   9.402s] (147/807) loopflow subscribe::an_offline_comment_reaches_the_open_task_status
+2027-01-02T06:06:21.3119208Z         PASS [   8.627s] (148/807) loopflow task_graph_launch_tests::a_question_survives_codex_disconnect_after_async_interrupt
+2027-01-02T06:06:21.6109538Z         PASS [   1.957s] (149/807) loopflow task_graph_launch_tests::a_refused_bare_task_run_returns_its_refusal
+2027-01-02T06:06:22.2854878Z         PASS [  49.924s] (150/807) loopflow graph_tests::bound_graphs_keep_task_context_and_leave_other_graphs_and_shared_edits_alone
+2027-01-02T06:06:25.2353805Z         PASS [   3.925s] (151/807) loopflow task_graph_launch_tests::an_auto_tasks_restarted_wait_keeps_its_explicit_agent
+2027-01-02T06:06:25.6990796Z         PASS [  20.957s] (152/807) loopflow status_tests::provider_inventory_loss_preserves_saved_planning_in_both_views
+2027-01-02T06:06:26.0145258Z         PASS [   4.402s] (153/807) loopflow task_graph_launch_tests::an_interrupt_during_an_operation_stops_the_graph_before_its_next_step
+2027-01-02T06:06:29.3469147Z         PASS [   3.649s] (154/807) loopflow task_graph_launch_tests::checkout_leaves_graph_selection_to_the_first_run
+2027-01-02T06:06:34.2151265Z         PASS [   8.203s] (155/807) loopflow task_graph_launch_tests::completion_is_independent_of_graph_position
+2027-01-02T06:06:36.6709082Z         PASS [   7.320s] (156/807) loopflow task_graph_launch_tests::continuing_the_last_breakpoint_reaches_end_without_a_pr
+2027-01-02T06:06:38.3701151Z         PASS [  13.135s] (157/807) loopflow task_graph_launch_tests::auto_off_sticks_through_a_headless_relaunch
+2027-01-02T06:06:40.5530760Z         PASS [   3.885s] (158/807) loopflow task_graph_launch_tests::from_starts_a_stopped_run_where_it_names
+2027-01-02T06:06:41.1846516Z         PASS [   6.969s] (159/807) loopflow task_graph_launch_tests::draining_command_before_breakpoint_arrives_under_pause_hold
+2027-01-02T06:06:45.9818844Z         PASS [   5.429s] (160/807) loopflow task_graph_launch_tests::pause_leaves_a_previously_quit_primary_quit
+2027-01-02T06:06:47.0819102Z         PASS [   8.702s] (161/807) loopflow task_graph_launch_tests::interrupt_stops_a_reparented_build_in_the_workers_session
+2027-01-02T06:06:47.0898661Z         PASS [   0.009s] (162/807) loopflow-definitions builtins::tests::builtin_skills_omit_identity_framing_and_the_user
+2027-01-02T06:06:47.1028660Z         PASS [   0.018s] (163/807) loopflow-definitions builtins::tests::generic_execution_skills_never_infer_a_wave_or_require_pm
+2027-01-02T06:06:47.1098482Z         PASS [   0.007s] (164/807) loopflow-definitions builtins::tests::kickoff_and_concept_review_share_the_noun_inventory
+2027-01-02T06:06:47.1258981Z         PASS [   0.016s] (165/807) loopflow-execution agent::availability::tests::an_absent_preference_uses_the_configured_model_before_an_unlisted_harness
+2027-01-02T06:06:47.1771676Z         PASS [   0.050s] (166/807) loopflow-execution agent::tests::a_revoked_login_skips_its_providers_models_and_says_to_sign_in
+2027-01-02T06:06:47.2159112Z         PASS [   0.039s] (167/807) loopflow-execution agent::tests::bare_headless_uses_the_configured_fallback_order
+2027-01-02T06:06:47.2339060Z         PASS [   0.017s] (168/807) loopflow-execution agent::tests::build_codex_thread_start_params_omits_model_for_bare_codex
+2027-01-02T06:06:47.5393508Z         PASS [   0.308s] (169/807) loopflow-execution agent::tests::claude_terminal_command_keeps_native_context_and_main_repo_scope
+2027-01-02T06:06:47.6168956Z         PASS [   0.077s] (170/807) loopflow-execution agent::tests::headless_work_outside_a_graph_moves_through_its_order_and_never_waits
+2027-01-02T06:06:47.6589382Z         PASS [   0.040s] (171/807) loopflow-execution agent::tests::model_unavailable_skips_logins_and_keeps_the_configured_order
+2027-01-02T06:06:47.6760204Z         PASS [   0.016s] (172/807) loopflow-execution agent::tests::permissions_are_skipped_unless_yolo_is_off_and_someone_attends
+2027-01-02T06:06:47.7338905Z         PASS [   0.058s] (173/807) loopflow-execution agent::tests::transient_retry_exhaustion_returns_last_failure
+2027-01-02T06:06:47.8290622Z         PASS [   0.095s] (174/807) loopflow-execution build_identity::tests::a_build_off_the_upstream_line_is_not_behind
+2027-01-02T06:06:47.8389007Z         PASS [   0.012s] (175/807) loopflow-execution build_identity::tests::source_identity_is_stable_and_distinguishes_worktrees
+2027-01-02T06:06:47.8518333Z         PASS [   0.012s] (176/807) loopflow-execution config::files::edit::tests::declared_settings_distinguish_authored_empty_from_derived_defaults
+2027-01-02T06:06:48.0351640Z         PASS [   0.184s] (177/807) loopflow-execution config::files::edit::tests::legacy_fields_edit_in_place_and_undo_restores_every_spelling
+2027-01-02T06:06:48.1619031Z         PASS [   0.126s] (178/807) loopflow-execution config::files::tests::a_settings_write_leaves_only_the_settings_file_in_the_checkout
+2027-01-02T06:06:48.2670594Z         PASS [   0.105s] (179/807) loopflow-execution config::files::tests::desktop_and_cli_edits_share_validation_and_preserve_tagged_planning
+2027-01-02T06:06:48.3349096Z         PASS [   0.066s] (180/807) loopflow-execution config::files::tests::editing_shorthand_placement_preserves_the_other_destination
+2027-01-02T06:06:48.3565746Z         PASS [   0.022s] (181/807) loopflow-execution config::files::tests::hand_edit_during_write_is_preserved_and_concurrent_writers_keep_both_keys
+2027-01-02T06:06:49.9978787Z         PASS [  27.710s] (182/807) loopflow task_graph_launch_tests::auto_off_holds_after_a_stand_in_or_a_later_off
+2027-01-02T06:06:50.0429094Z         PASS [   4.060s] (183/807) loopflow task_graph_launch_tests::unmerged_completion_in_graph_queues_without_replaying_it
+2027-01-02T06:06:50.1224119Z         PASS [   0.080s] (184/807) loopflow-execution config::files::tests::private_links_are_ignored_and_never_written_even_when_dangling
+2027-01-02T06:06:50.1526058Z         PASS [   0.157s] (185/807) loopflow-execution config::files::tests::private_account_order_is_independent_between_clones_without_registration
+2027-01-02T06:06:50.2291029Z         PASS [   0.107s] (186/807) loopflow-execution config::files::tests::private_settings_follow_index_changes_without_yaml_edits
+2027-01-02T06:06:50.3431441Z         PASS [   0.114s] (187/807) loopflow-execution config::files::tests::settings_polling_launches_no_git_in_main_or_linked_checkouts
+2027-01-02T06:06:50.3458458Z         PASS [   0.191s] (188/807) loopflow-execution config::files::tests::relocating_wave_preferences_preserves_conflicts_and_concurrent_edits
+2027-01-02T06:06:50.3538947Z         PASS [   0.011s] (189/807) loopflow-execution config::keys::tests::repositories_win_as_a_whole_when_both_spellings_exist
+2027-01-02T06:06:50.3552908Z         PASS [   0.010s] (190/807) loopflow-execution config::keys::tests::the_canonical_spelling_beats_its_shorthand
+2027-01-02T06:06:50.5431694Z         PASS [   9.359s] (191/807) loopflow task_graph_launch_tests::task_run_returns_while_its_graph_keeps_running
+2027-01-02T06:06:50.5545597Z         PASS [   0.011s] (192/807) loopflow-execution config::reader::tests::ambiguous_tab_header_never_transfers_settings_to_the_previous_skill
+2027-01-02T06:06:50.5654351Z         PASS [   0.011s] (193/807) loopflow-execution config::reader::tests::duplicate_entries_keep_the_first_value_and_later_settings
+2027-01-02T06:06:50.5768705Z         PASS [   0.011s] (194/807) loopflow-execution config::reader::tests::malformed_entries_leave_valid_settings_before_and_after_them
+2027-01-02T06:06:50.5858935Z         PASS [   0.009s] (195/807) loopflow-execution config::reader::tests::nested_malformed_entries_keep_their_siblings_and_parent
+2027-01-02T06:06:50.6005738Z         PASS [   0.013s] (196/807) loopflow-execution config::reader::tests::tab_recovery_keeps_settings_in_the_same_skill_and_sequence
+2027-01-02T06:06:50.6131272Z         PASS [   0.014s] (197/807) loopflow-execution config::reader::tests::tracker_errors_survive_recovery_of_sibling_preferences
+2027-01-02T06:06:50.7932840Z         PASS [   0.180s] (198/807) loopflow-execution config::remote::definition_tests::forwarded_general_choice_excludes_executor_definition_preferences
+2027-01-02T06:06:50.8120581Z         PASS [   0.018s] (199/807) loopflow-execution config::remote::tests::a_retry_repairs_a_dev_stream_conflict_recorded_by_an_older_rental
+2027-01-02T06:06:50.8280605Z         PASS [   0.016s] (200/807) loopflow-execution config::remote::tests::alternating_origins_cannot_revive_stale_deliveries
+2027-01-02T06:06:50.8383265Z         FAIL [   0.010s] (201/807) loopflow-execution config::settings::tests::captured_docs_preserve_omission_reset_and_addition
+2027-01-02T06:06:50.8399137Z   stdout ───
+2027-01-02T06:06:50.8407369Z 
+2027-01-02T06:06:50.8408068Z     running 1 test
+2027-01-02T06:06:50.8429359Z     test config::settings::tests::captured_docs_preserve_omission_reset_and_addition ... FAILED
+2027-01-02T06:06:50.8439533Z 
+2027-01-02T06:06:50.8440067Z     failures:
+2027-01-02T06:06:50.8440396Z 
+2027-01-02T06:06:50.8440606Z     failures:
+2027-01-02T06:06:50.8441224Z         config::settings::tests::captured_docs_preserve_omission_reset_and_addition
+2027-01-02T06:06:50.8442055Z 
+2027-01-02T06:06:50.8442453Z     test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 2118 filtered out; finished in 0.00s
+2027-01-02T06:06:50.8443342Z     
+2027-01-02T06:06:50.8443877Z   stderr ───
+2027-01-02T06:06:50.8444225Z 
+2027-01-02T06:06:50.8445096Z     thread 'config::settings::tests::captured_docs_preserve_omission_reset_and_addition' (18385) panicked at rust/loopflow-execution/src/config/settings.rs:2352:14:
+2027-01-02T06:06:50.8446611Z     called `Result::unwrap()` on an `Err` value: Error("missing field `content`", line: 1, column: 44)
+2027-01-02T06:06:50.8451921Z     note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+2027-01-02T06:06:50.8452367Z 
+2027-01-02T06:06:50.8652658Z         PASS [   0.027s] (202/807) loopflow-execution config::settings::tests::cli_overrides_environment_without_exporting_the_selection
+2027-01-02T06:06:50.8857944Z         PASS [   0.020s] (203/807) loopflow-execution config::settings::tests::files_ignore_ineligible_settings_but_keep_applicable_ones
+2027-01-02T06:06:50.8978282Z         PASS [   0.012s] (204/807) loopflow-execution config::settings::tests::valid_file_validates_with_one_config_deserialization
+2027-01-02T06:06:50.9051795Z         PASS [   0.007s] (205/807) loopflow-execution config::tests::an_empty_model_defers_to_the_provider
+2027-01-02T06:06:50.9150378Z         PASS [   0.010s] (206/807) loopflow-execution config::tests::config_from_yaml_summaries
+2027-01-02T06:06:50.9254658Z         PASS [   0.010s] (207/807) loopflow-execution config::tests::config_from_yaml_supported_harnesses
+2027-01-02T06:06:50.9338682Z         PASS [   0.008s] (208/807) loopflow-execution config::tests::default_agent_is_the_one_installed
+2027-01-02T06:06:50.9428699Z         PASS [   0.009s] (209/807) loopflow-execution config::tests::load_yaml_file_missing_returns_none
+2027-01-02T06:06:50.9502420Z         PASS [   0.007s] (210/807) loopflow-execution config::tests::load_yaml_file_whitespace_only_returns_none
+2027-01-02T06:06:50.9582985Z         PASS [   0.008s] (211/807) loopflow-execution config::tests::parse_agent_opencode_with_model
+2027-01-02T06:06:50.9671567Z         PASS [   0.009s] (212/807) loopflow-execution config::tests::resume_stays_native_until_the_provider_changes
+2027-01-02T06:06:50.9841946Z         PASS [   0.016s] (213/807) loopflow-execution context_block::tests::context_block_counts_reference_escaping_before_selecting_whole_files
+2027-01-02T06:06:50.9946196Z         PASS [   0.010s] (214/807) loopflow-execution context_block::tests::context_block_reports_unreadable_text_instead_of_claiming_a_complete_listing
+2027-01-02T06:06:51.0085276Z         PASS [   0.013s] (215/807) loopflow-execution context_block::tests::saved_context_reads_checkout_wave_without_registration
+2027-01-02T06:06:51.3107295Z         PASS [   0.302s] (216/807) loopflow-execution context_usage::tests::budgets_flag_the_sources_they_cover
+2027-01-02T06:06:51.3239050Z         PASS [   0.012s] (217/807) loopflow-execution context_usage::tests::missing_evidence_is_unknown_not_zero
+2027-01-02T06:06:51.3334915Z         PASS [   0.011s] (218/807) loopflow-execution desktop_exits::tests::a_night_long_gap_searches_one_heartbeat_past_the_last_line
+2027-01-02T06:06:51.3440132Z         PASS [   0.010s] (219/807) loopflow-execution desktop_exits::tests::a_storm_heartbeat_shows_its_killed_reads
+2027-01-02T06:06:51.3555236Z         PASS [   0.012s] (220/807) loopflow-execution disk::footprint::tests::counts_allocated_blocks_once_across_buckets_without_following_links
+2027-01-02T06:06:51.3670992Z         PASS [   0.011s] (221/807) loopflow-execution disk::tests::doctor_warns_instead_of_failing
+2027-01-02T06:06:51.3788858Z         PASS [   0.010s] (222/807) loopflow-execution disk::tests::low_space_alone_warns
+2027-01-02T06:06:51.3873675Z         PASS [   0.010s] (223/807) loopflow-execution disk::tests::low_space_and_cleaner_join_in_one_sentence
+2027-01-02T06:06:51.4009362Z         PASS [   0.010s] (224/807) loopflow-execution disk::tests::missing_receipt_is_unreadable_and_no_plist_is_not_installed
+2027-01-02T06:06:51.4082583Z         PASS [   0.010s] (225/807) loopflow-execution disk::tests::the_shared_receipt_fixture_parses
+2027-01-02T06:06:51.6108927Z         PASS [   0.200s] (226/807) loopflow-execution engine::config::tests::an_unregistered_checkout_inherits_my_work_without_editing_it
+2027-01-02T06:06:51.6265091Z         PASS [   0.018s] (227/807) loopflow-execution engine::config::tests::checked_graph_edits_validate_both_spellings_in_the_checkout
+2027-01-02T06:06:51.8312568Z         PASS [   0.204s] (228/807) loopflow-execution engine::config::tests::global_get_reports_the_file_until_my_work_sets_or_clears_that_leaf
+2027-01-02T06:06:51.8755444Z         PASS [   0.044s] (229/807) loopflow-execution engine::config::tests::served_scope_sees_each_checked_edit_before_the_next_write
+2027-01-02T06:06:51.8889479Z         PASS [   0.013s] (230/807) loopflow-execution engine::config::theme::tests::sends_both_sources_once_for_the_selected_name
+2027-01-02T06:06:51.9091506Z         PASS [   0.019s] (231/807) loopflow-execution engine::select::tests::nested_paths_keep_their_ancestors
+2027-01-02T06:06:52.0959301Z         PASS [   0.187s] (232/807) loopflow-execution engine::steer::tests::a_preview_names_the_readers_delivery_would_and_saves_nothing
+2027-01-02T06:06:52.2014381Z         PASS [   0.105s] (233/807) loopflow-execution engine::steer::tests::a_saved_steer_reads_as_its_owner_with_a_source_origin_until_retracted
+2027-01-02T06:06:52.2147710Z         PASS [   0.013s] (234/807) loopflow-execution engine::tests::missing_agent_is_definite_only_before_writing
+2027-01-02T06:06:52.4102997Z         PASS [   0.195s] (235/807) loopflow-execution git::scratch::backup::tests::backup_requires_the_checkout_owner_to_opt_in
+2027-01-02T06:06:52.8833919Z         PASS [   0.472s] (236/807) loopflow-execution git::scratch::backup::tests::origin_including_a_clear_wins_over_pruned_notes_unless_creating_a_new_branch
+2027-01-02T06:06:53.2350008Z         PASS [   0.350s] (237/807) loopflow-execution git::scratch::backup::tests::pruned_notes_without_origin_skip_tracked_files_and_record_clears
+2027-01-02T06:06:53.4459142Z         PASS [   0.211s] (238/807) loopflow-execution git::scratch::backup::tests::reserved_paths_reject_the_whole_snapshot
+2027-01-02T06:06:53.6057510Z         PASS [   0.159s] (239/807) loopflow-execution git::scratch::tests::conflicting_snapshot_paths_leave_the_existing_notes_in_place
+2027-01-02T06:06:53.6425952Z         PASS [   0.038s] (240/807) loopflow-execution git::scratch::tests::review_pages_read_only_the_title_in_the_first_four_kib
+2027-01-02T06:06:53.6519483Z         PASS [   0.009s] (241/807) loopflow-execution git::tests::exclude_preserves_rules_that_match_at_any_depth
+2027-01-02T06:06:53.7352164Z         PASS [   0.081s] (242/807) loopflow-execution git::tests::git_checkout_switches_branches
+2027-01-02T06:06:53.8009840Z         PASS [   0.067s] (243/807) loopflow-execution git::tests::git_is_clean_tracks_changes
+2027-01-02T06:06:54.1671807Z         PASS [   0.367s] (244/807) loopflow-execution git::turn_snapshots::tests::oversized_and_missing_checkouts_keep_receipts_without_patch_endpoints
+2027-01-02T06:06:54.1958882Z         PASS [   0.026s] (245/807) loopflow-execution git::worktree_name::tests::parse_rejects_recursive_or_dotted_names
+2027-01-02T06:06:54.2080755Z         PASS [   0.013s] (246/807) loopflow-execution git::worktrees::tests::nested_wave_segments_cannot_collapse_into_flat_slugs
+2027-01-02T06:06:54.3514081Z         PASS [   0.145s] (247/807) loopflow-execution git::worktrees::tests::prune_keeps_a_moved_task_while_its_branch_has_an_open_review
+2027-01-02T06:06:54.3683361Z         PASS [   0.016s] (248/807) loopflow-execution git::worktrees::tests::pull_request_state_follows_current_heads
+2027-01-02T06:06:54.3849162Z         PASS [   0.013s] (249/807) loopflow-execution graph::compiled::tests::a_selected_xor_path_is_drawn_honestly_with_captured_ids
+2027-01-02T06:06:54.3989252Z         PASS [   0.013s] (250/807) loopflow-execution graph::compiled::tests::numeric_wire_matches_captured_ids_across_nested_alternatives
+2027-01-02T06:06:54.4398986Z         PASS [   0.043s] (251/807) loopflow-execution graph::compiled::tests::repository_ui_flows_repeat_qa_before_publishing
+2027-01-02T06:06:54.4586575Z         PASS [   0.014s] (252/807) loopflow-execution graph::output::tests::decisions_require_the_declared_value_and_evidence
+2027-01-02T06:06:54.4684901Z         PASS [   0.014s] (253/807) loopflow-execution graph::runner::tests::a_step_that_stops_leaves_everything_before_it_done
+2027-01-02T06:06:54.4910022Z         PASS [   0.021s] (254/807) loopflow-execution graph::runner::tests::runner_keeps_iterating_until_advance
+2027-01-02T06:06:54.5091993Z         PASS [   0.020s] (255/807) loopflow-execution graph::runner::tests::runner_runs_ops_items
+2027-01-02T06:06:54.5215901Z         PASS [   0.012s] (256/807) loopflow-execution graph::runner::tests::runner_stops_when_executor_waits
+2027-01-02T06:06:54.5419292Z         PASS [   0.017s] (257/807) loopflow-execution graph::runner::tests::saved_decision_recovers_once_without_rerunning_the_deciding_skill
+2027-01-02T06:06:54.5539008Z         PASS [   0.013s] (258/807) loopflow-execution graph::tests::a_graph_file_reads_its_description_beside_its_steps
+2027-01-02T06:06:54.5701941Z         PASS [   0.018s] (259/807) loopflow-execution graph::tests::bare_steps_select_at_parse_and_read_the_file_at_capture
+2027-01-02T06:06:54.5818429Z         PASS [   0.012s] (260/807) loopflow-execution graph::tests::captured_source_needs_a_body_or_frozen_content
+2027-01-02T06:06:54.6007166Z         PASS [   0.018s] (261/807) loopflow-execution graph::tests::deliver_graph_reflects_then_lands_and_waits
+2027-01-02T06:06:54.6132461Z         PASS [   6.258s] (262/807) loopflow-execution config::files::tests::local_settings_export_keeps_newer_files_and_retries_failure
+2027-01-02T06:06:54.6163880Z         PASS [   0.015s] (263/807) loopflow-execution graph::tests::load_skill_ignores_retired_capabilities_frontmatter
+2027-01-02T06:06:54.6270705Z         PASS [   0.013s] (264/807) loopflow-execution graph::tests::load_skill_not_found_error_message
+2027-01-02T06:06:54.6401822Z         PASS [   0.023s] (265/807) loopflow-execution graph::tests::load_skill_parses_bare_model_policy
+2027-01-02T06:06:54.6451297Z         PASS [   0.018s] (266/807) loopflow-execution graph::tests::loaded_names_and_inline_targets_capture_the_same_branch_behavior
+2027-01-02T06:06:54.6599876Z         PASS [   0.018s] (267/807) loopflow-execution graph::tests::only_breakpoint_is_recognized_as_a_breakpoint_mapping
+2027-01-02T06:06:54.6637873Z         PASS [   0.019s] (268/807) loopflow-execution graph::tests::parse_command_mapping_accepts_command_and_args
+2027-01-02T06:06:54.6716646Z         PASS [   0.013s] (269/807) loopflow-execution graph::tests::parse_xor_accepts_inline_skills
+2027-01-02T06:06:54.6856057Z         PASS [   0.021s] (270/807) loopflow-execution graph::tests::parse_xor_rejects_both_graph_and_skill
+2027-01-02T06:06:54.6857951Z         PASS [   0.013s] (271/807) loopflow-execution graph::tests::portable_graph_fallback_reports_only_real_ambiguity
+2027-01-02T06:06:54.7044955Z         PASS [   0.019s] (272/807) loopflow-execution graph::tests::xor_expansion_rejects_missing_content_in_unchosen_paths
+2027-01-02T06:06:54.7069880Z         PASS [   0.022s] (273/807) loopflow-execution graph::tests::portable_repository_graph_only_overrides_identical_builtin_name
+2027-01-02T06:06:54.7200813Z         PASS [   0.013s] (274/807) loopflow-execution graph::transitions::tests::overlapping_edges_can_revisit_a_completed_section
+2027-01-02T06:06:54.7241483Z         PASS [   0.018s] (275/807) loopflow-execution graph::transitions::tests::one_step_handoff_survives_command_steps_until_next_skill_consumes_it
+2027-01-02T06:06:54.7347864Z         PASS [   0.014s] (276/807) loopflow-execution graph::transitions::tests::persisted_pending_decision_recovers_the_same_transition
+2027-01-02T06:06:54.9640590Z         PASS [   0.241s] (277/807) loopflow-execution harness::agent_process::tests::a_reservation_under_a_killed_holder_is_not_live_and_the_next_pass_ends_it
+2027-01-02T06:06:55.0679141Z         PASS [   0.332s] (278/807) loopflow-execution harness::agent_process::tests::a_stop_records_where_the_conversation_went_for_the_attachment_it_ended
+2027-01-02T06:06:55.2812977Z         PASS [   0.214s] (279/807) loopflow-execution harness::agent_process::tests::native_move_uses_process_identity_and_clears_the_terminal
+2027-01-02T06:06:55.5329129Z         PASS [   0.251s] (280/807) loopflow-execution harness::agent_process::tests::observed_agent_death_settles_only_a_provably_dead_attachment
+2027-01-02T06:06:55.6209241Z         PASS [   0.085s] (281/807) loopflow-execution harness::antigravity::tests::the_hook_script_starts_lf_inside_a_turn_only_when_a_steer_may_wait
+2027-01-02T06:06:55.7389607Z         PASS [   0.773s] (282/807) loopflow-execution harness::agent_process::tests::detached_agent_is_reaped_but_duplicate_historical_identity_is_not_signal_authority
+2027-01-02T06:06:55.7894452Z         PASS [   0.169s] (283/807) loopflow-execution harness::claude::activity_tests::claude_body_activity_does_not_require_process_group_authority
+2027-01-02T06:06:56.0066858Z         PASS [   0.220s] (284/807) loopflow-execution harness::claude::tests::send_input_spawn_failure_releases_turn_guard
+2027-01-02T06:06:56.0244012Z         PASS [   0.018s] (285/807) loopflow-execution harness::conformance_tests::a_question_never_routes_to_another_attempt
+2027-01-02T06:06:56.0419033Z         PASS [   0.013s] (286/807) loopflow-execution harness::conformance_tests::codex_trace_error_turn
+2027-01-02T06:06:56.0577854Z         PASS [   0.017s] (287/807) loopflow-execution harness::conformance_tests::codex_trace_will_retry_error_does_not_end_the_turn
+2027-01-02T06:06:56.6449701Z         PASS [   0.586s] (288/807) loopflow-execution harness::conformance_tests::opencode_run_preserves_output_and_tools_and_leaves_usage_to_the_transcript
+2027-01-02T06:06:57.1729132Z         PASS [   0.526s] (289/807) loopflow-execution harness::context::tests::an_opencode_chat_reports_an_idle_wake_socket
+2027-01-02T06:06:57.2004454Z         PASS [   0.028s] (290/807) loopflow-execution harness::context::tests::opencode_context_preserves_settings_and_existing_plugins
+2027-01-02T06:06:57.4029448Z         PASS [   0.204s] (291/807) loopflow-execution harness::fact_writer::tests::a_claude_tool_left_open_never_reads_as_available
+2027-01-02T06:06:58.0343793Z         PASS [   0.631s] (292/807) loopflow-execution harness::fact_writer::tests::a_claude_turn_retains_its_tool_results
+2027-01-02T06:06:58.3229158Z         PASS [   0.285s] (293/807) loopflow-execution harness::fact_writer::tests::a_codex_preview_belongs_to_the_current_turn_thread_and_attachment
+2027-01-02T06:06:58.7888982Z         PASS [   0.470s] (294/807) loopflow-execution harness::fact_writer::tests::a_codex_turn_waits_when_it_completes_or_asks
+2027-01-02T06:06:59.0248959Z         PASS [   0.237s] (295/807) loopflow-execution harness::fact_writer::tests::availability_is_chosen_before_the_page_is_cut
+2027-01-02T06:06:59.9709513Z         PASS [   9.616s] (296/807) loopflow-execution config::migrate::tests::absent_origin_route_is_exported_without_becoming_a_global_override
+2027-01-02T06:07:00.3629841Z         PASS [  10.008s] (297/807) loopflow-execution config::migrate::tests::malformed_legacy_scopes_are_recovered_without_losing_global_settings
+2027-01-02T06:07:02.3980415Z         PASS [   6.658s] (298/807) loopflow-execution harness::claude::tests::interrupted_capture_retains_policy_after_settings_change_and_fences_old_snapshots
+2027-01-02T06:07:04.8999089Z         PASS [   2.504s] (299/807) loopflow-execution harness::opencode::tests::a_run_that_leaves_with_an_error_fails_the_turn_with_its_reason
+2027-01-02T06:07:05.4249105Z         PASS [   0.523s] (300/807) loopflow-execution harness::pi_tests::bare_pi_names_its_thread_and_resumes_it_by_that_id
+2027-01-02T06:07:06.1499699Z         PASS [   7.123s] (301/807) loopflow-execution harness::native_session::tests::a_bare_launch_returns_its_providers_own_status
+2027-01-02T06:07:06.1901806Z         PASS [   0.042s] (302/807) loopflow-execution harness::pi_tests::pi_empty_final_answers_fail_but_tool_steps_and_internal_retries_can_recover
+2027-01-02T06:07:06.9655939Z         PASS [   6.995s] (303/807) loopflow-execution harness::native_session::tests::native_remote_client_joins_the_provider_and_requires_explicit_endpoint
+2027-01-02T06:07:06.9849947Z         PASS [   0.018s] (304/807) loopflow-execution harness::pi_tests::pi_waits_for_settlement_and_does_not_invent_missing_usage
+2027-01-02T06:07:07.0850228Z         PASS [   0.894s] (305/807) loopflow-execution harness::pi_tests::pi_turns_resume_the_exact_conversation_and_capture_tools_usage
+2027-01-02T06:07:07.1557768Z         PASS [   0.171s] (306/807) loopflow-execution harness::task_updates::tests::a_finished_run_reaches_the_next_boundary_once
+2027-01-02T06:07:07.3061179Z         PASS [   0.221s] (307/807) loopflow-execution harness::task_updates::tests::a_reading_saved_mid_run_stays_quiet_until_the_run_settles
+2027-01-02T06:07:07.3118389Z         PASS [   0.154s] (308/807) loopflow-execution harness::task_updates::tests::direction_comments_arrive_as_steers_not_task_updates
+2027-01-02T06:07:07.4588776Z         PASS [   0.154s] (309/807) loopflow-execution harness::task_updates::tests::review_positions_are_reported_without_repeating_history
+2027-01-02T06:07:07.4825762Z         PASS [   0.021s] (310/807) loopflow-execution installation::server::tests::legacy_custom_label_matches_only_hashed_labels
+2027-01-02T06:07:07.4878543Z         PASS [   0.179s] (311/807) loopflow-execution harness::task_updates::tests::worker_runs_neither_write_nor_read_updates
+2027-01-02T06:07:07.4968491Z         PASS [   0.017s] (312/807) loopflow-execution installation::server::tests::only_rollback_accepts_a_verified_older_responder
+2027-01-02T06:07:07.5044891Z         PASS [   0.016s] (313/807) loopflow-execution installation::server::tests::restart_waits_for_a_new_instance_of_the_selected_build
+2027-01-02T06:07:07.5249025Z         PASS [   0.016s] (314/807) loopflow-execution installation::tests::every_local_switch_may_be_coordinated_by_its_candidate
+2027-01-02T06:07:07.5288198Z         PASS [   0.025s] (315/807) loopflow-execution installation::tests::copied_retained_artifact_cannot_claim_the_active_store
+2027-01-02T06:07:07.5650124Z         PASS [   0.043s] (316/807) loopflow-execution installation::tests::installed_cli_follows_selection_even_when_the_default_entry_is_stale
+2027-01-02T06:07:07.5718323Z         PASS [   0.048s] (317/807) loopflow-execution installation::tests::every_unsettled_switch_phase_falls_back_to_the_prior_install
+2027-01-02T06:07:07.5898732Z         PASS [   0.023s] (318/807) loopflow-execution installation::tests::installed_cli_uses_the_live_copy_of_the_selected_app_helper
+2027-01-02T06:07:07.5976177Z         PASS [   0.027s] (319/807) loopflow-execution installation::tests::persisted_switch_cannot_regress_its_recovery_boundary
+2027-01-02T06:07:07.6128545Z         PASS [   0.023s] (320/807) loopflow-execution installation::tests::unsettled_switch_falls_back_to_the_prior_install_for_ordinary_startup
+2027-01-02T06:07:07.6158509Z         PASS [   0.019s] (321/807) loopflow-execution journal::request::tests::concurrent_requests_keep_their_own_diagnostics_and_agent_defaults
+2027-01-02T06:07:07.7040989Z         PASS [   0.093s] (322/807) loopflow-execution journal::request::tests::observations_follow_nested_workers_without_leaking_into_writes
+2027-01-02T06:07:07.7476666Z         PASS [   0.133s] (323/807) loopflow-execution journal::tests::minting_a_fresh_trace_drops_a_stale_cross_trace_parent
+2027-01-02T06:07:07.8217321Z         PASS [   0.073s] (324/807) loopflow-execution linear::cooldown::tests::a_limited_operation_pauses_itself_and_lets_other_writes_through
+2027-01-02T06:07:07.8338532Z         PASS [   2.411s] (325/807) loopflow-execution harness::pi_tests::pi_crash_closes_open_tools_and_fails_the_turn
+2027-01-02T06:07:07.8379052Z         PASS [   0.016s] (326/807) loopflow-execution linear::cooldown::tests::team_delta_freshness_stretches_as_the_budget_falls
+2027-01-02T06:07:07.8999152Z         PASS [   0.195s] (327/807) loopflow-execution linear::actions::tests::a_pr_links_once_and_updates_its_attachment_and_comment_on_merge
+2027-01-02T06:07:07.9148544Z         PASS [   7.551s] (328/807) loopflow-execution harness::native_session::tests::provider_sigterm_without_stop_intent_remains_an_error
+2027-01-02T06:07:08.0058917Z         PASS [   0.167s] (329/807) loopflow-execution linear::events::tests::explicit_null_detaches_but_unknown_linear_membership_retains_task
+2027-01-02T06:07:08.0118554Z         PASS [   0.169s] (330/807) loopflow-execution linear::events::tests::ownership_reads_retained_claims_without_changing_work_or_observation_age
+2027-01-02T06:07:08.0228156Z         PASS [   0.016s] (331/807) loopflow-execution linear::model_tests::project_slug_is_deterministic
+2027-01-02T06:07:08.0919106Z         PASS [   0.080s] (332/807) loopflow-execution linear::retained_relation_tests::lost_relation_response_is_reconciled_without_duplicate_linkage
+2027-01-02T06:07:08.0959246Z         PASS [   0.071s] (333/807) loopflow-execution linear::tests::claim_team_refuses_a_foreign_repository_claim_before_mutation
+2027-01-02T06:07:08.1308583Z         PASS [   0.217s] (334/807) loopflow-execution linear::events::tests::team_change_at_the_stored_revision_follows_linear
+2027-01-02T06:07:08.1328638Z         PASS [   0.045s] (335/807) loopflow-execution linear::tests::fetch_issue_reads_revision_content_and_comment_authors
+2027-01-02T06:07:08.1582782Z         PASS [   0.070s] (336/807) loopflow-execution linear::tests::fetch_issue_reports_a_missing_issue
+2027-01-02T06:07:08.2128758Z         PASS [   0.079s] (337/807) loopflow-execution linear::tests::list_items_maps_linear_project_issues
+2027-01-02T06:07:08.2129847Z         PASS [   0.082s] (338/807) loopflow-execution linear::tests::last_allowed_response_is_returned_before_shared_pause
+2027-01-02T06:07:08.2303901Z         PASS [   0.019s] (339/807) loopflow-execution machine::client::tests::ask_with_no_server_fails_at_once
+2027-01-02T06:07:08.2438933Z         PASS [   0.078s] (340/807) loopflow-execution linear::tests::move_item_to_team_returns_the_reassigned_identifier
+2027-01-02T06:07:08.2518793Z         PASS [   0.020s] (341/807) loopflow-execution machine::forward::tests::a_forwarded_environment_is_read_and_removed_before_the_launch
+2027-01-02T06:07:08.2638692Z         PASS [   0.025s] (342/807) loopflow-execution machine::ssh::tests::lost_write_keeps_ssh_stderr_separate_from_guidance
+2027-01-02T06:07:08.2668113Z         PASS [   0.016s] (343/807) loopflow-execution machine::ssh::tests::ssh_args_bound_the_connection
+2027-01-02T06:07:08.2848912Z         PASS [   0.021s] (344/807) loopflow-execution machine::ssh::tests::ssh_args_opt_in_agent_forwarding
+2027-01-02T06:07:08.4628810Z         PASS [  49.369s] (345/807) loopflow task_graph_launch_tests::a_question_with_nobody_there_ends_the_step
+2027-01-02T06:07:08.4848712Z         PASS [   0.021s] (346/807) loopflow-execution naming::tests::sanitize_for_branch_cleans_input
+2027-01-02T06:07:08.5058625Z         PASS [   0.023s] (347/807) loopflow-execution naming::tests::sanitize_removes_special_chars
+2027-01-02T06:07:08.5699328Z         PASS [   0.303s] (348/807) loopflow-execution machine_records::tests::copies_are_the_final_record_once_the_origin_is_gone
+2027-01-02T06:07:08.6718783Z         PASS [   0.100s] (349/807) loopflow-execution observe::fs::tests::failed_stream_keeps_status_polling_and_reports_to_files_until_a_root_is_freed
+2027-01-02T06:07:08.6778371Z         PASS [   0.395s] (350/807) loopflow-execution naming::tests::generated_titles_use_work_when_the_turn_has_no_request
+2027-01-02T06:07:08.7038586Z         PASS [   0.024s] (351/807) loopflow-execution observe::tests::graph_discovery_observes_a_file_replaced_by_a_directory
+2027-01-02T06:07:08.7379984Z         PASS [   0.235s] (352/807) loopflow-execution observe::fs::tests::blocked_backend_leaves_checkout_watches_and_unrelated_reads_responsive
+2027-01-02T06:07:08.7401293Z         PASS [   0.069s] (353/807) loopflow-execution observe::tests::checkout_inventory_observes_ignore_membership_and_scratch_changes
+2027-01-02T06:07:08.7542083Z         PASS [   0.012s] (354/807) loopflow-execution ops::branch_prune::tests::finished_pull_requests_at_the_head_are_evidence
+2027-01-02T06:07:08.7568279Z         PASS [   0.017s] (355/807) loopflow-execution observe::tests::workers_of_one_reading_compute_a_derived_value_once
+2027-01-02T06:07:08.7638143Z         PASS [   0.009s] (356/807) loopflow-execution ops::ci::tests::percentile_reports_the_observed_tail
+2027-01-02T06:07:08.7649676Z         PASS [   0.009s] (357/807) loopflow-execution ops::ci::tests::relative_and_absolute_since_values_parse
+2027-01-02T06:07:08.7965028Z         PASS [   0.095s] (358/807) loopflow-execution observe::tests::shared_git_answers_refresh_without_changing_bare_reads_or_writes
+2027-01-02T06:07:09.0775210Z         PASS [   0.281s] (359/807) loopflow-execution ops::linear::asana_planning_tests::asana_task_create_mirrors_task_under_its_loopflow_identity
+2027-01-02T06:07:09.1463700Z         PASS [   0.382s] (360/807) loopflow-execution ops::linear::asana_planning_tests::asana_readback_retires_a_rendered_edit_and_sends_the_next_one
+2027-01-02T06:07:09.4943490Z         PASS [   0.416s] (361/807) loopflow-execution ops::linear::asana_planning_tests::asana_uuidv8_roundtrip_and_cleanup
+2027-01-02T06:07:09.6694237Z         PASS [   0.175s] (362/807) loopflow-execution ops::linear::oauth_tests::linear_oauth_interactive_connection_and_deletion_win_inflight_exchange
+2027-01-02T06:07:09.7991452Z         PASS [   0.130s] (363/807) loopflow-execution ops::linear::oauth_tests::planning_token_reads_preserve_recovery_advice_without_quoting_credential_bytes
+2027-01-02T06:07:09.9151828Z         PASS [   0.116s] (364/807) loopflow-execution ops::linear::planning_lookup_tests::a_later_inventory_can_rename_a_project_at_the_same_revision
+2027-01-02T06:07:10.1462947Z         PASS [   0.230s] (365/807) loopflow-execution ops::linear::planning_lookup_tests::automatic_refresh_reports_failure_with_retained_observation_age
+2027-01-02T06:07:10.5659090Z         PASS [   0.419s] (366/807) loopflow-execution ops::linear::task_comments_tests::task_comments_read_and_publish_without_starting_work
+2027-01-02T06:07:10.8779145Z         PASS [   0.312s] (367/807) loopflow-execution ops::linear::task_planning_tests::connect_binds_the_linear_project_a_lost_create_reply_left
+2027-01-02T06:07:11.2150603Z         PASS [   0.338s] (368/807) loopflow-execution ops::linear::task_planning_tests::connecting_after_an_offline_rename_keeps_the_linear_projects_name
+2027-01-02T06:07:11.4477995Z         PASS [   0.232s] (369/807) loopflow-execution ops::linear::task_planning_tests::foreign_projects_do_not_block_refresh
+2027-01-02T06:07:11.6669451Z         PASS [   0.219s] (370/807) loopflow-execution ops::linear::task_planning_tests::fresh_home_sync_saves_an_unsaved_linear_issue
+2027-01-02T06:07:11.9741375Z         PASS [   0.308s] (371/807) loopflow-execution ops::linear::task_planning_tests::linear_on_demand_adopts_new_open_issues_without_allocating_execution
+2027-01-02T06:07:12.2371536Z         PASS [   0.263s] (372/807) loopflow-execution ops::linear::task_planning_tests::planning_action_tests::a_lost_field_reply_confirms_before_the_newer_edit_goes_out
+2027-01-02T06:07:12.3679554Z         PASS [  52.679s] (373/807) loopflow task_graph_launch_tests::a_worker_stops_on_interrupt_and_the_next_run_starts_its_step_again
+2027-01-02T06:07:12.6281086Z         PASS [   0.390s] (374/807) loopflow-execution ops::linear::task_planning_tests::planning_order_tests::a_lost_order_reply_is_looked_for_and_not_repeated
+2027-01-02T06:07:12.7669036Z         PASS [   0.400s] (375/807) loopflow-execution ops::linear::task_planning_tests::planning_order_tests::a_partial_order_move_waits_for_readback_and_retries_without_a_retirement
+2027-01-02T06:07:13.0019080Z         PASS [   0.234s] (376/807) loopflow-execution ops::linear::task_planning_tests::task_create_in_linear_repository_returns_published_task_without_execution
+2027-01-02T06:07:13.1201574Z         PASS [   0.493s] (377/807) loopflow-execution ops::linear::task_planning_tests::run_admission_imports_unknown_work_through_the_task_entry
+2027-01-02T06:07:13.2467548Z         PASS [   0.245s] (378/807) loopflow-execution ops::linear::task_planning_tests::wave_creation_requires_an_explicit_linear_project_request
+2027-01-02T06:07:13.3779071Z         PASS [   0.129s] (379/807) loopflow-execution ops::linear::tests::refresh_preserves_moved_and_detached_issue_ownership
+2027-01-02T06:07:13.3978942Z         PASS [   0.276s] (380/807) loopflow-execution ops::linear::tests::connect_links_an_existing_project_in_place_of_the_one_it_made
+2027-01-02T06:07:13.4042295Z         PASS [   5.505s] (381/807) loopflow-execution linear::events::tests::task_admission_reads_released_evidence_without_reconstructing_tracker_content
+2027-01-02T06:07:13.4745497Z         PASS [   0.077s] (382/807) loopflow-execution ops::machine_state::tests::forgetting_a_missing_checkout_hides_it_until_explicitly_restored
+2027-01-02T06:07:13.4873694Z         PASS [   0.082s] (383/807) loopflow-execution ops::machine_state::tests::machine_keeps_each_registration_and_its_selected_identity_across_filters
+2027-01-02T06:07:13.5705633Z         PASS [   0.193s] (384/807) loopflow-execution ops::linear::tests::repository_team_reteam_resumes_after_an_interrupted_issue_move
+2027-01-02T06:07:13.5778703Z         PASS [   0.101s] (385/807) loopflow-execution ops::machine_state::tests::registration_launchability_matches_launch_across_standings
+2027-01-02T06:07:13.5818590Z         PASS [   0.009s] (386/807) loopflow-execution ops::pr::tests::a_worktree_without_a_task_follows_its_upstream
+2027-01-02T06:07:13.6012085Z         PASS [   0.113s] (387/807) loopflow-execution ops::machine_state::tests::repository_conversation_keeps_its_work_visible_even_when_parked
+2027-01-02T06:07:13.6018504Z         PASS [   0.022s] (388/807) loopflow-execution ops::pr::tests::check_read_includes_required_failures_on_later_pages
+2027-01-02T06:07:13.6106338Z         PASS [   0.009s] (389/807) loopflow-execution ops::pr::tests::context_states_preserve_gate_and_optional_failure_meanings
+2027-01-02T06:07:13.6181731Z         PASS [   0.007s] (390/807) loopflow-execution ops::pr::tests::parse_generated_pr_copy_handles_unescaped_quotes_inside_body
+2027-01-02T06:07:13.6249270Z         PASS [   0.007s] (391/807) loopflow-execution ops::pr::tests::publication_keeps_a_base_the_record_names_and_one_it_cannot_read
+2027-01-02T06:07:13.6325238Z         PASS [   0.008s] (392/807) loopflow-execution ops::pr::tests::required_checks_treat_cancel_as_failing
+2027-01-02T06:07:13.6422952Z         PASS [   0.009s] (393/807) loopflow-execution ops::pr::tests::required_producers_follow_needs_and_match_matrix_runs
+2027-01-02T06:07:13.6454842Z         PASS [   0.044s] (394/807) loopflow-execution ops::pr::tests::missing_checks_and_unreadable_or_incomplete_pages_remain_distinct
+2027-01-02T06:07:13.6502503Z         PASS [   0.008s] (395/807) loopflow-execution ops::pr::tests::rest_open_and_draft_and_closed_states_map_through
+2027-01-02T06:07:13.6523151Z         PASS [   0.007s] (396/807) loopflow-execution ops::pr::tests::task_pr_copy_moves_existing_top_block_and_handles_summary_only
+2027-01-02T06:07:13.6584548Z         PASS [   0.008s] (397/807) loopflow-execution ops::pr::tests::task_pr_copy_recognizes_whitespace_only_paragraph_separators
+2027-01-02T06:07:13.8095306Z         PASS [   0.157s] (398/807) loopflow-execution ops::pr_landing::tests::a_replacement_conversation_gets_its_own_steer_without_backoff
+2027-01-02T06:07:13.8096782Z         PASS [   0.151s] (399/807) loopflow-execution ops::pr_landing::tests::batch_and_unresolved_sessions_wait_only_while_checks_fail
+2027-01-02T06:07:13.8930590Z         PASS [   0.084s] (400/807) loopflow-execution ops::pr_landing::tests::confirmation_can_settle_a_merge_without_repair
+2027-01-02T06:07:13.8972770Z         PASS [   0.088s] (401/807) loopflow-execution ops::pr_landing::tests::finite_checks_return_pending_then_finish_only_after_merge
+2027-01-02T06:07:13.9862739Z         PASS [   5.223s] (402/807) loopflow-execution ops::linear::asana_planning_tests::asana_new_wave_save_spends_one_deadline
+2027-01-02T06:07:13.9877248Z         PASS [   0.090s] (403/807) loopflow-execution ops::pr_landing::tests::superseded_watcher_cannot_finish_or_admit_repair_for_replacement
+2027-01-02T06:07:14.0049085Z         PASS [   0.015s] (404/807) loopflow-execution ops::review_evidence::tests::only_verified_scratch_captures_survive_checkout_removal
+2027-01-02T06:07:14.0150335Z         PASS [   0.011s] (405/807) loopflow-execution ops::review_evidence::tests::review_evidence_counts_earlier_pages_against_the_work_limit
+2027-01-02T06:07:14.0249389Z         PASS [   0.010s] (406/807) loopflow-execution ops::review_evidence::tests::review_evidence_survives_checkout_removal_and_refreshes_atomically
+2027-01-02T06:07:14.0478957Z         PASS [   0.154s] (407/807) loopflow-execution ops::pr_landing::tests::repeated_settlement_holds_after_merge_do_not_count_as_repair_failures
+2027-01-02T06:07:14.1074182Z         PASS [   0.121s] (408/807) loopflow-execution ops::pr_landing::tests::waiting_continues_through_blocks_until_merge
+2027-01-02T06:07:14.1187095Z         PASS [   0.011s] (409/807) loopflow-execution ops::session::conversation_log::tests::claude_log_keeps_conversation_and_failures_only
+2027-01-02T06:07:14.1312557Z         PASS [   0.011s] (410/807) loopflow-execution ops::session::provider_conversation::tests::claude_recency_requires_main_conversation_human_input
+2027-01-02T06:07:14.1435229Z         PASS [   0.119s] (411/807) loopflow-execution ops::run::tests::explanation_reads_unstarted_planning_without_allocating_work
+2027-01-02T06:07:14.1533094Z         PASS [   0.009s] (412/807) loopflow-execution ops::session::tests::binding_preview_requires_exact_identity_and_label
+2027-01-02T06:07:14.1820140Z         PASS [   0.135s] (413/807) loopflow-execution ops::run::tests::hierarchical_work_selectors_must_match
+2027-01-02T06:07:14.1930037Z         PASS [   0.011s] (414/807) loopflow-execution ops::session::tests::named_work_session_wire_preserves_owner_without_task_membership
+2027-01-02T06:07:14.2051496Z         PASS [   0.012s] (415/807) loopflow-execution ops::session::tests::one_decision_reads_a_sessions_holder_process_and_history
+2027-01-02T06:07:14.2169990Z         PASS [   0.009s] (416/807) loopflow-execution ops::session::tests::session_metadata_keeps_unknown_position_visible
+2027-01-02T06:07:14.2268593Z         PASS [   0.011s] (417/807) loopflow-execution ops::session::tests::session_metadata_wire_preserves_unknown_observation_and_occurrence
+2027-01-02T06:07:14.2356230Z         PASS [   0.009s] (418/807) loopflow-execution ops::session::tests::take_over_required_matches_the_shared_refusal
+2027-01-02T06:07:14.3268977Z         PASS [   0.091s] (419/807) loopflow-execution ops::session::turns::tests::a_raw_conversation_uses_its_provider_thread_owners_title
+2027-01-02T06:07:14.3308295Z         PASS [   0.174s] (420/807) loopflow-execution ops::session::tests::list_task_keeps_each_session_with_its_task_after_a_move_and_path_reuse
+2027-01-02T06:07:14.3980472Z         PASS [   0.266s] (421/807) loopflow-execution ops::session::tests::a_session_switched_to_another_provider_resumes_on_it
+2027-01-02T06:07:14.4084985Z         PASS [   0.081s] (422/807) loopflow-execution ops::session::turns::tests::an_unavailable_transcript_does_not_retain_a_previous_turn
+2027-01-02T06:07:14.4208621Z         PASS [   0.093s] (423/807) loopflow-execution ops::session::turns::tests::a_recorded_end_closes_only_the_open_turn_with_its_id
+2027-01-02T06:07:14.4798966Z         PASS [   0.071s] (424/807) loopflow-execution ops::survival::tests::a_renamed_directory_and_duplicate_extraction_do_not_double_credit
+2027-01-02T06:07:14.6541104Z         PASS [   0.256s] (425/807) loopflow-execution ops::session::workspace::tests::cards_and_machine_follow_the_same_live_workspace
+2027-01-02T06:07:14.7396350Z         PASS [   0.260s] (426/807) loopflow-execution ops::sync::tests::merged_persistent_branch_restarts_from_main_and_keeps_local_files
+2027-01-02T06:07:14.7654033Z         PASS [   0.345s] (427/807) loopflow-execution ops::sync::tests::commits_made_after_the_merged_push_move_onto_main
+2027-01-02T06:07:15.2352313Z         PASS [   0.470s] (428/807) loopflow-execution ops::task::adoption::tests::reselecting_an_assigned_session_in_another_tasks_checkout_keeps_both_checkouts
+2027-01-02T06:07:15.2408572Z         PASS [   0.496s] (429/807) loopflow-execution ops::task::adoption::tests::refusals_leave_ownership_unchanged
+2027-01-02T06:07:15.5587361Z         PASS [   0.323s] (430/807) loopflow-execution ops::task::explain::tests::checkout_proposes_a_path_for_a_task_without_one
+2027-01-02T06:07:15.6620868Z         PASS [   2.086s] (431/807) loopflow-execution ops::pr::tests::arming_asks_again_when_github_ignores_the_first_request
+2027-01-02T06:07:15.9395509Z         PASS [   0.379s] (432/807) loopflow-execution ops::task::retirement::tests::a_closed_tasks_conversations_reopen_in_the_main_checkout
+2027-01-02T06:07:15.9847706Z         PASS [   6.834s] (433/807) loopflow-execution ops::linear::asana_planning_tests::connect_and_sync_upgraded_older_lf_store
+2027-01-02T06:07:16.1896464Z         PASS [   1.535s] (434/807) loopflow-execution ops::task::adoption::tests::binding_a_done_task_keeps_it_done
+2027-01-02T06:07:16.2873256Z         PASS [   0.306s] (435/807) loopflow-execution ops::task::retirement::tests::retirement_ends_a_pr_less_tasks_conversations_and_keeps_its_checkout
+2027-01-02T06:07:16.3720809Z         PASS [   0.708s] (436/807) loopflow-execution ops::task::retirement::tests::abandoned_checkout_retries_after_live_work_exits_and_keeps_dirty_files
+2027-01-02T06:07:16.4773916Z         PASS [   0.539s] (437/807) loopflow-execution ops::task::retirement::tests::live_checkout_defers_retirement_for_an_unrelated_terminal
+2027-01-02T06:07:16.5275943Z         PASS [   0.240s] (438/807) loopflow-execution ops::task::retirement::tests::retirement_sweep_preserves_deleted_tasks_open_delivery
+2027-01-02T06:07:16.7619634Z         PASS [   0.572s] (439/807) loopflow-execution ops::task::retirement::tests::retirement_lost_viewers_and_ended_terminals_expire_without_reopening
+2027-01-02T06:07:16.8578141Z         PASS [   0.329s] (440/807) loopflow-execution ops::task::retirement::tests::sweep_retries_dirty_abandoned_checkout_without_a_pr
+2027-01-02T06:07:16.8728976Z         PASS [   0.013s] (441/807) loopflow-execution ops::task::tests::breakpoint_in_a_task_terminal_still_waits_for_its_conversation
+2027-01-02T06:07:16.9527195Z         PASS [   0.475s] (442/807) loopflow-execution ops::task::retirement::tests::retirement_waits_for_final_work_and_shell_job_settlement
+2027-01-02T06:07:17.1171627Z         PASS [   0.246s] (443/807) loopflow-execution ops::task::tests::checkout_resolution_reads_only_this_machines_checkouts
+2027-01-02T06:07:17.1578304Z         PASS [   0.396s] (444/807) loopflow-execution ops::task::tests::adopting_a_checkout_with_a_running_graph_prevents_another_run
+2027-01-02T06:07:17.3231326Z         PASS [   0.370s] (445/807) loopflow-execution ops::task::tests::deleted_task_status_requires_explicit_history_lookup
+2027-01-02T06:07:17.3393057Z         PASS [   0.222s] (446/807) loopflow-execution ops::task::tests::parent_run_cannot_override_task_worktree_resolution
+2027-01-02T06:07:17.4053627Z         PASS [   0.248s] (447/807) loopflow-execution ops::task::tests::steering_publication_resolves_empty_participant_from_config_or_git
+2027-01-02T06:07:17.5500334Z         PASS [   0.209s] (448/807) loopflow-execution ops::task::tests::task_preparation_rejects_invalid_inputs_before_allocating_placement
+2027-01-02T06:07:17.5760277Z         PASS [   1.204s] (449/807) loopflow-execution ops::task::retirement::tests::retirement_sweep_releases_missing_finished_checkouts_even_when_held
+2027-01-02T06:07:17.6124856Z         PASS [   0.289s] (450/807) loopflow-execution ops::task::tests::task_placement_starts_a_new_branch_at_the_requested_commit
+2027-01-02T06:07:17.7410138Z         PASS [   0.334s] (451/807) loopflow-execution ops::task::tests::task_preparation_stacks_on_a_placed_parent_with_an_abandoned_pr
+2027-01-02T06:07:17.7480031Z         PASS [   0.009s] (452/807) loopflow-execution ops::task_actions::tests::auto_merge_request_is_owned_by_github
+2027-01-02T06:07:17.7603073Z         PASS [   0.012s] (453/807) loopflow-execution ops::task_actions::tests::user_merge_request_recommends_the_exact_merge
+2027-01-02T06:07:17.8871494Z         PASS [   0.275s] (454/807) loopflow-execution ops::task::tests::watched_landing_completes_task_only_from_merged_pr_evidence
+2027-01-02T06:07:17.9219445Z         PASS [   0.346s] (455/807) loopflow-execution ops::task::tests::task_preparation_stacks_without_moving_a_published_parents_merge_request
+2027-01-02T06:07:17.9281419Z         PASS [   0.167s] (456/807) loopflow-execution ops::tracker::drain::tests::a_lost_reply_waits_for_its_window_and_holds_its_owner
+2027-01-02T06:07:17.9298675Z         PASS [   0.010s] (457/807) loopflow-execution ops::tracker::tests::a_created_task_imports_under_its_own_id
+2027-01-02T06:07:17.9357230Z         PASS [   0.008s] (458/807) loopflow-execution ops::turn_fork::tests::the_brief_names_where_the_fork_came_from
+2027-01-02T06:07:17.9454811Z         PASS [   0.015s] (459/807) loopflow-execution ops::workspace::files::read::tests::working_tree_reads_classify_content_and_restrict_symlinks
+2027-01-02T06:07:17.9588602Z         PASS [   0.013s] (460/807) loopflow-execution ops::workspace::files::save::tests::workspace_file_save_rejects_symlink_parents_and_nontext_without_writing
+2027-01-02T06:07:17.9750176Z         PASS [   0.016s] (461/807) loopflow-execution ops::workspace::files::symbols::tests::markdown_go_and_rust_declarations_keep_their_container
+2027-01-02T06:07:18.0085374Z         PASS [   0.121s] (462/807) loopflow-execution ops::tracker::drain::tests::a_pass_with_nothing_unconfirmed_sends_no_request
+2027-01-02T06:07:18.0555837Z         PASS [   0.119s] (463/807) loopflow-execution ops::workspace::files::save::tests::workspace_file_save_preserves_racing_replacements_deletion_rename_and_symlink
+2027-01-02T06:07:18.0659411Z         PASS [   0.010s] (464/807) loopflow-execution os_process::detached::tests::detached_lf_keeps_native_authentication_environment
+2027-01-02T06:07:18.0838917Z         PASS [   0.014s] (465/807) loopflow-execution os_process::detached::tests::preferred_name_in_detached_lf_requires_explicit_context
+2027-01-02T06:07:18.1210056Z         PASS [   0.112s] (466/807) loopflow-execution os_process::detached::tests::acknowledgement_names_the_process_the_child_reports
+2027-01-02T06:07:18.1352318Z         PASS [   0.160s] (467/807) loopflow-execution ops::wt::tests::deletion_recovers_a_missing_directory_with_retained_git_registration
+2027-01-02T06:07:18.2335089Z         PASS [  10.021s] (468/807) loopflow-execution machine::client::tests::open_gives_up_on_a_server_that_never_welcomes
+2027-01-02T06:07:18.2434808Z         PASS [   0.010s] (469/807) loopflow-execution os_process::lifeline::tests::launch_preserves_native_stdio_arguments_and_exit_status
+2027-01-02T06:07:18.8901193Z         PASS [   1.342s] (470/807) loopflow-execution ops::task::tests::task_preparation_stacks_on_a_published_parent_without_a_remote_branch
+2027-01-02T06:07:19.1092677Z         PASS [   0.219s] (471/807) loopflow-execution os_process::tests::deadline_covers_child_and_inherited_pipes
+2027-01-02T06:07:19.1163230Z         PASS [   0.007s] (472/807) loopflow-execution output::tests::format_int_groups_thousands
+2027-01-02T06:07:19.1227684Z         PASS [   0.006s] (473/807) loopflow-execution output::tests::format_reproducible_command_minimal
+2027-01-02T06:07:19.1605354Z         PASS [   0.038s] (474/807) loopflow-execution process::os_process::tests::single_and_inventory_reads_agree_for_a_throwaway_process
+2027-01-02T06:07:19.1958253Z         PASS [   0.035s] (475/807) loopflow-execution process::os_process::tests::zombie_is_dead_before_its_parent_reaps_it
+2027-01-02T06:07:19.4895744Z         PASS [   0.294s] (476/807) loopflow-execution process::runtime::tests::foreground_agent_is_observed_dead_without_headless_group_control
+2027-01-02T06:07:19.4990227Z         PASS [   4.263s] (477/807) loopflow-execution ops::task::lifecycle_tests::ordinary_task_comments_and_completion_let_the_run_finish
+2027-01-02T06:07:19.6589710Z         PASS [   0.160s] (478/807) loopflow-execution process::runtime::tests::resume_detached_live_agent_uses_recorded_settings_and_preserves_history
+2027-01-02T06:07:19.8805310Z         PASS [   0.221s] (479/807) loopflow-execution prompt::change::tests::a_branch_change_lists_ordinary_scratch_files_as_source
+2027-01-02T06:07:19.9059756Z         PASS [   0.025s] (480/807) loopflow-execution prompt::process::tests::native_skill_uses_the_same_context_channel
+2027-01-02T06:07:19.9129601Z         PASS [   0.007s] (481/807) loopflow-execution prompt::process::tests::preferred_name_is_quoted_data_and_blank_names_are_absent
+2027-01-02T06:07:19.9279390Z         PASS [   0.015s] (482/807) loopflow-execution prompt::process::tests::prepare_process_prompt_accepts_supported_opencode_variants
+2027-01-02T06:07:19.9352248Z         PASS [   0.446s] (483/807) loopflow-execution process::runtime::tests::headless_close_ends_the_attached_agent_for_every_provider
+2027-01-02T06:07:19.9428671Z         PASS [   0.015s] (484/807) loopflow-execution prompt::process::tests::prepare_process_prompt_accepts_the_users_opencode_default
+2027-01-02T06:07:19.9503446Z         PASS [   0.015s] (485/807) loopflow-execution prompt::process::tests::prepare_process_prompt_prefers_skill_agent_when_no_override
+2027-01-02T06:07:19.9578516Z         PASS [   0.015s] (486/807) loopflow-execution prompt::process::tests::prepare_process_prompt_uses_config_docs
+2027-01-02T06:07:19.9637170Z         PASS [   0.006s] (487/807) loopflow-execution prompt::structured_reply::tests::structured_replies_for_context_uses_compact_limit
+2027-01-02T06:07:19.9715496Z         PASS [   0.021s] (488/807) loopflow-execution prompt::process::tests::skill_frontmatter_docs_join_the_prompt_like_requested_docs
+2027-01-02T06:07:19.9789819Z         PASS [   0.007s] (489/807) loopflow-execution prompt::tests::explicit_documents_resolve_containment_and_report_invalid_files
+2027-01-02T06:07:19.9887890Z         PASS [   0.010s] (490/807) loopflow-execution prompt::tests::format_prompt_basic
+2027-01-02T06:07:19.9946364Z         PASS [   0.031s] (491/807) loopflow-execution prompt::tests::assembled_prompts_deliver_procedures_to_the_owning_skill
+2027-01-02T06:07:19.9994526Z         PASS [   0.011s] (492/807) loopflow-execution prompt::tests::format_prompt_includes_loopflow_when_enabled
+2027-01-02T06:07:20.0064175Z         PASS [   0.007s] (493/807) loopflow-execution prompt::tests::gather_directory_docs_includes_ancestors_and_descendants
+2027-01-02T06:07:20.0208452Z         PASS [   0.014s] (494/807) loopflow-execution prompt::tests::gather_documents_caps_explicit_docs_at_100
+2027-01-02T06:07:20.0275461Z         PASS [   0.007s] (495/807) loopflow-execution prompt::tests::gather_documents_related_repo_missing_from_disk
+2027-01-02T06:07:20.0355638Z         PASS [   0.008s] (496/807) loopflow-execution prompt::tests::gather_files_excludes_lf_directory
+2027-01-02T06:07:20.1126304Z         PASS [   2.032s] (497/807) loopflow-execution os_process::lifeline::tests::agent_dies_when_its_attached_lf_exits
+2027-01-02T06:07:20.1684294Z         PASS [   2.046s] (498/807) loopflow-execution os_process::lifeline::tests::agent_dies_when_its_attached_lf_is_terminated
+2027-01-02T06:07:20.1779577Z         PASS [   2.043s] (499/807) loopflow-execution os_process::lifeline::tests::agent_dies_when_its_attached_lf_panics
+2027-01-02T06:07:20.1809466Z         PASS [   0.010s] (500/807) loopflow-execution prompt::tests::resolve_doc_target_local_without_colon
+2027-01-02T06:07:20.1872912Z         PASS [   0.193s] (501/807) loopflow-execution prompt::tests::gather_branch_change_uncommitted_changes_on_branch
+2027-01-02T06:07:20.1985983Z         PASS [   0.019s] (502/807) loopflow-execution provider_auth::tests::fast_provider_failure_drains_output_but_does_not_claim_success
+2027-01-02T06:07:20.2010100Z         PASS [   0.013s] (503/807) loopflow-execution provider_auth::tests::generic_parser_waits_past_the_loopback_callback_listener
+2027-01-02T06:07:20.2120632Z         PASS [   0.011s] (504/807) loopflow-execution provider_auth::tests::oauth_tokens_refresh_before_expiry_but_api_keys_do_not
+2027-01-02T06:07:20.2139077Z         PASS [   0.013s] (505/807) loopflow-execution provider_auth::tests::github_parser_handles_code_and_url_on_separate_lines
+2027-01-02T06:07:20.2235947Z         PASS [   0.012s] (506/807) loopflow-execution provider_auth::tests::remove_opencode_zen_auth_entry_deletes_provider_key
+2027-01-02T06:07:20.2298228Z         PASS [   0.016s] (507/807) loopflow-execution read_stream::tests::a_config_write_wakes_a_file_subscription_between_polls
+2027-01-02T06:07:20.2358057Z         PASS [   0.056s] (508/807) loopflow-execution prompt::tests::write_prompt_log_stays_out_of_git_without_editing_gitignore
+2027-01-02T06:07:20.2475318Z         PASS [   0.011s] (509/807) loopflow-execution rental::sandbox::tests::absent_and_failed_replies_differ
+2027-01-02T06:07:20.2514329Z         PASS [   0.216s] (510/807) loopflow-execution prompt::tests::native_instruction_symlink_aliases_are_not_injected
+2027-01-02T06:07:20.2643812Z         PASS [   2.019s] (511/807) loopflow-execution os_process::lifeline::tests::rejected_process_record_prevents_provider_effects
+2027-01-02T06:07:20.3819285Z         PASS [   0.119s] (512/807) loopflow-execution repository::selection::tests::forgetting_and_relocating_do_not_configure_folder_discovery
+2027-01-02T06:07:20.4050585Z         PASS [   0.151s] (513/807) loopflow-execution repository::location::tests::failed_wave_creation_keeps_registration_in_the_wave_transaction
+2027-01-02T06:07:20.4109942Z         PASS [   0.297s] (514/807) loopflow-execution prompt::tests::optimized_prefix_counts_match_direct_encoding
+2027-01-02T06:07:20.4258987Z         PASS [   0.175s] (515/807) loopflow-execution repository::location::tests::checkout_missing_distinguishes_absent_moved_and_removed
+2027-01-02T06:07:20.4725443Z         PASS [   0.243s] (516/807) loopflow-execution rental::holdings::tests::broken_git_and_unreadable_directories_record_unknown_inventory
+2027-01-02T06:07:20.5061761Z         PASS [   0.083s] (517/807) loopflow-execution runtime::tests::block_on_inside_saturated_blocking_pool_runs_sqlite_inline_without_deadlock
+2027-01-02T06:07:20.5248852Z         PASS [   0.143s] (518/807) loopflow-execution repository::selection::tests::missing_discovery_folder_preserves_explicit_selection
+2027-01-02T06:07:20.6568689Z         PASS [   0.246s] (519/807) loopflow-execution repository::selection::tests::selection_modes_share_root_and_preserve_manual_membership
+2027-01-02T06:07:20.8929529Z         PASS [   0.487s] (520/807) loopflow-execution repository::selection::tests::remove_forgets_only_the_saved_registration_and_leaves_its_occupant_intact
+2027-01-02T06:07:22.4718844Z         PASS [   2.246s] (521/807) loopflow-execution read_stream::tests::readings_share_resolved_settings_until_a_settings_file_changes
+2027-01-02T06:07:26.7268837Z         PASS [   6.069s] (522/807) loopflow-execution session_record::capture_tests::provider_session_preserves_the_selected_account
+2027-01-02T06:07:26.7499125Z         PASS [   0.025s] (523/807) loopflow-execution set_aside::tests::stale_registrations_are_sorted_once_unless_current_anywhere
+2027-01-02T06:07:26.7738705Z         PASS [   0.024s] (524/807) loopflow-execution set_aside::tests::unnamed_machines_are_counted_after_named_machines
+2027-01-02T06:07:26.7978656Z         PASS [   0.024s] (525/807) loopflow-execution set_aside::tests::unread_machines_override_all_evidence_and_are_named_in_order
+2027-01-02T06:07:26.8248679Z         PASS [   0.025s] (526/807) loopflow-execution skills::catalog::tests::namespaces_and_symlink_cycles_terminate_without_exposing_assets
+2027-01-02T06:07:26.8478652Z         PASS [   0.024s] (527/807) loopflow-execution skills::catalog::tests::portable_names_preserve_native_declarations_and_do_not_invent_shortcuts
+2027-01-02T06:07:26.8748620Z         PASS [   0.026s] (528/807) loopflow-execution skills::listing::tests::entries_match_the_shared_fixture_without_defaults
+2027-01-02T06:07:26.9048666Z         PASS [   0.030s] (529/807) loopflow-execution skills::tests::portable_graph_collisions_yield_to_repository_skill_export_names
+2027-01-02T06:07:26.9198540Z         PASS [   0.017s] (530/807) loopflow-execution skills::tests::portable_names_shorten_long_namespaces_for_pi
+2027-01-02T06:07:27.1189021Z         PASS [   0.198s] (531/807) loopflow-execution skills::tests::sync_skills_accepts_home_aliases_but_preserves_provider_symlinks
+2027-01-02T06:07:27.2799083Z         PASS [   0.158s] (532/807) loopflow-execution skills::tests::sync_skills_compiles_builtin_skills
+2027-01-02T06:07:27.5773232Z         PASS [   0.301s] (533/807) loopflow-execution skills::tests::sync_skills_prunes_legacy_provider_exports_and_keeps_originals
+2027-01-02T06:07:27.6409483Z         PASS [   7.167s] (534/807) loopflow-execution session_record::capture_tests::an_input_moved_to_another_provider_is_answered_by_that_provider
+2027-01-02T06:07:27.8169057Z         PASS [   0.239s] (535/807) loopflow-execution store::account_lifecycle_tests::linear_oauth_cancelled_commit_retains_lock_until_blocking_work_settles
+2027-01-02T06:07:27.8710326Z         PASS [   6.978s] (536/807) loopflow-execution session_record::capture_tests::record_keeps_direct_usage_and_one_immutable_terminal_without_an_owner_claim
+2027-01-02T06:07:27.8931753Z         PASS [   0.253s] (537/807) loopflow-execution store::admission_lifecycle_tests::bind_preserves_prior_work_and_usage_while_assigning_future_work
+2027-01-02T06:07:28.0532993Z         PASS [   0.237s] (538/807) loopflow-execution store::admission_lifecycle_tests::checkout_session_membership_follows_work_reparenting_without_binding
+2027-01-02T06:07:28.1929149Z         PASS [   0.295s] (539/807) loopflow-execution store::admission_lifecycle_tests::promotion_binding_survives_completion_after_placement_preparation
+2027-01-02T06:07:28.2699033Z         PASS [   0.216s] (540/807) loopflow-execution store::admission_lifecycle_tests::unrelated_checkout_exclusion_does_not_block_task_registration
+2027-01-02T06:07:28.2867694Z         PASS [   7.781s] (541/807) loopflow-execution session_record::capture_tests::helper_capture_admits_a_headless_conversation_with_its_input_and_outcome
+2027-01-02T06:07:28.3280942Z         PASS [   0.140s] (542/807) loopflow-execution store::file_retention::tests::prune_removes_ended_logs_deliveries_backups_and_locks_while_preserving_active_ones
+2027-01-02T06:07:28.3442353Z         PASS [   7.819s] (543/807) loopflow-execution session_record::capture_tests::prepared_run_keeps_its_recorded_pr_instead_of_the_launching_pr
+2027-01-02T06:07:28.3855332Z         PASS [   0.116s] (544/807) loopflow-execution store::file_retention::tests::review_evidence_expires_with_history_and_respects_scan_budget
+2027-01-02T06:07:28.3978778Z         PASS [   0.110s] (545/807) loopflow-execution store::machines::tests::aliases_of_one_machine_keep_the_same_saved_observation
+2027-01-02T06:07:29.4589428Z         PASS [   6.986s] (546/807) loopflow-execution session_record::capture_tests::two_runs_about_one_task_keep_distinct_identity_and_shared_provenance
+2027-01-02T06:07:29.6174937Z         PASS [   0.161s] (547/807) loopflow-execution store::opening::tests::credential_keys_are_lazy_and_the_supplied_source_survives_reopen
+2027-01-02T06:07:29.8088983Z         PASS [   0.189s] (548/807) loopflow-execution store::ownership::tests::existing_claim_rejects_a_changed_project_scope
+2027-01-02T06:07:30.1389088Z         PASS [   2.266s] (549/807) loopflow-execution store::admission_lifecycle_tests::descendant_admission_excludes_registration_of_a_missing_root
+2027-01-02T06:07:30.5630202Z         PASS [   0.425s] (550/807) loopflow-execution store::ownership::tests::new_task_reacquires_placement_after_wave_ancestry_changes
+2027-01-02T06:07:31.7043345Z         PASS [   1.143s] (551/807) loopflow-execution store::ownership_lifecycle_tests::a_failed_placement_restores_the_previous_owner_on_both_machines
+2027-01-02T06:07:31.9763370Z         PASS [   0.271s] (552/807) loopflow-execution store::ownership_lifecycle_tests::a_move_leaves_from_its_claim_until_it_is_sent_or_handed_back
+2027-01-02T06:07:32.1589383Z         PASS [   2.351s] (553/807) loopflow-execution store::ownership::tests::held_scope_batches_ten_thousand_tasks_and_keys_repository_joins
+2027-01-02T06:07:32.2899214Z         PASS [   0.314s] (554/807) loopflow-execution store::retention_history_tests::prune_moves_a_headless_run_with_a_dead_agent_process_to_history
+2027-01-02T06:07:32.3770040Z         PASS [   0.218s] (555/807) loopflow-execution store::session_event_lifecycle_tests::delayed_origin_preserves_pre_bind_assignment_through_a_conflicting_repeat
+2027-01-02T06:07:32.4669105Z         PASS [   0.176s] (556/807) loopflow-execution store::session_event_lifecycle_tests::recovered_completion_keeps_missing_start_and_usage_and_its_first_answer
+2027-01-02T06:07:32.5599595Z         PASS [   0.180s] (557/807) loopflow-execution store::session_metadata_tests::captured_reservation_survives_interruption_and_fences_replacement
+2027-01-02T06:07:32.6071140Z         PASS [   0.141s] (558/807) loopflow-execution store::session_projection::tests::quiet_deadlines_come_only_from_agents_that_have_not_ended
+2027-01-02T06:07:32.7234519Z         PASS [   0.164s] (559/807) loopflow-execution store::sessions::history_tests::no_decoded_time_follows_its_inputs_bound
+2027-01-02T06:07:32.8939513Z         PASS [   0.285s] (560/807) loopflow-execution store::sessions::history_tests::task_history_reads_every_row_naming_the_task
+2027-01-02T06:07:32.9029132Z         PASS [   0.180s] (561/807) loopflow-execution store::sessions::tests::malformed_prepared_request_keeps_history_gaps_and_current_fallbacks
+2027-01-02T06:07:32.9970258Z         PASS [   4.665s] (562/807) loopflow-execution store::opening::frontier_tests::a_breaking_rewrite_refuses_opens_and_running_graph_revalidation
+2027-01-02T06:07:33.0638950Z         PASS [   0.171s] (563/807) loopflow-execution store::settlement_lifecycle_tests::settling_a_dead_headless_run_moves_it_to_history
+2027-01-02T06:07:33.0737944Z         PASS [   0.170s] (564/807) loopflow-execution store::steer_lifecycle_tests::a_stale_work_session_wake_cannot_restore_the_previous_conversation
+2027-01-02T06:07:33.1543051Z         PASS [   0.161s] (565/807) loopflow-execution store::steer_lifecycle_tests::silent_native_turns_hold_the_terminal_until_their_agent_is_replaced
+2027-01-02T06:07:33.3368108Z         PASS [   0.181s] (566/807) loopflow-execution store::tests::interrupt_request_ends_the_turn_once_per_request
+2027-01-02T06:07:33.3785751Z         PASS [   0.307s] (567/807) loopflow-execution store::tests::cancelled_placement_retains_planning_exclusion_through_commit
+2027-01-02T06:07:33.4150781Z         PASS [   0.350s] (568/807) loopflow-execution store::task_work_lifecycle_tests::task_checkout_machine_keeps_session_filters_beside_other_machines
+2027-01-02T06:07:33.5040418Z         PASS [   0.168s] (569/807) loopflow-execution store::tests::interrupted_reteam_preserves_confirmed_identifier_on_detail_refresh
+2027-01-02T06:07:33.5837954Z         PASS [   0.171s] (570/807) loopflow-execution store::tests::pr_publication_round_trips_before_github_exists
+2027-01-02T06:07:33.5962127Z         PASS [   0.217s] (571/807) loopflow-execution store::tests::no_pr_completion_retains_checkout_placement_and_latest_planning
+2027-01-02T06:07:33.7200300Z         PASS [   0.216s] (572/807) loopflow-execution store::tests::project_definition_updates_without_rewriting_the_task
+2027-01-02T06:07:33.7455396Z         PASS [   0.025s] (573/807) loopflow-execution task_graph::tests::a_run_continues_after_the_step_it_stopped_at_or_from_any_named_step
+2027-01-02T06:07:33.7709476Z         PASS [   0.174s] (574/807) loopflow-execution store::tests::steers_are_one_ordered_work_input_stream
+2027-01-02T06:07:33.7881471Z         PASS [   5.444s] (575/807) loopflow-execution store::opening::frontier_tests::a_private_store_opens_with_the_current_work_schema
+2027-01-02T06:07:33.9943071Z         PASS [   5.597s] (576/807) loopflow-execution store::opening::frontier_tests::an_ordinary_open_of_the_shared_store_does_not_scan_stored_rows
+2027-01-02T06:07:34.7245551Z         PASS [   0.730s] (577/807) loopflow-execution terminal_title::tests::rex_follows_the_block_and_stops_on_failure
+2027-01-02T06:07:34.7330345Z         PASS [   0.008s] (578/807) loopflow-execution terminal_title::tests::task_first_and_short_purpose_without_duplicate_identifier
+2027-01-02T06:07:34.7396627Z         PASS [   0.007s] (579/807) loopflow-execution terminal_title::tests::workspace_name_is_title_then_identifier_without_controls
+2027-01-02T06:07:34.8024566Z         PASS [   0.063s] (580/807) loopflow-execution transcript::facts::tests::a_pi_turn_loopflow_recorded_takes_the_session_files_usage
+2027-01-02T06:07:34.8671626Z         PASS [   0.065s] (581/807) loopflow-execution transcript::facts::tests::a_turn_the_provider_left_open_is_written_interrupted_once
+2027-01-02T06:07:34.9382221Z         PASS [   0.071s] (582/807) loopflow-execution transcript::facts::tests::claude_exit_replaces_the_stop_hooks_provisional_answer_and_usage
+2027-01-02T06:07:35.1143168Z         PASS [   0.176s] (583/807) loopflow-execution transcript::page::tests::copied_pages_follow_threads_and_expire_on_recollection
+2027-01-02T06:07:35.1922813Z         PASS [   0.078s] (584/807) loopflow-execution transcript::page::tests::missing_session_no_conversation_and_unreadable_provider_are_distinct
+2027-01-02T06:07:35.2268811Z         PASS [   1.453s] (585/807) loopflow-execution terminal_title::tests::reader_marks_available_when_quiet_deadline_passes_with_no_write
+2027-01-02T06:07:35.2760794Z         PASS [   0.084s] (586/807) loopflow-execution transcript::page::tests::recorded_turn_end_waits_for_the_final_jsonl_record
+2027-01-02T06:07:35.2873675Z         PASS [   0.011s] (587/807) loopflow-execution transcript::raw::tests::a_claude_process_owns_the_conversation_its_session_file_names
+2027-01-02T06:07:35.2971069Z         PASS [   0.010s] (588/807) loopflow-execution transcript::raw::tests::a_pi_process_takes_the_newest_session_file_of_its_directory
+2027-01-02T06:07:35.3062950Z         PASS [   0.009s] (589/807) loopflow-execution transcript::raw::tests::a_raw_process_skips_conversations_a_loopflow_launch_wrote_last
+2027-01-02T06:07:35.3159364Z         PASS [   0.009s] (590/807) loopflow-execution transcript::raw::tests::only_providers_nothing_launched_are_raw
+2027-01-02T06:07:35.3711861Z         PASS [   0.147s] (591/807) loopflow-execution transcript::page::tests::token_usage_agrees_across_session_transcript_work_and_report
+2027-01-02T06:07:35.4224203Z         PASS [   0.106s] (592/807) loopflow-execution transcript::summary::tests::retention_counts_what_providers_keep_and_explains_what_is_gone
+2027-01-02T06:07:35.4317333Z         PASS [   0.009s] (593/807) loopflow-execution transport::input::tests::pasted_detach_keys_reach_the_provider
+2027-01-02T06:07:35.4430418Z         PASS [   0.011s] (594/807) loopflow-execution transport::launch_mode_tests::inherited_task_attribution_keeps_a_direct_command_bare
+2027-01-02T06:07:35.4529071Z         PASS [   0.008s] (595/807) loopflow-execution transport::launch_mode_tests::mode_keeps_batch_interactive_tty_and_empty_prompt_semantics
+2027-01-02T06:07:36.3738695Z         PASS [   2.627s] (596/807) loopflow-execution terminal_holder::tests::a_slow_reader_of_an_exited_terminal_keeps_the_holder_until_its_exit
+2027-01-02T06:07:36.3889454Z         PASS [   0.016s] (597/807) loopflow-execution transport::live_tail::tests::passive_live_tail_reads_on_both_edges_and_only_between_complete_sequences
+2027-01-02T06:07:36.4029758Z         PASS [   0.015s] (598/807) loopflow-execution transport::open_receipt_tests::only_the_lf_this_one_becomes_inherits_the_opening
+2027-01-02T06:07:36.4158674Z         PASS [   0.012s] (599/807) loopflow-execution transport::output::tests::attachment_replays_launch_title_before_session_name_lookup
+2027-01-02T06:07:36.4293854Z         PASS [   0.015s] (600/807) loopflow-execution transport::output::tests::program_status_replay_keeps_metadata_and_replaces_missing_fields
+2027-01-02T06:07:36.4457954Z         PASS [   0.016s] (601/807) loopflow-execution transport::output::tests::program_status_replay_preserves_update_order_and_evicts_oldest
+2027-01-02T06:07:37.0508973Z         PASS [   3.260s] (602/807) loopflow-execution terminal_title::tests::reader_rearms_deadline_when_observed_at_bumps_without_revision_move
+2027-01-02T06:07:38.7818803Z         PASS [   5.197s] (603/807) loopflow-execution store::tests::provider_tokens_are_encrypted_at_rest_in_sqlite
+2027-01-02T06:07:41.0548980Z         PASS [   5.683s] (604/807) loopflow-execution transcript::tests::old_account_transcripts_resume_with_native_auth_without_copying_credentials
+2027-01-02T06:07:42.2459115Z         PASS [   6.793s] (605/807) loopflow-execution transport::lifetime::tests::viewer_state_retries_after_a_store_failure_without_another_viewer_change
+2027-01-02T06:07:43.4318489Z         PASS [   6.985s] (606/807) loopflow-execution transport::registry::tests::a_clean_exit_from_the_old_child_does_not_complete_a_prepared_wake
+2027-01-02T06:07:43.4528353Z         PASS [   0.021s] (607/807) loopflow-execution transport::tests::equally_inactive_views_keep_the_live_owner
+2027-01-02T06:07:43.4758313Z         PASS [   0.018s] (608/807) loopflow-execution transport::tests::heartbeat_requires_thirty_seconds_of_uptime
+2027-01-02T06:07:43.5378974Z         PASS [   0.064s] (609/807) loopflow-execution transport::viewer_tests::a_pasted_detach_key_reaches_the_provider_without_detaching_the_view
+2027-01-02T06:07:43.5860438Z         PASS [   0.050s] (610/807) loopflow-execution transport::viewer_tests::readiness_after_agent_exit_keeps_final_output_and_status
+2027-01-02T06:07:43.6440019Z         PASS [   0.057s] (611/807) loopflow-execution transport::viewer_tests::rename_refreshes_detach_without_repeating_placement_or_input_ready
+2027-01-02T06:07:43.7311411Z         PASS [   0.088s] (612/807) loopflow-execution transport::viewer_tests::snapshot_preview_hands_off_focus_once_across_frames
+2027-01-02T06:07:43.7538994Z         PASS [   0.020s] (613/807) loopflow-execution transport::wire::tests::a_program_escape_that_merely_starts_like_a_prefix_is_passed_through
+2027-01-02T06:07:43.7751852Z         PASS [   0.018s] (614/807) loopflow-execution transport::wire::tests::clearing_placement_requires_explicit_null
+2027-01-02T06:07:43.7901399Z         PASS [   0.015s] (615/807) loopflow-execution transport::wire::tests::frames_round_trip_across_split_reads
+2027-01-02T06:07:43.8088775Z         PASS [   0.017s] (616/807) loopflow-execution transport::wire::tests::mobile_directory_fixture_keeps_owner_event_sequence
+2027-01-02T06:07:43.8167129Z         PASS [   0.008s] (617/807) loopflow-execution transport::wire::tests::mobile_status_fixture_uses_shared_validated_records
+2027-01-02T06:07:43.8248233Z         PASS [   0.008s] (618/807) loopflow-execution work::link::tests::malformed_addresses_are_rejected
+2027-01-02T06:07:43.8355328Z         PASS [   0.012s] (619/807) loopflow-execution work::wave::config::tests::config_yaml_wins_over_goal_frontmatter
+2027-01-02T06:07:44.0562165Z         PASS [   0.220s] (620/807) loopflow-execution work::wave::context::tests::run_attribution_classifies_absent_context_and_hand_set_names
+2027-01-02T06:07:44.0708537Z         PASS [   0.013s] (621/807) loopflow-execution work_context::tests::a_missing_store_stays_absent
+2027-01-02T06:07:44.0772623Z         PASS [   0.007s] (622/807) loopflow-harness antigravity_decode::tests::a_recorded_run_names_its_conversation_and_turn_and_settles_with_its_answer
+2027-01-02T06:07:44.0858303Z         PASS [   0.009s] (623/807) loopflow-harness claude_decode::tests::infer_item_notebook_edit_to_file
+2027-01-02T06:07:44.0937076Z         PASS [   0.008s] (624/807) loopflow-harness claude_decode::tests::result_extracts_turn_usage_tokens
+2027-01-02T06:07:44.1027112Z         PASS [   0.009s] (625/807) loopflow-harness claude_decode::tests::synthesize_edit_diff_returns_none_for_empty_or_equal_input
+2027-01-02T06:07:44.1098084Z         PASS [   0.006s] (626/807) loopflow-harness claude_decode::tests::system_event_observes_the_native_session
+2027-01-02T06:07:44.1157825Z         PASS [   0.005s] (627/807) loopflow-harness claude_decode::tests::trace_claude_crash_mid_tool
+2027-01-02T06:07:44.1207907Z         PASS [   0.005s] (628/807) loopflow-harness claude_decode::tests::trace_claude_multi_tool
+2027-01-02T06:07:44.1247710Z         PASS [   0.005s] (629/807) loopflow-harness claude_decode::tests::trace_claude_normal_turn
+2027-01-02T06:07:44.1307846Z         PASS [   0.005s] (630/807) loopflow-harness claude_decode::tests::write_tool_no_diff
+2027-01-02T06:07:44.1367854Z         PASS [   0.005s] (631/807) loopflow-harness codex_decode::tests::a_spent_usage_limit_is_typed_from_the_cause_codex_states
+2027-01-02T06:07:44.1397805Z         PASS [   0.005s] (632/807) loopflow-harness codex_decode::tests::completed_agent_message_does_not_repeat_streamed_prose
+2027-01-02T06:07:44.1578114Z         PASS [   0.018s] (633/807) loopflow-harness codex_decode::tests::questions_override_both_interrupted_and_successful_turns
+2027-01-02T06:07:44.1627898Z         PASS [   0.005s] (634/807) loopflow-harness codex_decode::tests::quota_snapshot_does_not_reject_a_turn
+2027-01-02T06:07:44.1687815Z         PASS [   0.005s] (635/807) loopflow-harness codex_decode::tests::trace_codex_normal_turn
+2027-01-02T06:07:44.1788324Z         PASS [   0.008s] (636/807) loopflow-harness pi_decode::tests::provider_diagnostics_distinguish_refusals_from_retryable_errors
+2027-01-02T06:07:44.2117600Z         PASS [   0.036s] (637/807) loopflow-harness pi_decode::tests::retry_can_recover_be_interrupted_or_supply_a_new_final_error
+2027-01-02T06:07:44.2178692Z         PASS [   0.006s] (638/807) loopflow-harness tests::model_switch_capability_matches_each_native_client
+2027-01-02T06:07:44.2238200Z         PASS [   0.006s] (639/807) loopflow-harness tests::named_model_uses_the_recorded_id_or_just_the_harness_name
+2027-01-02T06:07:44.2297309Z         PASS [   0.005s] (640/807) loopflow-harness transcript::claude::tests::a_turn_starts_at_what_woke_the_agent_and_holds_input_queued_before_it_ends
+2027-01-02T06:07:44.2387988Z         PASS [   0.008s] (641/807) loopflow-harness transcript::live::tests::a_claude_turn_waiting_on_a_tool_runs_even_with_its_last_line_half_written
+2027-01-02T06:07:44.2458599Z         PASS [   0.006s] (642/807) loopflow-harness transcript::live::tests::an_interrupted_claude_turn_says_so
+2027-01-02T06:07:44.2487948Z         PASS [   0.005s] (643/807) loopflow-harness transcript::live::tests::an_open_turn_ends_where_loopflow_recorded_its_end
+2027-01-02T06:07:44.2648490Z         PASS [   0.015s] (644/807) loopflow-harness transcript::page::tests::jsonl_harnesses_emit_tool_subject_and_measured_duration
+2027-01-02T06:07:44.9258885Z         PASS [   6.144s] (645/807) loopflow-execution transport::registry::tests::a_server_taking_up_a_terminal_settles_the_exit_record_kept_beside_it
+2027-01-02T06:07:44.9459514Z         PASS [   0.020s] (646/807) loopflow-harness transcript::page::tests::tool_directories_follow_provider_arguments_and_claude_record_cwd
+2027-01-02T06:07:44.9518517Z         PASS [   0.006s] (647/807) loopflow-harness transcript::pi::tests::a_pi_session_reads_only_the_branch_it_resumes_with_its_turn_end_and_cost
+2027-01-02T06:07:44.9608068Z         PASS [   0.008s] (648/807) loopflow-harness transcript::tests::a_claude_transcript_is_found_by_its_conversation_id
+2027-01-02T06:07:44.9673964Z         PASS [   0.007s] (649/807) loopflow-harness transcript::tests::misses_under_watched_root_cache_until_invalidated
+2027-01-02T06:07:44.9748461Z         PASS [   0.005s] (650/807) loopflow-model comment::tests::request_authors_survive_linear_direction_rendering
+2027-01-02T06:07:44.9778261Z         PASS [   0.004s] (651/807) loopflow-model contract::session_switch::tests::receipt_uses_the_agent_label_when_present
+2027-01-02T06:07:44.9837811Z         PASS [   0.005s] (652/807) loopflow-model contract::tests::checkpoint_outcomes_round_trip_all_four_states
+2027-01-02T06:07:44.9877730Z         PASS [   0.006s] (653/807) loopflow-model contract::tests::contract_config_and_sync_round_trip_and_require_keys
+2027-01-02T06:07:44.9937731Z         PASS [   0.006s] (654/807) loopflow-model contract::tests::contract_session_round_trips_and_requires_keys
+2027-01-02T06:07:44.9982177Z         PASS [   0.004s] (655/807) loopflow-model contract::tests::machine_identity_and_freshness_live_outside_the_execution_body
+2027-01-02T06:07:45.0538160Z         PASS [   0.055s] (656/807) loopflow-model contract::tests::session_transcript_round_trips_and_requires_exact_fields
+2027-01-02T06:07:45.0578318Z         PASS [   0.005s] (657/807) loopflow-model durable::tests::machine_selectors_keep_exact_keys_and_fall_back_to_ids_for_blank_labels
+2027-01-02T06:07:45.0627856Z         PASS [   0.004s] (658/807) loopflow-model durable::tests::work_status_fixture_round_trips_every_current_variant
+2027-01-02T06:07:45.0677807Z         PASS [   0.005s] (659/807) loopflow-model id::tests::work_ids_keep_saved_identities
+2027-01-02T06:07:45.0727950Z         PASS [   0.004s] (660/807) loopflow-model id::tests::work_paths_keep_names_under_the_current_scope
+2027-01-02T06:07:45.0767730Z         PASS [   0.005s] (661/807) loopflow-model id::tests::work_scope_ids_validate_json_and_sql_before_conversion
+2027-01-02T06:07:45.1439216Z         PASS [   0.880s] (662/807) loopflow-harness transcript::page::tests::jsonl_invalid_and_oversized_rows_are_not_an_empty_conversation
+2027-01-02T06:07:45.1508438Z         PASS [   0.007s] (663/807) loopflow-storage instrumentation::testing::trigger_execution_adds_vm_steps_but_no_statement
+2027-01-02T06:07:45.2418488Z         PASS [   0.165s] (664/807) loopflow-storage history::tests::unreadable_history_allows_state_reads_but_refuses_export
+2027-01-02T06:07:45.2538499Z         PASS [   0.010s] (665/807) loopflow-storage migration_build::tests::generated_catalog_is_source_root_independent_and_tracks_sql_bytes
+2027-01-02T06:07:45.3455891Z         PASS [   0.093s] (666/807) loopflow-storage migration_build::tests::merge_order_follows_origin_main_and_counts_a_move_as_an_addition
+2027-01-02T06:07:45.4170100Z         PASS [   0.071s] (667/807) loopflow-storage migration_build::tests::reference_watches_never_include_the_shared_git_directory
+2027-01-02T06:07:45.7778825Z         PASS [   8.729s] (668/807) loopflow-execution transport::registry::tests::a_normal_quit_settles_the_hosted_provider
+2027-01-02T06:07:46.6079255Z         PASS [   5.551s] (669/807) loopflow-execution transport::registry::tests::editing_after_a_turn_blocks_a_cycle_until_the_next_boundary
+2027-01-02T06:07:49.8206265Z         PASS [   7.576s] (670/807) loopflow-execution transport::registry::tests::session_terminal_for_prefers_the_requested_live_terminal
+2027-01-02T06:07:50.1269819Z         PASS [  21.739s] (671/807) loopflow-execution store::opening::frontier_tests::an_ordinary_open_ahead_of_the_shared_frontier_refuses_without_advancing
+2027-01-02T06:07:50.4518985Z         PASS [   5.035s] (672/807) loopflow-storage migration_runner::canonical_ids_tests::canonical_ids_failed_commit_retains_guards_through_rollback
+2027-01-02T06:07:50.8219645Z         PASS [   5.044s] (673/807) loopflow-storage migration_runner::canonical_ids_tests::canonical_ids_partial_preflight_retains_guards_until_rollback
+2027-01-02T06:07:51.5342728Z         PASS [   4.928s] (674/807) loopflow-storage migration_runner::canonical_ids_tests::canonical_ids_retained_fence_serializes_stale_waiter_after_identity_change
+2027-01-02T06:07:51.5438834Z         PASS [   0.008s] (675/807) loopflow-storage migration_runner::tests::a_database_from_the_abandoned_flat_ledger_keeps_the_store_and_names_the_newest_build
+2027-01-02T06:07:53.6117202Z         PASS [   8.461s] (676/807) loopflow-storage legacy_interactive_graphs::tests::upgrade_primary_captures_in_place
+2027-01-02T06:07:56.1154780Z         PASS [   4.573s] (677/807) loopflow-storage migration_runner::tests::a_drifted_store_names_the_build_that_last_migrated_it
+2027-01-02T06:07:56.1652732Z         PASS [   0.050s] (678/807) loopflow-storage migration_runner::tests::a_legacy_baseline_database_is_adopted_and_upgraded_without_data_loss
+2027-01-02T06:07:56.2108746Z         PASS [   0.045s] (679/807) loopflow-storage migration_runner::tests::a_skipped_migration_keeps_the_store_and_names_the_newest_build
+2027-01-02T06:07:56.4839073Z         PASS [   6.659s] (680/807) loopflow-storage migration_runner::canonical_ids_tests::canonical_ids_supplied_evidence_keeps_live_and_unknown_ownership
+2027-01-02T06:07:59.0930030Z         PASS [   8.268s] (681/807) loopflow-storage migration_runner::frozen_upload_upgrade::newer_settings_and_unreadable_disconnected_upload_survive_refusal
+2027-01-02T06:07:59.3370239Z         PASS [   5.725s] (682/807) loopflow-storage migration_runner::tests::a_fresh_database_initializes_through_the_full_canonical_tail
+2027-01-02T06:08:01.4969080Z         PASS [   5.286s] (683/807) loopflow-storage migration_runner::tests::additive_tail_does_not_inherit_a_legacy_release_floor
+2027-01-02T06:08:02.7749063Z         PASS [   6.292s] (684/807) loopflow-storage migration_runner::tests::an_existing_schema_less_database_still_gets_its_schema
+2027-01-02T06:08:03.5997351Z         PASS [   2.101s] (685/807) loopflow-storage migration_runner::tests::landing_timeout_removal_preserves_intent_and_recovers_synthetic_blocks
+2027-01-02T06:08:03.9739176Z         PASS [  13.520s] (686/807) loopflow-storage migration_runner::canonical_ids_tests::canonical_ids_wave_associations_keep_uuid_punctuation
+2027-01-02T06:08:04.3244272Z         PASS [   5.234s] (687/807) loopflow-storage migration_runner::tests::current_database_does_not_backfill_missing_checksums_on_open
+2027-01-02T06:08:04.9793605Z         PASS [   0.655s] (688/807) loopflow-storage migration_runner::tests::ownership_cutover_keeps_current_task_review_without_importing_history
+2027-01-02T06:08:05.8859949Z         PASS [   1.911s] (689/807) loopflow-storage migration_runner::tests::optional_task_ancestry_preserves_released_work_and_current_defaults
+2027-01-02T06:08:05.9487975Z         PASS [   0.966s] (690/807) loopflow-storage migration_runner::tests::process_names_preserves_released_history_and_constraints
+2027-01-02T06:08:05.9530874Z         PASS [   0.008s] (691/807) loopflow-storage migration_runner::tests::released_0_12_4_frontier_is_reconstructible
+2027-01-02T06:08:06.4568694Z         PASS [   0.503s] (692/807) loopflow-storage migration_runner::tests::run_identity_removes_secret_columns_and_preserves_run_invariants
+2027-01-02T06:08:06.4799148Z         PASS [   0.022s] (693/807) loopflow-storage migration_runner::tests::several_migrations_in_one_minor_release_apply_in_order
+2027-01-02T06:08:06.5588618Z         PASS [   0.675s] (694/807) loopflow-storage migration_runner::tests::provider_account_identity_preserves_existing_labels_and_health
+2027-01-02T06:08:07.0029026Z         PASS [   0.523s] (695/807) loopflow-storage migration_runner::tests::status_surfaces_migration_attributes_only_uniquely_contained_project_failures
+2027-01-02T06:08:07.7739413Z         PASS [   8.433s] (696/807) loopflow-storage migration_runner::tests::finished_headless_sessions_upgrade_to_history_without_closing_live_runs
+2027-01-02T06:08:09.1345910Z         PASS [   1.364s] (697/807) loopflow-storage migration_runner::tests::task_loop_review_preserves_existing_human_and_claimed_positions
+2027-01-02T06:08:11.1649414Z         PASS [   7.567s] (698/807) loopflow-storage migration_runner::tests::native_terminal_input_upgrade_preserves_owners_without_inventing_drafts
+2027-01-02T06:08:12.0649201Z         PASS [   9.292s] (699/807) loopflow-storage migration_runner::tests::legacy_persisted_json_upgrades_to_typed_stable_tasks
+2027-01-02T06:08:12.3628779Z         PASS [   0.298s] (700/807) loopflow-storage migration_runner::tests::validation_does_not_apply_a_pending_tail
+2027-01-02T06:08:12.3959162Z         PASS [   0.034s] (701/807) loopflow-storage migration_runner::tests::warmed_schema_reference_still_detects_live_index_drift
+2027-01-02T06:08:13.0009243Z         PASS [   5.996s] (702/807) loopflow-storage migration_runner::tests::structured_project_content_preserves_released_work_and_pending_delivery
+2027-01-02T06:08:13.0128871Z         PASS [   0.011s] (703/807) loopflow-storage planning::rules::tests::a_comment_resolves_only_on_its_id
+2027-01-02T06:08:13.0249378Z         PASS [   0.012s] (704/807) loopflow-storage planning::rules::tests::a_deletion_restored_later_in_the_tracker_retires
+2027-01-02T06:08:13.0329746Z         PASS [   0.012s] (705/807) loopflow-storage planning::rules::tests::a_lost_field_reply_resolves_on_what_the_provider_holds
+2027-01-02T06:08:13.0485301Z         PASS [   0.015s] (706/807) loopflow-storage planning::rules::tests::a_sent_move_compares_the_chapter_it_reached_before_upgrade
+2027-01-02T06:08:13.0658760Z         PASS [   0.015s] (707/807) loopflow-storage planning::rules::tests::an_absent_project_matches_only_an_explicitly_empty_baseline
+2027-01-02T06:08:13.0798641Z         PASS [   0.015s] (708/807) loopflow-storage planning::rules::tests::an_idempotent_send_repeats_once_per_window
+2027-01-02T06:08:13.2028959Z         PASS [   0.120s] (709/807) loopflow-storage pool::tests::ordinary_writes_do_not_add_reader_checkout_statements
+2027-01-02T06:08:13.3258595Z         PASS [   0.929s] (710/807) loopflow-storage migration_runner::tests::wave_directory_migration_preserves_ids_and_derives_parent_addresses
+2027-01-02T06:08:15.5936435Z         PASS [   9.036s] (711/807) loopflow-storage migration_runner::tests::step6_contract_requires_the_catalog_that_retired_the_tables
+2027-01-02T06:08:15.7279963Z         PASS [   0.133s] (712/807) loopflow-storage pool::tests::replacement_revalidates_and_discards_idle_and_outstanding_handles
+2027-01-02T06:08:15.8589500Z         PASS [   0.131s] (713/807) loopflow-storage query_plans::tests::auto_reads_and_writes_plan_by_index
+2027-01-02T06:08:15.9809212Z         PASS [   0.122s] (714/807) loopflow-storage query_plans::tests::foreign_key_children_on_growing_tables_are_indexed
+2027-01-02T06:08:16.4130311Z         PASS [  26.286s] (715/807) loopflow-storage migration_runner::canonical_ids_tests::canonical_ids_unique_linear_claim_and_json_membership_collisions_roll_back
+2027-01-02T06:08:16.9366056Z         PASS [   0.525s] (716/807) loopflow-storage reconcile_repository::tests::no_project_path_or_remote_substitutes_for_shared_work
+2027-01-02T06:08:16.9627593Z         PASS [   7.828s] (717/807) loopflow-storage migration_runner::tests::task_workspace_teardown_upgrade_keeps_explicit_closes_and_rejudges_automatic_closes
+2027-01-02T06:08:16.9709046Z         PASS [   0.007s] (718/807) loopflow-storage rental::tests::a_pool_places_work_on_its_least_loaded_unexpired_machine_with_room
+2027-01-02T06:08:16.9788106Z         PASS [   0.006s] (719/807) loopflow-storage rental::tests::a_task_rental_waits_out_its_grace_after_the_task_finishes
+2027-01-02T06:08:16.9833817Z         PASS [   0.005s] (720/807) loopflow-storage rental::tests::admission_caps_spend_by_hours_a_lower_budget_or_the_longest_window
+2027-01-02T06:08:16.9888076Z         PASS [   0.006s] (721/807) loopflow-storage rental::tests::admission_refuses_at_the_limit_and_over_price
+2027-01-02T06:08:16.9947895Z         PASS [   0.005s] (722/807) loopflow-storage rental::tests::gpus_rent_where_the_provider_offers_them
+2027-01-02T06:08:16.9978169Z         PASS [   0.005s] (723/807) loopflow-storage rental::tests::modal_reservations_include_the_gpu_and_only_apply_to_modal
+2027-01-02T06:08:17.0037853Z         PASS [   0.005s] (724/807) loopflow-storage rental::tests::prices_follow_each_providers_published_rates
+2027-01-02T06:08:17.0097984Z         PASS [   0.005s] (725/807) loopflow-storage rental::tests::remote_holdings_wire_rejects_missing_or_unknown_fields
+2027-01-02T06:08:17.0170720Z         PASS [   0.009s] (726/807) loopflow-storage rental::tests::unpushed_or_unknown_work_refuses_every_give_back_unless_forced
+2027-01-02T06:08:17.0190572Z         PASS [   1.038s] (727/807) loopflow-storage reconcile_repository::tests::invalid_mapping_schema_and_protocol_do_not_write
+2027-01-02T06:08:17.1519500Z         PASS [   0.132s] (728/807) loopflow-storage sqlite::command_answers::tests::an_answer_is_returned_until_a_day_passes
+2027-01-02T06:08:17.2119530Z         PASS [   0.193s] (729/807) loopflow-storage sqlite::children::completion_tests::repeat_abandon_settles_lingering_children_and_preserves_the_original_reason
+2027-01-02T06:08:17.2944491Z         PASS [   0.084s] (730/807) loopflow-storage sqlite::durable::durable_store_tests::local_public_name_only_updates_the_row_when_it_changes
+2027-01-02T06:08:17.3064559Z         PASS [   0.155s] (731/807) loopflow-storage sqlite::desktop_shells::tests::desktop_shell_creation_is_once_even_after_lost_acknowledgement_or_exit
+2027-01-02T06:08:17.4458955Z         PASS [   0.139s] (732/807) loopflow-storage sqlite::graph_inventory::tests::a_refusal_stands_until_its_provider_launches_again
+2027-01-02T06:08:17.4833126Z         PASS [   0.188s] (733/807) loopflow-storage sqlite::durable::durable_store_tests::session_assignment_rejects_reassignment_atomically
+2027-01-02T06:08:17.5789429Z         PASS [   0.132s] (734/807) loopflow-storage sqlite::graph_inventory::tests::a_task_past_its_limit_wait_is_found_once_and_only_when_due
+2027-01-02T06:08:17.5901222Z         PASS [   0.106s] (735/807) loopflow-storage sqlite::linear_events::tests::project_readback_can_address_work_with_no_released_project
+2027-01-02T06:08:17.7926509Z         PASS [   4.467s] (736/807) loopflow-storage pool::tests::pooled_and_fresh_connections_refuse_a_data_only_break
+2027-01-02T06:08:17.8369138Z         PASS [   0.244s] (737/807) loopflow-storage sqlite::plan_carriers::tests::a_cross_wave_follow_up_needs_its_parent_on_the_receiving_machine
+2027-01-02T06:08:17.9606448Z         PASS [   0.382s] (738/807) loopflow-storage sqlite::linear_events::tests::tracker_deltas_place_issues_by_work_link_and_parent
+2027-01-02T06:08:18.0139132Z         PASS [   0.220s] (739/807) loopflow-storage sqlite::plan_carriers::tests::a_note_uses_its_works_role_when_exchanged
+2027-01-02T06:08:18.0258648Z         PASS [   0.191s] (740/807) loopflow-storage sqlite::plan_carriers::tests::hub_serialization_never_leaks_machine_local_facts
+2027-01-02T06:08:18.1436514Z         PASS [   0.131s] (741/807) loopflow-storage sqlite::plan_carriers::tests::repair_replay_holds_a_frozen_upload_until_the_selected_hubs_empty_final_page
+2027-01-02T06:08:18.1983872Z         PASS [   0.237s] (742/807) loopflow-storage sqlite::plan_carriers::tests::relinking_reaches_a_peer_even_when_the_replacement_arrives_first
+2027-01-02T06:08:18.2934208Z         PASS [   0.268s] (743/807) loopflow-storage sqlite::plan_carriers::tests::the_hub_keeps_disjoint_edits_and_acknowledges_only_the_value_sent
+2027-01-02T06:08:18.4552766Z         PASS [   0.258s] (744/807) loopflow-storage sqlite::plan_carriers::tests::the_lower_order_holds_though_a_slow_clock_made_its_claim_later
+2027-01-02T06:08:18.5741902Z         PASS [   0.281s] (745/807) loopflow-storage sqlite::plan_carriers::tests::work_settings_keep_disjoint_offline_keys_and_a_newer_edit_after_losing_a_reply
+2027-01-02T06:08:18.6568199Z         PASS [   0.511s] (746/807) loopflow-storage sqlite::plan_carriers::tests::the_hub_queues_a_spokes_creation_and_only_the_pr_links_it_learns_live
+2027-01-02T06:08:18.6971323Z         PASS [   0.241s] (747/807) loopflow-storage sqlite::plan_carriers::tests::work_settings_sync_root_values_overrides_and_removals
+2027-01-02T06:08:18.7098297Z         PASS [   0.135s] (748/807) loopflow-storage sqlite::planning_write::tests::invalid_target_rejects_the_batch_before_any_write
+2027-01-02T06:08:18.7883084Z         PASS [   0.134s] (749/807) loopflow-storage sqlite::processes::attachment_tests::a_released_agent_stays_in_the_inventory_and_blocks_replacement_until_it_exits
+2027-01-02T06:08:18.8266762Z         PASS [   0.129s] (750/807) loopflow-storage sqlite::project_content_tests::a_linked_projects_url_is_kept_from_the_tracker_read
+2027-01-02T06:08:18.8592261Z         PASS [   0.150s] (751/807) loopflow-storage sqlite::project_content_tests::project_prose_unobserved_baseline_stays_unknown_at_the_same_revision
+2027-01-02T06:08:18.9699478Z         PASS [   0.180s] (752/807) loopflow-storage sqlite::provider_transitions::tests::explicit_provider_changes_keep_the_original_thread
+2027-01-02T06:08:18.9819047Z         PASS [   0.122s] (753/807) loopflow-storage sqlite::rentals::tests::hand_back_writes_nothing_when_a_claim_lacks_planning_facts
+2027-01-02T06:08:19.0839162Z         PASS [   0.115s] (754/807) loopflow-storage sqlite::rentals::tests::modal_admission_prices_peak_in_both_modes
+2027-01-02T06:08:19.1489416Z         PASS [   0.165s] (755/807) loopflow-storage sqlite::repositories::tests::relocation_rolls_back_and_moves_nested_checkouts
+2027-01-02T06:08:19.2400310Z         PASS [   0.154s] (756/807) loopflow-storage sqlite::revisions::tests::store_revisions_cover_every_table
+2027-01-02T06:08:19.2729448Z         PASS [   0.123s] (757/807) loopflow-storage sqlite::revisions::tests::task_graph_graph_process_and_activity_tables_move_their_domains
+2027-01-02T06:08:19.4297995Z         PASS [   0.191s] (758/807) loopflow-storage sqlite::revisions::tests::tracker_table_mirror_keeps_released_writers_and_readers_in_step
+2027-01-02T06:08:19.4709913Z         PASS [   0.198s] (759/807) loopflow-storage sqlite::run_admission::tests::run_admission_reuses_the_slot_of_an_ended_run_without_erasing_it
+2027-01-02T06:08:19.5995881Z         PASS [   0.170s] (760/807) loopflow-storage sqlite::runs::tests::finished_work_hides_its_run_and_checkpoint_until_reopened
+2027-01-02T06:08:19.7200335Z         PASS [   0.119s] (761/807) loopflow-storage sqlite::selections::tests::workspace_includes_nested_started_tasks_only_in_the_wave
+2027-01-02T06:08:19.8445217Z         PASS [   0.125s] (762/807) loopflow-storage sqlite::session_events::tests::a_recovered_gap_enters_the_sessions_history_once
+2027-01-02T06:08:20.0745024Z         PASS [   8.910s] (763/807) loopflow-storage migration_runner::tests::tracker_upgrade_retires_losses_and_preserves_unconfirmed_sends
+2027-01-02T06:08:20.1083954Z         PASS [   0.264s] (764/807) loopflow-storage sqlite::session_events::tests::silences_follow_input_order
+2027-01-02T06:08:20.2922886Z         PASS [   0.218s] (765/807) loopflow-storage sqlite::session_recovery::tests::idle_retirement_rechecks_activity_and_wake_for_the_held_generation
+2027-01-02T06:08:20.3109657Z         PASS [   0.202s] (766/807) loopflow-storage sqlite::sessions::metadata_tests::machine_sessions_follow_the_closest_live_workspace
+2027-01-02T06:08:20.3838968Z         PASS [   0.089s] (767/807) loopflow-storage sqlite::sessions::metadata_tests::resume_reopens_the_conversation_last_opened_in_a_checkout
+2027-01-02T06:08:20.4633967Z         PASS [   0.153s] (768/807) loopflow-storage sqlite::steers::tests::a_cleared_conversation_replaces_saved_history_on_its_first_turn
+2027-01-02T06:08:20.5861692Z         PASS [   0.203s] (769/807) loopflow-storage sqlite::steers::tests::a_task_steer_receipt_reads_its_primary_and_worker_without_scanning_history
+2027-01-02T06:08:20.6011705Z         PASS [   0.137s] (770/807) loopflow-storage sqlite::steers::tests::a_task_steer_the_conversation_read_still_reaches_the_next_worker
+2027-01-02T06:08:20.7181741Z         PASS [   0.133s] (771/807) loopflow-storage sqlite::steers::tests::a_turn_takes_its_steer_with_the_unread_ones_before_it
+2027-01-02T06:08:20.8119377Z         PASS [   0.210s] (772/807) loopflow-storage sqlite::steers::tests::an_unopened_primary_leaves_task_direction_to_a_live_run
+2027-01-02T06:08:20.8750747Z         PASS [   0.156s] (773/807) loopflow-storage sqlite::steers::tests::an_unprinted_claim_hides_the_steer_then_lapses
+2027-01-02T06:08:21.0399434Z         PASS [   0.227s] (774/807) loopflow-storage sqlite::steers::tests::breakpoint_arrival_scoping_lifecycle_and_query_plans
+2027-01-02T06:08:21.2138975Z         PASS [   0.339s] (775/807) loopflow-storage sqlite::steers::tests::moves::a_linear_steer_skips_its_sender_even_after_a_move
+2027-01-02T06:08:21.2495133Z         PASS [   4.312s] (776/807) loopflow-storage reconcile_repository::tests::unsafe_root_state_channels_and_collisions_stop_before_backup
+2027-01-02T06:08:21.3221490Z         PASS [   0.108s] (777/807) loopflow-storage sqlite::task_ownership::tests::only_open_linear_tasks_restore_the_claimants_assignee
+2027-01-02T06:08:21.3837464Z         PASS [   0.344s] (778/807) loopflow-storage sqlite::steers::tests::moves::a_move_carries_unread_ancestor_direction
+2027-01-02T06:08:21.4619019Z         PASS [   0.137s] (779/807) loopflow-storage sqlite::task_retirement::tests::a_viewer_heartbeat_wakes_no_subscription
+2027-01-02T06:08:21.5129764Z         PASS [   0.130s] (780/807) loopflow-storage sqlite::task_retirement::tests::viewer_evidence_records_absence_and_follows_current_session_terminals
+2027-01-02T06:08:21.6377292Z         PASS [   0.125s] (781/807) loopflow-storage sqlite::task_retirement::tests::workspace_retirement_reopen_and_checkout_replacement_revoke_queued_work
+2027-01-02T06:08:21.7699922Z         PASS [   0.131s] (782/807) loopflow-storage sqlite::tracker_actions::tests::a_later_save_retires_the_unsent_value_and_keeps_the_sent_one
+2027-01-02T06:08:21.9411282Z         PASS [   0.170s] (783/807) loopflow-storage sqlite::tracker_actions::tests::connecting_a_tracker_queues_a_creation_for_tasks_made_before
+2027-01-02T06:08:21.9448813Z         PASS [   0.484s] (784/807) loopflow-storage sqlite::task_retirement::tests::viewer_holds_do_not_scan_session_history_for_every_retirement
+2027-01-02T06:08:22.0842020Z         PASS [   0.143s] (785/807) loopflow-storage sqlite::tracker_actions::tests::tracker_errors_describe_only_the_latest_attempt
+2027-01-02T06:08:22.2923548Z         PASS [   0.208s] (786/807) loopflow-storage sqlite::turns::tests::a_running_turn_is_read_from_its_one_row
+2027-01-02T06:08:22.5802015Z         PASS [   0.288s] (787/807) loopflow-storage sqlite::turns::tests::legacy_transcript_usage_survives_scoped_reads_prune_and_rollups
+2027-01-02T06:08:22.7969534Z         PASS [   0.216s] (788/807) loopflow-storage sqlite::turns::tests::transcript_attribution_respects_task_launches_and_prospective_binds
+2027-01-02T06:08:22.9531975Z         PASS [   0.157s] (789/807) loopflow-storage sqlite::turns::tests::usage_advances_to_a_later_end_and_conflicts_at_the_same_end
+2027-01-02T06:08:23.2755956Z         PASS [   0.321s] (790/807) loopflow-storage sqlite::usage_rollups::tests::cached_history_follows_a_replaced_history_file_then_stays_warm
+2027-01-02T06:08:23.6009160Z         PASS [   0.326s] (791/807) loopflow-storage sqlite::usage_rollups::tests::hourly_corrections_survive_a_lost_receipt_and_reconcile_with_the_day
+2027-01-02T06:08:23.6299267Z         PASS [   4.801s] (792/807) loopflow-storage sqlite::rentals::tests::an_owned_machines_pool_cost_and_expiry_move_to_pool_machines
+2027-01-02T06:08:23.7749717Z         PASS [   0.174s] (793/807) loopflow-storage sqlite::usage_rollups::tests::unchanged_history_skips_the_rollup_refresh_and_a_write_resumes_it
+2027-01-02T06:08:23.9658598Z         PASS [   0.190s] (794/807) loopflow-storage sqlite::work_context::tests::walks_root_to_leaf_with_briefs_settings_notes_and_live_workspace
+2027-01-02T06:08:24.1889456Z         PASS [   0.222s] (795/807) loopflow-storage sqlite::work_detail::tests::personal_root_work_detail_preserves_planning_ancestry_and_measured_usage
+2027-01-02T06:08:24.3418831Z         PASS [   0.154s] (796/807) loopflow-storage sqlite::work_local::tests::queued_completion_changes_advance_planning
+2027-01-02T06:08:24.4790448Z         PASS [   0.137s] (797/807) loopflow-storage sqlite::work_memories::tests::retained_repository_work_keeps_its_memory_lineage_without_joining_the_selected_plan
+2027-01-02T06:08:24.6314965Z         PASS [   0.152s] (798/807) loopflow-storage sqlite::work_moves::tests::arrival_requires_the_standing_claim_even_with_an_existing_checkout
+2027-01-02T06:08:24.8186709Z         PASS [   0.188s] (799/807) loopflow-storage sqlite::workspaces::tests::workspace_attachment_keeps_an_armed_merge_until_revocation
+2027-01-02T06:08:24.9771347Z         PASS [   0.158s] (800/807) loopflow-storage sqlite::workspaces::tests::workspace_delivery_keeps_the_pr_when_a_task_claims_the_checkout
+2027-01-02T06:08:24.9859660Z         PASS [   0.006s] (801/807) loopflow-storage work::task::tests::merge_request_retains_exact_head_and_publication_evidence
+2027-01-02T06:08:24.9890714Z         PASS [   0.005s] (802/807) loopflow-terminal terminal::tests::terminal_queries_are_detached_only_and_follow_split_sequences
+2027-01-02T06:08:25.0804163Z         PASS [   1.453s] (803/807) loopflow-storage sqlite::usage_rollups::tests::usage_rollups_recreated_history_preserves_uncovered_buckets_on_spoke_and_hub
+2027-01-02T06:08:26.2922882Z         PASS [   5.043s] (804/807) loopflow-storage sqlite::task_ownership::tests::the_planning_journal_user_names_this_machines_person
+2027-01-02T06:08:28.5099424Z         PASS [   6.567s] (805/807) loopflow-storage sqlite::tracker_actions::upgrade_tests::tracker_actions_upgrade_moves_every_unconfirmed_receipt_once
+2027-01-02T06:08:31.4443887Z         PASS [  18.245s] (806/807) loopflow-storage pool::tests::plain_reads_do_not_authorize_pending_migrations
+2027-01-02T06:08:32.6974134Z         PASS [  13.226s] (807/807) loopflow-storage sqlite::runs::tests::upgrading_keeps_duplicate_stops_and_issues_a_fresh_generation_on_reopen
+2027-01-02T06:08:32.6974590Z ────────────
+2027-01-02T06:08:32.6974932Z      Summary [ 180.338s] 807 tests run: 806 passed, 1 failed, 2976 skipped
+2027-01-02T06:08:32.6975510Z         FAIL [   0.010s] (201/807) loopflow-execution config::settings::tests::captured_docs_preserve_omission_reset_and_addition
+2027-01-02T06:08:32.6999691Z error: test run failed
+2027-01-02T06:08:32.7014311Z Command exited with non-zero status 100
+2027-01-02T06:08:32.7015707Z 	Command being timed: "cargo --config target."cfg(all())".runner = ["uv", "run", "--no-sync", "python", "/home/runner/work/loopflow/loopflow/scripts/test_network.py"] nextest run --profile pr --binaries-metadata target/nextest/binaries-metadata.json --cargo-metadata target/nextest/cargo-metadata.json -E not test(native_runner_is_quiet_until_its_turn_ends) --partition hash:2/5 --test-threads 6 --no-tests fail --no-fail-fast"
+2027-01-02T06:08:32.7017546Z 	User time (seconds): 521.50
+2027-01-02T06:08:32.7017781Z 	System time (seconds): 71.84
+2027-01-02T06:08:32.7018022Z 	Percent of CPU this job got: 328%
+2027-01-02T06:08:32.7018294Z 	Elapsed (wall clock) time (h:mm:ss or m:ss): 3:00.39
+2027-01-02T06:08:32.7018550Z 	Average shared text size (kbytes): 0
+2027-01-02T06:08:32.7018712Z 	Average unshared data size (kbytes): 0
+2027-01-02T06:08:32.7018873Z 	Average stack size (kbytes): 0
+2027-01-02T06:08:32.7019018Z 	Average total size (kbytes): 0
+2027-01-02T06:08:32.7019166Z 	Maximum resident set size (kbytes): 232800
+2027-01-02T06:08:32.7019335Z 	Average resident set size (kbytes): 0
+2027-01-02T06:08:32.7019497Z 	Major (requiring I/O) page faults: 858
+2027-01-02T06:08:32.7019678Z 	Minor (reclaiming a frame) page faults: 11468562
+2027-01-02T06:08:32.7019855Z 	Voluntary context switches: 416819
+2027-01-02T06:08:32.7020006Z 	Involuntary context switches: 368208
+2027-01-02T06:08:32.7020153Z 	Swaps: 0
+2027-01-02T06:08:32.7020444Z 	File system inputs: 92344
+2027-01-02T06:08:32.7020586Z 	File system outputs: 9026752
+2027-01-02T06:08:32.7020724Z 	Socket messages sent: 0
+2027-01-02T06:08:32.7020867Z 	Socket messages received: 0
+2027-01-02T06:08:32.7021004Z 	Signals delivered: 0
+2027-01-02T06:08:32.7021135Z 	Page size (bytes): 4096
+2027-01-02T06:08:32.7021265Z 	Exit status: 100
+2027-01-02T06:08:32.7035103Z ##[error]Process completed with exit code 100.
+2027-01-02T06:08:32.7108791Z Post job cleanup.
+2027-01-02T06:08:32.7672871Z [command]/usr/bin/git version
+2027-01-02T06:08:32.7703634Z git version 2.56.1
+2027-01-02T06:08:32.7719513Z Copying '/home/runner/.gitconfig' to '/home/runner/work/_temp/3e7e0cbf-5bd7-4c73-9718-3a160f5ae2d3/.gitconfig'
+2027-01-02T06:08:32.7724783Z Temporarily overriding HOME='/home/runner/work/_temp/3e7e0cbf-5bd7-4c73-9718-3a160f5ae2d3' before making global git config changes
+2027-01-02T06:08:32.7725436Z Adding repository directory to the temporary git global config as a safe directory
+2027-01-02T06:08:32.7728172Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/loopflow/loopflow
+2027-01-02T06:08:32.7754217Z Removing SSH command configuration
+2027-01-02T06:08:32.7758275Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2027-01-02T06:08:32.7810017Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2027-01-02T06:08:32.8019656Z Removing HTTP extra header
+2027-01-02T06:08:32.8022723Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2027-01-02T06:08:32.8049201Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2027-01-02T06:08:32.8249419Z Removing includeIf entries pointing to credentials config files
+2027-01-02T06:08:32.8253323Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2027-01-02T06:08:32.8272846Z includeif.gitdir:/home/runner/work/loopflow/loopflow/.git.path
+2027-01-02T06:08:32.8273298Z includeif.gitdir:/home/runner/work/loopflow/loopflow/.git/worktrees/*.path
+2027-01-02T06:08:32.8273630Z includeif.gitdir:/github/workspace/.git.path
+2027-01-02T06:08:32.8273854Z includeif.gitdir:/github/workspace/.git/worktrees/*.path
+2027-01-02T06:08:32.8278335Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/home/runner/work/loopflow/loopflow/.git.path
+2027-01-02T06:08:32.8296566Z /home/runner/work/_temp/git-credentials-82c17594-88cd-4d24-8ac5-69d36f7d463d.config
+2027-01-02T06:08:32.8303106Z [command]/usr/bin/git config --local --unset includeif.gitdir:/home/runner/work/loopflow/loopflow/.git.path \/home\/runner\/work\/_temp\/git\-credentials\-82c17594\-88cd\-4d24\-8ac5\-69d36f7d463d\.config
+2027-01-02T06:08:32.8335155Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/home/runner/work/loopflow/loopflow/.git/worktrees/*.path
+2027-01-02T06:08:32.8354368Z /home/runner/work/_temp/git-credentials-82c17594-88cd-4d24-8ac5-69d36f7d463d.config
+2027-01-02T06:08:32.8359042Z [command]/usr/bin/git config --local --unset includeif.gitdir:/home/runner/work/loopflow/loopflow/.git/worktrees/*.path \/home\/runner\/work\/_temp\/git\-credentials\-82c17594\-88cd\-4d24\-8ac5\-69d36f7d463d\.config
+2027-01-02T06:08:32.8385043Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/github/workspace/.git.path
+2027-01-02T06:08:32.8402908Z /github/runner_temp/git-credentials-82c17594-88cd-4d24-8ac5-69d36f7d463d.config
+2027-01-02T06:08:32.8407221Z [command]/usr/bin/git config --local --unset includeif.gitdir:/github/workspace/.git.path \/github\/runner_temp\/git\-credentials\-82c17594\-88cd\-4d24\-8ac5\-69d36f7d463d\.config
+2027-01-02T06:08:32.8434615Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/github/workspace/.git/worktrees/*.path
+2027-01-02T06:08:32.8452543Z /github/runner_temp/git-credentials-82c17594-88cd-4d24-8ac5-69d36f7d463d.config
+2027-01-02T06:08:32.8458047Z [command]/usr/bin/git config --local --unset includeif.gitdir:/github/workspace/.git/worktrees/*.path \/github\/runner_temp\/git\-credentials\-82c17594\-88cd\-4d24\-8ac5\-69d36f7d463d\.config
+2027-01-02T06:08:32.8530721Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2027-01-02T06:08:32.8731682Z Removing credentials config '/home/runner/work/_temp/git-credentials-82c17594-88cd-4d24-8ac5-69d36f7d463d.config'
+2027-01-02T06:08:32.8858398Z Cleaning up orphan processes

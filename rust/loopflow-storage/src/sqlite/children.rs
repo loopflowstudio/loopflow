@@ -827,6 +827,14 @@ impl SqliteStore {
             };
             if abandoned {
                 archive_abandoned_prs(&tx, id)?;
+                super::plan_carriers::record_change(
+                    &tx,
+                    "tasks",
+                    id.as_str(),
+                    &["end_reason"],
+                    planning_write::WriteOrigin::Local,
+                    false,
+                )?;
             }
             super::task_state::decide_in(&tx, id, target)?;
             // Reopening clears auto: it ended with the Task.

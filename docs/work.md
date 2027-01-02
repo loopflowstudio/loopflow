@@ -1087,11 +1087,25 @@ tracker links, or starting a Run, Workspace, or Session. Binding also switches
 hub sync. You can resume an existing conversation, steer or pause a live Run,
 and let it finish without rebinding.
 
-`lf work complete`, `lf work reopen`, and `lf work abandon` apply locally to
-earlier Work. **Binding back can undo the change.** The first exchange takes
-the hub's copy of any Task both Machines hold and uploads Tasks the hub lacks.
-To close a shared Task on both Machines, bind its plan, sync with the hub,
-then close the Task and sync again.
+`lf work complete`, `lf work reopen`, and `lf work abandon` work on earlier
+Tasks without rebinding. This includes `--children abandon` and the same
+actions in Desktop and Mobile. If this Machine uses a hub, these changes,
+steers, and Run updates wait locally under the earlier plan. They stay out
+of the selected plan's unsent count.
+
+To share the change with other Machines and any tracker the hub carries,
+bind the earlier plan and sync with the same hub.
+
+```sh
+lf work complete LOO-12
+lf repo --bind repo_0199a2f1000070008000000000000001
+lf machine hub sync
+```
+
+The sync keeps your queued changes and pulls unrelated edits from the hub.
+Switching hubs (`lf machine hub <other>`) or clearing the hub
+(`lf machine hub --clear`) discards queued changes across plans. When you
+first join a hub, its copy wins for shared Tasks.
 
 In `lf work ls --all`, Desktop, and Mobile, an earlier repository stays visible
 while it has active or attended Work. Once idle, it moves to `Set aside` or

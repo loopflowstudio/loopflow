@@ -1192,33 +1192,30 @@ mod tests {
     fn hub_changes_and_unsent_fields_are_read_by_index() {
         let (_home, store, _task) = crate::test_fixture::store_with_task();
         let conn = store.conn.lock().unwrap();
-        let plan = super::query_plan(
-            &conn,
-            "SELECT r.repo, EXISTS(SELECT 1 FROM plan_unsent u WHERE u.repo=r.repo)
-             FROM repository_plans r WHERE r.selected=1",
-        );
+        use crate::sqlite::plan_carriers::{
+            BOOTSTRAP_RECORDS, SYNC_REPOSITORIES, UNSENT_RECORDS, UPLOAD_RECORDS,
+        };
+        let plan = super::query_plan(&conn, &SYNC_REPOSITORIES);
         assert!(
             plan.iter()
-                .any(|step| step.contains("SEARCH u USING PRIMARY KEY (repo=?)")),
-            "{plan:?}"
-        );
-        let plan = super::query_plan(&conn, &crate::sqlite::plan_carriers::BOOTSTRAP_RECORDS);
-        assert!(
-            plan.iter().any(|step| step.contains("plan_changes_repo")),
-            "{plan:?}"
-        );
-        assert!(
-            !plan.iter().any(|step| step.starts_with("SCAN ")),
+                .any(|step| step.contains("SEARCH p USING PRIMARY KEY (repo=?)")),
             "{plan:?}"
         );
         for (sql, index) in [
+            (&BOOTSTRAP_RECORDS, "plan_changes_repo"),
+            (&UNSENT_RECORDS, "SEARCH p USING PRIMARY KEY"),
+            (&UPLOAD_RECORDS, "SEARCH p USING PRIMARY KEY"),
+        ] {
+            let plan = super::query_plan(&conn, sql);
+            assert!(plan.iter().any(|step| step.contains(index)), "{plan:?}");
+            assert!(
+                !plan.iter().any(|step| step.starts_with("SCAN ")),
+                "{plan:?}"
+            );
+        }
+        for (sql, index) in [
             (
                 "SELECT field FROM plan_unsent WHERE repo='r' AND owner_table='tasks' AND owner_id='t'",
-                "PRIMARY KEY",
-            ),
-            (
-                "SELECT DISTINCT owner_table,owner_id FROM plan_unsent WHERE repo='r'
-                   AND (owner_table,owner_id)>('tasks','t') ORDER BY owner_table,owner_id",
                 "PRIMARY KEY",
             ),
             (

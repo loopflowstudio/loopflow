@@ -468,10 +468,7 @@ impl SqliteStore {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let snapshot = conn.savepoint()?;
         super::plan_carriers::require_plan_epoch(&snapshot)?;
-        let mut query = snapshot.prepare_cached(
-            "SELECT r.repo, EXISTS(SELECT 1 FROM plan_unsent u WHERE u.repo=r.repo)
-             FROM repository_plans r WHERE r.selected=1",
-        )?;
+        let mut query = snapshot.prepare_cached(&super::plan_carriers::SYNC_REPOSITORIES)?;
         let repos = query
             .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
             .collect::<Result<_, _>>()?;

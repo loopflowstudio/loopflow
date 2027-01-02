@@ -314,7 +314,7 @@ async fn require_known_prs(repo: &Path, pr: Option<&TaskPr>, issue: &str) -> Ops
         let pr: PullRequest = serde_json::from_slice(&output.stdout).map_err(task_error)?;
         if !matches!(pr.state.as_str(), "CLOSED" | "MERGED") {
             return Err(OpsError::retained(
-                RetirementCause::UnreadablePr,
+                RetirementCause::UnsettledDelivery,
                 format!(
                     "Linked PR {url} is still {}. Close it to let cleanup finish on the next pass.",
                     pr.state

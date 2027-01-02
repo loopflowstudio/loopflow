@@ -1008,7 +1008,7 @@ this `WorkspaceRetirement` value.
 | `persistent` | `false` | Branch is marked persistent and stays on disk. |
 | `uncommitted_changes` | `true` | Save the edits or discard them with the printed command. |
 | `unsettled_delivery` | `true` | Resolve the PR or review the retained branch before removal. |
-| `unreadable_pr` | `true` | Close the linked PR, correct its URL, or check GitHub access. |
+| `unreadable_pr` | `true` | Correct the linked PR’s URL or check GitHub access. |
 | `other` | `true` after 3 consecutive failures | Cleanup retries with backoff. Inspect the checkout before removing it. |
 
 `WorkExecution.sentence` uses `retirement.sentence` when it would otherwise

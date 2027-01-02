@@ -361,7 +361,7 @@ async fn prepare_deletion(
         .filter(|pr| pr.phase() != PrPhase::Working)
     else {
         return Err(retained(
-            "Work ended without a PR, so its checkout was kept.",
+            "Work ended without a PR, so its checkout was kept. Save any work first; removal also deletes the branch.",
         ));
     };
     if pr.branch != intent.branch {

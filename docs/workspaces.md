@@ -219,7 +219,7 @@ tab, splits follow that shell's current `cd` directory. After detaching with
   $ lf machine state
   Laptop
     LOO-19: Checkout has uncommitted changes. Discard them: lf work abandon 9c4e12 --force
-    LOO-22: Work ended without a PR, so its checkout was kept. Remove it: lf --cwd /src/repo.loo-22 worktree rm loo-22
+    LOO-22: Work ended without a PR, so its checkout was kept. Save any work first; removal also deletes the branch. Remove it: lf --cwd /src/repo.loo-22 worktree rm loo-22
     LOO-24: Checkout is removed after Jan 1 13:25.
   ```
 

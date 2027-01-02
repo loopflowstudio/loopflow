@@ -2046,15 +2046,13 @@ steering and switching Work preserve the terminal grid on your Machine.
   **Retry**.
 - **Use the raw terminal.** For an interactive prompt or provider picker,
   choose **Use terminal here** in the Chat `···` menu and confirm the grid
-  takeover. For a saved Session with no running client, tap **Start it**.
-  If the Session is running in another terminal, Mobile offers **Take over…**
-  immediately. Tap it to review the warning. Confirm to stop the other client
-  and discard its unsent text. To leave it running, tap **Cancel** or tap
-  outside the popover.
+  takeover. Mobile joins a shared terminal immediately. For a stopped Session,
+  tap **Start it**. For an unshared client, tap **Take over…** to review the
+  warning. Confirm to stop that client and discard its unsent text. To leave
+  it running, tap **Cancel** or tap outside the popover.
 
-  If the connection drops during take-over, tap **Reconnect**. Mobile checks
-  for a shared terminal and asks for fresh confirmation if the other client
-  is still running.
+  If the connection drops during take-over, tap **Reconnect**. Mobile asks
+  for fresh confirmation if the unshared client is still running.
 
   For the Workspace shell, choose **Companion → Shell**. If a forwarded attach ticket expires in
   flight, the phone fetches a fresh ticket and retries attach once without

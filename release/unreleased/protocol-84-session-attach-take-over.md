@@ -6,11 +6,9 @@ servers together. Protocol revision 84 requires an exact match
 at handshake. No SQLite migration or manual cleanup is required.
 
 Loopflow Mobile now offers **Take over…** as soon as you open a Session
-running in another terminal. Reconnecting after an uncertain take-over asks
-for fresh confirmation if the other client is still running.
-
-**Start it again** and **New shell** now work after a terminal ends in Loopflow
-Mobile; before, tapping them did nothing.
+running in an unshared terminal. After a connection drop, **Reconnect** asks
+for fresh confirmation if that client is still running. **Start it again**
+and **New shell** now work after a terminal ends.
 
 `session.attach` by Session now returns the same `take_over_required` conflict
 as `session.open` for a live or possibly live unshared client. Older CLIs

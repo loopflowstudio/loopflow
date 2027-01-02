@@ -224,27 +224,41 @@ extension XCTestCase {
 
     private func settledFrame(_ window: UIWindow, name: String) async throws -> UIImage {
         let renderer = UIGraphicsImageRenderer(bounds: window.bounds)
+        func draw(afterScreenUpdates: Bool) -> (image: UIImage, drawn: Bool) {
+            var drawn = false
+            let image = renderer.image { _ in
+                drawn = window.drawHierarchy(in: window.bounds, afterScreenUpdates: afterScreenUpdates)
+            }
+            return (image, drawn)
+        }
+
         var unchangedSince = ContinuousClock.now
         let deadline = unchangedSince + .seconds(4)
         var previous: CFData?
+        // Forcing every draw keeps the iOS 26.5 Agents toolbar shadow changing past 4 s.
         while true {
-            let image = renderer.image { _ in
-                XCTAssertTrue(window.drawHierarchy(in: window.bounds, afterScreenUpdates: true))
-            }
-            let pixels = try XCTUnwrap(image.cgImage?.dataProvider?.data)
+            let sample = draw(afterScreenUpdates: false)
             let now = ContinuousClock.now
             if now > deadline {
                 XCTFail("\(name) is still changing after 4 s. Freeze the animation or wait for it in interact.")
-                return image
+                break
             }
-            // The iOS 26.5 Agents toolbar shadow changed after 651 ms of identical frames.
-            if pixels != previous {
-                previous = pixels
+            if sample.drawn {
+                let pixels = try XCTUnwrap(sample.image.cgImage?.dataProvider?.data)
+                if pixels != previous {
+                    previous = pixels
+                    unchangedSince = now
+                } else if now - unchangedSince >= .milliseconds(600) {
+                    break
+                }
+            } else {
+                previous = nil
                 unchangedSince = now
-            } else if now - unchangedSince >= .milliseconds(600) {
-                return image
             }
             try await Task.sleep(for: .milliseconds(16))
         }
+        let final = draw(afterScreenUpdates: true)
+        XCTAssertTrue(final.drawn)
+        return final.image
     }
 }

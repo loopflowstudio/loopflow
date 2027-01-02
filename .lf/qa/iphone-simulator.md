@@ -43,8 +43,8 @@ poll, 10 s default, throws `UntilTimeout`). For `MobileDeckView`, wait for
 attach a patch (without a key, only the skipped row appears), toggle the returned
 interval ID, and wait for the `session.turn_patch` request in `patchReads` before scrolling.
 The harness suppresses software keyboards when a `UITextField` or `UITextView`
-takes focus, hides blinking cursors, and waits for 600 ms of identical pixels
-(failing after 4 s and exporting the last frame).
+takes focus and hides blinking cursors. It waits for 600 ms of identical unforced
+frames, then forces one draw for export, even on failure at 4 s.
 
 For recovery selectors: `rg 'func test.*(Offline|Recovered|Hold|Winner)' swift/LoopflowiOSTests/SessionChatTests.swift`.
 For touch checks, match `SimulatorCapture.swift` (390 × 844 pt) and verify `axe describe-ui`

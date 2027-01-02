@@ -85,7 +85,7 @@ pub(super) fn retire_missing_checkout(
     store: &SqliteStore,
     intent: &TaskRetirement,
 ) -> OpsResult<bool> {
-    if !wt::checkout_gone(Path::new(&intent.checkout))? {
+    if wt::has_git_entry(Path::new(&intent.checkout))? {
         return Ok(false);
     }
     store

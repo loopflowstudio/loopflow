@@ -190,9 +190,7 @@ fn launch_folder(
     // must replace the hooks there, or it will run both generations.
     let interactive = kind.mode() == super::Mode::Interactive;
     let folder = if interactive {
-        let folder = prompts.join(format!("session-{}-agy", owner.session));
-        crate::prompt::ensure_prompt_dir(&folder)?;
-        folder
+        crate::prompt::prompt_subdir(&prompts, &format!("session-{}-agy", owner.session))?
     } else {
         let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
         tempfile::Builder::new()
@@ -201,8 +199,7 @@ fn launch_folder(
             .tempdir_in(&prompts)?
             .keep()
     };
-    let agents = folder.join(".agents");
-    crate::prompt::ensure_prompt_dir(&agents)?;
+    let agents = crate::prompt::prompt_subdir(&folder, ".agents")?;
     let replace = |path: &Path, bytes: Option<&[u8]>| -> Result<()> {
         if let Some(bytes) = bytes {
             let mut file = tempfile::NamedTempFile::new_in(path.parent().expect("launch folder"))?;

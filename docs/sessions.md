@@ -489,20 +489,7 @@ Saved 0199a318 · Task conversation "LOO-15 empty lists" will read it when you s
 
 $ lf session steers session_21fe…
 1 pending (will read it when you submit your draft)
-0199a318 pending
-
-$ lf session steers session_21fe… --source 0199a318
-{
-  "id": "0199a318",
-  "sequence": 42,
-  "source": "8c7a3e21-…",
-  "revision": "1",
-  "author": {
-    "kind": "named",
-    "id": "alice"
-  },
-  "text": "check the empty-list case too"
-}
+0199a318-10db-4db6-bccd-7ac74e1d0565 pending
 ```
 
 `lf steer` names each reader by title, falling back to its Session ID when the
@@ -520,11 +507,11 @@ in `delivery.sessions[].session`. `lf session ls` shows IDs alongside
 conversation titles. `lf session ls --headless` includes running workers.
 Use the ID with `lf session steers` to see what's holding up pending steers.
 Its JSON field `waiting` is `null` when none are pending. A steer stays
-pending until delivery is recorded. Steer delivery reads directly from the
-store without writing files into the checkout, so a Session whose checkout was
-removed still receives steers without recreating its old directory. Hook
-deliveries include a bounded excerpt and cite
-`lf session steers <session> --source <steer-id>` for the full text.
+pending until delivery is recorded.
+
+Hooks show an excerpt and the command to read the full steer. Use the full
+ID from `lf session steers` with `--source`. Delivery reads from the store
+and never recreates a removed checkout.
 
 - **Running Sessions** receive steers according to `delivery_mode`.
   `immediate` (the default) delivers after a tool call or on the next turn.

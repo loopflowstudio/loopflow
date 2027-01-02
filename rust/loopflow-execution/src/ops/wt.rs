@@ -40,8 +40,8 @@ fn removal_advice(detail: &str, argv: &[&str]) -> OpsError {
 
 /// A later writer may have recreated the directory. Git discovery would
 /// mistake it for a checkout if an ancestor happens to be a repository.
-pub(super) fn checkout_gone(checkout: &Path) -> std::io::Result<bool> {
-    checkout.join(".git").try_exists().map(|exists| !exists)
+pub(super) fn has_git_entry(checkout: &Path) -> std::io::Result<bool> {
+    checkout.join(".git").try_exists()
 }
 
 pub(super) fn not_a_repository(error: &GitError) -> bool {
@@ -58,18 +58,21 @@ pub(super) fn non_git_checkout(checkout: &Path) -> OpsError {
 fn mismatched_checkout(checkout: &Path) -> OpsError {
     // symbolic-ref also fails for a detached HEAD. Only a working checkout
     // can run the removal command below.
-    if let Err(error) = crate::git::absolute_git_dir(checkout) {
-        return if not_a_repository(&error) {
-            non_git_checkout(checkout)
-        } else {
-            error.into()
-        };
+    match crate::git::absolute_git_dir(checkout) {
+        Ok(_) => removal_advice(
+            "Checkout no longer matches its branch. Save any work first.",
+            &[
+                "git",
+                "-C",
+                &checkout.to_string_lossy(),
+                "worktree",
+                "remove",
+                ".",
+            ],
+        ),
+        Err(error) if not_a_repository(&error) => non_git_checkout(checkout),
+        Err(error) => error.into(),
     }
-    let path = checkout.to_string_lossy();
-    removal_advice(
-        "Checkout no longer matches its branch. Save any work first.",
-        &["git", "-C", &path, "worktree", "remove", "."],
-    )
 }
 
 pub(super) fn retained_delivery(checkout: &Path, branch: &str, detail: &str) -> OpsError {
@@ -93,7 +96,7 @@ impl BranchDeletion {
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => path != checkout,
                 Err(error) => return Err(error.into()),
             },
-            None => !checkout_gone(checkout)?,
+            None => has_git_entry(checkout)?,
         };
         if self.branch != branch || changed {
             return Err(mismatched_checkout(checkout));

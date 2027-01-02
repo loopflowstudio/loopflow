@@ -19,7 +19,7 @@ use loopflow_model::id::{LfProcessId, WorkId};
 use loopflow_storage::sqlite::SqliteStore;
 use loopflow_storage::work::task::PrPhase;
 
-/// Run and position changes share one steer; its complete source is on disk.
+/// Run and position changes share one steer.
 const UPDATE_BYTES: usize = 4_000;
 
 /// The `task_updates` revision at which a Task's last reading found nothing

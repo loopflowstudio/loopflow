@@ -102,9 +102,8 @@ Area and repository steers wake idle work sessions and wait for a chat's
 next turn. With `lf steer --json`, `delivery.sentence` holds the printed
 summary, including counts for three or more Sessions. `delivery.sessions`
 has each Session's line. In `lf session steers SESSION --json`, `waiting`
-explains pending delivery and is `null` when nothing is pending. Hook
-deliveries write no steer files into the checkout and cite
-`lf session steers SESSION --source STEER_ID` when an excerpt is truncated.
+explains pending delivery and is `null` when nothing is pending. Hooks cite
+`lf session steers SESSION --source STEER_ID` for each steer's full text.
 
 `lf steer INF-123` saves direction for the Task's running or future Run steps.
 When run from inside a Session (via `LF_AGENT_CALLER`), `lf` excludes the

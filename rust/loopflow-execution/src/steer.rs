@@ -139,11 +139,7 @@ pub fn delivered(
 }
 
 fn excerpt(text: &str, bytes: usize) -> &str {
-    let mut end = text.len().min(bytes);
-    while !text.is_char_boundary(end) {
-        end -= 1;
-    }
-    &text[..end]
+    &text[..text.floor_char_boundary(bytes)]
 }
 
 #[derive(Clone, Copy)]
@@ -178,35 +174,32 @@ impl SteerKind {
 fn render(session: &str, steers: &[Steer], remaining: usize) -> anyhow::Result<String> {
     let mut text = String::from("<lf:steers>\n");
     for steer in steers {
-        let kind = SteerKind::of(steer);
-        let attribution = match kind {
-            SteerKind::Direction => format!(
-                "Steer {}. Source {} revision {}; author {}.",
-                steer.id,
-                serde_json::to_string(excerpt(&steer.source, 96))?,
-                serde_json::to_string(excerpt(&steer.revision, 64))?,
-                serde_json::to_string(excerpt(&steer.author.to_string(), 96))?,
+        let (attribution, limit) = match SteerKind::of(steer) {
+            SteerKind::Direction => (
+                format!(
+                    "Steer {}. Source {} revision {}; author {}.",
+                    steer.id,
+                    serde_json::to_string(excerpt(&steer.source, 96))?,
+                    serde_json::to_string(excerpt(&steer.revision, 64))?,
+                    serde_json::to_string(excerpt(&steer.author.to_string(), 96))?,
+                ),
+                400,
             ),
-            _ => kind.header(steer),
+            kind => (kind.header(steer), 600),
         };
         let mut item = format!(
             "{attribution} Complete source: lf session steers {session} --source {}\n",
             steer.id
         );
-        let mut body = excerpt(
-            &steer.text,
-            if matches!(kind, SteerKind::Direction) {
-                400
-            } else {
-                600
-            },
-        );
-        while !body.is_empty()
-            && item.len() + crate::prompt::render_reference(body).len() + 32 > 1024
-        {
+        let mut body = excerpt(&steer.text, limit);
+        loop {
+            let rendered = crate::prompt::render_reference(body);
+            if body.is_empty() || item.len() + rendered.len() + 32 <= 1024 {
+                item.push_str(&rendered);
+                break;
+            }
             body = excerpt(body, body.len() - 1);
         }
-        item.push_str(&crate::prompt::render_reference(body));
         if body.len() != steer.text.len() {
             item.push_str(" [excerpt; full source above]");
         }
@@ -405,15 +398,8 @@ mod tests {
         let (home, store, adapter) = loopflow_storage::test_fixture::steer();
         let checkout = home.path().join("checkout");
         std::fs::create_dir(&checkout).unwrap();
-        store
-            .conn
-            .lock()
-            .unwrap()
-            .execute(
-                "UPDATE agent_sessions SET cwd=?1 WHERE id='session'",
-                [checkout.to_str().unwrap()],
-            )
-            .unwrap();
+        let session = &adapter.session;
+        store.relocate_session(session, &checkout).unwrap();
         store
             .record_native_turn(&adapter, "native", true, Some(1))
             .unwrap();
@@ -424,7 +410,7 @@ mod tests {
             }
             for mode in ["hook", "chat", "launch"] {
                 let steer = store
-                    .save_session_steer("session", "Fixture", &body, SteerDeliveryMode::Immediate)
+                    .save_session_steer(session, "Fixture", &body, SteerDeliveryMode::Immediate)
                     .unwrap();
                 let claimed = match mode {
                     "hook" => claim(&store, &adapter, "native", NativeBoundary::Turn),
@@ -433,17 +419,15 @@ mod tests {
                 }
                 .unwrap()
                 .expect(mode);
-                assert!(claimed
-                    .text
-                    .contains(&format!("lf session steers session --source {}", steer.id)));
+                assert!(claimed.text.contains(&format!(
+                    "lf session steers {session} --source {}",
+                    steer.id
+                )));
                 assert!(claimed.text.contains("[excerpt; full source above]"));
                 assert!(!claimed.text.contains(".lf/prompts"));
-                delivered(&store, "session", &claimed);
+                delivered(&store, session, &claimed);
                 assert_eq!(
-                    store
-                        .session_steer_source("session", &steer.id)
-                        .unwrap()
-                        .text,
+                    store.session_steer_source(session, &steer.id).unwrap().text,
                     body
                 );
                 assert_eq!(checkout.exists(), live);

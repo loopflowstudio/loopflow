@@ -1646,10 +1646,12 @@ pub(crate) fn format_clipboard(clipboard: &str) -> String {
 }
 
 // Create one level at a time so even a concurrent removal cannot recreate the checkout.
-pub(crate) fn ensure_prompt_dir(path: &Path) -> io::Result<()> {
-    match fs::create_dir(path) {
-        Err(error) if error.kind() == io::ErrorKind::AlreadyExists && path.is_dir() => Ok(()),
-        result => result,
+pub(crate) fn prompt_subdir(parent: &Path, name: &str) -> io::Result<PathBuf> {
+    let path = parent.join(name);
+    match fs::create_dir(&path) {
+        Ok(()) => Ok(path),
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists && path.is_dir() => Ok(path),
+        Err(error) => Err(error),
     }
 }
 
@@ -1660,10 +1662,8 @@ pub(crate) fn prompts_dir(repo_root: &Path) -> io::Result<PathBuf> {
             format!("Missing checkout at {}", repo_root.display()),
         ));
     }
-    let lf = repo_root.join(".lf");
-    ensure_prompt_dir(&lf)?;
-    let prompts = lf.join("prompts");
-    ensure_prompt_dir(&prompts)?;
+    let lf = prompt_subdir(repo_root, ".lf")?;
+    let prompts = prompt_subdir(&lf, "prompts")?;
     crate::git::exclude(repo_root, PROMPTS_EXCLUDE_ENTRY)?;
     Ok(prompts)
 }
@@ -1682,7 +1682,7 @@ pub fn write_prompt_log(
     skill_name: &str,
     sources: Option<&[String]>,
 ) -> io::Result<PathBuf> {
-    let prompts_dir = prompts_dir(repo_root)?;
+    let prompts = prompts_dir(repo_root)?;
 
     let timestamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
     // Replace / with . so namespaced skills (e.g., garden/scan) don't create subdirectories.
@@ -1705,7 +1705,7 @@ pub fn write_prompt_log(
     let mut file = tempfile::Builder::new()
         .prefix(&prefix)
         .suffix(&format!("-{name_part}.md"))
-        .tempfile_in(&prompts_dir)?;
+        .tempfile_in(prompts)?;
     file.write_all(prompt.as_bytes())?;
     let (_, path) = file.keep().map_err(|error| error.error)?;
 

@@ -650,7 +650,8 @@ If completion still fails at Run end, the Task returns to **Waiting**.
 
 If the PR is already closed without merging or GitHub is unreachable when
 you first request completion, `lf work complete` returns an error and queues
-nothing.
+nothing. If you reopen and merge the same PR on GitHub, run
+`lf work complete LOO-12` again to record the merge and finish the Task.
 
 Use `lf work reopen LOO-12` to cancel the request and clear both the label
 and the Waiting item, or `lf work wait LOO-12` to wait for the Task to end.

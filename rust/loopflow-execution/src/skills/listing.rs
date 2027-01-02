@@ -1,6 +1,6 @@
 //! Definitions and Waves offered by a repository, independent of command parsing.
-use crate::definition::{resolve_definition, DefinitionKind, Target};
-use crate::graph::{Step, XorPath};
+use crate::definition::DefinitionKind;
+use crate::graph::{Step, StepTarget, XorPath};
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -89,22 +89,15 @@ pub fn format_written_steps(steps: &[Step]) -> String {
 
 fn format_written_step(step: &Step) -> String {
     match &step.target {
-        Target::Graph(graph) => graph.name.clone(),
-        Target::Skill(skill) if step.interactive => format!("{} → breakpoint", skill.name),
-        target => format_target(target),
-    }
-}
-
-fn format_target(target: &Target) -> String {
-    match target {
-        Target::Skill(skill) => skill.name.clone(),
-        Target::Breakpoint(name) => name
+        StepTarget::Graph(graph) => graph.name.clone(),
+        StepTarget::Skill(skill) if step.interactive => format!("{} → breakpoint", skill.name),
+        StepTarget::Skill(skill) => skill.name.clone(),
+        StepTarget::Breakpoint(name) => name
             .as_ref()
             .map_or_else(|| "breakpoint".into(), |name| format!("breakpoint: {name}")),
-        Target::Command(command) => command.to_string(),
-        Target::Graph(graph) => format_written_steps(&graph.items),
-        Target::Xor(xor) => format_xor(xor.router.as_deref(), &xor.paths),
-        Target::Loop(steps) => format!("loop({})", format_written_steps(steps)),
+        StepTarget::Command(command) => command.to_string(),
+        StepTarget::Xor(xor) => format_xor(xor.router.as_deref(), &xor.paths),
+        StepTarget::Loop(steps) => format!("loop({})", format_written_steps(steps)),
     }
 }
 
@@ -122,8 +115,8 @@ fn format_xor(router: Option<&str>, paths: &HashMap<String, XorPath>) -> String 
 
 fn graph_entry(repo: &Path, name: String) -> Result<Entry> {
     let kind = DefinitionKind::Graph;
-    let description = match resolve_definition(repo, &name, Some(kind)) {
-        Ok(target) => format_target(&target),
+    let description = match crate::graph::load_authored_graph(&name, repo) {
+        Ok(graph) => format_written_steps(&graph.items),
         Err(error) => format!("unavailable: {error}"),
     };
     Ok(Entry {

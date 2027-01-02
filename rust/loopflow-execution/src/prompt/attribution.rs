@@ -50,10 +50,7 @@ pub fn attributed_context(
                 source_path: source_path.clone(),
                 included_by: included_by.to_string(),
                 content: content.to_string(),
-                match_all_occurrences: !matches!(
-                    included_by,
-                    "message" | "steers" | "vendor_skill"
-                ),
+                match_all_occurrences: !matches!(included_by, "message" | "steers"),
             });
         }
     };
@@ -197,28 +194,17 @@ pub fn attributed_context(
         );
     }
     if let Some(skill) = &components.skill {
-        if let Some(content) = &skill.content {
-            push(
-                content,
-                Kind::SkillInstructions,
-                Scope::Step,
-                skill.name.clone(),
-                skill
-                    .source
-                    .as_ref()
-                    .map(|source| source.path.to_string_lossy().to_string()),
-                "skill",
-            );
-        } else {
-            push(
-                &skill.name,
-                Kind::SkillInstructions,
-                Scope::Step,
-                skill.name.clone(),
-                None,
-                "vendor_skill",
-            );
-        }
+        push(
+            &skill.content,
+            Kind::SkillInstructions,
+            Scope::Step,
+            skill.name.clone(),
+            skill
+                .source
+                .as_ref()
+                .map(|source| source.path.to_string_lossy().to_string()),
+            "skill",
+        );
     }
     // Bound launches append the caller's request to inherited Work context.
     // Attribute it separately before the enclosing Goal claims the same bytes.

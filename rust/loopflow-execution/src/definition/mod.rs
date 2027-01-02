@@ -3,12 +3,9 @@ pub use loopflow_definitions::name;
 use std::path::Path;
 
 use crate::error::LoadError;
-use crate::graph::Command;
 use crate::graph::DefinitionLoader;
 use crate::graph::GraphDefinition;
 use crate::graph::Skill;
-use crate::graph::Step;
-use crate::graph::XorDef;
 use serde::{Deserialize, Serialize};
 
 /// Kind restriction for named-definition lookup; commands are selected by the CLI tree.
@@ -28,38 +25,11 @@ impl DefinitionKind {
     }
 }
 
-/// An executable value shared by CLI selection and authored Graph composition.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+/// A named definition selected for direct execution.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Target {
-    Breakpoint(Option<String>),
-    Command(Command),
     Skill(Skill),
     Graph(GraphDefinition),
-    Xor(XorDef),
-    /// A block that runs again while its last step, a skill, says iterate.
-    Loop(Vec<Step>),
-}
-
-impl Target {
-    /// Adapt a selected executable only when the caller needs Graph execution.
-    pub fn into_graph(self) -> GraphDefinition {
-        let name = match &self {
-            Self::Graph(graph) => graph.name.clone(),
-            Self::Command(command) => command.display_name(),
-            Self::Skill(skill) => skill.name.clone(),
-            Self::Xor(_) => "xor".to_string(),
-            Self::Breakpoint(name) => name.clone().unwrap_or_else(|| "breakpoint".into()),
-            Self::Loop(_) => "loop".to_string(),
-        };
-        match self {
-            Self::Graph(graph) => graph,
-            target => GraphDefinition {
-                name,
-                description: None,
-                items: vec![Step::new(target)],
-            },
-        }
-    }
 }
 
 /// Resolve local definitions. Only absence permits falling back to a skill.
@@ -69,10 +39,7 @@ pub fn resolve_definition(
     kind: Option<DefinitionKind>,
 ) -> Result<Target, LoadError> {
     let catalog = crate::skills::catalog::SkillCatalog::discover(Some(repo))?;
-    match DefinitionLoader::new(Some(repo), &catalog).resolve(name, kind)? {
-        Target::Skill(skill) => skill.resolved().map(Target::Skill),
-        target => Ok(target),
-    }
+    DefinitionLoader::new(Some(repo), &catalog).resolve(name, kind)
 }
 
 #[cfg(test)]
@@ -104,10 +71,7 @@ mod tests {
             panic!("expected hierarchical skill");
         };
         assert_eq!(hierarchical.name, "repo/operate");
-        assert_eq!(
-            hierarchical.content.as_deref(),
-            Some("Repository operation override")
-        );
+        assert_eq!(hierarchical.content, "Repository operation override");
         let Target::Skill(shortcut) = resolve_definition(tmp.path(), "operate", None).unwrap()
         else {
             panic!("expected builtin shortcut");
@@ -125,7 +89,7 @@ mod tests {
             panic!("expected override of the shortcut's exact builtin name");
         };
         assert_eq!(shortcut.name, "repo-operate");
-        assert_eq!(shortcut.content.as_deref(), Some("Literal dashed override"));
+        assert_eq!(shortcut.content, "Literal dashed override");
     }
 
     #[test]

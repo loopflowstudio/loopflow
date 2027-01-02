@@ -345,7 +345,7 @@ pub fn check_launch_agents(
     cli: &Cli,
     repo: &Path,
     binding: Option<&loopflow_execution::ops::WorkBinding>,
-    skills: &[&Skill],
+    skills: &[Skill],
 ) -> Result<()> {
     use loopflow_model::durable::WorkRef;
     if skills.is_empty() {

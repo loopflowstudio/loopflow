@@ -398,7 +398,8 @@ pub(super) fn validate_agents(
     let (InitialRun::Attempt { .. }, Some(start)) = (initial, &selection.start) else {
         return Ok(());
     };
-    let skills = crate::task_graph::reachable_skills(&selection.graph.graph().steps, &start.place);
+    let skills = crate::task_graph::reachable_skills(&selection.graph.graph().steps, &start.place)
+        .map_err(Error::preflight)?;
     if skills.is_empty() {
         return Ok(());
     }

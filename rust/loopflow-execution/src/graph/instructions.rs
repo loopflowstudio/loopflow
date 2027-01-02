@@ -33,12 +33,7 @@ fn is_builtin_decision(skill: &Skill, name: &str) -> bool {
     let source = loopflow_definitions::builtins::get_builtin_skill(name)
         .expect("known builtin decision skill");
     let body = split_frontmatter(source).map_or(source, |(_, body)| body);
-    skill.name == name
-        && skill.source.is_none()
-        && skill
-            .content
-            .as_deref()
-            .is_none_or(|content| content == body)
+    skill.name == name && skill.source.is_none() && skill.content == body
 }
 
 fn headless_command(skill: &Skill, input: &std::path::Path) -> Result<String, LoadError> {
@@ -67,7 +62,7 @@ fn render_steps(
         let position = format!("{prefix}{}", index + 1);
         match step {
             ConcreteStep::Skill(occurrence) => {
-                let skill = &occurrence.skill;
+                let skill = &occurrence.skill.resolved()?;
                 if occurrence.returns.is_some() {
                     let target = return_target(steps, index).ok_or_else(|| {
                         LoadError::InvalidGraph(format!(
@@ -102,11 +97,12 @@ fn render_steps(
                 output.push_str(&format!("{position}. Run:\n\n```sh\n{quoted}\n```\n\n"));
             }
             ConcreteStep::Xor(branch) => {
-                let instruction = if is_builtin_decision(&branch.router, "xor-route") {
+                let router = branch.router.resolved()?;
+                let instruction = if is_builtin_decision(&router, "xor-route") {
                     "Review the preceding findings and the path descriptions in this conversation."
                         .to_string()
                 } else {
-                    conversational_skill(&branch.router)
+                    conversational_skill(&router)
                 };
                 output.push_str(&format!("{position}. {instruction} Choose exactly one declared path, explain the choice, complete its steps, then rejoin after step {position}. If the choice is unresolved, explain and stop here.\n"));
                 for (name, path) in &branch.paths {

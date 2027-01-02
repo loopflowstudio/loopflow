@@ -128,7 +128,8 @@ impl StandaloneContinuation {
             ..
         } = self.checkpoint;
         if let Some(place) = graph.place_of(&cursor) {
-            let skills = loopflow_execution::task_graph::reachable_skills(&graph.steps, &place);
+            let skills = loopflow_execution::task_graph::reachable_skills(&graph.steps, &place)
+                .map_err(Error::preflight)?;
             super::run::check_launch_agents(cli, &self.cwd, binding.as_ref(), &skills)
                 .map_err(Error::preflight)?;
         }
@@ -749,7 +750,7 @@ fn render_pipeline_lines(items: &[ConcreteStep]) -> Vec<String> {
         });
         let suffix = suffix.as_deref().unwrap_or("");
         match item {
-            ConcreteStep::Skill(skill) => lines.push(format!("{}{suffix}", skill.skill.name)),
+            ConcreteStep::Skill(skill) => lines.push(format!("{}{suffix}", skill.skill.name())),
             ConcreteStep::Breakpoint(stop) => {
                 lines.push(format!("checkpoint: {}{suffix}", stop.name))
             }
@@ -761,7 +762,7 @@ fn render_pipeline_lines(items: &[ConcreteStep]) -> Vec<String> {
 }
 
 fn render_branch_lines(branch: &ConcreteXor) -> Vec<String> {
-    let mut lines = vec![format!("[xor via {}]", branch.router.name)];
+    let mut lines = vec![format!("[xor via {}]", branch.router.name())];
     let paths = &branch.paths;
     for (index, (key, path)) in paths.iter().enumerate() {
         let nested = render_pipeline_lines(&path.steps);
@@ -1576,7 +1577,7 @@ impl SkillExecutor for &RunningGraph<'_> {
         skill: &ConcreteSkill,
         cursor: &ExecutionCursor,
     ) -> Result<(SkillOutcome, Option<loopflow_model::id::LfProcessId>)> {
-        let name = &skill.skill.name;
+        let name = skill.skill.name();
         if let Some(outcome) = self.before_step(cursor, name).await? {
             return Ok((outcome, None));
         }
@@ -1777,7 +1778,7 @@ if '__step' in sys.argv:
     assert skill['content'].strip().endswith('Saved addition')
     assert skill['content'].strip() != 'Saved addition'
     assert skill['action_style'] == 'exploratory'
-    assert skill['occurrence']
+    assert skill['occurrence']['values']['action_style'] == 'exploratory'
     assert invocation['arguments'] == 'original request'
     assert any('follow-up' in arg for arg in sys.argv)
 with sqlite3.connect({}) as db:
@@ -1867,7 +1868,7 @@ assert title == 'Acquired before step', title
         use crate::lf::Cli;
         use clap::Parser;
         use loopflow_execution::graph::runner::{GraphOutcome, GraphRunner};
-        use loopflow_execution::graph::{ConcreteSkill, Skill};
+        use loopflow_execution::graph::{CapturedSkill, ConcreteSkill};
         use loopflow_execution::test_support::planning_tasks::with_planning_task;
         use std::os::unix::fs::PermissionsExt;
 
@@ -1895,7 +1896,7 @@ assert title == 'Acquired before step', title
             std::env::set_var("LF_BIN", &child);
             let cli = Cli::try_parse_from(["lf", "--batch"]).unwrap();
             let skill = ConcreteStep::Skill(ConcreteSkill {
-                skill: Skill::named("implement"),
+                skill: CapturedSkill::builtin("implement"),
                 id: None,
                 returns: None,
                 sources: Vec::new(),
@@ -2102,7 +2103,7 @@ assert title == 'Acquired before step', title
         use loopflow_execution::graph::runner::ExecutionCursor;
         use loopflow_execution::graph::transitions::{GraphDecision, GraphVerdict};
         use loopflow_execution::graph::{
-            Breakpoint, Command, ConcreteCommand, ConcreteSkill, ConcreteStep, Skill,
+            Breakpoint, CapturedSkill, Command, ConcreteCommand, ConcreteSkill, ConcreteStep,
         };
         use loopflow_model::id::LfProcessId;
         use loopflow_storage::graph_process::{ExecutionStart, RunOwner};
@@ -2133,7 +2134,7 @@ assert title == 'Acquired before step', title
             })
         };
         let work = ConcreteStep::Skill(ConcreteSkill {
-            skill: Skill::named("work"),
+            skill: CapturedSkill::builtin("work"),
             id: None,
             returns: None,
             sources: Vec::new(),
@@ -2348,7 +2349,7 @@ assert title == 'Acquired before step', title
         use crate::lf::Cli;
         use clap::Parser;
         use loopflow_execution::graph::runner::ExecutionCursor;
-        use loopflow_execution::graph::{ConcreteSkill, Skill};
+        use loopflow_execution::graph::{CapturedSkill, ConcreteSkill};
         use loopflow_execution::test_support::planning_tasks::with_planning_task;
         use std::os::unix::fs::PermissionsExt;
         use std::sync::atomic::Ordering;
@@ -2405,7 +2406,7 @@ assert title == 'Acquired before step', title
 
             let cli = Cli::try_parse_from(["lf", "--batch"]).unwrap();
             let skill = ConcreteStep::Skill(ConcreteSkill {
-                skill: Skill::named("probe"),
+                skill: CapturedSkill::builtin("probe"),
                 id: None,
                 returns: None,
                 sources: Vec::new(),

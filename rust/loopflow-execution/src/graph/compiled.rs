@@ -240,7 +240,7 @@ fn nodes(steps: &[ConcreteStep], next: &mut u32) -> Vec<GraphNode> {
             ConcreteStep::Skill(skill) => (
                 GraphNodeKind::Skill,
                 skill.id.clone(),
-                skill.skill.name.clone(),
+                skill.skill.name().to_owned(),
             ),
             ConcreteStep::Breakpoint(stop) => (
                 GraphNodeKind::Breakpoint,
@@ -248,7 +248,9 @@ fn nodes(steps: &[ConcreteStep], next: &mut u32) -> Vec<GraphNode> {
                 stop.name.clone(),
             ),
             ConcreteStep::Command(op) => (GraphNodeKind::Op, None, op.item.display_name()),
-            ConcreteStep::Xor(branch) => (GraphNodeKind::Xor, None, branch.router.name.clone()),
+            ConcreteStep::Xor(branch) => {
+                (GraphNodeKind::Xor, None, branch.router.name().to_owned())
+            }
         };
         let paths = match step {
             ConcreteStep::Xor(branch) => branch
@@ -508,7 +510,7 @@ mod tests {
     use crate::graph::compiled::{location, project_position, GraphNodeKind, PositionProjection};
     use crate::graph::load_graph;
     use crate::graph::runner::{ExecutionCursor, NestedCursor};
-    use crate::graph::{ConcretePath, ConcreteSkill, ConcreteStep, ConcreteXor, Skill};
+    use crate::graph::{CapturedSkill, ConcretePath, ConcreteSkill, ConcreteStep, ConcreteXor};
 
     #[test]
     fn repository_ui_flows_repeat_qa_before_publishing() {
@@ -561,7 +563,7 @@ mod tests {
 
     fn skill(name: &str, id: Option<&str>, returns: Option<usize>) -> ConcreteStep {
         ConcreteStep::Skill(ConcreteSkill {
-            skill: Skill::named(name),
+            skill: CapturedSkill::builtin(name),
             id: id.map(str::to_string),
             returns,
             sources: Vec::new(),
@@ -744,7 +746,7 @@ mod tests {
     #[test]
     fn a_selected_xor_path_is_drawn_honestly_with_captured_ids() {
         let branch = ConcreteXor {
-            router: Skill::named("xor-route"),
+            router: CapturedSkill::builtin("xor-route"),
             paths: BTreeMap::from([
                 (
                     "fix".to_string(),
@@ -817,7 +819,7 @@ mod tests {
 
         fn branch(paths: Vec<(&str, Vec<ConcreteStep>)>) -> ConcreteStep {
             ConcreteStep::Xor(ConcreteXor {
-                router: Skill::named("route"),
+                router: CapturedSkill::builtin("route"),
                 paths: paths
                     .into_iter()
                     .map(|(name, steps)| {

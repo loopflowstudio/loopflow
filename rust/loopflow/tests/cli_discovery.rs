@@ -520,7 +520,7 @@ fn dual_kind_clients_share_selection_and_explicit_skill_steps_keep_review_metada
             Target::Graph(_)
         ));
         let expanded = compile_graph(&load_graph(name, repo.path()).unwrap(), repo.path()).unwrap();
-        assert!(matches!(&expanded[0], ConcreteStep::Skill(step) if step.skill.name == "solo"));
+        assert!(matches!(&expanded[0], ConcreteStep::Skill(step) if step.skill.name() == "solo"));
     }
     assert!(matches!(
         resolve_definition(repo.path(), "paired", Some(DefinitionKind::Skill)).unwrap(),
@@ -535,10 +535,10 @@ fn dual_kind_clients_share_selection_and_explicit_skill_steps_keep_review_metada
     let expanded = compile_graph(&load_graph("outer", repo.path()).unwrap(), repo.path()).unwrap();
     assert_eq!(expanded.len(), 4);
     assert!(matches!(&expanded[3], ConcreteStep::Breakpoint(stop) if stop.name == "after-review"));
-    assert!(matches!(&expanded[0], ConcreteStep::Skill(step) if step.skill.name == "solo"));
-    assert!(matches!(&expanded[1], ConcreteStep::Skill(step) if step.skill.name == "solo"));
+    assert!(matches!(&expanded[0], ConcreteStep::Skill(step) if step.skill.name() == "solo"));
+    assert!(matches!(&expanded[1], ConcreteStep::Skill(step) if step.skill.name() == "solo"));
     assert!(
-        matches!(&expanded[2], ConcreteStep::Skill(step) if step.skill.name == "paired" && step.id.as_deref() == Some("review"))
+        matches!(&expanded[2], ConcreteStep::Skill(step) if step.skill.name() == "paired" && step.id.as_deref() == Some("review"))
     );
     fs::write(repo.path().join(".lf/graphs/paired.yaml"), "malformed: [").unwrap();
     assert!(resolve_definition(repo.path(), "paired", None)
@@ -566,8 +566,6 @@ fn command_targets_compose_and_captured_operations_remain_readable() {
         panic!("expected command")
     };
     assert_eq!(step.item.argv(), ["lf", "land", "--no-wait"]);
-    let adapted = Target::Command(step.item.clone()).into_graph();
-    assert_eq!(adapted.items, graph.items);
 
     let saved = serde_json::json!({"Command": {
         "item": {"command": "land", "args": ["--no-wait"]},
@@ -1078,28 +1076,25 @@ fn native_skill_help_and_graph_capture_keep_the_selected_source_and_declarations
     fs::create_dir_all(repo.path().join(".lf/graphs")).unwrap();
     fs::write(repo.path().join(".lf/graphs/check.yaml"), "- audit\n").unwrap();
     let graph = load_graph("check", repo.path()).unwrap();
-    let captured = serde_json::to_string(&graph).unwrap();
+    let captured = serde_json::to_string(&compile_graph(&graph, repo.path()).unwrap()).unwrap();
     fs::remove_file(&native).unwrap();
-    let retained = serde_json::from_str(&captured).unwrap();
-    let compiled = compile_graph(&retained, repo.path()).unwrap();
+    let compiled: Vec<ConcreteStep> = serde_json::from_str(&captured).unwrap();
     let ConcreteStep::Skill(step) = &compiled[0] else {
         panic!("expected skill")
     };
+    let skill = step.skill.resolved().unwrap();
     assert!(
-        step.skill.agent.is_none(),
+        skill.agent.is_none(),
         "Claude subagent must not select an lf harness"
     );
-    let source = step.skill.source.as_ref().unwrap();
+    let source = skill.source.as_ref().unwrap();
     assert_eq!(source.path, native);
     assert!(source
         .frontmatter
         .as_deref()
         .unwrap()
         .contains("context: fork"));
-    assert_eq!(
-        step.skill.content.as_deref(),
-        Some("Audit $ARGUMENTS using [rules](rules.md).\n")
-    );
+    assert_eq!(skill.content, "Audit $ARGUMENTS using [rules](rules.md).\n");
 }
 
 #[test]

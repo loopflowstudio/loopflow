@@ -267,10 +267,7 @@ const COMMIT_MESSAGE_TIMEOUT: std::time::Duration = std::time::Duration::from_se
 fn generate_commit_message(repo: &Path, agent: Option<&str>) -> OpsResult<CommitMessage> {
     let skill = load_skill("commit-message", repo)
         .map_err(|err| OpsError::Message(format!("commit-message skill not found: {err}")))?;
-    let template = skill
-        .content
-        .clone()
-        .ok_or_else(|| OpsError::Message("commit-message skill has no content".to_string()))?;
+    let template = &skill.content;
 
     let change = Change::read(repo, ChangeRange::Staged)?.prompt_section();
 

@@ -312,7 +312,7 @@ fn expand_named_graph(repo: &Path, name: &str) -> Vec<ConcreteStep> {
 
 fn assert_skill_name(item: &ConcreteStep, expected: &str) {
     match item {
-        ConcreteStep::Skill(skill) => assert_eq!(skill.skill.name, expected),
+        ConcreteStep::Skill(skill) => assert_eq!(skill.skill.name(), expected),
         other => panic!("expected skill {expected}, got {other:?}"),
     }
 }
@@ -762,9 +762,9 @@ fn graph_parsing_parity() {
     assert_eq!(graph.name, "sample");
     assert_eq!(graph.items.len(), 2);
     assert!(
-        matches!(&graph.items[0].target, loopflow_execution::definition::Target::Skill(skill) if skill.name == "implement")
+        matches!(&graph.items[0].target, loopflow_execution::graph::StepTarget::Skill(skill) if skill.name == "implement")
     );
-    let loopflow_execution::definition::Target::Skill(skill) = &graph.items[1].target else {
+    let loopflow_execution::graph::StepTarget::Skill(skill) = &graph.items[1].target else {
         panic!("expected review skill");
     };
     assert_eq!(skill.name, "review");
@@ -1809,12 +1809,12 @@ fn graph_names_load_into_targets() {
     assert_eq!(graph.items.len(), 2);
     assert!(matches!(
         &graph.items[0].target,
-        loopflow_execution::definition::Target::Graph(_)
+        loopflow_execution::graph::StepTarget::Graph(_)
     ));
     assert!(matches!(
         graph.items[1],
         Step {
-            target: loopflow_execution::definition::Target::Skill(_),
+            target: loopflow_execution::graph::StepTarget::Skill(_),
             ..
         }
     ));
@@ -1837,7 +1837,7 @@ fn command_item_parses_and_expands() {
     assert_eq!(graph.items.len(), 2);
     match &graph.items[1] {
         Step {
-            target: loopflow_execution::definition::Target::Command(item),
+            target: loopflow_execution::graph::StepTarget::Command(item),
             ..
         } => {
             assert_eq!(item.command, "land");
@@ -1874,7 +1874,7 @@ fn compile_graph_tracks_sources() {
     let items = compile_graph(&graph, repo).unwrap();
     match &items[0] {
         ConcreteStep::Skill(skill) => {
-            assert_eq!(skill.skill.name, "implement");
+            assert_eq!(skill.skill.name(), "implement");
             assert_eq!(skill.sources, vec!["parent", "child"]);
         }
         _ => panic!("expected expanded skill"),
@@ -1900,14 +1900,14 @@ fn compile_graph_resolves_plain_string_as_subgraph() {
     assert_skill_name(&items[0], "review");
     match &items[1] {
         ConcreteStep::Skill(s) => {
-            assert_eq!(s.skill.name, "skill-a");
+            assert_eq!(s.skill.name(), "skill-a");
             assert_eq!(s.sources, vec!["parent", "publish"]);
         }
         _ => panic!("expected skill from publish sub-graph"),
     }
     match &items[2] {
         ConcreteStep::Skill(s) => {
-            assert_eq!(s.skill.name, "skill-b");
+            assert_eq!(s.skill.name(), "skill-b");
             assert_eq!(s.sources, vec!["parent", "publish"]);
         }
         _ => panic!("expected skill from publish sub-graph"),

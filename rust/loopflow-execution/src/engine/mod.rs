@@ -249,9 +249,9 @@ impl Error {
             if let Some(store) = cause.downcast_ref::<StoreError>() {
                 return match store {
                     StoreError::NotFound => Some(ErrorCode::NotFound),
-                    StoreError::Stale(_) | StoreError::EarlierPlan { .. } => {
-                        Some(ErrorCode::Conflict)
-                    }
+                    StoreError::Stale(_)
+                    | StoreError::MoveRefused { .. }
+                    | StoreError::EarlierPlan { .. } => Some(ErrorCode::Conflict),
                     StoreError::InvalidData(_) | StoreError::Serde(_) => Some(ErrorCode::Invalid),
                     _ => None,
                 };
@@ -360,6 +360,20 @@ mod tests {
             Error::written(&crate::error::LoadError::AgentSelection.into()).code,
             ErrorCode::OutcomeUnknown
         );
+    }
+
+    #[test]
+    fn a_move_that_lost_before_unassignment_is_a_clean_conflict() {
+        let refusal = crate::store::StoreError::MoveRefused {
+            task: loopflow_model::id::WorkId::new(),
+            holder: None,
+            why: Some(loopflow_storage::ClaimRejection::Lost),
+        };
+        let written = Error::written(&refusal.into());
+        assert_eq!(written.code, ErrorCode::Conflict);
+        assert!(written
+            .to_string()
+            .contains("Another Machine claimed it first. Nobody holds it now."));
     }
 
     #[test]

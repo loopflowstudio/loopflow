@@ -295,7 +295,7 @@ impl SqliteStore {
              UNION ALL
              SELECT 'hub' FROM plan_changes p JOIN plan_carriers c ON c.repo=p.repo
              WHERE p.owner_table='task_comments' AND p.owner_id=?2
-               AND c.carrier='hub' AND c.scope='full' AND c.bootstrapped=1
+               AND c.carrier='hub' AND c.bootstrapped=1
                AND NOT EXISTS(SELECT 1 FROM plan_unsent u WHERE u.repo=p.repo
                      AND u.owner_table=p.owner_table AND u.owner_id=p.owner_id)
              LIMIT 1",

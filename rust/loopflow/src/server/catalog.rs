@@ -112,6 +112,8 @@ pub(crate) enum Runs {
     OnPinnedWork,
     /// The Machine that writes the Work's ownership.
     OnHub,
+    /// The Machine holding your claim on the Work, otherwise here.
+    OnHolder,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -197,7 +199,8 @@ const fn answer(kind: &'static str) -> OperationSpec {
 }
 
 use Runs::{
-    AllMachines, OnHub, OnMachine, OnMachineOrWork, OnPinnedWork, OnSession, OnSteerTarget, OnWork,
+    AllMachines, OnHolder, OnHub, OnMachine, OnMachineOrWork, OnPinnedWork, OnSession,
+    OnSteerTarget, OnWork,
 };
 
 pub(crate) const CATALOG: &[OperationSpec] = &[
@@ -281,7 +284,7 @@ pub(crate) const CATALOG: &[OperationSpec] = &[
     write("work.auto").fresh_peer().runs(OnWork),
     write("work.complete"),
     write("work.reopen"),
-    write("work.abandon"),
+    write("work.abandon").fresh_peer().runs(OnHolder),
     write("work.update"),
     write("work.claim").fresh_peer().runs(OnHub),
     write("work.unassign").fresh_peer().runs(OnHub),

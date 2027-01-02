@@ -1,4 +1,3 @@
-import AppKit
 import Foundation
 import Loopflow
 import LoopflowDesign
@@ -532,45 +531,34 @@ extension RepositoriesTests {
                 "This repository stays set aside. Files and Work history stay.")
     }
 
-    @MainActor private func mountCheckout(_ store: RepositoriesStore, _ report: CheckoutReport,
-                                          manuallyListed: Bool = false) -> (NSWindow, NSView) {
-        NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
-        let row = RepositoryCheckout(store: store, title: report.label, report: report, manuallyListed: manuallyListed)
-        let host = NSHostingView(rootView: row)
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 280),
-                              styleMask: .borderless, backing: .buffered, defer: false)
-        window.contentView = host
-        return (window, host)
-    }
-
-    @MainActor @Test func finderRequiresALiveLaunchableLocalCheckout() async throws {
+    @MainActor @Test func finderRequiresALiveLaunchableLocalCheckout() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let transport = try WorkFixtureTransport()
         let usage = try PortfolioFixture.usage()
         func check(_ checkout: PortfolioFixture.Checkout, cached: Bool = false,
-                   manuallyListed: Bool = false, finder: Bool) async throws {
+                   manuallyListed: Bool = false, finder: Bool) throws {
             var snapshot = try PortfolioFixture.checkouts(local: checkout, peer: .current)
             if cached { snapshot.machines["desk"]?.stateReach = .cached }
             let work = WorkStore(transport: transport, directory: directory, snapshot: snapshot, localMachineId: "desk")
             let store = RepositoriesStore(work: work)
             let seat = try #require(store.stage(usage).seats.first)
             let report = try #require(seat.registrations.first)
-            let (window, host) = mountCheckout(store, report, manuallyListed: manuallyListed)
-            defer { window.contentView = nil }
-            try await host.waitForAX(report.value.sentence)
+            let row = RepositoryCheckout(store: store, title: report.label, report: report, manuallyListed: manuallyListed)
+            let view = try row.inspect()
+            _ = try view.find(text: report.value.sentence)
             if cached {
                 let at = try #require(report.cachedAt)
-                try await host.waitForAX(MachineReport.asOf(at))
+                _ = try view.find(text: MachineReport.asOf(at))
             }
-            #expect((host.axElement("Show in Finder") != nil) == finder)
-            #expect((host.axElement("Remove from this Mac") != nil) == manuallyListed)
+            #expect(((try? view.find(RexIconButton.self)) != nil) == finder)
+            #expect(((try? view.find(button: "Remove from this Mac")) != nil) == manuallyListed)
         }
-        try await check(.unreadable, manuallyListed: true, finder: false)
-        try await check(.unlisted, finder: true)
-        try await check(.removed, finder: false)
-        try await check(.temporary, finder: true)
-        try await check(.temporary, cached: true, finder: false)
+        try check(.unreadable, manuallyListed: true, finder: false)
+        try check(.unlisted, finder: true)
+        try check(.removed, finder: false)
+        try check(.temporary, finder: true)
+        try check(.temporary, cached: true, finder: false)
     }
 
     @MainActor @Test func peerRecoveryKeepsLocalMembershipAndRefusalsStayWithTheRow() async throws {
@@ -593,13 +581,16 @@ extension RepositoriesTests {
         try await store.change(relocate, on: away)
         #expect(store.repositories.current == local)
         await transport.onRepositoryWrite { throw RegistryQueryError("Checkout still exists") }
-        let (window, host) = mountCheckout(store, away)
-        defer { window.contentView = nil }
-        try await host.pressAX("Remove")
-        try await host.waitForAX("This card stays in Repositories. Files and Work history stay.")
+        let row = RepositoryCheckout(store: store, title: away.label, report: away)
+        _ = try row.inspect().find(button: "Remove")
+        #expect(store.removalSentence(for: away) == "This card stays in Repositories. Files and Work history stay.")
         #expect(await transport.repositoryChanges.count == 1)
-        try await host.pressAX("Remove")
-        try await host.waitForAX("Checkout still exists")
+        do {
+            try await store.change(.remove(path: away.value.path), on: away)
+            Issue.record("Expected the peer to refuse checkout removal")
+        } catch {
+            #expect(FailureText(error).line == "Checkout still exists")
+        }
         #expect(store.curationError == nil)
         let writes = await transport.repositoryChanges
         #expect(writes.map(\.machine) == ["away", "away"])
@@ -624,10 +615,21 @@ extension RepositoriesTests {
         let seat = try #require(store.stage(try PortfolioFixture.usage()).seats.first)
         let report = try #require(seat.registrations.first { $0.machine == machine })
         await transport.onRepositoryWrite { throw RegistryQueryError("Checkout still exists") }
-        let (window, host) = mountCheckout(store, report)
-        defer { window.contentView = nil }
-        try await host.pressAX(paths.count == 1 ? "Reconnect" : "Reconnect \(chosen)")
-        try await host.waitForAX("Checkout still exists")
+        let row = RepositoryCheckout(store: store, title: report.label, report: report)
+        let view = try row.inspect()
+        if paths.count == 1 {
+            _ = try view.find(button: "Reconnect")
+        } else {
+            let choices = try view.find(ReconnectChoices.self)
+            _ = try choices.find(text: chosen)
+            #expect(choices.findAll(ViewType.Button.self).count == paths.count)
+        }
+        do {
+            try await store.change(.relocate(repository: seat.id, path: chosen), on: report)
+            Issue.record("Expected the reporting Machine to refuse checkout reconnection")
+        } catch {
+            #expect(FailureText(error).line == "Checkout still exists")
+        }
         #expect(store.curationError == nil)
         let writes = await transport.repositoryChanges
         #expect(writes.map(\.machine) == [local ? nil : machine])

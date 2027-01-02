@@ -19,9 +19,9 @@ pub use loopflow_storage::sqlite::Revisions;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// Revision 83 reports unshared clients on session.attach so clients can offer take-over.
-pub const REVISION: u32 = 83;
-pub const MIN_REVISION: u32 = 83;
+/// Revision 84 reports unshared clients on session.attach so clients can offer take-over.
+pub const REVISION: u32 = 84;
+pub const MIN_REVISION: u32 = 84;
 
 pub fn compatible_revision(revision: u32, min_revision: u32) -> Option<u32> {
     let selected = REVISION.min(revision);

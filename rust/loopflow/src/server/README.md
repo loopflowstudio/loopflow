@@ -49,6 +49,7 @@ against each wire type.
 | `on_pinned_work` | `work_id`, `machine` | Follow the owner. If a named Machine no longer owns the Work, return `conflict` with `reason: "moved"`. Without Work, only continuity can target a remote Machine. |
 | `on_steer_target` | `target`, `machine` | explicit `machine`, else `target`'s resolved owner (`steer.preview`, `steer.send`) |
 | `on_hub` | `work_id` | the Machine that writes the Work's ownership |
+| `on_holder` | `work_id` | the Machine holding your claim, else here (`work.abandon`) |
 
 `service.rs` uses `place_server_operation` to resolve local requests and
 validate incoming repository scopes and ownership pins. A peer never forwards
@@ -371,9 +372,9 @@ to the terminal. Preview text stays in memory.
   To resume, send the last reading's `resume` token in `subscribe.resume`.
 - `Workspace.pull_request`, `landing`, and `ci_incident` are scoped strictly to
   one `workspace_id` on both owned and unbound Workspaces. A new Workspace never
-  embeds an unsettled PR from a retired predecessor; attempting to publish while
-  another Workspace holds an unsettled PR for the same Work refuses with
-  `invalid_authority` naming the blocking PR.
+  embeds an active PR from a retired predecessor. If another Workspace holds an
+  active PR for the same Work, publishing returns `invalid_authority` and names
+  the blocking PR.
 - `session.open` sends startup updates as `progress` frames with the
   request ID, followed by a terminal ID or typed error. Repeating the same
   launch request recovers its terminal ID. The optional `settings` YAML mapping

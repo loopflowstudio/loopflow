@@ -1189,7 +1189,7 @@ fn queued_open_pr(home: &std::path::Path, repo: &TestRepo) -> support::Registere
 
 fn close_pr(task: &mut support::RegisteredTask) {
     task.pr.abandoned_at = Some(time::OffsetDateTime::now_utc() - time::Duration::minutes(5));
-    task.store.sqlite.settle_task_pr(&task.pr).unwrap();
+    task.store.sqlite.update_task_pr(&task.pr).unwrap();
 }
 
 #[test]
@@ -1595,7 +1595,7 @@ fi
     assert_eq!(prs.len(), 1);
     assert_eq!(prs[0].id, pr.id);
     assert_eq!(prs[0].github(), pr.github());
-    assert!(!prs[0].is_settled());
+    assert!(prs[0].is_active());
 }
 
 #[test]

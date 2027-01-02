@@ -1259,7 +1259,9 @@ fn target(cli: &crate::lf::Cli, args: &OpenSelection) -> Result<Resolved> {
 
 /// A remote-only Session needs only a local presentation directory.
 fn machine_session(selector: &str, session: String, directory: &Path) -> Result<Resolved> {
-    let machine = super::write::find_machine(selector)?;
+    let machine = loopflow_execution::runtime::block_on(
+        loopflow_execution::machine::connection::find_registered_machine(selector),
+    )?;
     let mut url = WorkUrl::new(
         folder_name(directory).unwrap_or("work"),
         WorkTarget::Repository,

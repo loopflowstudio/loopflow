@@ -486,6 +486,14 @@ If the destination doesn’t know the Task yet, it asks its Machine server to
 sync with its hub. The move carries the Task’s ownership history, so you can
 retry after a failed push without waiting for the next plan sync.
 
+If the destination refuses the move, it keeps its current ownership state.
+
+- **Missing ownership entry.** Sync the destination’s plan with
+  `lf --machine mini machine hub sync`, then retry `lf work move LOO-12 --to mini`.
+- **Another Machine claimed it first.** Retrying the same move won’t work.
+  Leave the Task with its holder or take it over with `lf work claim LOO-12`.
+- **A newer claim superseded the move.** The refusal says who holds the Task now.
+
 The destination stages the checkout and conversation before committing
 ownership, Workspace placement, Run, steers, pause/`auto` state, and its arrival
 receipt together, so an interruption mid-receive (such as a failed transcript

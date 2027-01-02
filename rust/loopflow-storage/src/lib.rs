@@ -52,7 +52,7 @@ pub mod test_database;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_fixture;
 pub use accounts::*;
-pub use error::{StoreError, StoreResult};
+pub use error::{ClaimRejection, StoreError, StoreResult};
 pub use migration_runner::{watch_reader_floor, ReaderFloorGuard};
 pub use recording_gap::{GapSpan, RecordingGap};
 pub use records::*;

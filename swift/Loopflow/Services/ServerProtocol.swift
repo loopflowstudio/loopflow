@@ -4,9 +4,9 @@ import Foundation
 /// and requests multiplexed by id. Mirrors `rust/loopflow-execution/src/machine/wire.rs`;
 /// carriers add no Work authority.
 public enum ServerProtocol {
-    /// Revision 83 reports unshared clients on session.attach so clients can offer take-over.
-    public static let revision = 83
-    public static let minRevision = 83
+    /// Revision 84 reports unshared clients on session.attach so clients can offer take-over.
+    public static let revision = 84
+    public static let minRevision = 84
     static func compatibleRevision(_ revision: Int, minimum: Int) throws -> Int {
         let selected = min(Self.revision, revision)
         guard selected >= minRevision, selected >= minimum else {

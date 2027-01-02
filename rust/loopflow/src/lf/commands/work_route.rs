@@ -5,7 +5,9 @@ use std::time::{Duration, Instant};
 use crate::lf::{Cli, Commands, SessionCommand, TaskCommand};
 use anyhow::{anyhow, Result};
 use loopflow_execution::durable::TaskExecutionRoute;
-use loopflow_execution::machine::task::{read_registry, remote_task, resolve_task_id, task_route};
+use loopflow_execution::machine::task::{
+    read_registry, remote_holder, remote_task, resolve_task_id, task_route,
+};
 use loopflow_execution::ops::work_move::packet::other_machine;
 use loopflow_model::durable::{Machine, MachineId, RepositoryId, RepositoryIdentity, TaskRunsOn};
 use loopflow_model::id::WorkId;
@@ -565,9 +567,6 @@ fn launch_task(cli: &Cli) -> Option<&str> {
             target: Some(target),
             ..
         }) if cli.task.as_ref() == Some(target) => None,
-        Some(Commands::Task {
-            cmd: TaskCommand::Detail { issue, .. },
-        }) => Some(issue),
         // Auto is turned on where the Task runs; `off` routes itself.
         Some(Commands::Task {
             cmd:
@@ -575,14 +574,12 @@ fn launch_task(cli: &Cli) -> Option<&str> {
                     issue,
                     auto: Some(crate::lf::AutoSwitch::On),
                     ..
-                },
-        }) => Some(issue.as_str()),
-        // Ownership is written only on the Task's writer.
-        Some(Commands::Task {
-            cmd:
-                TaskCommand::Claim { issue, .. }
+                }
+                | TaskCommand::Detail { issue, .. }
+                | TaskCommand::Claim { issue, .. }
                 | TaskCommand::Unassign { issue, .. }
-                | TaskCommand::Pause { issue, .. },
+                | TaskCommand::Pause { issue, .. }
+                | TaskCommand::Abandon { issue, .. },
         }) => Some(issue.as_str()),
         _ => cli
             .task
@@ -737,69 +734,58 @@ pub fn forward(cli: &Cli, args: &[String], directory: &Path) -> Result<Option<Fo
     if route.machine_id == loopflow_execution::store::machines::local_machine(&store)?.id {
         return Ok(None);
     }
-    let ownership = matches!(
-        cli.command,
-        Some(Commands::Task {
-            cmd: TaskCommand::Claim { .. } | TaskCommand::Unassign { .. }
-        })
-    );
-    // A move from here that has not arrived leaves the next entry here.
-    if ownership && store.task_move_in_flight(&route.task_id)?.is_some() {
-        return Ok(None);
-    }
+    let command = match &cli.command {
+        Some(Commands::Task { cmd }) => Some(cmd),
+        _ => None,
+    };
+    let forwarded = match command {
+        Some(TaskCommand::Abandon {
+            children,
+            reason,
+            force,
+            issue: _,
+        }) => {
+            // Only this Machine may know the original selector. Send the exact
+            // Task even when the same text is also part of the reason.
+            let mut args = vec!["work".into(), "abandon".into(), route.task_id.to_string()];
+            if let Some(policy) = children {
+                use clap::ValueEnum;
+                let value = policy
+                    .to_possible_value()
+                    .expect("child policies are CLI values");
+                args.push(format!("--children={}", value.get_name()));
+            }
+            if let Some(reason) = reason {
+                args.push(format!("--reason={reason}"));
+            }
+            if *force {
+                args.push("--force".into());
+            }
+            if cli.json {
+                args.push("--json".into());
+            }
+            args
+        }
+        Some(TaskCommand::Claim { .. } | TaskCommand::Unassign { .. }) => {
+            // Leave in-flight moves to Write::run so only one path checks for arrival.
+            if store.task_move_in_flight(&route.task_id)?.is_some() {
+                return Ok(None);
+            }
+            let mut forwarded = args[1..].to_vec();
+            // Ownership needs no checkout on the writer; name the exact Task in place.
+            match forwarded.iter().rposition(|arg| arg == selector) {
+                Some(position) => forwarded[position] = route.task_id.to_string(),
+                None => forwarded.extend(["--work".into(), route.task_id.to_string()]),
+            }
+            forwarded
+        }
+        // Placement already chose this Machine; the destination runs in place.
+        Some(TaskCommand::Run(_)) => without_placement(pin_work(&args[1..], &route.task_id)),
+        _ => pin_work(&args[1..], &route.task_id),
+    };
     // A command that arrived over SSH runs where it arrived.
     if std::env::var_os(loopflow_execution::machine::ssh::EXPECTED_MACHINE_ID_ENV).is_some() {
         return Err(anyhow!("Task {selector} resolves to Machine {} on the destination; reconcile its planning/location before retrying (no work was started)", route.machine_id));
-    }
-    let mut forwarded = args[1..].to_vec();
-    if ownership {
-        // Ownership needs no checkout on the writer; name the exact Task in place.
-        match forwarded.iter().rposition(|arg| arg == selector) {
-            Some(position) => forwarded[position] = route.task_id.to_string(),
-            None => forwarded.extend(["--work".into(), route.task_id.to_string()]),
-        }
-        return Ok(Some(Forward {
-            machine: route.machine_id.clone(),
-            args: forwarded,
-            route: Some(route),
-            repository: None,
-        }));
-    }
-    // Carry the observed exact target in addition to the positional selector.
-    // Destination resolution rejects an alias that now names different Work.
-    let mut found = false;
-    let mut i = 0;
-    while i < forwarded.len() {
-        if forwarded[i] == "--" {
-            break;
-        }
-        let (name, attached) = forwarded[i]
-            .split_once('=')
-            .map_or((forwarded[i].as_str(), false), |(name, _)| (name, true));
-        if name == "--work" {
-            if attached {
-                forwarded[i] = format!("--work={}", route.task_id);
-                found = true;
-            } else if i + 1 < forwarded.len() {
-                forwarded[i] = "--work".into();
-                forwarded[i + 1] = route.task_id.to_string();
-                found = true;
-                i += 1;
-            }
-        }
-        i += 1;
-    }
-    if !found {
-        forwarded.splice(0..0, ["--work".into(), route.task_id.to_string()]);
-    }
-    if matches!(
-        cli.command,
-        Some(Commands::Task {
-            cmd: TaskCommand::Run(_)
-        })
-    ) {
-        // Placement already chose this Machine; the destination runs in place.
-        forwarded = without_placement(forwarded);
     }
     Ok(Some(Forward {
         machine: route.machine_id.clone(),
@@ -807,6 +793,32 @@ pub fn forward(cli: &Cli, args: &[String], directory: &Path) -> Result<Option<Fo
         route: Some(route),
         repository: None,
     }))
+}
+
+/// Carry the exact target alongside the selector so the destination can
+/// reject an alias that now names different Work.
+fn pin_work(args: &[String], task: &WorkId) -> Vec<String> {
+    let mut forwarded = args.to_vec();
+    let mut found = false;
+    let mut words = forwarded.iter_mut();
+    while let Some(word) = words.next() {
+        if word == "--" {
+            break;
+        }
+        if word == "--work" {
+            if let Some(value) = words.next() {
+                *value = task.to_string();
+                found = true;
+            }
+        } else if word.starts_with("--work=") {
+            *word = format!("--work={task}");
+            found = true;
+        }
+    }
+    if !found {
+        forwarded.splice(0..0, ["--work".into(), task.to_string()]);
+    }
+    forwarded
 }
 
 /// The Session an explicit `resume <session>` names.
@@ -1029,18 +1041,19 @@ fn resolve_task(
     } else {
         None
     };
-    resolve_task_id(store, selector, repo.as_deref())?
-        .map(|task| {
-            use loopflow_execution::store::ownership::{task_execution_route, task_pause_route};
-            match cli.command {
-                Some(Commands::Task {
-                    cmd: TaskCommand::Pause { .. },
-                }) => task_pause_route(store, &task),
-                _ => task_execution_route(store, &task),
-            }
-            .map_err(Into::into)
-        })
-        .transpose()
+    let Some(task) = resolve_task_id(store, selector, repo.as_deref())? else {
+        return Ok(None);
+    };
+    use loopflow_execution::store::ownership::{task_execution_route, task_pause_route};
+    match cli.command {
+        Some(Commands::Task {
+            cmd: TaskCommand::Abandon { .. },
+        }) => remote_holder(store, &task),
+        Some(Commands::Task {
+            cmd: TaskCommand::Pause { .. },
+        }) => Ok(Some(task_pause_route(store, &task)?)),
+        _ => Ok(Some(task_execution_route(store, &task)?)),
+    }
 }
 
 pub fn location(

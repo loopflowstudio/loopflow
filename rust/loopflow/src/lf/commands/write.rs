@@ -168,9 +168,9 @@ macro_rules! address_of {
             | Write::WorkspaceCommit { machine, .. }
             | Write::WorkspaceSync { machine, .. }
             | Write::WorkspaceFileSave { machine, .. } => (None, Some(machine)),
-            Write::WorkClaim { work_id } | Write::WorkUnassign { work_id } => {
-                (Some::<&WorkId>(work_id), None)
-            }
+            Write::WorkAbandon { work_id, .. }
+            | Write::WorkClaim { work_id }
+            | Write::WorkUnassign { work_id } => (Some::<&WorkId>(work_id), None),
             _ => (None, None),
         }
     };
@@ -1065,10 +1065,13 @@ impl Write {
         if let Self::RunAdmit(request) = self {
             return self.run_admission(request, steering, context, save);
         }
+        use loopflow_execution::machine::task::{
+            read_registry, remote_holder, remote_ownership_writer,
+        };
         let spec = catalog::of(self);
         let (work, machine) = address_of!(self);
-        match (spec.runs, machine.and_then(Option::as_ref)) {
-            (Runs::OnPinnedWork, pin) => {
+        let route = match (spec.runs, work, machine.and_then(Option::as_ref)) {
+            (Runs::OnPinnedWork, work, pin) => {
                 use super::work_route::{
                     is_local_machine, pinned_work_route, require_local_machine,
                 };
@@ -1092,7 +1095,7 @@ impl Write {
                 let sender = origin_sender(route.repository_id)?;
                 return self.answered(context.received(save(&peer, Some(sender), self)?));
             }
-            (Runs::OnMachine | Runs::OnMachineOrWork | Runs::OnSteerTarget, Some(id)) => {
+            (Runs::OnMachine | Runs::OnMachineOrWork | Runs::OnSteerTarget, _, Some(id)) => {
                 let Some(peer) = super::work_route::explicit_peer(id)? else {
                     return self.execute(None, steering, context);
                 };
@@ -1113,13 +1116,42 @@ impl Write {
                 let remote = Remote::new(peer, repository, self.clone(), false, None)?;
                 return remote.forward(context, save);
             }
-            (Runs::Here | Runs::AllMachines | Runs::OnHub | Runs::OnWork | Runs::OnSession, _)
-            | (Runs::OnMachine | Runs::OnMachineOrWork | Runs::OnSteerTarget, None) => {}
-        }
-        let Some(remote) = self.remote()? else {
+            (Runs::OnWork | Runs::OnMachineOrWork | Runs::OnSteerTarget, Some(work), pin) => {
+                super::work_route::route_to(work, pin)?
+            }
+            (Runs::OnHub | Runs::OnHolder, Some(work), _) => {
+                let Some(store) = read_registry()? else {
+                    return self.execute(None, steering, context);
+                };
+                if spec.runs == Runs::OnHolder {
+                    remote_holder(&store, work)?
+                } else {
+                    remote_ownership_writer(&store, work)?
+                }
+            }
+            (Runs::Here | Runs::AllMachines | Runs::OnMachine | Runs::OnSession, _, _)
+            | (_, None, _) => None,
+        };
+        let Some(route) = route else {
             return self.execute(None, steering, context);
         };
-        remote.forward(context, save)
+        // A launch there takes this Machine's secrets, and auto its Task source.
+        let auto = matches!(self, Self::WorkAuto { auto: true, .. });
+        let launching = auto || matches!(self, Self::RunContinue { .. });
+        let source = if auto {
+            loopflow_execution::runtime::block_on(task_source(&route.task_id))?
+        } else {
+            None
+        };
+        let machine = super::work_route::owner_machine(&route.machine_id)?;
+        Remote::new(
+            machine,
+            route.repository_id,
+            self.clone(),
+            launching,
+            source,
+        )?
+        .forward(context, save)
     }
 
     fn run_admission(
@@ -1247,46 +1279,6 @@ impl Write {
             *machine = None;
         }
         write
-    }
-
-    /// The Machine a Task or Session write goes to when its Work runs
-    /// elsewhere, with the write naming that Work exactly. `None` runs it here.
-    fn remote(&self) -> anyhow::Result<Option<Remote>> {
-        use loopflow_execution::machine::task::remote_ownership_writer;
-        let (work, machine) = address_of!(self);
-        let Some(work) = work else {
-            return Ok(None);
-        };
-        let route = match catalog::of(self).runs {
-            Runs::OnWork => super::work_route::route_to(work, machine.and_then(Option::as_ref))?,
-            Runs::OnMachineOrWork | Runs::OnSteerTarget => super::work_route::route_to(work, None)?,
-            Runs::OnHub => remote_ownership_writer(work)?,
-            Runs::Here
-            | Runs::AllMachines
-            | Runs::OnMachine
-            | Runs::OnSession
-            | Runs::OnPinnedWork => None,
-        };
-        let Some(route) = route else {
-            return Ok(None);
-        };
-        // A launch there takes this Machine's secrets, and auto its Task source.
-        let auto = matches!(self, Self::WorkAuto { auto: true, .. });
-        let launching = auto || matches!(self, Self::RunContinue { .. });
-        let source = if auto {
-            loopflow_execution::runtime::block_on(task_source(work))?
-        } else {
-            None
-        };
-        let machine = find_machine(route.machine_id.as_str())?;
-        Remote::new(
-            machine,
-            route.repository_id,
-            self.clone(),
-            launching,
-            source,
-        )
-        .map(Some)
     }
 
     pub(crate) fn directory(&self) -> &Path {
@@ -1829,12 +1821,6 @@ fn origin_sender(repository: RepositoryId) -> anyhow::Result<Sender> {
         selection: Selection::origin_only()?,
         secrets: Secrets::default(),
     })
-}
-
-pub(crate) fn find_machine(selector: &str) -> anyhow::Result<Machine> {
-    loopflow_execution::runtime::block_on(
-        loopflow_execution::machine::connection::find_registered_machine(selector),
-    )
 }
 
 #[cfg(test)]

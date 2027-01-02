@@ -1,8 +1,8 @@
-# Update clients and servers together for protocol 83
+# Update clients and servers together for protocol 84
 
 Update Loopflow Desktop, Loopflow Mobile, the CLI, and all connected Machine
-servers together. Protocol revision 83 requires an exact match
-(`x-revision: 83`, `x-min-revision: 83`). Older clients receive `incompatible`
+servers together. Protocol revision 84 requires an exact match
+(`x-revision: 84`, `x-min-revision: 84`). Older clients receive `incompatible`
 at handshake. No SQLite migration or manual cleanup is required.
 
 Loopflow Mobile now offers **Take over…** as soon as you open a Session

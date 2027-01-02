@@ -1126,6 +1126,9 @@ struct WorkDesktopNavigationTests {
     @Test func abandonIsHiddenForIneligibleWorkAndDisabledOnlyInMenusWhenOffline() async throws {
         let sample = try PortfolioFixture(largeCatalog: false) { records in
             records[3]["ended"] = ["at": 1, "reason": "completed"] as [String: Any]
+            let index = try #require(records.firstIndex { $0["id"] as? String == "stale" })
+            records[index]["owner"] = ["person": "Jack", "machine_id": "away",
+                                       "person_key": NSNull(), "person_id": NSNull()]
         }
         try await withPalette(sample.snapshot, localMachineId: "desk") { window, palette in
             let offline = ViewAddress.Place.work(WorkId("stale"))
@@ -1192,9 +1195,7 @@ struct WorkDesktopNavigationTests {
                                            "person_key": NSNull(), "person_id": NSNull()]
             }
         }
-        var snapshot = sample.snapshot
-        snapshot.machines["second"] = snapshot.machines["away"]
-        try await withPalette(snapshot, localMachineId: "desk") { window, _ in
+        try await withPalette(sample.snapshot, localMachineId: "desk") { window, _ in
             for id in [WorkId("working"), WorkId("failed")] {
                 #expect(window.canChangeAttendance(id))
                 #expect(window.store.canApply(.unattend, to: id))
@@ -1211,27 +1212,23 @@ struct WorkDesktopNavigationTests {
             let stale = WorkId("stale")
             #expect(!window.canChangeAttendance(stale))
             #expect(window.store.attendanceHelp(stale) == "Attend · Away is offline.")
-            #expect(window.abandonAction(for: stale)?.help == "No live Machine reports this Work.")
+            // Away is a placement default. Nothing claims the Work there.
+            #expect(window.abandonAction(for: stale)?.enabled == true)
             #expect(window.canTriage(.complete, selection: [stale]))
         }
     }
 
-    @Test func endingRemoteWorkRequiresThisMacEvenWhenThePeerIsLive() async throws {
-        try await withLiveFixture { window, fixture in
-            let store = window.store
-            let laptop = await fixture.localMachine()
-            let peer = try #require(store.machines.keys.first { $0 != laptop })
-            let work = try #require(store.machines[peer]?.state?.works.first?.workId)
-            await fixture.publishRoute(peer, for: work)
-            try await awaitWorkChange { store.projection.list?.routes[work] == peer }
-            #expect(window.canTriage(.complete, selection: [work]))
-            #expect(window.abandonAction(for: work)?.enabled == true)
-
-            await fixture.disconnect(laptop)
-            try await awaitWorkChange { !store.isLive(laptop) }
-            #expect(window.canTriage(.pause, selection: [work]))
+    @Test func abandonFollowsTheLiveHolderWhileCompleteRequiresThisMac() async throws {
+        let sample = try PortfolioFixture(largeCatalog: false) { records in
+            let index = try #require(records.firstIndex { $0["id"] as? String == "working" })
+            records[index]["owner"] = ["person": "Jack", "machine_id": "desk",
+                                       "person_key": NSNull(), "person_id": NSNull()]
+        }
+        try await withPalette(sample.snapshot, localMachineId: "away") { window, _ in
+            let work = WorkId("working")
             #expect(!window.canTriage(.complete, selection: [work]))
-            #expect(window.abandonAction(for: work)?.help == "This Mac is offline.")
+            #expect(window.abandonAction(for: work)?.enabled == true)
+            #expect(window.abandonAction(for: WorkId("intermediate"))?.help == "This Mac is offline.")
         }
     }
 
@@ -1418,6 +1415,7 @@ struct WorkDesktopNavigationTests {
             await window.answer(try #require(window.asking), with: nil)
             #expect(window.asking == nil)
             #expect(window.notices.current?.text == "fixture-4 couldn't be abandoned: Open children")
+            #expect(window.store.ended(work) == false)
             #expect(window.canUndoTriage)
             #expect(await fixture.triageWrites.map(\.work) == [other])
         }

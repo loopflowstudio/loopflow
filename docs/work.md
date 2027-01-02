@@ -735,9 +735,9 @@ parked Run unless it was released or a newer primary Run exists. The restored
 checkpoint has a fresh step ID and the Work's next generation. A late reply
 to the old checkpoint cannot advance it. The abandoned attempt's closed PR
 stays in the Task's history. `Workspace.pull_request`, `landing`, and `ci_incident`
-are scoped strictly to one Workspace, so a fresh Workspace never inherits an
-unsettled PR from a retired predecessor; if an unsettled PR for the same Work is
-still open on another Workspace, publishing refuses and names the blocking PR.
+are scoped to one Workspace. A fresh Workspace never inherits an active PR from
+a retired predecessor. If another Workspace holds an active PR for the same
+Work, publishing stops and names the blocking PR.
 If its Workspace and local branch were deleted, the next `lf run` starts a fresh
 Workspace from main. Any surviving Workspace or local branch keeps its work. The
 next publish opens a new PR linked to the same issue once no blocking PR remains.
@@ -1087,11 +1087,25 @@ tracker links, or starting a Run, Workspace, or Session. Binding also switches
 hub sync. You can resume an existing conversation, steer or pause a live Run,
 and let it finish without rebinding.
 
-`lf work complete`, `lf work reopen`, and `lf work abandon` apply locally to
-earlier Work. **Binding back can undo the change.** The first exchange takes
-the hub's copy of any Task both Machines hold and uploads Tasks the hub lacks.
-To close a shared Task on both Machines, bind its plan, sync with the hub,
-then close the Task and sync again.
+`lf work complete`, `lf work reopen`, and `lf work abandon` work on earlier
+Tasks without rebinding. This includes `--children abandon` and the same
+actions in Desktop and Mobile. If this Machine uses a hub, these changes,
+steers, and Run updates wait locally under the earlier plan. They stay out
+of the selected plan's unsent count.
+
+To share the change with other Machines and any tracker the hub carries,
+bind the earlier plan and sync with the same hub.
+
+```sh
+lf work complete LOO-12
+lf repo --bind repo_0199a2f1000070008000000000000001
+lf machine hub sync
+```
+
+The sync keeps your queued changes and pulls unrelated edits from the hub.
+Switching hubs (`lf machine hub <other>`) or clearing the hub
+(`lf machine hub --clear`) discards queued changes across plans. When you
+first join a hub, its copy wins for shared Tasks.
 
 In `lf work ls --all`, Desktop, and Mobile, an earlier repository stays visible
 while it has active or attended Work. Once idle, it moves to `Set aside` or
@@ -1598,6 +1612,27 @@ branch, or PR skips Git and GitHub and prints the same `<label>: canceled` line.
 
 **Save commits you want to keep on another branch first.** A clean checkout
 can be removed even if its commits were never pushed.
+
+`lf abandon` runs on the Machine holding your claim. It checks for stopping
+Sessions and live work on descendants before canceling the Work and starting
+cleanup. Abandon runs locally for unclaimed Work, Areas, Work returned from
+a rental, and Work claimed by a teammate, even if `machine.tasks` names a
+remote hub. A teammate’s Machine learns of the cancellation on sync.
+
+If the holding Machine is unreachable, neither Machine writes anything.
+
+```text
+$ lf abandon LOO-20
+Error: machine "mini": unreachable: run ssh -o ControlPath=none -- 'mini' to check the address, network and SSH service…
+```
+
+Bring the Machine online and retry. If a personal Machine is gone for good,
+run `lf machine rm <machine>` and retry. Removal doesn’t release a claim your
+hub recorded, so where to run those two commands depends on the hub:
+
+- **This Mac is the hub, or you use none:** run them here.
+- **Another Machine is the hub:** run them on the hub.
+- **The dead Machine was the hub:** run `lf machine hub --clear` here first.
 
 Cancellation still takes effect if cleanup is blocked. The CLI explains why
 it kept the checkout.

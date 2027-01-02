@@ -760,7 +760,7 @@ struct WorkStoreTests {
             await fixture.publishState(.live(value: local), to: laptop)
             try await awaitWorkChange { store.isLive(laptop) }
             #expect(store.projection.states[work]?.map(\.machine) == [peer])
-            #expect(!store.canApply(.abandon, to: work))
+            #expect(store.canApply(.abandon, to: work))
             #expect(store.canSetAttended(work))
             #expect(await store.setAttended(true, for: work, notices: window.notices)?.value == [laptop])
             let writes = await fixture.attendWrites
@@ -855,6 +855,33 @@ struct WorkStoreTests {
                 #expect(store.setAttended(true, for: work, notices: window.notices) == nil)
             }
             #expect(await fixture.attendWrites.isEmpty)
+        }
+    }
+
+    @Test(arguments: [true, false])
+    func abandonWaitsForTheListToEndOrDropTheRow(includeEnded: Bool) async throws {
+        try await withLiveFixture { window, fixture in
+            let store = window.store
+            if includeEnded {
+                window.state.sidebarFilter.run = .done
+                try await awaitWorkChange { store.projection.catalog.contains { $0.work.ended != nil } }
+            }
+            let work = try #require(store.projection.catalog.first { $0.work.shortName == "fixture-5" }?.id)
+            store.confirmAbandoned(work)
+            #expect(store.ended(work) == true)
+
+            // A later local revision can still predate the peer's change.
+            let stale = try await fixture.setWorkEnded(work, reason: nil)
+            try await awaitWorkChange { store.projection.list?.revisions == stale }
+            #expect(store.ended(work) == true)
+            #expect(!store.canApply(.abandon, to: work))
+
+            let synced = try await fixture.setWorkEnded(work, reason: .abandoned)
+            try await awaitWorkChange { store.projection.list?.revisions == synced }
+            #expect(store.ended(work) == true)
+            let reopened = try await fixture.setWorkEnded(work, reason: nil)
+            try await awaitWorkChange { store.projection.list?.revisions == reopened }
+            #expect(store.ended(work) == false)
         }
     }
 

@@ -251,7 +251,7 @@ async fn abandon_delivery(
         let now = time::OffsetDateTime::now_utc();
         pr.abandoned_at = Some(now);
         pr.updated_at = now;
-        store.settle_task_pr(&pr).await.map_err(task_error)?;
+        store.update_task_pr(&pr).await.map_err(task_error)?;
     }
     wt::apply_delete(deletion, &NullProgress)
 }

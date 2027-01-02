@@ -1126,7 +1126,7 @@ exit 0
                 .unwrap()
                 .unwrap();
             pr.merge_commit = Some(merge.clone());
-            runtime.block_on(task.store.settle_task_pr(&pr)).unwrap();
+            runtime.block_on(task.store.update_task_pr(&pr)).unwrap();
         }
         if scenario == "completed" {
             loopflow_execution::ops::task::task_complete(repo.path(), "INF-123", None, None)

@@ -215,7 +215,7 @@ fn push_stack_effects(
     parent: &super::StackParent,
     report: &mut TaskCheckoutExplanation,
 ) {
-    if parent.pr.as_ref().is_some_and(super::TaskPr::is_settled) {
+    if parent.pr.as_ref().is_some_and(|pr| !pr.is_active()) {
         return;
     }
     match super::stack_parent_branch(repo, parent) {

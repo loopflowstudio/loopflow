@@ -21296,7 +21296,7 @@
           "x-result": {
             "$ref": "#/$defs/AbandonOutcome"
           },
-          "x-runs": "here",
+          "x-runs": "on_holder",
           "x-subscribable": false
         },
         {
@@ -23191,8 +23191,8 @@
     }
   ],
   "title": "Loopflow server protocol",
-  "x-min-revision": 83,
-  "x-revision": 83,
+  "x-min-revision": 84,
+  "x-revision": 84,
   "x-terminal-close": {
     "payload": {
       "$ref": "#/$defs/Close"

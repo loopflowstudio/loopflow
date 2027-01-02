@@ -149,8 +149,7 @@ pub fn forward_agent_to(home: &Path, machine: &MachineId) -> Result<bool> {
 /// Bootstrap settings still come from the Machine file.
 pub(crate) fn global_settings_at(home: &Path) -> Result<super::Config> {
     // A store's home is the one read, whatever `LF_HOME` says.
-    let mut outside = super::settings::outside()?;
-    outside.home = home.to_owned();
+    let outside = super::settings::outside_at(home.to_owned())?;
     let key = crate::observe::Derived::GlobalSettings {
         outside: outside.clone(),
     };

@@ -92,7 +92,7 @@ pub(crate) async fn sync_saved(
 }
 
 pub(super) fn report_pending(store: &Store, repo: &str, saved: Option<&ActionOwner>) {
-    let Some(provider) = super::tracker::queued_tracker(Path::new(repo)) else {
+    let Some(provider) = super::tracker::queued_tracker(&store.sqlite, Path::new(repo)) else {
         return;
     };
     match store.sqlite.pending_sync(repo, provider, saved) {
@@ -119,7 +119,7 @@ pub(crate) fn check_directory(directory: &Path) -> OpsResult<()> {
         .to_string();
     crate::runtime::block_on(async {
         let store = planning_store().await?;
-        if super::tracker::connected(&repo) {
+        if super::tracker::connected(&store.sqlite, &repo) {
             super::tracker_events::sync_repository(&store, &repo).await;
         }
         Ok(())

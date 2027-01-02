@@ -1,6 +1,6 @@
 use super::{
     apply_here, changes_here, exchange, opening, Connection, MachineId, Path, PlanApplyRequest,
-    PlanField, RepositoryId, Result, SqliteStore, SyncScope, TestHub, WorkId, BUDGET, REPO,
+    PlanField, RepositoryId, Result, SqliteStore, SyncScope, TestHub, WorkId, BUDGET,
 };
 use loopflow_storage::reconcile_repository::{
     reconcile_repository, reoffer_spoke_fields, FieldReport, ReconcileOptions,
@@ -15,6 +15,7 @@ enum Diverged {
 }
 
 struct Pair {
+    repo: String,
     diverged: Diverged,
     hub: SqliteStore,
     spoke: SqliteStore,
@@ -26,9 +27,9 @@ struct Pair {
     canonical: WorkId,
 }
 
-fn bind(store: &SqliteStore, id: &RepositoryId) -> Result<()> {
-    let registration = store.repository_registration(REPO)?;
-    assert!(store.register_repository(REPO, &registration, id, true, None)?);
+fn bind(store: &SqliteStore, repo: &str, id: &RepositoryId) -> Result<()> {
+    let registration = store.repository_registration(repo)?;
+    assert!(store.register_repository(repo, &registration, id, true, None)?);
     Ok(())
 }
 
@@ -60,8 +61,11 @@ impl Pair {
         let hub = opening::open_ephemeral(&dir.join("hub/loopflow.db"))?;
         let spoke = opening::open_ephemeral(&dir.join("spoke/loopflow.db"))?;
         let hub_id = hub.saved_local_machine()?.id;
-        let target = test_fixture::repository(&hub, REPO);
-        test_fixture::bind_repository(&spoke, REPO, &target);
+        let checkout = dir.join("repo");
+        std::fs::create_dir(&checkout)?;
+        let repo = checkout.to_str().unwrap();
+        let target = test_fixture::repository(&hub, repo);
+        test_fixture::bind_repository(&spoke, repo, &target);
         let source = RepositoryId::new();
         let canonical = WorkId::new();
         let wave = WorkId::new();
@@ -80,7 +84,7 @@ impl Pair {
                 None,
             )?;
             let root = if side == diverged {
-                bind(store, &source)?;
+                bind(store, repo, &source)?;
                 &source
             } else {
                 &target
@@ -122,29 +126,36 @@ impl Pair {
                          ('link_{local}','{source}','{local}','tracker','asana','task','1234',1,2);
                    INSERT INTO task_comments(id,task_id,body,author)
                    VALUES('5678','{local}','Keep this comment','{{"kind":"integration"}}');
-                   INSERT INTO work_settings(work_id,key,value_json,updated_at) VALUES('{local}','yolo','true',1);
-                   INSERT INTO workspaces(work_id,repo_id,path) VALUES('{local}','{source}','/repo/branch');
-                   INSERT INTO plan_changes(repo,owner_table,owner_id)
-                   VALUES('{REPO}','work_links','link_{shared}'),('{REPO}','work_links','link_{local}'),
-                         ('{REPO}','task_comments','5678'),('{REPO}','work_settings','{local}:yolo');"#
+                   INSERT INTO work_settings(work_id,key,value_json,updated_at) VALUES('{local}','yolo','true',1);"#
             ))?;
+            db.execute(
+                "INSERT INTO workspaces(work_id,repo_id,path) VALUES(?1,?2,?3)",
+                rusqlite::params![local.as_str(), source.as_str(), format!("{repo}/branch")],
+            )?;
+            db.execute(
+                "INSERT INTO plan_changes(repo,owner_table,owner_id)
+                 VALUES(?1,'work_links','link_'||?2),(?1,'work_links','link_'||?3),
+                       (?1,'task_comments','5678'),(?1,'work_settings',?3||':yolo')",
+                [repo, shared.as_str(), local.as_str()],
+            )?;
             if side == Diverged::Spoke {
-                bind(store, &target)?;
+                bind(store, repo, &target)?;
             }
         }
 
         // Simulate migration with a cursor already past the stranded records.
         // A full bootstrap would hide a failure to republish them.
         spoke.select_carrier(
-            REPO,
+            repo,
             &SyncScope::repository(target.clone()),
             hub_id.as_str(),
         )?;
         Connection::open(spoke.path().unwrap())?.execute(
             "UPDATE plan_carriers SET bootstrapped=1,seen_seq=?1 WHERE repo=?2 AND carrier='hub'",
-            rusqlite::params![hub.plan_change_sequence()?, REPO],
+            rusqlite::params![hub.plan_change_sequence()?, repo],
         )?;
         Ok(Self {
+            repo: repo.to_owned(),
             diverged,
             hub,
             spoke,
@@ -194,7 +205,7 @@ impl Pair {
         Ok(self
             .spoke
             .stage_plan_upload(
-                REPO,
+                &self.repo,
                 &SyncScope::repository(self.target.clone()),
                 self.hub_id.as_str(),
                 None,
@@ -207,12 +218,12 @@ impl Pair {
     fn unsent(&self) -> Result<usize> {
         Ok(self
             .spoke
-            .plan_unsent(REPO, self.hub_id.as_str(), 10)?
+            .plan_unsent(&self.repo, self.hub_id.as_str(), 10)?
             .count)
     }
 
     fn seen(&self) -> Result<i64> {
-        let held = self.spoke.plan_carrier(REPO)?.unwrap();
+        let held = self.spoke.plan_carrier(&self.repo)?.unwrap();
         assert!(held.may_upload());
         Ok(held.seen_seq.unwrap())
     }
@@ -220,7 +231,7 @@ impl Pair {
     fn round(&self) -> Result<(usize, usize)> {
         let before = self.seen()?;
         let mut client = TestHub::new(&self.hub, changes_here);
-        let result = exchange(&self.spoke, REPO, &self.hub_id, &mut client);
+        let result = exchange(&self.spoke, &self.repo, &self.hub_id, &mut client);
         assert!(self.seen()? >= before);
         result?;
         Ok((client.uploaded, client.downloaded))
@@ -229,7 +240,10 @@ impl Pair {
     fn assert_idle(&self) -> Result<()> {
         assert_eq!(self.round()?, (0, 0));
         assert_eq!(self.unsent()?, 0);
-        assert_eq!(self.spoke.plan_carrier(REPO)?.unwrap().not_taken, None);
+        assert_eq!(
+            self.spoke.plan_carrier(&self.repo)?.unwrap().not_taken,
+            None
+        );
         Ok(())
     }
 
@@ -263,6 +277,29 @@ impl Pair {
 }
 
 #[test]
+fn apply_reads_tracker_settings_from_the_hub_home() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let pair = Pair::new(dir.path(), Diverged::Hub)?;
+    bind(&pair.hub, &pair.repo, &pair.target)?;
+    pair.spoke.save_work(
+        &pair.canonical,
+        &[PlanField::Title(Some("In flight".into()))],
+        None,
+    )?;
+    let request = pair.stage()?;
+
+    let ambient = tempfile::tempdir()?;
+    std::fs::write(ambient.path().join("config.yaml"), "tracker: [")?;
+    let _lock = loopflow_execution::journal::test_env_lock();
+    let _home = loopflow_execution::config::environment::EnvVarGuard::set(
+        "LF_HOME",
+        ambient.path().to_str().unwrap(),
+    );
+    assert!(apply_here(&pair.hub, &request)?.not_taken.is_empty());
+    Ok(())
+}
+
+#[test]
 fn rebinding_alone_refuses_shared_work_and_repair_converges_incrementally() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let pair = Pair::new(dir.path(), Diverged::Hub)?;
@@ -271,7 +308,7 @@ fn rebinding_alone_refuses_shared_work_and_repair_converges_incrementally() -> R
         .unwrap_err()
         .to_string()
         .contains("no longer bound"));
-    bind(&pair.hub, &pair.target)?;
+    bind(&pair.hub, &pair.repo, &pair.target)?;
     pair.spoke.save_work(
         &pair.shared,
         &[PlanField::Title(Some("From spoke".into()))],
@@ -285,7 +322,7 @@ fn rebinding_alone_refuses_shared_work_and_repair_converges_incrementally() -> R
         .contains("Work belongs to another repository"));
     assert_eq!(pair.unsent()?, 1);
 
-    bind(&pair.hub, &pair.source)?;
+    bind(&pair.hub, &pair.repo, &pair.source)?;
     let pair = pair.repair(None)?;
     let (up, down) = pair.round()?;
     assert!(up > 0 && down > 0);
@@ -312,7 +349,7 @@ fn lost_reply_preserves_a_refusal_until_the_next_upload() -> Result<()> {
 fn lost_reply(refused: bool) -> Result<()> {
     let dir = tempfile::tempdir()?;
     let pair = Pair::new(dir.path(), Diverged::Hub)?;
-    bind(&pair.hub, &pair.target)?;
+    bind(&pair.hub, &pair.repo, &pair.target)?;
     let task = if refused {
         pair.shared.clone()
     } else {
@@ -331,7 +368,7 @@ fn lost_reply(refused: bool) -> Result<()> {
         .save_work(&task, &[PlanField::Title(Some("Newer".into()))], None)?;
     if refused {
         // Only the selected channel can edit its own Work.
-        bind(&pair.hub, &pair.source)?;
+        bind(&pair.hub, &pair.repo, &pair.source)?;
     }
     pair.hub.save_work(
         &task,
@@ -455,7 +492,7 @@ fn canonical_child_keeps_its_wave_and_end_behind_a_frozen_upload() -> Result<()>
 fn retained_alias_keeps_ends_on_moved_work_and_the_frozen_upload() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let pair = Pair::new(dir.path(), Diverged::Hub)?;
-    bind(&pair.hub, &pair.target)?;
+    bind(&pair.hub, &pair.repo, &pair.target)?;
     let hub = pair.hub.path().unwrap();
     let spoke = pair.spoke.path().unwrap();
     // The Wave changes roots. Its child keeps the same parent. The frozen
@@ -514,7 +551,7 @@ fn retained_alias_keeps_ends_on_moved_work_and_the_frozen_upload() -> Result<()>
 fn idle_sibling_keeps_its_history_and_link_after_an_unrelated_hub_edit() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let pair = Pair::new(dir.path(), Diverged::Hub)?;
-    bind(&pair.hub, &pair.target)?;
+    bind(&pair.hub, &pair.repo, &pair.target)?;
     let id = &pair.canonical;
     for store in [&pair.hub, &pair.spoke] {
         Connection::open(store.path().unwrap())?.execute(
@@ -555,7 +592,7 @@ fn idle_sibling_keeps_its_history_and_link_after_an_unrelated_hub_edit() -> Resu
     )?;
     Connection::open(pair.hub.path().unwrap())?.execute(
         "INSERT OR REPLACE INTO plan_changes(repo,owner_table,owner_id) VALUES(?1,'work_links','link_'||?2)",
-        [REPO,pair.canonical.as_str()],
+        [pair.repo.as_str(),pair.canonical.as_str()],
     )?;
     assert!(pair.round()?.1 >= 2);
     pair.assert_idle()?;

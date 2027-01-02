@@ -186,7 +186,7 @@ fn recovery(failure: Failure) {
             fs::write(&tracked, "planning: {provider: asana, team: design}").unwrap();
         }
         assert_eq!(
-            tracker::configured_tracker(repo).unwrap(),
+            tracker::configured_tracker(repo, fixture.directory.path()).unwrap(),
             Some(TrackerKind::Linear)
         );
         let pair = Pair::new(&fixture.store.sqlite, repo, &task.id);
@@ -383,7 +383,7 @@ fn only_the_effective_tracker_must_be_valid() {
         for shadowed in [bad, "repo:\n  tracker: [synthetic-private"] {
             fs::write(&global, shadowed).unwrap();
             assert_eq!(
-                tracker::configured_tracker(repo).unwrap(),
+                tracker::configured_tracker(repo, fixture.directory.path()).unwrap(),
                 Some(TrackerKind::Asana)
             );
         }
@@ -414,7 +414,7 @@ fn clearing_a_saved_tracker_restores_the_checkout_selection() {
             })
             .unwrap();
         assert_eq!(
-            tracker::configured_tracker(repo).unwrap(),
+            tracker::configured_tracker(repo, fixture.directory.path()).unwrap(),
             Some(TrackerKind::Asana)
         );
         pair.hub

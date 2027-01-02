@@ -14,7 +14,7 @@ use crate::asana::AsanaClient;
 use crate::config::TrackerConfig;
 use crate::linear::LinearClient;
 use crate::machine::wire::{ServerOperation, TrackerSyncTarget};
-use crate::store::Store;
+use crate::store::{lf_home_dir, Store};
 use anyhow::Context;
 use loopflow_model::id::{WaveId, WorkId};
 use loopflow_model::plan::{Disposition, ProjectStatus, WorkValue};
@@ -24,6 +24,7 @@ use loopflow_storage::planning_sync::TrackerKind;
 use loopflow_storage::sqlite::linear_events::IssueRead;
 use loopflow_storage::sqlite::tracker_actions::{ActionKind, ActionOwner, TrackerAction};
 use loopflow_storage::sqlite::work_tree::WorkRow;
+use loopflow_storage::sqlite::SqliteStore;
 use loopflow_storage::work::task::Task;
 
 use super::{OpsError, OpsResult};
@@ -235,25 +236,32 @@ impl From<crate::linear::LinearError> for TrackerError {
 
 /// The repository's planning selection. Unreadable configuration selects none:
 /// routing is configuration, never availability.
-fn transport(repo: &Path) -> Option<TrackerConfig> {
-    crate::config::load_planning_transport(repo).ok().flatten()
+fn transport(store: &Store, repo: &Path) -> Option<TrackerConfig> {
+    crate::config::load_planning_transport(repo, &store.sqlite.home_dir().ok()?)
+        .ok()
+        .flatten()
 }
 
 /// The tracker configured to receive this repository's queued changes.
-pub fn configured_tracker(repo: &Path) -> Result<Option<TrackerKind>, crate::error::LoadError> {
-    Ok(match crate::config::load_planning_transport(repo)? {
+pub fn configured_tracker(
+    repo: &Path,
+    home: &Path,
+) -> Result<Option<TrackerKind>, crate::error::LoadError> {
+    Ok(match crate::config::load_planning_transport(repo, home)? {
         Some(TrackerConfig::Linear { .. }) => Some(TrackerKind::Linear),
         Some(TrackerConfig::Asana { .. }) => Some(TrackerKind::Asana),
         _ => None,
     })
 }
 
-pub fn queued_tracker(repo: &Path) -> Option<TrackerKind> {
-    configured_tracker(repo).ok().flatten()
+pub fn queued_tracker(store: &SqliteStore, repo: &Path) -> Option<TrackerKind> {
+    configured_tracker(repo, &store.home_dir().ok()?)
+        .ok()
+        .flatten()
 }
 
-pub fn connected(repo: &str) -> bool {
-    queued_tracker(Path::new(repo)).is_some()
+pub fn connected(store: &SqliteStore, repo: &str) -> bool {
+    queued_tracker(store, Path::new(repo)).is_some()
 }
 
 pub fn request_sync(directory: &Path, target: TrackerSyncTarget) -> anyhow::Result<Option<String>> {
@@ -278,7 +286,7 @@ pub fn sync_target(directory: &Path, target: TrackerSyncTarget) -> OpsResult<Opt
 }
 
 pub fn fresh_home_error(root: &Path, issue: &str) -> OpsError {
-    match configured_tracker(root) {
+    match configured_tracker(root, &lf_home_dir()) {
         Ok(Some(tracker)) => tracker
             .as_str()
             .parse()
@@ -401,14 +409,11 @@ async fn sync_tracked_task(
 }
 
 /// The checkout's tracker, when this Machine carries its plan.
-pub fn local_tracker(
-    store: &loopflow_storage::sqlite::SqliteStore,
-    repo: &Path,
-) -> Option<TrackerKind> {
+pub fn local_tracker(store: &SqliteStore, repo: &Path) -> Option<TrackerKind> {
     if !super::plan_hub::carries_tracker(store, &repo.to_string_lossy()).ok()? {
         return None;
     }
-    queued_tracker(repo)
+    queued_tracker(store, repo)
 }
 
 pub(super) fn require_authority(store: &Store, repo: &Path) -> OpsResult<()> {
@@ -423,8 +428,8 @@ pub fn make_project_command(work: &str, tracker: TrackerKind) -> String {
     format!("lf work link add {work} {}:project", tracker.as_str())
 }
 
-pub fn unbound_project(repo: &Path, work: &str) -> Option<String> {
-    let tracker = queued_tracker(repo)?;
+pub fn unbound_project(store: &SqliteStore, repo: &Path, work: &str) -> Option<String> {
+    let tracker = queued_tracker(store, repo)?;
     Some(format!(
         "not in {} yet; `{}` makes it",
         tracker.display_name(),
@@ -468,7 +473,7 @@ pub async fn link_work_project(
         return Ok(false);
     }
     let tracker = Tracker::for_repository(store, repo).await?;
-    let team = repository_scope(repo)?;
+    let team = repository_scope(store, repo)?;
     let project = match existing {
         Some(key) => tracker.named_project(key).await?.ok_or_else(|| {
             message(format!(
@@ -542,7 +547,7 @@ pub async fn unlink_work_project(
 
 fn require_project_tracker(store: &Store, repo: &Path, provider: TrackerKind) -> OpsResult<()> {
     require_authority(store, repo)?;
-    match configured_tracker(repo).map_err(message)? {
+    match configured_tracker(repo, &store.sqlite.home_dir().map_err(message)?).map_err(message)? {
         Some(tracker) if tracker == provider => Ok(()),
         _ => Err(message(format!(
             "configure {} for this repository first",
@@ -552,8 +557,8 @@ fn require_project_tracker(store: &Store, repo: &Path, provider: TrackerKind) ->
 }
 
 /// The team every repository Task belongs to: a Linear Team or an Asana team.
-pub fn repository_scope(repo: &Path) -> OpsResult<String> {
-    match transport(repo) {
+pub fn repository_scope(store: &Store, repo: &Path) -> OpsResult<String> {
+    match transport(store, repo) {
         Some(TrackerConfig::Asana { team }) => Ok(crate::asana::team_gid(&team)),
         _ => super::linear::repository_team_id(repo),
     }
@@ -561,8 +566,8 @@ pub fn repository_scope(repo: &Path) -> OpsResult<String> {
 
 /// The configured delta feed. Asana resolves this exact (team, project name)
 /// pair to one gid; checking freshness must not itself contact Asana.
-pub(super) fn delta_scope(repo: &Path) -> OpsResult<String> {
-    match transport(repo) {
+pub(super) fn delta_scope(store: &Store, repo: &Path) -> OpsResult<String> {
+    match transport(store, repo) {
         Some(TrackerConfig::Asana { team }) => Ok(format!(
             "asana:{}/{}",
             crate::asana::team_gid(&team),
@@ -597,7 +602,7 @@ pub enum Tracker {
 impl Tracker {
     /// Repository-scoped access; Linear validates the repository's Team claim.
     pub(crate) async fn for_repository(store: &Store, repo: &Path) -> OpsResult<Self> {
-        match transport(repo) {
+        match transport(store, repo) {
             Some(TrackerConfig::Asana { team }) => asana(store, repo, &team).await,
             _ => Ok(Self::Linear(super::linear::linear_client(repo).await?)),
         }
@@ -605,7 +610,7 @@ impl Tracker {
 
     /// Exact-item access for a Task that already names its planning identity.
     pub(crate) async fn for_items(store: &Store, repo: &Path) -> OpsResult<Self> {
-        match transport(repo) {
+        match transport(store, repo) {
             Some(TrackerConfig::Asana { team }) => asana(store, repo, &team).await,
             _ => Ok(Self::Linear(
                 super::linear::issue_client(repo)
@@ -982,14 +987,14 @@ pub(crate) async fn ingest_task_readback(
     observed_at: i64,
     read: IssueRead,
 ) -> OpsResult<()> {
-    let team = repository_scope(repo)?;
+    let team = repository_scope(store, repo)?;
     if issue.team_id.as_deref() != Some(team.as_str()) {
         return Err(message(format!(
             "Task {} must belong to repository Team {team}",
             issue.identifier.as_deref().unwrap_or(&issue.id)
         )));
     }
-    let tracker = queued_tracker(repo).unwrap_or(TrackerKind::Linear);
+    let tracker = queued_tracker(&store.sqlite, repo).unwrap_or(TrackerKind::Linear);
     let repo = repo.to_string_lossy().into_owned();
     let (issue, project) = (issue.clone(), project.cloned());
     crate::store::run_sqlite(&store.sqlite, move |sqlite| {

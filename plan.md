@@ -1,177 +1,284 @@
 # dd771e — Mobile offers Take over on first open
 
-Indivisible change, one PR: the server answer, the CLI fallback and the Mobile
-arm must move together behind one protocol revision.
+Indivisible change, one PR: server refusal on `session.attach`, CLI/Desktop
+fallthrough, Mobile `TerminalLink` arm, docs, and protocol revision 83 move
+together.
 
-## Problem (observed at 89fa15ce1c)
+## Outcome & demo
 
-Opening a Session whose provider runs unshared in someone's terminal (`lf -i`)
-from Loopflow Mobile takes two steps and the first one lies:
+**Outcome.** Opening a Session whose provider runs unshared in someone's
+terminal (`lf -i`) from Loopflow Mobile lands directly on `"This Session is
+running in another terminal."` with **Take over…** (never showing `"The Session
+is saved, but not running."` / **Start it**). Confirming sends one
+`session.open` (`take_over: true`) and opens the shared terminal. Saved
+Sessions with no live client still show `"The Session is saved, but not
+running."` / **Start it**.
 
-1. `TerminalLink.open()` sends `session.attach`. `attach_here`
-   (`rust/loopflow/src/server/service.rs:1761`) only consults the held-terminal
-   registry, finds nothing, and answers `not_found {session}`.
-2. `RemoteMobileClient.ticket` maps that to `SessionNotRunning`; the phone
-   shows "The Session is saved, but not running." with **Start it**.
-3. Tapping it sends `session.open take_over:false`; `admit_resume` refuses with
-   `conflict {reason: take_over_required, session_id, summary, cost}`, and only
-   now the phone shows "This Session is running in another terminal." with
-   **Take over…**.
+**Manual demo.** Run `lf -i` on a Machine. Open that Session on Loopflow Mobile
+(**Use terminal here**). First screen: `"This Session is running in another
+terminal."` with **Take over…** (no **Start it** at any point). Confirm; the
+terminal on the Machine exits and the phone goes live.
 
-The Session is running. "Not running" is wrong, and **Start it** names an
-action that cannot happen.
+**Headless acceptance checks.**
 
-## Desired experience
+```bash
+# Rust: local live unshared PTY + peer launcher-without-PID + storeless attach
+env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') \
+  cargo test -p loopflow-execution --lib ops::session::tests:: < /dev/null
+env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') \
+  cargo test -p loopflow --lib server::remote:: < /dev/null
+env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') \
+  cargo test -p loopflow --test transport_tests confirm_unshared_pty < /dev/null
+env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') \
+  cargo test -p loopflow --test machine_commands remote_pane_waits_for_take_over_and_reports_a_failed_stop < /dev/null
 
-Open the Session on the phone: the first thing shown is "This Session is
-running in another terminal." with **Take over…**. The confirmation dialog and
-its cost sentence are unchanged. A saved Session with no live client still
-shows "saved, but not running" / **Start it**.
+# Swift & iOS Simulator: direct take-over on open + 6 theme PNGs + design checks
+swift test --disable-sandbox --package-path swift --filter ServerProtocolTests
+scripts/test_desktop.sh --filter 'DesignDisciplineTests|DesignRatchetTests'
+uv run python scripts/test.py ios  # runs SessionTerminalTests & captures PNGs
 
-## What to build
+# Wire schema & repo rules
+cargo test -p loopflow --lib server::schema::
+cargo test -p loopflow --test integration dto_fixtures::
+uv run python scripts/check_repo_rules.py
+```
 
-### Server: `session.attach` names the live unshared client
+## Noun inventory
 
-Only the by-Session arm with nothing held and nothing pending changes
-(`(None, None, None)` in `attach_here`). Before answering `not_found`, read
-the Session's summary and, when `resume_intent(&summary) == TakeOver`, answer
-the same refusal `session.open` gives — `take_over_required(id)`, byte for
-byte. One concept, one error: no new reason, no new DTO.
+Earlier Task `dad2c0` (#2540) introduced `take_over` on `session.open` and
+explicitly left this follow-up (`f1`, choice `1a`). The model is sound — this
+reuses the existing refusal and rule rather than adding a new protocol shape.
 
-In `loopflow-execution/src/ops/session.rs`:
+| Noun | Disposition | Role / collapses into |
+|---|---|---|
+| `session.attach` (`ServerOperation::SessionAttach`) | survives | Existing read-only ticket fetch; on `(None, None, None)` miss, now returns `conflict take_over_required` for a live/unknown unshared interactive client |
+| `conflict take_over_required` (`error_take_over_required.json`) | survives | Reused verbatim (same `code`, `sentence`, `session_id`, `summary`, `cost`) on both `session.attach` and `session.open`; no new wire reason or DTO |
+| `ops::session::resume_intent` | survives | Single rule deciding `TakeOver` from `SessionSummary` (shared with `admit_resume`) |
+| `ops::session::unshared_client_refusal` | survives (new helper) | Thin read-only wrapper over `session_projection::session_summary` + `summary.interactive` + `resume_intent`; cannot drift from `prepare_held_input` / `admit_resume` |
+| `routed_terminal` fallthrough (`conversation.rs`) | survives | Existing `not_found {session}` fallback to `session.open`; adds `\|\| is_take_over_required(&error)` so CLI `--take-over` and Desktop panes stay on one admission path |
+| `SessionNotRunning` / `TerminalLink.State.notRunning` | survives | Still represents a saved Session with no running client (**Start it**) |
+| `TerminalLink.TakeOver` / `.takeOverRequired` | survives | Existing offer state and `TerminalView` overlay; adds private `offer(in:)` helper shared by `open()` and `begin()` |
+| `HeldServer.refuseSessionAttaches` (test helper) | survives (test-only) | Mirrors `refuseSessionOpens` in `WorkFeedTests.swift`, sharing one error-delivery helper |
+| Protocol revision `83` (`REVISION`/`MIN_REVISION` + release note) | migration-only | Lockstep bump (82 → 83) because an older CLI would lose `--take-over` at attach and an older phone would render the refusal as **Disconnected** |
+
+## Source of truth & affected surfaces
+
+**Canonical rule.** `agent_sessions` + `processes` read via
+`session_projection::session_summary` (`rust/loopflow-execution/src/store/session_projection.rs`),
+evaluated with:
 
 ```rust
 /// The refusal `session.open` gives without `take_over`, as a reading:
 /// nothing is admitted, settled or started.
-pub fn unshared_client_refusal(store: &SqliteStore, id: &str)
-    -> Result<Option<crate::engine::Error>>
+pub fn unshared_client_refusal(
+    store: &SqliteStore,
+    id: &str,
+) -> Result<Option<crate::engine::Error>> {
+    let now = time::OffsetDateTime::now_utc().unix_timestamp();
+    let Some(summary) = session_projection::session_summary(store, id, now)? else {
+        return Ok(None);
+    };
+    Ok((summary.interactive && resume_intent(&summary) == SessionResumeIntent::TakeOver)
+        .then(|| take_over_required(&summary.id)))
+}
 ```
 
-It uses `session_projection::session_summary` + `resume_intent`, the rule
-`admit_resume` already applies, so the two cannot drift. An unknown Session
-is `None`.
+**Probes settled in code (no guesswork left):**
+1. **Non-interactive (headless) guard.** `resume_intent` does not inspect
+   `summary.interactive`. In `session.open` (`prepare_held_input`), `run_refusal`
+   rejects headless workers/batches before `admit_resume` runs. Guarding on
+   `summary.interactive` prevents `session.attach` from offering **Take over…**
+   on a running `lf -b` or Graph worker.
+2. **Store read reuses `with_machine_store`.** `attach_here` (now `async`,
+   taking `reservation: Arc<Reservation>`) reads through
+   `with_machine_store(reservation, open_read_only_validated, …)`
+   (`service.rs:3157`), as `session.image.save` and its neighbours do. That
+   helper already does `spawn_blocking` + `journal::request::isolate` and
+   answers `unavailable` when the store is absent or unreadable. No bespoke
+   `path.exists()` branch: no test pins `not_found` on an empty home
+   (`server::remote` only asserts an error with the request ID), and a server
+   without a store holds no Session to open. The read stays outside
+   `observe::Cache::read_once`, like `admit_resume`, so attach and open probe
+   the client's liveness the same way.
+3. **Launcher admitted, no provider PID yet.** `session_agent_evidence`
+   (`os_process.rs:484`) returns `ProcessIdentityEvidence::Unknown` when
+   `agent.pid.is_none()` and the launcher `processes` row is unended (and `Dead`
+   if the launcher is dead). `resume_intent` treats `Unknown` as `TakeOver` and
+   `Dead` as `Resume`/`Start`, matching `admit_resume`.
+4. **Peer forwarding.** `Forward::attach` (`service.rs:2480`) -> `Forward::send`
+   -> `PeerPool::operate` (`peers.rs:84`) -> `RequestError::into_error` ->
+   `unavailable` -> `Error::refused` -> `Error::named` (`engine/mod.rs:207`)
+   downcasts and clones the peer's `engine::Error` (`code`, `sentence`, `data`)
+   verbatim. Zero changes needed in `Forward` or `PeerPool`; pinned by test.
 
-`attach_here` reaches the store the way other served reads in `service.rs` do
-(`with_machine_store(reservation, open_read_only_validated, …)`), so the arm
-moves off the connection's executor. Outcomes:
+**`attach_here` answer table (`rust/loopflow/src/server/service.rs`):**
 
-| Registry | Store reading | Answer |
+| Registry `(terminal_id, held, pending)` | Store state | Answer |
 |---|---|---|
-| held / pending / `terminal_id` given | not read | unchanged |
-| nothing | live or unknown-liveness client | `conflict take_over_required` |
-| nothing | no client, or Session unknown | `not_found {session}` (unchanged) |
-| nothing | store absent | `not_found {session}` (unchanged) |
-| nothing | store present, read fails | `unavailable` — a failed read is unknown, never "not running" |
+| Held match, pending holder, or explicit `terminal_id` | not read | unchanged |
+| `(None, None, None)` | interactive Session, live or unknown-liveness unshared client | `conflict take_over_required` |
+| `(None, None, None)` | interactive Session, dead client (`Dead`), held (`session.held`), or no client | `not_found {session}` (unchanged) |
+| `(None, None, None)` | headless/non-interactive Session (`!interactive`) or unknown Session | `not_found {session}` (unchanged) |
+| `(None, None, None)` | store absent, or open/read fails | `unavailable` (failed read is unknown, never "not running") |
 
-Attaching still never starts a provider and never stops one.
-
-The attach reading and open's admission may disagree across a race; both
-directions are benign. Attach says not-found but open refuses: today's two
-steps. Attach says take-over but the client has since exited: the confirmed
-`session.open take_over:true` simply opens.
-
-A Session on another Machine: `Peer::attach` forwards the peer's refusal
-as-is (as `session.open`'s conflict already travels). Pin it in a test.
-
-### CLI: a take-over refusal from attach still goes to open
-
-`routed_terminal` (`rust/loopflow/src/lf/commands/open/conversation.rs:346`)
-falls through to `open()` only on `not_found {session}`. Add
-`is_take_over_required(&error)` to that guard: `session.open` under the launch
-lock stays the one admission, so `lf resume --take-over` and Desktop's
-`LF_SERVER_STATUS` pane behave exactly as now. Without this,
-`--take-over` would stop at attach and never take over.
-
-### Mobile: `TerminalLink.open()` gains the take-over arm
-
-`RemoteMobileClient.ticket` is untouched: the conflict passes through as
-`ServerError`. In `TerminalLink`:
-
-```swift
-/// The offer a take-over refusal for this link's Session carries.
-private func offer(in refusal: ServerError) -> TakeOver?
-```
-
-`open()` catches a definite `ServerError` refusal, sets
-`.takeOverRequired(offer)` when it carries one, else fails as before.
-`begin()` uses the same helper; its arm stays, for a client that appears
-between attach and open and for a repeated refusal after confirming.
-`TerminalView` already renders `.takeOverRequired`; no view changes.
-
-Reconnect from `.disconnected` and a retried expired ticket go through the
-same `open()` and reach the offer too.
-
-### Protocol revision 83
-
-`REVISION`/`MIN_REVISION` 82 → 83 (next free number at implementation time),
-Swift mirror in `ServerProtocol.swift`, handshake fixtures, `docs/server.md`,
-the `SessionAttach` doc comment in `wire.rs` ("a Session no terminal runs is
-`not_found`" gains the conflict case), and
-`release/unreleased/protocol-83-session-attach-take-over.md`. The bump is
-needed because an older CLI against a new server would lose `--take-over`,
-and an older phone would show the refusal as "Disconnected".
-
-## Demo
-
-On a Machine, run `lf -i` in a terminal. On the phone, open that Session.
-First screen: "This Session is running in another terminal." / **Take over…**.
-Confirm; the terminal on the Machine reports its client stopped and the phone
-goes live. No "Start it" appears at any point.
+**Affected surfaces & sibling parity:**
+- **All harnesses** (`claude`, `codex`, `pi`, `opencode`, `gemini`, `agy`):
+  `session_projection` reads harness-agnostic `agent_sessions` attachment rows,
+  so every interactive harness behaves identically.
+- **Chat vs work session launches:** Both interactive chats (`lf -i`) and
+  interactive work sessions (`lf resume --work …` unshared) set
+  `interactive = true` and trigger `take_over_required`. Headless batches
+  (`lf -b`) and Graph workers set `interactive = false` and stay `not_found`.
+- **Loopflow Mobile (`TerminalLink.swift`):** `RemoteMobileClient.ticket` stays
+  unchanged (only maps `.notFound && !notStarted` to `SessionNotRunning`;
+  `.conflict` passes through as `ServerError`, including on expired-ticket
+  retry). `TerminalLink` adds `private func offer(in refusal: ServerError) -> TakeOver?`
+  (`case .session(let session) = target`, then
+  `refusal.takeOverRefusal(for: session)`, which already requires `conflict`
+  and so excludes `outcome_unknown`). `open()` catches
+  `let refusal as ServerError` and sets
+  `.takeOverRequired(offer)` when `offer(in:)` matches, else
+  `fail(machineConnectionMessage(refusal))` (preserving existing error
+  formatting for all other `ServerError`s). `begin()` shares `offer(in:)` and
+  keeps its arm for races and repeated refusals. Reconnect from `.disconnected`
+  and expired-ticket retries go through `open()` and land directly on the offer.
+  `TerminalView` already renders `.takeOverRequired`; no view changes.
+- **CLI & Loopflow Desktop (`conversation.rs`):** `routed_terminal` adds
+  `|| loopflow_execution::ops::session::is_take_over_required(&error)` to its
+  `session_ticket` fallthrough guard. `session.open` under the launch lock
+  remains the single admission path for `lf resume --take-over`, `lf open --here`,
+  and Desktop's `LF_SERVER_STATUS` pane. `RoutedTerminal::relay` reconnect
+  passes `Some(owner)` (skips the `(None, None, None)` arm) and `follow()`
+  ignores errors via `.ok()?`.
+- **Wake/recovery (`server/wake.rs`) & Workspace shells (`workspace.shell.attach`):**
+  Untouched (neither uses `session.attach`).
 
 ## Visual Intent
 
-- **Chrome budget.** None added or removed; the terminal notice overlay keeps
-  its single `StateView` with one accent button.
-- **Hierarchy.** Unchanged: summary sentence over one action. The change is
-  which existing notice appears first.
-- **Surfaces and themes.** Reuses `StateView`, `LoopflowButtonStyle(.accent)`
-  and the system `confirmationDialog`; no new primitive, no color.
-- **Visual verification.** `testTakeOverConfirmationAcrossThemes` keeps
-  producing `terminal-take-over-*` and `terminal-confirm-take-over-*` for
-  Loopflow Dark, Loopflow Light and Terracotta, now reached without a tap;
-  inspect all six PNGs — they should match the current ones.
+- **Chrome budget.** None added or removed; `TerminalView`'s notice overlay
+  keeps its single `StateView` with one accent button (`LoopflowButtonStyle(.accent)`).
+- **Hierarchy.** Unchanged: summary sentence (`Atkinson` `lede`) over one
+  action button, with the confirmation dialog presenting the cost sentence.
+  The change eliminates the wrong intermediate **Start it** screen.
+- **Surfaces and themes.** Reuses `StateView`, `LoopflowButtonStyle(.accent)`,
+  `TakeOverConfirmation`, and the system `confirmationDialog` on `.background`;
+  no new primitive, string, or color token.
+- **Visual verification.** `testTakeOverConfirmationAcrossThemes` continues
+  capturing `terminal-take-over-*` and `terminal-confirm-take-over-*` for
+  `Loopflow Dark`, `Loopflow Light`, and `Terracotta` (6 PNGs total), now
+  reached directly on open without tapping **Start it**. Inspect all 6 PNGs
+  directly and run `DesignDisciplineTests|DesignRatchetTests`.
 
-## Verify (headless)
+## Boundaries & security
 
-- `cargo test -p loopflow --test transport_tests confirm_unshared_pty`: before
-  the implicit `session.open`, `session_ticket(&id, None, None, None)` fails
-  with the identical `conflict` data, the attachment is unchanged and the
-  original PID is alive; `lf resume <id> --take-over` still takes over.
-- `cargo test -p loopflow --test machine_commands remote_pane_waits_for_take_over_and_reports_a_failed_stop`:
-  attach through the peer returns the same refusal (launcher admitted, no
-  provider PID yet); the pane reading is unchanged.
-- A Session with saved history and no client still answers `not_found
-  {session}` (existing `session_ticket` tests stay green).
-- `SessionTerminalTests`: the fake server gains `refuseSessionAttaches`, fed
-  `error_take_over_required`. `fit` → state reaches `.takeOverRequired` with
-  `sessionOpens == []`; confirming sends exactly one open with
-  `take_over: true`. `testTakeOverIsConsumedEvenOnRefusalOrUnknownOutcome`
-  keeps the open-refusal path.
-- `rust/loopflow-execution/tests/fixtures/dto/server/error_take_over_required.json`
-  already pins the shape for both languages; no new fixture.
+- **Latency & blocking.** Store read runs only on the `(None, None, None)` miss
+  and moves off the Tokio connection executor inside `with_machine_store`
+  (bounded by the existing `READ_TIME` peer budget).
+- **Side effects & races.** `attach_here` is strictly read-only: never acquires
+  the Session launch lock, never starts a provider, never settles a dead
+  attachment (`unsettled_session_agent` stays `session.open`'s business). Races
+  between `attach` and `open` are benign: attach misses while an unshared
+  client appears → falls back to today's two-step via `begin()`; attach offers
+  take-over while the client exits → confirmed `session.open take_over: true`
+  opens cleanly.
+- **Security and privacy (Mobile & Tailscale server auth).** `session.attach`
+  already requires an authenticated control connection (same-user Unix socket,
+  paired Mobile TLS/Tailscale token, or SSH resident peer; peer routing never
+  forwards onward). The conflict payload carries only `session_id` and the two
+  static strings (`RUNNING_ELSEWHERE`, `TAKE_OVER_COST`) that `session.open`
+  already returns to the same caller — no PID, path, secret, or credential
+  forwarding changes. `lf security-review` is not needed.
 
-## Delete — do not maintain
+## What goes
 
-- The `try await Self.until { link.state == .notRunning }; await link.start()`
-  preamble in `testTakeOverConfirmationAcrossThemes`: the offer arrives on
-  open.
-- Nothing else retires. `.notRunning`, `SessionNotRunning` and **Start it**
-  survive for a saved Session with no client.
+- **Deleted test preamble:** `try await Self.until { link.state == .notRunning }; await link.start()`
+  in `SessionTerminalTests.testTakeOverConfirmationAcrossThemes` (the offer now
+  arrives on open).
+- **Deleted stale doc prose:** the two-step `"then **Start it**"` wording in
+  `docs/sessions.md` and `"If **Start it** reports…"` / reconnect `"tap **Start it** again"`
+  in `docs/surfaces.md`.
+- **Exclusions:** `.notRunning`, `SessionNotRunning`, and **Start it** survive
+  for saved Sessions with no live client; no new wire error reason or DTO; no
+  Desktop Swift or `LF_SERVER_STATUS` changes; no `workspace.shell.attach`
+  changes.
 
-## Slices (riskiest first)
+## Passes
 
-1. `unshared_client_refusal` + `attach_here` arm + CLI fallthrough, with the
-   two Rust tests. Risk: the summary reading must refuse wherever open does
-   (launcher claimed with no PID); the remote-pane test settles it.
-2. `TerminalLink.open()` arm, fake-server attach refusals, test updates,
-   Simulator captures inspected.
-3. Revision 83, fixtures, docs, release note.
+1. **Server refusal, CLI fallthrough & peer proof (riskiest).**
+   - Add `ops::session::unshared_client_refusal` (with `summary.interactive`
+     check) and unit tests in `rust/loopflow-execution/src/ops/session/tests.rs`
+     covering live, launcher-only unknown, dead, held, headless/non-interactive,
+     and unknown Sessions.
+   - Make `attach_here` async in `rust/loopflow/src/server/service.rs` (taking
+     `reservation: Arc<Reservation>`): on `(None, None, None)`, read
+     `unshared_client_refusal` through
+     `with_machine_store(reservation, open_read_only_validated, …)` and map
+     outcomes per the table above.
+   - Add `|| loopflow_execution::ops::session::is_take_over_required(&error)` in
+     `routed_terminal` (`rust/loopflow/src/lf/commands/open/conversation.rs`).
+   - Extend `transport_tests::confirm_unshared_pty` (assert `session_ticket`
+     returns identical `conflict` data before `session.open`, attachment
+     unchanged, original PID alive, `--take-over` still works) and
+     `machine_commands::remote_pane_waits_for_take_over_and_reports_a_failed_stop`
+     (assert `session_ticket` through the peer returns `conflict take_over_required`
+     for the launcher-without-PID Session while pane behavior stays identical).
+   - Run focused Rust tests including `server::remote::` (its empty-home
+     attach now answers `unavailable`; the test asserts only the request ID).
 
-## Constraints
+2. **Mobile `TerminalLink` arm, Simulator tests & screenshot inspection.**
+   - Add `offer(in:)` and the `ServerError` catch arm to `TerminalLink.open()`
+     in `swift/LoopflowMobile/TerminalLink.swift` (and reuse `offer(in:)` in
+     `begin()`).
+   - Add `refuseSessionAttaches` (sharing an error-delivery helper with
+     `refuseSessionOpens`) to `HeldServer` in `swift/LoopflowiOSTests/WorkFeedTests.swift`.
+   - Update `SessionTerminalTests.testTakeOverConfirmationAcrossThemes` to feed
+     `refuseSessionAttaches(["error_take_over_required"])`, verify
+     `sessionOpens == []` before confirm and `[.bool(true)]` after confirm.
+     Keep `testTakeOverIsConsumedEvenOnRefusalOrUnknownOutcome` covering the
+     `session.open` refusal + `outcome_unknown` path and assert reconnect after
+     `outcome_unknown` lands directly on `.takeOverRequired` when attach refuses.
+   - Run iOS Simulator tests (`SessionTerminalTests`), inspect all 6 rendered
+     PNGs across Light, Dark, and Terracotta, and run
+     `scripts/test_desktop.sh --filter 'DesignDisciplineTests|DesignRatchetTests'`.
 
-- Process liveness in the served read comes through `session_projection`
-  (the path `session.show` uses), not a fresh probe in `service.rs`.
-- No settling or attachment writes from attach; `unsettled_session_agent`
-  stays open's business.
-- Copy lives once in Rust (`RUNNING_ELSEWHERE`, `TAKE_OVER_COST`) and travels
-  on the wire; Swift adds no strings.
+3. **Protocol revision 83, schema, fixtures, docs & release note.**
+   - Bump `REVISION`/`MIN_REVISION` 82 → 83 in
+     `rust/loopflow-execution/src/machine/wire.rs` (replace the revision 82
+     comment with 83's reason; update the `SessionAttach` doc comment, which
+     says a Session no terminal runs is `not_found`) and `swift/Loopflow/Services/ServerProtocol.swift`.
+   - Regenerate `tests/fixtures/dto/server_schema.json` and update handshake
+     fixtures (`hello.json`, `welcome.json`, `status.json`, `readiness.json`).
+   - Docs & release note (drafted in `write-docs`; verify against final code):
+     - `docs/server.md` (revision 83 + `session.attach` conflict case)
+     - `docs/sessions.md` (direct Mobile **Take over…** flow)
+     - `docs/surfaces.md` (Mobile raw terminal + reconnect flow)
+     - `rust/loopflow/src/server/README.md` (revision 83 + `session.attach` invariant)
+     - `release/unreleased/protocol-83-session-attach-take-over.md`
+   - Run `server::schema::`, `dto_fixtures::`, `ServerProtocolTests`, and
+     `uv run python scripts/check_repo_rules.py`.
+
+## Deferred findings
+
+For `ship-review`; none blocks this outcome.
+
+- **Unknown liveness reads as "is running".** A launcher admitted without a
+  provider PID (`ProcessIdentityEvidence::Unknown`) gets `"This Session is
+  running in another terminal."` on attach, as it already does on
+  `session.open`. Taking over a client that is in fact gone is harmless and
+  confirmation-gated, so the two operations stay on one rule here. A separate
+  sentence for "may still be running" would be its own outcome, touching
+  `take_over_required`, `opening` and both clients.
+- **Running headless Session on the phone.** `session.attach` keeps
+  `not_found {session}` for a running `lf -b` or Graph worker, so a phone that
+  opened one would read "saved, but not running" until **Start it** is refused
+  by `run_refusal`. No path to that from Mobile was found during review; note
+  only.
+- **Two readings of one rule on the wire.** `SessionRecord.action` already
+  carries `"Take over"` from `resume_intent` on listings; the terminal now
+  gets the same verdict fresh from attach. They can disagree only by
+  staleness. No change wanted.
+- **Non-take-over CLI makes two round trips.** `routed_terminal` falls through
+  to `session.open` on the attach conflict even without `--take-over`, and
+  open refuses with the same error. Kept: open under the launch lock is the
+  single admission path.
+

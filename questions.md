@@ -11,20 +11,27 @@ Assumptions taken headless; each is reversible.
 2. **Bump the protocol to 83.** The wire shape is unchanged, only which
    refusal attach gives. Taken because an older CLI would stop at the attach
    conflict and never reach `session.open`, so `--take-over` against a newer
-   peer would fail. If mixed revisions are not a concern here, the bump and
-   its release note can be dropped.
+   peer would fail, and an older phone would show **Disconnected**.
 
 3. **Attach reads, never settles.** A provably dead client whose exit was not
    recorded reads as not running (`agent_process_evidence == Dead`), matching
    `resume_intent`. A client of unknown liveness asks for take-over, as open
-   does.
+   does. Non-interactive (headless) Sessions return `not_found {session}`,
+   matching `prepare_held_input` (`run_refusal`).
 
-4. **Not verified by reading alone:** that `Peer::attach` forwards the peer's
-   error `code` and `data` unchanged, and that the Session summary shows a
-   client when only a launcher is admitted (no provider PID). Slice 1's
-   remote-pane test decides both; if the second fails, the phone keeps
-   today's two steps for that window, which is degraded but correct.
+4. **Verified by reading code during kickoff:**
+   - `Forward::attach` -> `PeerPool::operate` -> `RequestError::into_error` ->
+     `Error::refused` -> `Error::named` forwards peer `code`, `sentence`, and
+     `data` unchanged.
+   - `session_agent_evidence` returns `Unknown` (not `Dead`) when only a
+     launcher is admitted with no provider PID, so `resume_intent` returns
+     `TakeOver`.
+   - `with_machine_store` answers `unavailable` when the DB file is absent.
+     Concept review took that answer for attach too rather than a separate
+     `path.exists()` branch: no test pins `not_found` on an empty home, and a
+     server without a store holds no Session. Reversible by restoring the
+     branch in `attach_here`.
 
 5. **Desktop is untouched.** Its TUI panes run `lf open … --here`, which goes
-   through the CLI fallthrough and already shows the take-over reading in one
-   step. Not re-verified with a rendered Desktop screenshot in this design.
+   through the `routed_terminal` fallthrough and already shows the take-over
+   reading in one step.

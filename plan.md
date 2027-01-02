@@ -1,7 +1,7 @@
 # dd771e — Mobile offers Take over on first open
 
 Indivisible change, one PR: server refusal on `session.attach`, CLI/Desktop
-fallthrough, Mobile `TerminalLink` arm, docs, and protocol revision 83 move
+fallthrough, Mobile `TerminalLink` arm, docs, and protocol revision 84 move
 together.
 
 ## Outcome & demo
@@ -22,6 +22,8 @@ terminal on the Machine exits and the phone goes live.
 ## Implementation
 
 Passes 1–3 completed together in `82c8168a45` — read-only attach refusal, CLI/Desktop fallthrough, direct Mobile offer on first open and reconnect, protocol 83, fixtures and docs.
+
+After sync `603457a897` took revision 84 because main uses 83 for work.abandon, `5fa140f58a` aligned both server guides. Static checks matched Rust, Swift, schema, fixtures and upgrade note. Earlier Simulator and test evidence covers the pre-sync build.
 
 ## Verification
 

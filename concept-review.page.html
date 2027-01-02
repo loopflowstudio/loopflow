@@ -1,0 +1,115 @@
+<h1>Concept review — queued-completion receipt and its Notice</h1>
+
+<p>Area: what a person reads right after asking a leaf with an open PR to complete, on a setup of one laptop (Desktop + CLI), one always-on Machine, and a phone (Mobile). Plan review: no code exists on this branch yet, so every excerpt below is <code>HEAD</code> as it stands and every "after" is proposed.</p>
+
+<p><strong>Verdict: the plan's model is right.</strong> The receipt carries the wait sentence, each surface supplies the name it already uses for that Work. Two small corrections went into <code>.lf/scratch/plan.md</code>; nothing needs a decision before building.</p>
+
+<h2>Domain vs code concepts</h2>
+
+<table>
+  <thead><tr><th>Domain concept</th><th>Code today</th><th>Match?</th></tr></thead>
+  <tbody>
+    <tr>
+      <td>Queued completion: a standing request that settles when the PR merges</td>
+      <td><code>QueuedCompletion { status, word, sentence }</code> on <code>WorkExecution.completion</code>, sentence authored by <code>CompletionHold::wait</code></td>
+      <td>Matches. One type, one author.</td>
+    </tr>
+    <tr>
+      <td>The receipt for "I asked just now"</td>
+      <td><code>TaskCompleted.pending: Option&lt;String&gt;</code> = <code>"{label}: {wait}"</code></td>
+      <td><strong>Mismatch.</strong> A wire field holds a finished CLI stdout line. The name inside it is the CLI's name for the Work, so Desktop and Mobile print a name they use nowhere else (<code>a1d142: …</code>).</td>
+    </tr>
+    <tr>
+      <td>What a surface calls a Work</td>
+      <td>Three rules: CLI <code>work_label</code> (short name | tracker ID | 6-hex ID), Desktop <code>Work.displayName</code> (short name | title), Mobile <code>noticeName</code> (short name | tracker ID | title)</td>
+      <td>Three rules is the recorded direction for this Task. The mismatch is only that one of them crossed the wire.</td>
+    </tr>
+    <tr>
+      <td>Test Machine behaves like a Machine</td>
+      <td><code>WorkFixtureTransport.completeWork</code> prefixes <code>node.displayName</code></td>
+      <td><strong>Mismatch.</strong> The fixture returns what Desktop wishes the Machine said, so tests and the offscreen snapshot pass while a real Machine shows the short ID.</td>
+    </tr>
+  </tbody>
+</table>
+
+<h2>Biggest mismatch: a CLI line travelling as wire data</h2>
+
+<p>The Rust op bakes the label into the only string it returns, and the wire mapping forwards it untouched:</p>
+
+<lf-file path="rust/loopflow-execution/src/ops/task.rs" lines="2470-2481"></lf-file>
+<lf-file path="rust/loopflow/src/lf/commands/waves.rs" lines="1165-1176"></lf-file>
+
+<p>Both apps then post it verbatim:</p>
+
+<lf-file path="swift/LoopflowMac/Work/WorkWindow.swift" lines="190-196"></lf-file>
+<lf-file path="swift/LoopflowiOS/WorkListView.swift" lines="233-241"></lf-file>
+
+<lf-component name="before-after">
+  <div slot="before">
+    <p>Unnamed, unticketed leaf "Update the guide", PR #912 open.</p>
+    <ul>
+      <li><code>work.complete</code> → <code>"pending": "a1d142: Completes when PR #912 merges"</code></li>
+      <li>CLI prints <code>a1d142: Completes when PR #912 merges</code></li>
+      <li>Desktop Notice: <code>a1d142: Completes when PR #912 merges</code></li>
+      <li>Mobile Notice: "Completed Update the guide", then <code>a1d142: Completes when PR #912 merges</code></li>
+      <li>Fixture transport: <code>Update the guide: Completes when …</code> (so no test sees the above)</li>
+    </ul>
+  </div>
+  <div slot="after">
+    <p>Same leaf, proposed.</p>
+    <ul>
+      <li><code>work.complete</code> → <code>"pending": "Completes when PR #912 merges"</code>, equal to <code>execution.completion.sentence</code> on the next read</li>
+      <li>CLI prints <code>a1d142: Completes when PR #912 merges</code> (unchanged; <code>a1d142</code> is what the next <code>lf</code> command accepts)</li>
+      <li>Desktop Notice: <code>Update the guide: Completes when PR #912 merges</code></li>
+      <li>Mobile Notice: "Completed Update the guide", then <code>Update the guide: Completes when PR #912 merges</code></li>
+      <li>Fixture transport returns the bare sentence, like a Machine</li>
+    </ul>
+  </div>
+</lf-component>
+
+<p>Why this is the right cut and not just a patch: the sentence is a state sentence shared by CLI and apps, so it stays authored once in Rust and travels. The name is a per-surface presentation choice, so it cannot travel. After the change <code>pending</code> stops being a fourth wording and becomes the same string the standing state already serves:</p>
+
+<lf-file path="rust/loopflow-model/src/delivery.rs" lines="24-32"></lf-file>
+<lf-file path="rust/loopflow-model/src/delivery.rs" lines="60-79"></lf-file>
+
+<h2>Review targets</h2>
+
+<p><code>plan.md</code> had no <code>## Review targets</code> section; nothing to mark. None added: no finding here blocks the outcome.</p>
+
+<h2>Applied to the plan</h2>
+
+<ol>
+  <li><strong>The Swift composer lives with ending wording, not in the wire mirror.</strong> The plan put <code>waiting(naming:)</code> in <code>Models/Contract/WorkContract.swift</code>, a file whose job is mirroring DTOs. It now goes beside <code>WorkEnding.question(issue:openChildren:)</code>, which already owns "how an ending reads with a Work's name in it":
+    <lf-file path="swift/Loopflow/Models/WorkScopes.swift" lines="12-30"></lf-file>
+  </li>
+  <li><strong>Pin the equality, not just the string.</strong> The <code>pr_tests</code> check now asserts <code>receipt["pending"]</code> equals the <code>execution.completion.sentence</code> it reads back from <code>lf work show --json</code>, and the <code>pending</code> doc comment names that field. That is the invariant that stops a fifth wording from appearing.</li>
+  <li><strong>Noun inventory gained three rows</strong>: <code>QueuedCompletion</code> (survives; <code>pending</code> is its sentence at request time), the three naming rules (survive by recorded direction), and <code>AbandonOutcome.label</code> (see finding 3).</li>
+</ol>
+
+<h2>Findings and open questions</h2>
+
+<p>All are <em>separate outcome</em> or notes; each is recorded under <code>## Deferred findings</code> in the plan for ship-review.</p>
+
+<lf-component name="decision" id="f1" title="1. pending is a string slice of QueuedCompletion" recommendation="Drop">
+  <p><em>Separate outcome.</em> Once <code>pending</code> equals <code>completion.sentence</code>, the receipt could carry <code>completion: QueuedCompletion | null</code> and the noun <code>pending</code> would disappear. A person would see no difference. Cost: a breaking protocol revision with every client and Machine updated together, for zero visible change. Worth folding into the next revision bump that happens for another reason; not worth its own.</p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2. Receipt meaning changes with no revision bump" recommendation="Drop">
+  <p><em>This work, challenged constraint.</em> <code>pending</code> keeps its shape and changes its content at revision 83 / min 82. On the real setup the phone and the Machine update at different times, so for that window a new phone against an old Machine shows <code>LOO-2: LOO-2: Completes when PR #912 merges</code> and an old phone against a new Machine shows the sentence with no name, each for six seconds, with no state divergence. Reversible: a later bump can still draw the line. Keeping the plan's choice.</p>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="3. AbandonOutcome.label has the same shape of leak" recommendation="File Task">
+  <p><em>Separate outcome, small.</em> <code>work.abandon</code> returns the CLI label, Swift decodes and never reads it, and the fixture transport again substitutes <code>node.displayName</code>. No one sees a wrong name today because no surface prints it. Deleting the Swift field and the fixture's value is a few lines; removing it from the wire is a revision bump.</p>
+</lf-component>
+
+<lf-component name="decision" id="f4" title="4. Desktop multi-select: one Notice speaks for several outcomes" recommendation="File Task">
+  <p><em>Separate outcome.</em> In <code>WorkWindow.write</code> a single <code>waiting</code> Notice wins over everything else in the batch:</p>
+  <lf-file path="swift/LoopflowMac/Work/WorkWindow.swift" lines="218-227"></lf-file>
+  <p>Select two waiting leaves and a parent, press Complete: the person reads <code>A: Completes when PR #1 merges</code>. B's queued request and the parent's "Completed … Reopen" Notice are not shown. Naming the Work by title makes the single-name Notice read more specific than it is. Pre-existing and excluded by the plan; the fix is a count form ("3 complete when their PRs merge") or posting per outcome.</p>
+</lf-component>
+
+<lf-component name="decision" id="f5" title="5. Mobile says Completed before it knows" recommendation="Drop">
+  <p><em>Note.</em> Mobile posts "Completed X" optimistically, then swaps in the wait sentence when the receipt lands. For a leaf whose row already shows an open PR, the first Notice is briefly untrue. The swap is fast on a reachable Machine; on a slow one the false word sits longer. Speculative until someone sees it linger.</p>
+</lf-component>
+
+<p><em>Note, no action:</em> <code>TaskCompletion::Waiting</code> and <code>Done</code> will both carry <code>task</code> and <code>label</code>. A struct with an outcome enum would say that once, but two variants with two shared fields is not yet a split concept.</p>

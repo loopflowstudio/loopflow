@@ -1,28 +1,13 @@
-# 958e9a open questions
+# 958e9a assumptions & passed-over options
 
-Design ran headless; these are assumptions taken, not decisions.
+Kickoff ran headless; reversible choices taken with supporting probes:
 
-1. **Protocol revision.** Assumed no bump (currently 83, min 82). `pending`
-   keeps its key and type; only its text loses the label, as #2559 changed the
-   same text without a bump. Cost of mixing versions: new app + old Machine
-   shows `Update the guide: a1d142: Completes when…`; old app + new Machine
-   shows the sentence with no name. If that is not acceptable, raise `REVISION`
-   and `MIN_REVISION` to 84 in `machine/wire.rs` and `ServerProtocol.swift` and
-   add `release/unreleased/protocol-84-*.md`.
+1. **No protocol revision bump (stay on 83 / min 82).** Probed `scripts/check_repo_rules.py`: `_wire_shape()` strips `"description"` annotations from `tests/fixtures/dto/server_schema.json`, so changing `TaskCompleted.pending` from `<label>: <sentence>` to bare `<sentence>` (plus its doc comment) passes repo checks without bumping `REVISION`/`MIN_REVISION` (matching #2559). Passed over: bumping to 84 + adding `release/unreleased/protocol-84-*.md`. Cost of mixed versions is cosmetic only (doubled or omitted name in a 6-second Notice).
 
-2. **Long titles.** A title can be far longer than `LOO-12`. If the Notice
-   truncates the tail, the wait sentence is what gets cut. Not measured in
-   design; the visual check in plan.md decides. Fallback if it reads badly:
-   truncate the name in the composer's caller, not the sentence.
+2. **No premature title truncation in Swift.** Probed `swift/Loopflow/Services/Notice.swift`: `NoticePill` already wraps with `.lineLimit(3)` inside `NoticeLayout`, fitting ~105–120 characters on a 375 pt iPhone and far more on Desktop. Passed over: truncating the Work name before calling `waiting(naming:)`. Visual verification will inspect a long-title capture; add name-only truncation only if a realistic title clips the wait sentence.
 
-3. **Desktop drops the tracker ID from this Notice.** `LOO-12: Completes…`
-   becomes `<title>: Completes…`, because Desktop names Work by `displayName`
-   everywhere else. Mobile keeps the ID via `noticeName`. The two apps differ
-   today in every Notice; this Task follows each, it does not unify them.
+3. **Keep per-surface naming (Desktop `displayName`, Mobile `noticeName`).** Desktop drops tracker IDs from this Notice (`LOO-12: …` becomes `<title>: …`), matching Desktop's sidebar, `Completed <displayName>`, and failure Notices. Mobile keeps `shortName ?? identifier ?? title`, matching `Completed <noticeName>` and failure Notices. Passed over: unifying Desktop and Mobile Notice naming across all Notices (out of scope).
 
-4. **`pending` duplicates `completion.sentence`.** Left as a string. Replacing
-   it with a `QueuedCompletion` object would be one type for one concept but is
-   a wire shape change for a label fix; not proposed here.
+4. **Keep `TaskCompleted.pending` as `Option<String>`.** Passed over: replacing `pending` with a `QueuedCompletion` object (would require a breaking protocol revision bump for a Notice label fix).
 
-5. **Desktop batch.** Completing several waiting leaves posts one Notice, for
-   the first in sidebar order. Pre-existing, untouched.
+5. **Keep Desktop multi-select waiting-leaf behavior.** Completing multiple waiting leaves posts one Notice for the first in sidebar order (pre-existing, untouched).

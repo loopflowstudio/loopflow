@@ -18,7 +18,8 @@ pub enum NativeBoundary<'a> {
     Select { source: &'a str },
     /// A main conversation hook follows the live thread without saving it for resume.
     Turn,
-    /// A turn that also confirms the live thread has history for resume.
+    /// A turn edge (prompt submit, stop, or persisted Pi event) that also
+    /// confirms the live thread has history for resume.
     SavedTurn,
 }
 

@@ -85,7 +85,7 @@ pub(super) fn retire_missing_checkout(
     store: &SqliteStore,
     intent: &TaskRetirement,
 ) -> OpsResult<bool> {
-    if Path::new(&intent.checkout).try_exists()? {
+    if !wt::checkout_gone(Path::new(&intent.checkout))? {
         return Ok(false);
     }
     store
@@ -287,10 +287,13 @@ async fn advance(store: &SharedStore, task: &Task) -> OpsResult<()> {
         return super::lifecycle::cleanup_abandoned(store, task, Some(&intent), false).await;
     }
     let checkout = Path::new(&intent.checkout);
-    let _mutation = checkout
-        .is_dir()
-        .then(|| super::lock_task_pr_mutation(checkout))
-        .transpose()?;
+    // A failed worktree removal can leave a gitdir pointer with no target.
+    // There is then nothing to lock, but the Task's shells still need closing.
+    let mutation = match super::lock_task_pr_mutation(checkout) {
+        Ok(guard) => Some(guard),
+        Err(OpsError::Git(error)) if wt::not_a_repository(&error) => None,
+        Err(error) => return Err(error),
+    };
     if let Some(reason) = unsettled_work(&store.sqlite, &task.id, Some(checkout))? {
         store
             .sqlite
@@ -319,6 +322,9 @@ async fn advance(store: &SharedStore, task: &Task) -> OpsResult<()> {
     }
     // A closed Task ends its conversations whether or not its checkout can go.
     // Check merged delivery only once execution has settled and deletion is next.
+    if mutation.is_none() {
+        return Err(wt::non_git_checkout(checkout));
+    }
     let deletion = prepare_deletion(store, task, &intent).await?;
     if !crate::desktop::shells::jobs_settled(&store.sqlite, &task.id).map_err(task_error)? {
         return Err(OpsError::retained(

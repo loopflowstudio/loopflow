@@ -4,6 +4,7 @@ use std::process::Command;
 
 use loopflow_model::contract::RetirementCause;
 
+use crate::error::GitError;
 use crate::git::scratch;
 use crate::git::worktrees::{
     github_repo_nwo, list_porcelain, main_repo_root, sibling_worktree_name,
@@ -37,7 +38,33 @@ fn removal_advice(detail: &str, argv: &[&str]) -> OpsError {
     )
 }
 
+/// A later writer may have recreated the directory. Git discovery would
+/// mistake it for a checkout if an ancestor happens to be a repository.
+pub(super) fn checkout_gone(checkout: &Path) -> std::io::Result<bool> {
+    checkout.join(".git").try_exists().map(|exists| !exists)
+}
+
+pub(super) fn not_a_repository(error: &GitError) -> bool {
+    matches!(error, GitError::CommandFailed { stderr, .. } if stderr.contains("not a git repository"))
+}
+
+pub(super) fn non_git_checkout(checkout: &Path) -> OpsError {
+    OpsError::retained(
+        RetirementCause::UnsettledDelivery,
+        format!("Checkout removal did not finish. Inspect {}, save anything needed, then delete the directory.", checkout.display()),
+    )
+}
+
 fn mismatched_checkout(checkout: &Path) -> OpsError {
+    // symbolic-ref also fails for a detached HEAD. Only a working checkout
+    // can run the removal command below.
+    if let Err(error) = crate::git::absolute_git_dir(checkout) {
+        return if not_a_repository(&error) {
+            non_git_checkout(checkout)
+        } else {
+            error.into()
+        };
+    }
     let path = checkout.to_string_lossy();
     removal_advice(
         "Checkout no longer matches its branch. Save any work first.",
@@ -60,14 +87,13 @@ pub(super) fn retained_delivery(checkout: &Path, branch: &str, detail: &str) -> 
 
 impl BranchDeletion {
     pub(crate) fn require_checkout(&self, branch: &str, checkout: &Path) -> OpsResult<()> {
-        let resolved = match checkout.canonicalize() {
-            Ok(path) => Some(path),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
-            Err(error) => return Err(error.into()),
-        };
         let changed = match self.worktree.as_deref() {
-            Some(path) => path != resolved.as_deref().unwrap_or(checkout),
-            None => resolved.is_some(),
+            Some(path) => match checkout.canonicalize() {
+                Ok(resolved) => path != resolved,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => path != checkout,
+                Err(error) => return Err(error.into()),
+            },
+            None => !checkout_gone(checkout)?,
         };
         if self.branch != branch || changed {
             return Err(mismatched_checkout(checkout));
@@ -460,11 +486,15 @@ mod tests {
         )
         .unwrap()
         .is_empty());
-        apply_delete(
-            prepare_delete(fixture.path(), "cancel-me", false).unwrap(),
-            &NullProgress,
-        )
-        .unwrap();
+        // A log writer recreating the directory does not change which
+        // branch an abandonment retry can delete.
+        std::fs::create_dir(&checkout).unwrap();
+        let log = checkout.join("job.log");
+        std::fs::write(&log, "keep").unwrap();
+        let retry = prepare_delete(fixture.path(), "cancel-me", false).unwrap();
+        retry.require_checkout("cancel-me", &checkout).unwrap();
+        apply_delete(retry, &NullProgress).unwrap();
+        assert_eq!(std::fs::read_to_string(log).unwrap(), "keep");
     }
 
     #[test]

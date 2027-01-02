@@ -588,6 +588,19 @@ impl Workspace {
         terminal
     }
 
+    fn recreate_directory(&self) {
+        git(
+            self.repo.path(),
+            &[
+                "worktree",
+                "remove",
+                "--force",
+                self.checkout.to_str().unwrap(),
+            ],
+        );
+        std::fs::create_dir(&self.checkout).unwrap();
+    }
+
     fn due(&self) {
         self.store
             .sqlite
@@ -884,6 +897,85 @@ fn retirement_sweep_releases_missing_finished_checkouts_even_when_held() {
                     .unwrap()
                     .is_empty());
             }
+        }
+    });
+}
+
+#[test]
+fn sweep_releases_recreated_directories_without_touching_their_contents() {
+    let _ledger = crate::journal::TestLedgerGuard::new();
+    tokio::runtime::Runtime::new().unwrap().block_on(async {
+        for finish in [
+            "", // Completed with a merged PR.
+            "DELETE FROM pull_requests",
+            "DELETE FROM pull_requests;
+             UPDATE tasks SET planning_state='canceled',planning_completed_at=NULL,abandoned_at=1",
+        ] {
+            let fixture = Workspace::new().await;
+            fixture.sql().execute_batch(finish).unwrap();
+            fixture.due();
+            // Even an old failure streak in backoff should clear on this sweep.
+            fixture
+                .sql()
+                .execute(
+                    "UPDATE task_retirements SET failures=537, cause='other', reason='old error',
+                 retry_at=unixepoch()+3600",
+                    [],
+                )
+                .unwrap();
+            fixture.recreate_directory();
+            // Discovery from the recreated directory would find this unrelated repo.
+            let parent = fixture.checkout.parent().unwrap();
+            git(parent, &["init"]);
+            let log = fixture.checkout.join("stdout.log");
+            std::fs::write(&log, "still running").unwrap();
+
+            let pending = fixture.store.sqlite.pending_retirements().unwrap();
+            sweep(&fixture.store, &pending).await.unwrap();
+            assert_eq!(fixture.intent().phase, "retired");
+            assert!(fixture
+                .store
+                .sqlite
+                .pending_retirements()
+                .unwrap()
+                .is_empty());
+            assert!(!fixture.listed());
+            assert_eq!(std::fs::read_to_string(log).unwrap(), "still running");
+            assert_eq!(std::fs::read_dir(&fixture.checkout).unwrap().count(), 1);
+            assert!(!parent.join(".git/lf-pr-mutation.lock").exists());
+        }
+    });
+}
+
+#[test]
+fn a_dangling_gitdir_holds_for_inspection_until_the_directory_is_removed() {
+    let _ledger = crate::journal::TestLedgerGuard::new();
+    tokio::runtime::Runtime::new().unwrap().block_on(async {
+        for abandoned in [false, true] {
+            let fixture = Workspace::new().await;
+            if abandoned {
+                fixture.sql().execute_batch(
+                    "DELETE FROM pull_requests;
+                     UPDATE tasks SET planning_state='canceled',planning_completed_at=NULL,abandoned_at=1"
+                ).unwrap();
+            }
+            // Model the result of a failed Git removal without relying on
+            // permission errors or the order in which Git unlinks files.
+            let gitfile = fixture.checkout.join(".git");
+            let pointer = std::fs::read(&gitfile).unwrap();
+            fixture.recreate_directory();
+            std::fs::write(&gitfile, &pointer).unwrap();
+            let retirement = fixture.blocked_delivery().await;
+            assert_eq!(retirement.sentence, format!(
+                "Checkout removal did not finish. Inspect {}, save anything needed, then delete the directory.",
+                fixture.checkout.display()
+            ));
+            let facts = fixture.retirement();
+            assert_eq!((facts.failures, facts.retry_at), (0, None));
+            assert_eq!(std::fs::read(&gitfile).unwrap(), pointer);
+            std::fs::remove_dir_all(&fixture.checkout).unwrap();
+            sweep(&fixture.store, std::slice::from_ref(&fixture.task.id)).await.unwrap();
+            assert_eq!(fixture.intent().phase, "retired");
         }
     });
 }

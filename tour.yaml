@@ -1,0 +1,18 @@
+at: e1030a1d4c52ca896d7fd3c6ce2b2f1f86b2a2db
+first:
+  - path: rust/loopflow-execution/src/graph/captured.rs
+    why: the three stored shapes, and how JSON picks
+  - path: rust/loopflow-execution/src/skills/catalog.rs
+    why: capture and resolve
+  - path: rust/loopflow-execution/src/graph/mod.rs
+    why: authored steps, occurrences built while parsing
+  - path: rust/loopflow-execution/src/config/settings.rs
+    why: step action_style in occurrence values
+  - path: rust/loopflow-execution/src/skills/invocation.rs
+    why: runtime capture versus exported recipe input
+  - path: rust/loopflow-execution/src/task_graph.rs
+    why: preflight resolves reachable Skills once
+  - path: rust/loopflow-execution/src/definition/mod.rs
+    why: Target narrowed to Skill or Graph
+  - path: rust/loopflow-execution/src/skills/mod.rs
+    why: recipe export and its regression test

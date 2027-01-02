@@ -1219,9 +1219,9 @@ button.lf-mark-number {
 <main class="lf-page">
 <h1>Concept review — opening a Session that runs in someone's terminal</h1>
 
-<p>Area: how a phone (or a second Machine) opens a Session's terminal — <code>session.attach</code>, <code>session.open</code>, the CLI's <code>routed_terminal</code>, and Loopflow Mobile's <code>TerminalLink</code>. Setup: one laptop running <code>lf -i</code>, one always-on Machine, one phone. This is the built review, read against <code>8806951cff</code>.</p>
+<p>Area: how a phone (or a second Machine) opens a Session's terminal — <code>session.attach</code>, <code>session.open</code>, the CLI's <code>routed_terminal</code>, and Loopflow Mobile's <code>TerminalLink</code>. Setup: one laptop running <code>lf -i</code>, one always-on Machine, one phone. This is the built review, read against <code>b8e4ce6d6a</code> (after the sync that moved the protocol to 84 and the pass that gave attach one answer path).</p>
 
-<p><strong>Verdict: advance.</strong> The code now has one owner for "is this Session running?", and the phone's first screen asks it. No review target is open. Five notes wait under <code>## Deferred findings</code> for <code>ship-review</code>; none is irreversible.</p>
+<p><strong>Verdict: advance.</strong> The code now has one owner for "is this Session running?", and the phone's first screen asks it. No review target is open. Six notes wait under <code>## Deferred findings</code> for <code>ship-review</code>; none is irreversible.</p>
 
 <h2>Domain vs code concepts</h2>
 
@@ -1233,6 +1233,7 @@ button.lf-mark-number {
 <tr><td>"Running in another terminal" refusal</td><td><code>conflict take_over_required</code> with <code>summary</code> and <code>cost</code></td><td>Yes, still one shape. A test pins that attach and open return equal errors.</td></tr>
 <tr><td>"Saved, not running"</td><td><code>not_found {session}</code> → <code>SessionNotRunning</code> → <code>.notRunning</code> / <strong>Start it</strong></td><td>Yes. Attach keeps it for saved Sessions, provably dead clients and headless Sessions.</td></tr>
 <tr><td>Single place a provider is admitted or stopped</td><td><code>session.open</code> under the launch lock</td><td>Yes. Attach opens the store read-only and the test checks the holder row is untouched after the client dies.</td></tr>
+<tr><td>How an attach is answered</td><td><code>attach_here</code>, <code>shell_here</code> and the peer bridge each return <code>Result&lt;Value, Error&gt;</code>; one <code>answered</code> call wraps them, one <code>terminal_ticket</code> builds the ticket</td><td>Yes. Session and Workspace shell attach no longer build their own reply. Peer tickets keep their own expiry because a bridge honors the upstream deadline.</td></tr>
 <tr><td>What the phone does with a refusal</td><td><code>TerminalLink.handle</code>, shared by attach and open</td><td>Yes. One arm turns the conflict into <code>.takeOverRequired</code>; two copies became one.</td></tr>
 </tbody>
 </table>
@@ -1246,8 +1247,7 @@ button.lf-mark-number {
     <div class="lf-before-after-label">Before</div>
     
 <p>Attach on a registry miss at the base: no store read, every miss is "no running terminal".</p>
-<div class="lf-codeblock" data-path="rust/loopflow/src/server/service.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/server/service.rs</span><span class="lf-codeblock-range">:1791-1801 at base</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-old-line="1791"><td class="lf-ln lf-ln-single">1791</td><td>        ),</td></tr>
+<div class="lf-codeblock" data-path="rust/loopflow/src/server/service.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/server/service.rs</span><span class="lf-codeblock-range">:1792-1802 at base</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-code-row" data-old-line="1792"><td class="lf-ln lf-ln-single">1792</td><td>        (None, None, None) =&gt; ServerMessage::error(</td></tr>
 <tr class="lf-code-row" data-old-line="1793"><td class="lf-ln lf-ln-single">1793</td><td>            Some(id),</td></tr>
 <tr class="lf-code-row" data-old-line="1794"><td class="lf-ln lf-ln-single">1794</td><td>            Error::new(</td></tr>
@@ -1258,6 +1258,7 @@ button.lf-mark-number {
 <tr class="lf-code-row" data-old-line="1799"><td class="lf-ln lf-ln-single">1799</td><td>                ),</td></tr>
 <tr class="lf-code-row" data-old-line="1800"><td class="lf-ln lf-ln-single">1800</td><td>            )</td></tr>
 <tr class="lf-code-row" data-old-line="1801"><td class="lf-ln lf-ln-single">1801</td><td>            .with(serde_json::json!({ &quot;session&quot;: session })),</td></tr>
+<tr class="lf-code-row" data-old-line="1802"><td class="lf-ln lf-ln-single">1802</td><td>        ),</td></tr>
 </tbody></table></div></div>
 
   </div>
@@ -1290,29 +1291,30 @@ button.lf-mark-number {
 
 <p>The server side of the change. The arm with a terminal ID still answers "terminal has ended"; only a bare Session attach consults the store.</p>
 
-<div class="lf-codeblock" data-path="rust/loopflow/src/server/service.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/server/service.rs</span><span class="lf-codeblock-range">:1765-1804</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-hunk"><td colspan="4">@@ -1758,60 +1762,45 @@ fn answered(id: String, answer: Result&lt;serde_json::Value, Error&gt;) -&gt; ServerMessa</td></tr>
-<tr class="lf-add lf-code-row" data-line="1765"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1765</td><td class="lf-sign">+</td><td>async fn attach_here(</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1763" data-line="1766"><td class="lf-ln lf-ln-old">1763</td><td class="lf-ln lf-ln-new">1766</td><td class="lf-sign"> </td><td>    session: loopflow_model::id::LfSessionId,</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1764" data-line="1767"><td class="lf-ln lf-ln-old">1764</td><td class="lf-ln lf-ln-new">1767</td><td class="lf-sign"> </td><td>    terminal_id: Option&lt;loopflow_model::id::TerminalId&gt;,</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1765" data-line="1768"><td class="lf-ln lf-ln-old">1765</td><td class="lf-ln lf-ln-new">1768</td><td class="lf-sign"> </td><td>    terminals: Option&lt;&amp;Registry&gt;,</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1766" data-line="1769"><td class="lf-ln lf-ln-old">1766</td><td class="lf-ln lf-ln-new">1769</td><td class="lf-sign"> </td><td>    tickets: &amp;Tickets,</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1767" data-line="1770"><td class="lf-ln lf-ln-old">1767</td><td class="lf-ln lf-ln-new">1770</td><td class="lf-sign"> </td><td>    admission: &amp;Admission,</td></tr>
+<div class="lf-codeblock" data-path="rust/loopflow/src/server/service.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/server/service.rs</span><span class="lf-codeblock-range">:1754-1797</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -1758,60 +1751,49 @@ fn answered(id: String, answer: Result&lt;serde_json::Value, Error&gt;) -&gt; ServerMessa</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1758" data-line="1751"><td class="lf-ln lf-ln-old">1758</td><td class="lf-ln lf-ln-new">1751</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1759" data-line="1752"><td class="lf-ln lf-ln-old">1759</td><td class="lf-ln lf-ln-new">1752</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1760" data-line="1753"><td class="lf-ln lf-ln-old">1760</td><td class="lf-ln lf-ln-new">1753</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1761"><td class="lf-ln lf-ln-old">1761</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>fn attach_here(</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1762"><td class="lf-ln lf-ln-old">1762</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    id: String,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1763"><td class="lf-ln lf-ln-old">1763</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    session: loopflow_model::id::LfSessionId,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1764"><td class="lf-ln lf-ln-old">1764</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    terminal_id: Option&lt;loopflow_model::id::TerminalId&gt;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1754"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1754</td><td class="lf-sign">+</td><td>async fn attach_here(</td></tr>
+<tr class="lf-add lf-code-row" data-line="1755"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1755</td><td class="lf-sign">+</td><td>    session: LfSessionId,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1756"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1756</td><td class="lf-sign">+</td><td>    wanted: Option&lt;TerminalId&gt;,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1765" data-line="1757"><td class="lf-ln lf-ln-old">1765</td><td class="lf-ln lf-ln-new">1757</td><td class="lf-sign"> </td><td>    terminals: Option&lt;&amp;Registry&gt;,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1766" data-line="1758"><td class="lf-ln lf-ln-old">1766</td><td class="lf-ln lf-ln-new">1758</td><td class="lf-sign"> </td><td>    tickets: &amp;Tickets,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1767" data-line="1759"><td class="lf-ln lf-ln-old">1767</td><td class="lf-ln lf-ln-new">1759</td><td class="lf-sign"> </td><td>    admission: &amp;Admission,</td></tr>
 <tr class="lf-del lf-code-row" data-old-line="1768"><td class="lf-ln lf-ln-old">1768</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>) -&gt; ServerMessage {</td></tr>
-<tr class="lf-add lf-code-row" data-line="1771"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1771</td><td class="lf-sign">+</td><td>    reservation: Arc&lt;Reservation&gt;,</td></tr>
-<tr class="lf-add lf-code-row" data-line="1772"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1772</td><td class="lf-sign">+</td><td>) -&gt; Result&lt;Value, Error&gt; {</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1769" data-line="1773"><td class="lf-ln lf-ln-old">1769</td><td class="lf-ln lf-ln-new">1773</td><td class="lf-sign"> </td><td>    let held = terminals</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1769"><td class="lf-ln lf-ln-old">1769</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    let held = terminals</td></tr>
 <tr class="lf-del lf-code-row" data-old-line="1770"><td class="lf-ln lf-ln-old">1770</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        .and_then(|terminals| terminals.session_terminal_for(&amp;session, terminal_id.as_ref()));</td></tr>
 <tr class="lf-del lf-code-row" data-old-line="1771"><td class="lf-ln lf-ln-old">1771</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    // A terminal whose holder has not answered this server yet.</td></tr>
-<tr class="lf-add lf-code-row" data-line="1774"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1774</td><td class="lf-sign">+</td><td>        .and_then(|registry| registry.session_terminal_for(&amp;session, terminal_id.as_ref()));</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1772" data-line="1775"><td class="lf-ln lf-ln-old">1772</td><td class="lf-ln lf-ln-new">1775</td><td class="lf-sign"> </td><td>    let pending =</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1772"><td class="lf-ln lf-ln-old">1772</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    let pending =</td></tr>
 <tr class="lf-del lf-code-row" data-old-line="1773"><td class="lf-ln lf-ln-old">1773</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        terminals.and_then(|terminals| terminals.pending_terminal(&amp;session, terminal_id.as_ref()));</td></tr>
 <tr class="lf-del lf-code-row" data-old-line="1774"><td class="lf-ln lf-ln-old">1774</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    match (terminal_id, held, pending) {</td></tr>
 <tr class="lf-del lf-code-row" data-old-line="1775"><td class="lf-ln lf-ln-old">1775</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        (wanted, Some(held), _) if wanted.as_ref().is_none_or(|wanted| *wanted == held) =&gt; {</td></tr>
-<tr class="lf-add lf-code-row" data-line="1776"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1776</td><td class="lf-sign">+</td><td>        terminals.and_then(|registry| registry.pending_terminal(&amp;session, terminal_id.as_ref()));</td></tr>
-<tr class="lf-add lf-code-row" data-line="1777"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1777</td><td class="lf-sign">+</td><td>    let refusal = match (terminal_id, held, pending) {</td></tr>
-<tr class="lf-add lf-code-row" data-line="1778"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1778</td><td class="lf-sign">+</td><td>        (wanted, Some(held), _) if wanted.as_ref().is_none_or(|id| *id == held) =&gt; {</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1776" data-line="1779"><td class="lf-ln lf-ln-old">1776</td><td class="lf-ln lf-ln-new">1779</td><td class="lf-sign"> </td><td>            let ticket = tickets.issue(admission.clone(), Purpose::Terminal(held.clone()));</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1776"><td class="lf-ln lf-ln-old">1776</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            let ticket = tickets.issue(admission.clone(), Purpose::Terminal(held.clone()));</td></tr>
 <tr class="lf-del lf-code-row" data-old-line="1777"><td class="lf-ln lf-ln-old">1777</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            response(</td></tr>
 <tr class="lf-del lf-code-row" data-old-line="1778"><td class="lf-ln lf-ln-old">1778</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                id,</td></tr>
 <tr class="lf-del lf-code-row" data-old-line="1779"><td class="lf-ln lf-ln-old">1779</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                serde_json::to_value(SessionAttached {</td></tr>
@@ -1322,13 +1324,14 @@ button.lf-mark-number {
 <tr class="lf-del lf-code-row" data-old-line="1783"><td class="lf-ln lf-ln-old">1783</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                })</td></tr>
 <tr class="lf-del lf-code-row" data-old-line="1784"><td class="lf-ln lf-ln-old">1784</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                .expect(&quot;a ticket serializes&quot;),</td></tr>
 <tr class="lf-del lf-code-row" data-old-line="1785"><td class="lf-ln lf-ln-old">1785</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            )</td></tr>
-<tr class="lf-add lf-code-row" data-line="1780"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1780</td><td class="lf-sign">+</td><td>            return Ok(serde_json::to_value(SessionAttached {</td></tr>
-<tr class="lf-add lf-code-row" data-line="1781"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1781</td><td class="lf-sign">+</td><td>                ticket,</td></tr>
-<tr class="lf-add lf-code-row" data-line="1782"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1782</td><td class="lf-sign">+</td><td>                terminal_id: held,</td></tr>
-<tr class="lf-add lf-code-row" data-line="1783"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1783</td><td class="lf-sign">+</td><td>                expires_in_ms: TICKET_LIFETIME.as_millis() as u64,</td></tr>
-<tr class="lf-add lf-code-row" data-line="1784"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1784</td><td class="lf-sign">+</td><td>            })</td></tr>
-<tr class="lf-add lf-code-row" data-line="1785"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1785</td><td class="lf-sign">+</td><td>            .expect(&quot;a ticket serializes&quot;));</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1786" data-line="1786"><td class="lf-ln lf-ln-old">1786</td><td class="lf-ln lf-ln-new">1786</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="1760"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1760</td><td class="lf-sign">+</td><td>    reservation: Arc&lt;Reservation&gt;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1761"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1761</td><td class="lf-sign">+</td><td>) -&gt; Result&lt;Value, Error&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1762"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1762</td><td class="lf-sign">+</td><td>    let current =</td></tr>
+<tr class="lf-add lf-code-row" data-line="1763"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1763</td><td class="lf-sign">+</td><td>        terminals.and_then(|registry| registry.session_terminal_for(&amp;session, wanted.as_ref()));</td></tr>
+<tr class="lf-add lf-code-row" data-line="1764"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1764</td><td class="lf-sign">+</td><td>    if wanted.is_none() || wanted == current {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1765"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1765</td><td class="lf-sign">+</td><td>        if let Some(held) = current {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1766"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1766</td><td class="lf-sign">+</td><td>            return Ok(terminal_ticket(tickets, admission, held));</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1786" data-line="1767"><td class="lf-ln lf-ln-old">1786</td><td class="lf-ln lf-ln-new">1767</td><td class="lf-sign"> </td><td>        }</td></tr>
 <tr class="lf-del lf-code-row" data-old-line="1787"><td class="lf-ln lf-ln-old">1787</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        // Nothing ended; asking again later attaches.</td></tr>
 <tr class="lf-del lf-code-row" data-old-line="1788"><td class="lf-ln lf-ln-old">1788</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        (_, _, Some(pending)) =&gt; ServerMessage::error(</td></tr>
 <tr class="lf-del lf-code-row" data-old-line="1789"><td class="lf-ln lf-ln-old">1789</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            Some(id),</td></tr>
@@ -1340,37 +1343,44 @@ button.lf-mark-number {
 <tr class="lf-del lf-code-row" data-old-line="1795"><td class="lf-ln lf-ln-old">1795</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                ErrorCode::NotFound,</td></tr>
 <tr class="lf-del lf-code-row" data-old-line="1796"><td class="lf-ln lf-ln-old">1796</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                format!(</td></tr>
 <tr class="lf-del lf-code-row" data-old-line="1797"><td class="lf-ln lf-ln-old">1797</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    &quot;Session {} has no running terminal; nothing was started&quot;,</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="1798"><td class="lf-ln lf-ln-old">1798</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    session.as_str()</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="1799"><td class="lf-ln lf-ln-old">1799</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                ),</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="1800"><td class="lf-ln lf-ln-old">1800</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            )</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="1801"><td class="lf-ln lf-ln-old">1801</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            .with(serde_json::json!({ &quot;session&quot;: session })),</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="1802"><td class="lf-ln lf-ln-old">1802</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        ),</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="1803"><td class="lf-ln lf-ln-old">1803</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        (wanted, current, None) =&gt; ServerMessage::error(</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="1804"><td class="lf-ln lf-ln-old">1804</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            Some(id),</td></tr>
-<tr class="lf-add lf-code-row" data-line="1787"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1787</td><td class="lf-sign">+</td><td>        (_, _, Some(pending)) =&gt; loopflow_execution::transport::registry::waiting(&amp;pending),</td></tr>
-<tr class="lf-add lf-code-row" data-line="1788"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1788</td><td class="lf-sign">+</td><td>        (Some(wanted), current, None) =&gt; Error::new(</td></tr>
-<tr class="lf-add lf-code-row" data-line="1789"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1789</td><td class="lf-sign">+</td><td>            ErrorCode::NotFound,</td></tr>
-<tr class="lf-add lf-code-row" data-line="1790"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1790</td><td class="lf-sign">+</td><td>            &quot;terminal has ended; nothing was started and no input replayed&quot;,</td></tr>
-<tr class="lf-add lf-code-row" data-line="1791"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1791</td><td class="lf-sign">+</td><td>        )</td></tr>
-<tr class="lf-add lf-code-row" data-line="1792"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1792</td><td class="lf-sign">+</td><td>        .with(serde_json::json!({</td></tr>
-<tr class="lf-add lf-code-row" data-line="1793"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1793</td><td class="lf-sign">+</td><td>            &quot;terminal_id&quot;: wanted,</td></tr>
-<tr class="lf-add lf-code-row" data-line="1794"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1794</td><td class="lf-sign">+</td><td>            &quot;current_terminal_id&quot;: current</td></tr>
-<tr class="lf-add lf-code-row" data-line="1795"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1795</td><td class="lf-sign">+</td><td>        })),</td></tr>
-<tr class="lf-add lf-code-row" data-line="1796"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1796</td><td class="lf-sign">+</td><td>        (None, _, None) =&gt; {</td></tr>
-<tr class="lf-add lf-code-row" data-line="1797"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1797</td><td class="lf-sign">+</td><td>            with_machine_store(reservation, open_read_only_validated, move |store| {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1814" data-line="1768"><td class="lf-ln lf-ln-old">1814</td><td class="lf-ln lf-ln-new">1768</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="1769"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1769</td><td class="lf-sign">+</td><td>    if let Some(pending) =</td></tr>
+<tr class="lf-add lf-code-row" data-line="1770"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1770</td><td class="lf-sign">+</td><td>        terminals.and_then(|registry| registry.pending_terminal(&amp;session, wanted.as_ref()))</td></tr>
+<tr class="lf-add lf-code-row" data-line="1771"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1771</td><td class="lf-sign">+</td><td>    {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1772"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1772</td><td class="lf-sign">+</td><td>        return Err(loopflow_execution::transport::registry::waiting(&amp;pending));</td></tr>
+<tr class="lf-add lf-code-row" data-line="1773"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1773</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="1774"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1774</td><td class="lf-sign">+</td><td>    if let Some(wanted) = wanted {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1775"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1775</td><td class="lf-sign">+</td><td>        return Err(Error::new(</td></tr>
+<tr class="lf-add lf-code-row" data-line="1776"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1776</td><td class="lf-sign">+</td><td>            ErrorCode::NotFound,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1777"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1777</td><td class="lf-sign">+</td><td>            &quot;terminal has ended; nothing was started and no input replayed&quot;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1778"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1778</td><td class="lf-sign">+</td><td>        )</td></tr>
+<tr class="lf-add lf-code-row" data-line="1779"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1779</td><td class="lf-sign">+</td><td>        .with(serde_json::json!({</td></tr>
+<tr class="lf-add lf-code-row" data-line="1780"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1780</td><td class="lf-sign">+</td><td>            &quot;terminal_id&quot;: wanted,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1781"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1781</td><td class="lf-sign">+</td><td>            &quot;current_terminal_id&quot;: current</td></tr>
+<tr class="lf-add lf-code-row" data-line="1782"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1782</td><td class="lf-sign">+</td><td>        })));</td></tr>
+<tr class="lf-add lf-code-row" data-line="1783"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1783</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="1784"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1784</td><td class="lf-sign">+</td><td>    let refusal = with_machine_store(reservation, open_read_only_validated, move |store| {</td></tr>
 <tr class="lf-line-note" data-notes><td colspan="4">An absent or unreadable store answers <code>unavailable</code> here, through the shared helper. A server without a store holds no Session to open.</td></tr>
-<tr class="lf-add lf-code-row" data-line="1798"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1798</td><td class="lf-sign">+</td><td>                loopflow_execution::ops::session::attach_refusal(store, &amp;session)</td></tr>
-<tr class="lf-add lf-code-row" data-line="1799"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1799</td><td class="lf-sign">+</td><td>            })</td></tr>
-<tr class="lf-add lf-code-row" data-line="1800"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1800</td><td class="lf-sign">+</td><td>            .await?</td></tr>
-<tr class="lf-add lf-code-row" data-line="1801"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1801</td><td class="lf-sign">+</td><td>        }</td></tr>
-<tr class="lf-add lf-code-row" data-line="1802"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1802</td><td class="lf-sign">+</td><td>    };</td></tr>
-<tr class="lf-add lf-code-row" data-line="1803"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1803</td><td class="lf-sign">+</td><td>    Err(refusal)</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1815" data-line="1804"><td class="lf-ln lf-ln-old">1815</td><td class="lf-ln lf-ln-new">1804</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-add lf-code-row" data-line="1785"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1785</td><td class="lf-sign">+</td><td>        loopflow_execution::ops::session::attach_refusal(store, &amp;session)</td></tr>
+<tr class="lf-add lf-code-row" data-line="1786"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1786</td><td class="lf-sign">+</td><td>    })</td></tr>
+<tr class="lf-add lf-code-row" data-line="1787"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1787</td><td class="lf-sign">+</td><td>    .await?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="1788"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1788</td><td class="lf-sign">+</td><td>    Err(refusal)</td></tr>
+<tr class="lf-add lf-code-row" data-line="1789"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1789</td><td class="lf-sign">+</td><td>}</td></tr>
+<tr class="lf-add lf-code-row" data-line="1790"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1790</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="1791"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1791</td><td class="lf-sign">+</td><td>fn terminal_ticket(tickets: &amp;Tickets, admission: &amp;Admission, terminal_id: TerminalId) -&gt; Value {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1792"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1792</td><td class="lf-sign">+</td><td>    serde_json::json!(SessionAttached {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1793"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1793</td><td class="lf-sign">+</td><td>        ticket: tickets.issue(admission.clone(), Purpose::Terminal(terminal_id.clone())),</td></tr>
+<tr class="lf-add lf-code-row" data-line="1794"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1794</td><td class="lf-sign">+</td><td>        terminal_id,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1795"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1795</td><td class="lf-sign">+</td><td>        expires_in_ms: TICKET_LIFETIME.as_millis() as u64,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1796"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1796</td><td class="lf-sign">+</td><td>    })</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1815" data-line="1797"><td class="lf-ln lf-ln-old">1815</td><td class="lf-ln lf-ln-new">1797</td><td class="lf-sign"> </td><td>}</td></tr>
 </tbody></table></div></div>
+
+<p>The rewrite from one five-way <code>match</code> to early returns was checked arm by arm: a matching held terminal still wins over a pending holder, a pending holder still answers <code>waiting</code> before "terminal has ended", and only a bare Session attach with nothing held or pending reaches the store. The pending lookup is now skipped when a ticket is issued.</p>
 
 <p>The phone side. Attach refusals used to fall to the generic catch and read as <strong>Disconnected</strong>.</p>
 
-<div class="lf-codeblock" data-path="swift/LoopflowMobile/TerminalLink.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMobile/TerminalLink.swift</span><span class="lf-codeblock-range">:164-196</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<div class="lf-codeblock" data-path="swift/LoopflowMobile/TerminalLink.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMobile/TerminalLink.swift</span><span class="lf-codeblock-range">:164-195</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-hunk"><td colspan="4">@@ -164,6 +164,9 @@ public final class TerminalLink {</td></tr>
 <tr class="lf-ctx lf-code-row" data-old-line="164" data-line="164"><td class="lf-ln lf-ln-old">164</td><td class="lf-ln lf-ln-new">164</td><td class="lf-sign"> </td><td>        } catch is WorkNotStarted {</td></tr>
 <tr class="lf-ctx lf-code-row" data-old-line="165" data-line="165"><td class="lf-ln lf-ln-old">165</td><td class="lf-ln lf-ln-new">165</td><td class="lf-sign"> </td><td>            guard opening == generation else { return }</td></tr>
@@ -1402,7 +1412,7 @@ button.lf-mark-number {
 
 <h2>Review targets</h2>
 
-<p><code>plan.md</code> has no <code>## Review targets</code> section and this pass adds none. The plan's outcome was checked against the code by reading; the test runs it records (13 Rust checks including both PTY paths, two iOS take-over tests, 20 headless Swift checks) were not rerun in this pass. The physical phone demo is still owed at review.</p>
+<p><code>plan.md</code> has no <code>## Review targets</code> section and this pass adds none. The plan's outcome was checked against the code by reading. The logs from the protocol-84 pass show <code>unshared_pty_requires_take_over_before_resume_or_handoff</code>, <code>session_attach_waits_for_a_holder_stopped_at_server_startup</code> and <code>remote_pane_waits_for_take_over_and_reports_a_failed_stop</code> passing; nothing was rerun here, and the iOS and Simulator evidence predates the sync. The physical phone demo is still owed at review.</p>
 
 <h2>Findings</h2>
 
@@ -1436,7 +1446,7 @@ button.lf-mark-number {
 <tr class="lf-ctx lf-code-row" data-old-line="349" data-line="354"><td class="lf-ln lf-ln-old">349</td><td class="lf-ln lf-ln-new">354</td><td class="lf-sign"> </td><td>            }</td></tr>
 <tr class="lf-ctx lf-code-row" data-old-line="350" data-line="355"><td class="lf-ln lf-ln-old">350</td><td class="lf-ln lf-ln-new">355</td><td class="lf-sign"> </td><td>            answer =&gt; (answer?, false),</td></tr>
 </tbody></table></div></div></li>
-<li><strong>Protocol 83, exact match.</strong> An older phone would read the new conflict as <strong>Disconnected</strong> and lose its only route to take-over; an older CLI would stop before a confirmed open. The release note says to update everything together.</li>
+<li><strong>Protocol 84, exact match.</strong> Main took 83 for <code>work.abandon</code>, so this change is 84 with <code>MIN_REVISION</code> 84. An older phone would read the new conflict as <strong>Disconnected</strong> and lose its only route to take-over; an older CLI would stop before a confirmed open. The release note says to update everything together.</li>
 <li><strong>The ended-terminal fix rides along.</strong> <code>.ended</code> called <code>close()</code>, which marks the link closed for good, so <strong>Start it again</strong> and <strong>New shell</strong> did nothing. It now calls <code>disconnect()</code>. This is the screen a taken-over Session reaches when it exits, and the release note names it.</li>
 </ul>
 
@@ -1447,6 +1457,7 @@ button.lf-mark-number {
 <li><strong>Running headless Session opened on the phone</strong> — <em>note, speculative</em>. Attach keeps <code>not_found</code> for a running <code>lf -b</code> worker. No Mobile path to one was found.</li>
 <li><strong>Listing and attach both carry the take-over verdict</strong> — <em>note</em>. Both come from <code>resume_intent</code> and differ only by staleness.</li>
 <li><strong>Two round trips for the CLI without <code>--take-over</code></strong> — <em>note</em>. The fallthrough reaches open, which refuses with the same error. Kept so open stays the single admission path.</li>
+<li><strong>Two unreleased notes disagree about old clients</strong> — <em>note for ship-review</em>. <code>release/unreleased/route-work-abandon.md</code> says revision 83 stays compatible with 82; <code>protocol-84-session-attach-take-over.md</code> says 84 needs an exact match. If both ship in one release, the second wins and the first sentence misleads. Editing the other Task's note is a one-line change at release time.</li>
 <li><strong>The refusal sentence names a command a phone cannot run</strong> — <em>note</em>. The sentence says <code>lf resume --take-over</code>. Mobile shows <code>summary</code> and <code>cost</code>, never the sentence, so nobody sees it there today.</li>
 </ul>
 
@@ -1454,7 +1465,7 @@ button.lf-mark-number {
 
 <p>None. The protocol revision is the only outward-facing choice and it follows the repository's lockstep habit.</p>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"dd771e"},"steer":{"kind":"work","work_id":"dd771ee3-aa15-8bd3-8465-38ae6c667700"},"operations":[],"images":[],"base":"89fa15ce1c14b326549597c4e6bc1e50f1449692","head":"8806951cff","path":".lf/scratch/concept-review.html","build_id":"6f3c9b520abc9d4a","controls":[],"protocol":{"revision":82,"min_revision":82}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"dd771e"},"steer":{"kind":"work","work_id":"dd771ee3-aa15-8bd3-8465-38ae6c667700"},"operations":[],"images":[],"base":"538b3ae1938f07994d79012ee315f0ad71883b8e","head":"b8e4ce6d6a","path":".lf/scratch/concept-review.html","build_id":"f4f5006057c53015","controls":[],"protocol":{"revision":83,"min_revision":82}}</script>
 <script>
 (function () {
   "use strict";

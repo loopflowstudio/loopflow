@@ -60,6 +60,13 @@ For `ship-review`; none blocks this outcome.
   `take_over_required` says `lf resume --take-over`. Mobile shows `summary`
   and `cost`, never the sentence, so nobody sees it there today. Note only.
 
-Built concept review at `8806951cff`: no review targets; the attach and open
-readings share `resume_intent` and one refusal. Test runs above were not
-rerun in that pass.
+- **Two unreleased notes disagree about old clients.**
+  `release/unreleased/route-work-abandon.md` says revision 83 stays
+  compatible with 82; this change's note says 84 needs an exact match. In one
+  release the second wins. Reword the first at release time; note only.
+
+Built concept review at `b8e4ce6d6a`: no review targets. Attach and open
+share `resume_intent` and one refusal; the early-return `attach_here` keeps
+every arm of the old match (held wins over pending, pending before "terminal
+has ended", store read only for a bare Session attach). No tests rerun in
+that pass.

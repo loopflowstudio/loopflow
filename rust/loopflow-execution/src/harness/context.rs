@@ -946,6 +946,7 @@ if (!{turns}) {{
   await fire('context_with_system', {{ messages: [{{ role: 'system', sections: {{}} }}] }});
 }}
 if ({switch_file}) {{
+  const start = seen.requests.length;
   file = '/pi/new.jsonl';
   await fire('session_start', {{ type: 'session_start' }});
   file = '/pi/session.jsonl';
@@ -953,6 +954,9 @@ if ({switch_file}) {{
   file = '/pi/new.jsonl';
   await fire('agent_start', {{ type: 'agent_start' }});
   await fire('agent_settled', {{ type: 'agent_settled' }});
+  assert.deepEqual(seen.requests.slice(start).map(({{ moment, callback }}) =>
+    moment === 'event' ? [callback.type, callback.sessionFile] : moment),
+    [['session_start', file], ['agent_start', file], ['agent_settled', file], 'stop']);
 }}
 await fire('session_shutdown', {{}});
 "#,
@@ -1018,18 +1022,7 @@ await fire('session_shutdown', {{}});
 
     #[test]
     fn a_pi_chat_follows_the_file_named_by_each_session_start() {
-        let chat = pi_turn(true, LaunchKind::Chat, false);
-        let requests = chat.server["requests"].as_array().unwrap();
-        let after_switch = &requests[requests.len() - 4..];
-        for (request, kind) in
-            after_switch
-                .iter()
-                .zip(["session_start", "agent_start", "agent_settled"])
-        {
-            assert_eq!(request["callback"]["type"], kind);
-            assert_eq!(request["callback"]["sessionFile"], "/pi/new.jsonl");
-        }
-        assert_eq!(after_switch[3]["moment"], "stop");
+        pi_turn(true, LaunchKind::Chat, false);
     }
 
     #[test]

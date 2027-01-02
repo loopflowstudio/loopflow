@@ -79,9 +79,11 @@ export default function (pi) {
   };
   // The conversation Pi runs now, by its session file and entries.
   let owner;
-  const isOwner = (ctx) => owner && ctx?.sessionManager?.getSessionFile?.() === owner;
+  const requireOwner = (thread) => {
+    if (thread !== owner) throw new Error(`this Pi runs ${owner}, not ${thread}`);
+  };
   const onOwned = (name, handler) => pi.on(name, (event, ctx) => {
-    if (isOwner(ctx)) return handler(event, ctx);
+    if (owner && ctx?.sessionManager?.getSessionFile?.() === owner) return handler(event, ctx);
   });
   let sessionManager;
   let modelRegistry;
@@ -89,13 +91,13 @@ export default function (pi) {
   // one already running queues the message as a steer.
   const delivery = process.env.LF_CONTEXT_DELIVERY;
   const wake = spec.wake && delivery ? wakeSocket(async (thread, text) => {
-    if (thread !== owner) throw new Error(`this Pi runs ${owner}, not ${thread}`);
+    requireOwner(thread);
     await pi.sendMessage({ customType: "loopflow-steer", content: text, display: true },
       { triggerTurn: true });
   }, log, async (thread, steps) => {
     // The server replays runs visible to this session. Each entry is
     // kept once, never sent to the model, and starts no turn.
-    if (thread !== owner) throw new Error(`this Pi runs ${owner}, not ${thread}`);
+    requireOwner(thread);
     const held = new Set(sessionManager.getEntries()
       .filter((entry) => entry.type === "custom" && entry.customType === "loopflow-step")
       .map((entry) => entry.data?.key));
@@ -106,7 +108,7 @@ export default function (pi) {
     }
   }) : null;
   modelSocket(wake, async (thread, provider, id) => {
-    if (thread !== owner) throw new Error(`this Pi runs ${owner}, not ${thread}`);
+    requireOwner(thread);
     const model = modelRegistry.find(provider, id);
     if (!model) throw new Error(`Pi has no model ${provider}/${id}`);
     if (!await pi.setModel(model)) throw new Error(`Pi cannot authenticate ${provider}/${id}`);
@@ -139,8 +141,7 @@ export default function (pi) {
   // still wait for it: Pi's identity, a tool start and the turn end. Later
   // reports repeat the turn, open tools, pending input and assistant messages.
   const kept = new Set(["session_start", "tool_execution_start", "agent_settled"]);
-  const report = async (event, ctx, extra = {}) => {
-    if (!isOwner(ctx)) return;
+  const report = async (event, extra) => {
     const sessionFile = owner;
     if (server && spec.native) {
       await server.boundary("event", { ...event, ...extra, sessionFile,
@@ -172,14 +173,14 @@ export default function (pi) {
     lastProgress = 0;
     refreshMoment = "start";
     context = "";
-    await report({ type: "session_start" }, ctx);
+    if (owner) await report({ type: "session_start" });
   });
   onOwned("session_compact", async () => { refreshMoment = "compact"; });
   onOwned("before_agent_start", async () => { refreshMoment ??= "start"; });
   // Automatic compaction continues without before_agent_start. Project context
   // into each request, without persisting it in Pi's conversation or tool state.
   onOwned("context_with_system", async (event, ctx) => {
-    if (!process.env.LF_CONTEXT_DELIVERY) return;
+    if (!delivery) return;
     if (refreshMoment) {
       // A refresh lf cannot serve keeps the last context and tries again next request.
       try {
@@ -202,41 +203,41 @@ export default function (pi) {
       throw error;
     }
   });
-  onOwned("agent_start", async (event, ctx) => {
+  onOwned("agent_start", () => {
     // Retries can start multiple low-level runs before agent_settled.
     if (turn) return;
     turn = randomUUID(); events = []; tools.clear();
-    await report({ type: "agent_start" }, ctx);
+    return report({ type: "agent_start" });
   });
-  onOwned("message_end", async (event, ctx) => {
+  onOwned("message_end", (event) => {
     if (spec.native && event.message.role === "assistant") events.push(event);
-    await report(event, ctx, { events });
+    return report(event, { events });
   });
   // A steer saved while the model streams waits at most five seconds.
-  onOwned("message_update", async (_event, ctx) => {
+  onOwned("message_update", () => {
     if (Date.now() - lastProgress < 5000) return;
     lastProgress = Date.now();
-    await report({ type: "working" }, ctx);
+    return report({ type: "working" });
   });
-  onOwned("tool_execution_start", async (event, ctx) => {
+  onOwned("tool_execution_start", (event) => {
     tools.add(event.toolCallId);
-    await report(event, ctx);
+    return report(event);
   });
-  onOwned("tool_execution_end", async (event, ctx) => {
+  onOwned("tool_execution_end", (event) => {
     tools.delete(event.toolCallId);
-    await report(event, ctx);
+    return report(event);
   });
-  onOwned("ui_prompt_start", async (event, ctx) => {
+  onOwned("ui_prompt_start", (event) => {
     pendingInput += 1;
-    await report(event, ctx);
+    return report(event);
   });
-  onOwned("ui_prompt_end", async (event, ctx) => {
+  onOwned("ui_prompt_end", (event) => {
     pendingInput = Math.max(0, pendingInput - 1);
-    await report(event, ctx);
+    return report(event);
   });
-  onOwned("agent_settled", async (event, ctx) => {
+  onOwned("agent_settled", async (event) => {
     const file = owner;
-    await report(event, ctx, { events });
+    await report(event, { events });
     if (file !== owner) return;
     turn = undefined; events = []; tools.clear();
     if (!server) return;

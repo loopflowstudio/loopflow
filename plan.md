@@ -35,18 +35,12 @@ Real-CLI check per `.lf/qa/pr-states.md`: private `HOME` + stand-in `gh`, unname
 | `TaskCompletion::Waiting { task, label, wait }` | `survives` | Carries the CLI label alongside the bare wait sentence so CLI stdout stays `<label>: <wait>` while `task_completed` emits bare `wait`. |
 | `TaskCompleted.pending: Option<String>` | `survives` | Wire receipt field distinguishing queued (`Some(wait)`) from finished (`None`) without changing wire shape or bumping protocol revision. Value now matches `WorkExecution.completion.sentence`. |
 | `CompletionHold::wait` | `survives` | Single Rust source of truth for wait wording (`Completes when …`). |
-| `TaskCompletionReceipt.waiting(naming:)` | `survives` | One shared Swift formatter (`"\(name): \($0)"`) in `Loopflow` so Desktop and Mobile never drift on `"<name>: <sentence>"`. |
+| `TaskCompletionReceipt.waitingMessage(for:)` | `survives` | One shared Swift formatter (`"\(name): \($0)"`) in `Loopflow` so Desktop and Mobile never drift on `"<name>: <sentence>"`. |
 | `Work.displayName` | `survives` | Existing Desktop Work label (`shortName` else `title`) used in sidebar, `WindowHeader`, `Completed`, and failure Notices. |
 | `MobileWorkRow.noticeName` | `survives` | Existing Mobile Notice label (`shortName ?? identifier ?? title`) used in `Completed`, `EndingQuestion`, and failure Notices. |
 | `QueuedCompletion` (`WorkExecution.completion`) | `survives` | The standing queued state. `pending` is its `sentence` at request time; the two strings must be equal. |
 | CLI `work_label` / Desktop `Work.displayName` / Mobile `noticeName` | `survive` | Three per-surface naming rules by recorded direction; none may cross the wire inside a sentence. |
-| `AbandonOutcome.label` | `survives (deferred)` | Same CLI-label-on-the-wire shape, decoded and unread in Swift; see `## Implementation findings
-
-- Cargo rejected `--test dto_fixtures`. The fixture module is part of `rust/loopflow/tests/integration.rs`. Corrected the command above.
-- The 375 pt iPhone clipped an 85-character title at “Completes…”. With a 40-character name budget, the full sentence and Undo fit in the three-line Notice. See `.lf/scratch/screenshots/ios/notice-leaf-waiting-long-title.png`.
-- The private Machine demo returned `f9ff80: Completes when PR #912 merges` in plain text and `Completes when PR #912 merges` in both the receipt and Work execution.
-
-## Deferred findings`. |
+| `AbandonOutcome.label` | `survives (deferred)` | Same CLI-label-on-the-wire shape, decoded and unread in Swift; see `## Deferred findings`. |
 | `WorkFixtureTransport` `displayName`-prefixed `pending` | `deleted` | Masked the real Machine bug in Desktop tests and offscreen snapshots; replaced with bare `"Completes when \(wait)"`. |
 
 **Migration-only pieces:** None. No SQLite migration and no protocol revision bump (probed `scripts/check_repo_rules.py`: `_wire_shape()` ignores `"description"` annotations in `server_schema.json`, so updating the `pending` doc comment keeps wire shape identical at revision 83 / min 82).
@@ -54,15 +48,15 @@ Real-CLI check per `.lf/qa/pr-states.md`: private `HOME` + stand-in `gh`, unname
 ## Source of truth & affected surfaces
 
 - **Canonical sentence author:** `CompletionHold::wait()` in `rust/loopflow-model/src/delivery.rs` (`Completes when its pull request opens and merges`, `Completes when PR #<n> merges`, `Completes when its pull request merges`). Unchanged.
-- **Invariant:** while queued, `TaskCompleted.pending == WorkExecution.completion.sentence` on the next read. Tests assert the equality, not two copies of the literal.
+- **Invariant:** while queued, `TaskCompleted.pending == WorkExecution.completion.sentence` on the next read. The CLI test uses the same expected sentence for the receipt, show and status.
 - **Rust op:** `task_complete` in `rust/loopflow-execution/src/ops/task.rs` returns `TaskCompletion::Waiting { task, label, wait }` instead of `{ task, reply }`.
 - **CLI plain output:** `rust/loopflow/src/lf/commands/mutation.rs` prints `writeln!(io.output, "{label}: {wait}")?`. Unchanged user-visible output (guarded by `pr_tests.rs` and `task_graph_launch_tests.rs:225`).
 - **CLI `--json` & Machine server `work.complete`:** `rust/loopflow/src/lf/commands/waves.rs` (`task_completed`, called by both `mutation.rs` and `write.rs`) maps `Waiting { task, wait, .. }` to `TaskCompleted { pending: Some(wait), .. }` and updates `TaskCompleted.pending`'s doc comment. `tests/fixtures/dto/work_completed.json` and `tests/fixtures/dto/server_schema.json` pin this contract.
-- **Loopflow Desktop:** `swift/LoopflowMac/Work/WorkWindow.swift` (`write`, `.end(.complete)` branch) posts `Notice(text, key: "complete-\(id.rawValue)")` from `receipt.waiting(naming: work.displayName)`. `work` is already unwrapped via `guard let work else { throw Self.triageUnavailable }`.
-- **Loopflow Mobile:** `swift/LoopflowiOS/WorkListView.swift` (`WorkFeed.answer`, `.complete` branch — the single path behind swipe **Complete**, `···` **Complete Work**, and Review's **Open merged** **Complete**) posts `Notice(text, key: key, action: action)` from `try result.decode(TaskCompletionReceipt.self).waiting(naming: row.noticeName)`. Replaces the optimistic `"Completed \(row.noticeName)"` Notice under the exact same name and key.
+- **Loopflow Desktop:** `swift/LoopflowMac/Work/WorkWindow.swift` (`write`, `.end(.complete)` branch) posts `Notice(text, key: "complete-\(id.rawValue)")` from `receipt.waitingMessage(for: work.displayName)`. `work` is already unwrapped via `guard let work else { throw Self.triageUnavailable }`.
+- **Loopflow Mobile:** `swift/LoopflowiOS/WorkListView.swift` (`WorkFeed.answer`, `.complete` branch — the single path behind swipe **Complete**, `···` **Complete Work**, and Review's **Open merged** **Complete**) posts `Notice(text, key: key, action: action)` from `receipt.waitingMessage(for: row.waitingNoticeName)`. Replaces the optimistic `"Completed \(row.noticeName)"` Notice under the same key, shortening long names to make room for Undo.
 - **Test transport:** `swift/LoopflowTests/WorkFixtureTransport.swift` (`completeWork`) returns `TaskCompletionReceipt(pending: "Completes when \(wait)", children: [])`, matching real Machines. Drop unused `node` binding (`guard works[work] != nil`).
 - **Absent & error states:**
-  - `pending == nil`: Task completed; `waiting(naming:)` returns `nil`, Desktop marks ended / offers Undo or Reopen, Mobile keeps `"Completed \(row.noticeName)"`.
+  - `pending == nil`: Task completed; `waitingMessage(for:)` returns `nil`, Desktop marks ended / offers Undo or Reopen, Mobile keeps `"Completed \(row.noticeName)"`.
   - Refused completion (`conflict`, GitHub unreachable, PR closed, open children): unchanged error path; no `TaskCompleted` returned and nothing queued.
   - Decode failure on Mobile: existing `catch` posts `"Couldn't read the completion result"`.
   - Mixed client/server versions (no protocol bump): new app + old Machine briefly shows `<name>: <label>: <sentence>` in a 6 s Notice; old app + new Machine shows `<sentence>` without a name. No decode failure or state divergence.
@@ -70,7 +64,7 @@ Real-CLI check per `.lf/qa/pr-states.md`: private `HOME` + stand-in `gh`, unname
 ## Boundaries & security
 
 - **Latency & scale:** Zero extra RPCs, queries, or allocations on the hot path; string composition moves from Rust (`task_complete`) to the rendering boundary (CLI stdout or Swift Notice).
-- **Long-title wrapping:** Probed `swift/Loopflow/Services/Notice.swift` and `NoticePresentation.swift`. `NoticePill` renders `Text(notice.text).lineLimit(3)` inside `NoticeLayout` (bounded to window width minus `2 * Spacing.xl` on Desktop, screen width minus `2 * Spacing.md` on iPhone). Typical titles + wait sentence fit in 1–2 lines without truncation; verify an 80+ character title in screenshots before deciding if caller-side title truncation is ever needed.
+- **Long-title wrapping:** Mobile limits the name to 40 characters plus an ellipsis in the three-line waiting Notice. See the 375 pt capture below.
 - **Security and privacy:** No changes to auth, secrets, credentials, sandboxes, telemetry, outbound data, or untrusted input handling. `lf security-review` is not required.
 
 ## What goes

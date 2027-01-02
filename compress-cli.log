@@ -1,0 +1,17 @@
+warning: ignoring `registry.global-min-publish-age` without `-Zmin-publish-age`
+   Compiling loopflow-definitions v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/958e9a-align-waiting-completion/rust/loopflow-definitions)
+   Compiling loopflow v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/958e9a-align-waiting-completion/rust/loopflow)
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/958e9a-align-waiting-completion/rust/loopflow-execution)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `loopflow` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 36.68s
+     Running unittests src/lib.rs (target/debug/deps/loopflow-2a256d5762033838)
+
+running 1 test
+test pr_tests::task_complete_queues_an_open_leaf_and_reports_it_on_show ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 816 filtered out; finished in 9.90s
+

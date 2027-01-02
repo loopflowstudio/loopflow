@@ -1,0 +1,124 @@
+warning: ignoring `registry.global-min-publish-age` without `-Zmin-publish-age`
+   Compiling loopflow-definitions v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/958e9a-align-waiting-completion/rust/loopflow-definitions)
+   Compiling loopflow v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/958e9a-align-waiting-completion/rust/loopflow)
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/958e9a-align-waiting-completion/rust/loopflow-execution)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `loopflow` (bin "lf") generated 1 warning
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 2m 34s
+[0/1] Planning build
+Building for debugging...
+[0/8] Write sources
+[3/8] Write swift-version--58304C5D6DBC2206.txt
+[5/10] Emitting module Loopflow
+[6/10] Compiling Loopflow WorkScopes.swift
+[7/13] Compiling LoopflowMac WorkWindow.swift
+[8/13] Emitting module LoopflowMac
+[8/13] Write Objects.LinkFileList
+[9/13] Linking LoopflowMac
+[10/13] Applying LoopflowMac
+[12/16] Emitting module LoopflowTests
+/Users/jack/.lf/workspaces/loopflow-306e2db2/958e9a-align-waiting-completion/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:1848:24: warning: no calls to throwing functions occur within 'try' expression
+1846 |                 return ["bucket_seconds": hours * 3600, "buckets": buckets, "totals": totals(visible.reduce(0, +))]
+1847 |             }
+1848 |             let last = try #require(hourly.lastIndex { $0 > 0 })
+     |                        `- warning: no calls to throwing functions occur within 'try' expression
+1849 |             let series = ["hours_24": scale(24, 1), "days_7": scale(28, 6), "days_30": scale(30, 24)]
+1850 |             return ["repository_id": id, "series": series, "last_activity_at": end - (hourly.count - last) * 3600]
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/958e9a-align-waiting-completion/swift/LoopflowTests/TerminalFeedbackTests.swift:146:13: warning: no calls to throwing functions occur within 'try' expression
+144 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+145 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+146 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+147 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+148 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/958e9a-align-waiting-completion/swift/LoopflowTests/TerminalFeedbackTests.swift:151:13: warning: no calls to throwing functions occur within 'try' expression
+149 |         }
+150 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+151 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+152 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+153 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/958e9a-align-waiting-completion/swift/LoopflowTests/TerminalFeedbackTests.swift:239:13: warning: no calls to throwing functions occur within 'try' expression
+237 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+238 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+239 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+240 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+241 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/958e9a-align-waiting-completion/swift/LoopflowTests/TerminalFeedbackTests.swift:244:13: warning: no calls to throwing functions occur within 'try' expression
+242 |         }
+243 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+244 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+245 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+246 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+[13/16] Compiling LoopflowTests WorkDesktopTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/958e9a-align-waiting-completion/swift/LoopflowTests/WorkDesktopTests.swift:128:34: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 126 |             }
+ 127 | 
+ 128 |             NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+     |                                  `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 129 |             let frame = NSRect(x: 0, y: 0, width: 700, height: 800)
+ 130 |             let page = WorkDetailView(window: workWindow, selection: .work(work))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/958e9a-align-waiting-completion/swift/LoopflowTests/WorkDesktopTests.swift:682:19: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 680 |             defer { window.resignKey(); window.contentView = nil }
+ 681 |             window.makeKey()
+ 682 |             NSApp.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+     |                   `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 683 |             window.layoutIfNeeded()
+ 684 |             workWindow.focusCheckpoint(stop)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/958e9a-align-waiting-completion/swift/LoopflowTests/WorkDesktopTests.swift:961:34: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 959 |             status.receive(.report(prompt), incarnation: status.incarnation)
+ 960 | 
+ 961 |             NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+     |                                  `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 962 |             let host = NSHostingView(rootView: WorkWindowView(window: workWindow))
+ 963 |             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 720),
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/958e9a-align-waiting-completion/swift/LoopflowTests/WorkDesktopTests.swift:1284:30: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+1282 | 
+1283 |     private func mountOutliner(_ workWindow: WorkWindow) -> (NSWindow, NSView) {
+1284 |         NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+     |                              `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+1285 |         let frame = NSRect(x: 0, y: 0, width: 1000, height: 800)
+1286 |         let host = NSHostingView(rootView: WorkOutlinerView(window: workWindow))
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[14/16] Compiling LoopflowTests DTOFixtureTests.swift
+[14/16] Write Objects.LinkFileList
+[15/16] Linking LoopflowSwiftPackageTests
+Build complete! (38.41s)
+[0/1] Planning build
+Test Suite 'Selected tests' started at 2027-01-02 10:37:51.751.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2027-01-02 10:37:51.753.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2027-01-02 10:37:51.753.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2027-01-02 10:37:51.753.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite "DTO Fixtures" started.
+◇ Test completionReceiptRequiresPendingEvenWhenDone() started.
+✔ Test completionReceiptRequiresPendingEvenWhenDone() passed after 0.010 seconds.
+✔ Suite "DTO Fixtures" passed after 0.011 seconds.
+◇ Suite WorkDesktopNavigationTests started.
+◇ Test queuedLeafWithoutAShortNameUsesItsTitle(title:) started.
+◇ Test case passing 1 argument title → "Retain queued drafts" to queuedLeafWithoutAShortNameUsesItsTitle(title:) started.
+◇ Test case passing 1 argument title → "Resume after sleep" to queuedLeafWithoutAShortNameUsesItsTitle(title:) started.
+✔ Test queuedLeafWithoutAShortNameUsesItsTitle(title:) with 2 test cases passed after 0.069 seconds.
+◇ Test queuedLeafStaysOpenAndSelectedAlongsideAParent(blocked:) started.
+◇ Test case passing 1 argument blocked → false to queuedLeafStaysOpenAndSelectedAlongsideAParent(blocked:) started.
+◇ Test case passing 1 argument blocked → true to queuedLeafStaysOpenAndSelectedAlongsideAParent(blocked:) started.
+✔ Test queuedLeafStaysOpenAndSelectedAlongsideAParent(blocked:) with 2 test cases passed after 0.040 seconds.
+✔ Suite WorkDesktopNavigationTests passed after 0.111 seconds.
+✔ Test run with 3 tests in 2 suites passed after 0.123 seconds.

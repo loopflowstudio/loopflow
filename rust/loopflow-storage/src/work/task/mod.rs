@@ -319,10 +319,6 @@ impl<Owner> TaskPr<Owner> {
         self.phase().is_active()
     }
 
-    pub fn is_settled(&self) -> bool {
-        self.phase().is_settled()
-    }
-
     pub fn validate(&self) -> Result<(), TaskDataError> {
         self._validate(true)
     }

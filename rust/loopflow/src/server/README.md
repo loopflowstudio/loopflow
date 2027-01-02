@@ -372,9 +372,9 @@ to the terminal. Preview text stays in memory.
   To resume, send the last reading's `resume` token in `subscribe.resume`.
 - `Workspace.pull_request`, `landing`, and `ci_incident` are scoped strictly to
   one `workspace_id` on both owned and unbound Workspaces. A new Workspace never
-  embeds an unsettled PR from a retired predecessor; attempting to publish while
-  another Workspace holds an unsettled PR for the same Work refuses with
-  `invalid_authority` naming the blocking PR.
+  embeds an active PR from a retired predecessor. If another Workspace holds an
+  active PR for the same Work, publishing returns `invalid_authority` and names
+  the blocking PR.
 - `session.open` sends startup updates as `progress` frames with the
   request ID, followed by a terminal ID or typed error. Repeating the same
   launch request recovers its terminal ID. The optional `settings` YAML mapping

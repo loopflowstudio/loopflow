@@ -735,9 +735,9 @@ parked Run unless it was released or a newer primary Run exists. The restored
 checkpoint has a fresh step ID and the Work's next generation. A late reply
 to the old checkpoint cannot advance it. The abandoned attempt's closed PR
 stays in the Task's history. `Workspace.pull_request`, `landing`, and `ci_incident`
-are scoped strictly to one Workspace, so a fresh Workspace never inherits an
-unsettled PR from a retired predecessor; if an unsettled PR for the same Work is
-still open on another Workspace, publishing refuses and names the blocking PR.
+are scoped to one Workspace. A fresh Workspace never inherits an active PR from
+a retired predecessor. If another Workspace holds an active PR for the same
+Work, publishing stops and names the blocking PR.
 If its Workspace and local branch were deleted, the next `lf run` starts a fresh
 Workspace from main. Any surviving Workspace or local branch keeps its work. The
 next publish opens a new PR linked to the same issue once no blocking PR remains.

@@ -42,7 +42,7 @@ pub enum WorkspaceSyncParent<'a> {
 pub struct CurrentPr {
     pub github: Option<GithubPr>,
     pub merge: Option<PrMergeRequest>,
-    pub settled: bool,
+    pub active: bool,
 }
 
 #[derive(Debug)]
@@ -57,7 +57,7 @@ const COLUMNS: &str =
 
 pub(crate) const WORKSPACE_PR: &str =
     "SELECT github_number,github_url,github_head_sha,merge_mode,merge_requested_at,merge_head_sha,
-            merge_commit IS NOT NULL OR abandoned_at IS NOT NULL
+            merge_commit IS NULL AND abandoned_at IS NULL
      FROM pull_requests WHERE workspace_id=?1 AND historical=0";
 
 pub(crate) const RESERVE_WORKSPACE_PR: &str =
@@ -160,7 +160,7 @@ fn workspace_pr_in(conn: &Connection, id: &WorkspaceId) -> StoreResult<Option<Cu
             Ok(CurrentPr {
                 github: read_github_pr(row, 0, 1, 2)?,
                 merge: read_merge_request(row, 3, 4, 5)?,
-                settled: row.get(6)?,
+                active: row.get(6)?,
             })
         })
         .optional()?)
@@ -631,7 +631,7 @@ impl SqliteStore {
             ));
         }
         let parent = task_pr_on(&tx, parent_id)?.ok_or(StoreError::NotFound)?;
-        if parent.is_settled() {
+        if !parent.is_active() {
             return Err(StoreError::InvalidAuthority(
                 "stack parent PR has merged or closed; it has no live branch to stack on".into(),
             ));
@@ -682,7 +682,7 @@ impl SqliteStore {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         if let Some(previous) = active_task_pr_on(&tx, &pr.task_id)? {
-            if previous.is_settled() && pr.sequence > previous.sequence {
+            if !previous.is_active() && pr.sequence > previous.sequence {
                 tx.execute(
                     "UPDATE pull_requests SET historical=1 WHERE id=?1",
                     [previous.id.as_str()],
@@ -699,10 +699,7 @@ impl SqliteStore {
     pub fn update_task_pr(&self, pr: &TaskPr) -> StoreResult<()> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let changed = update_task_pr(&tx, pr)?;
-        if changed == 0 {
-            return Err(StoreError::NotFound);
-        }
+        update_task_pr(&tx, pr)?;
         tx.commit()?;
         Ok(())
     }
@@ -746,21 +743,17 @@ impl SqliteStore {
         active_task_pr_on(&conn, task_id)
     }
 
-    pub fn settle_task_pr(&self, settled: &TaskPr) -> StoreResult<()> {
-        validate_task_pr_settlement(settled)?;
-        let mut conn = self.conn.lock().expect("store mutex poisoned");
-        let transaction = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        settle_task_pr_on(&transaction, settled)?;
-        transaction.commit()?;
-        Ok(())
-    }
-
     pub fn settle_task_pr_merged(
         &self,
         settled: &TaskPr,
         merged_at: Option<OffsetDateTime>,
     ) -> StoreResult<crate::TaskPrMergeEvidenceOutcome> {
-        validate_task_pr_settlement(settled)?;
+        validate_task_pr(settled)?;
+        if settled.phase() != PrPhase::Merged {
+            return Err(StoreError::InvalidData(
+                "Task PR merge transition requires a merged PR".into(),
+            ));
+        }
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let transaction = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let outcome = settle_task_pr_merged_in(&transaction, settled, merged_at)?;
@@ -1028,7 +1021,7 @@ pub(super) fn insert_task_pr(conn: &Connection, pr: &TaskPr) -> StoreResult<()> 
     publish_task_pr(conn, pr)
 }
 
-fn update_task_pr(conn: &Connection, pr: &TaskPr) -> StoreResult<usize> {
+fn update_task_pr(conn: &Connection, pr: &TaskPr) -> StoreResult<()> {
     validate_task_pr(pr)?;
     let publication = pr.publication.as_ref();
     let presentation = publication.and_then(|publication| publication.presentation.as_ref());
@@ -1036,13 +1029,13 @@ fn update_task_pr(conn: &Connection, pr: &TaskPr) -> StoreResult<usize> {
     let merge = publication.and_then(|publication| publication.merge.as_ref());
     // Compare with the previous local observation. Updating CI or the PR's
     // head must not overwrite a publication state already read from the hub.
-    let publication_changed = conn
+    let (already_merged, publication_changed) = conn
         .prepare_cached(
-            "SELECT historical=0 AND (
+            "SELECT merge_commit IS NOT NULL, historical=0 AND (
             github_number IS NOT ?2 OR github_url IS NOT ?3 OR
             (github_number IS NOT NULL AND
              ((merge_commit IS NOT NULL) IS NOT ?4 OR (abandoned_at IS NOT NULL) IS NOT ?5))
-         ) FROM pull_requests WHERE id=?1",
+         ) FROM pull_requests WHERE id=?1 AND task_id IS NOT NULL",
         )?
         .query_row(
             params![
@@ -1052,10 +1045,21 @@ fn update_task_pr(conn: &Connection, pr: &TaskPr) -> StoreResult<usize> {
                 pr.merge_commit.is_some(),
                 pr.abandoned_at.is_some(),
             ],
-            |row| row.get::<_, bool>(0),
+            |row| Ok((row.get::<_, bool>(0)?, row.get::<_, bool>(1)?)),
         )
         .optional()?
-        .unwrap_or(false);
+        .ok_or(StoreError::NotFound)?;
+    // GitHub can reopen a closed PR. Only a merge is final.
+    if already_merged {
+        let current = task_pr_on(conn, &pr.id)?.ok_or(StoreError::NotFound)?;
+        if same_task_pr(&current, pr) {
+            return Ok(());
+        }
+        return Err(StoreError::InvalidData(format!(
+            "Task PR {} is already merged",
+            pr.id
+        )));
+    }
     let changed = conn.execute(
         "UPDATE pull_requests SET
             publication_requested_at=?7,
@@ -1096,10 +1100,13 @@ fn update_task_pr(conn: &Connection, pr: &TaskPr) -> StoreResult<usize> {
             presentation.map(|copy| copy.head_sha.as_str()),
         ],
     )?;
-    if changed != 0 && publication_changed {
+    if changed == 0 {
+        return Err(StoreError::NotFound);
+    }
+    if publication_changed {
         publish_task_pr(conn, pr)?;
     }
-    Ok(changed)
+    Ok(())
 }
 
 /// Serialize a Task PR's CI observation to JSON for the `ci_observation` column,
@@ -1158,42 +1165,19 @@ pub(super) fn active_task_pr_on(
         .map_err(StoreError::from)
 }
 
-fn settle_task_pr_on(conn: &Connection, settled: &TaskPr) -> StoreResult<()> {
-    let current = task_pr_on(conn, &settled.id)?.ok_or(StoreError::NotFound)?;
-    // GitHub can reopen a closed PR. Only a merge is final.
-    if current.phase() == PrPhase::Merged {
-        if !same_task_pr(&current, settled) {
-            return Err(StoreError::InvalidData(format!(
-                "Task PR {} is already settled differently",
-                settled.id
-            )));
-        }
-    } else if update_task_pr(conn, settled)? == 0 {
-        return Err(StoreError::NotFound);
-    }
-    Ok(())
-}
-
-fn validate_task_pr_settlement(settled: &TaskPr) -> StoreResult<()> {
-    validate_task_pr(settled)?;
-    if !settled.is_settled() {
-        return Err(StoreError::InvalidData(
-            "Task PR transition requires a settled PR".to_string(),
-        ));
-    }
-    Ok(())
-}
-
 fn settle_task_pr_merged_in(
     conn: &Connection,
     settled: &TaskPr,
     merged_at: Option<OffsetDateTime>,
 ) -> StoreResult<crate::TaskPrMergeEvidenceOutcome> {
-    let (accepted_at, already_merged) = conn.query_row(
-        "SELECT merged_at,merge_commit IS NOT NULL FROM pull_requests WHERE id=?1",
-        [settled.id.as_str()],
-        |row| Ok((row.get::<_, Option<i64>>(0)?, row.get::<_, bool>(1)?)),
-    )?;
+    let (accepted_at, already_merged) = conn
+        .query_row(
+            "SELECT merged_at,merge_commit IS NOT NULL FROM pull_requests WHERE id=?1",
+            [settled.id.as_str()],
+            |row| Ok((row.get::<_, Option<i64>>(0)?, row.get::<_, bool>(1)?)),
+        )
+        .optional()?
+        .ok_or(StoreError::NotFound)?;
     let observed_at = merged_at.map(OffsetDateTime::unix_timestamp);
     let outcome = match (accepted_at, observed_at) {
         (None, Some(_)) => crate::TaskPrMergeEvidenceOutcome::Accepted,
@@ -1213,7 +1197,7 @@ fn settle_task_pr_merged_in(
             params![settled.id.as_str(), observed_at],
         )?;
     }
-    settle_task_pr_on(conn, settled)?;
+    update_task_pr(conn, settled)?;
     // Late evidence can belong to a PR since replaced locally or on another Machine.
     if already_merged && outcome == crate::TaskPrMergeEvidenceOutcome::Accepted {
         let current: bool = conn.query_row(
@@ -1499,38 +1483,63 @@ mod tests {
         assert_eq!(history, (true, copy.title, "new-base".into()));
     }
 
-    #[test]
-    fn abandoned_pr_can_settle_as_merged_but_cannot_then_be_closed() {
-        let (_dir, store, task, placement) = crate::test_fixture::task();
+    fn open_pr(now: OffsetDateTime) -> (tempfile::TempDir, SqliteStore, TaskPr) {
+        let (dir, store, task, placement) = crate::test_fixture::task();
         store.seed_unplaced_task(&task);
         let row = place(&store, &task, &placement, task.worktree().unwrap());
-        let now = OffsetDateTime::now_utc();
         store.reserve_workspace_pr(&row.id, now).unwrap();
         store
             .attach_workspace_pr(&row.id, &github(), false, now)
             .unwrap();
-        let mut closed = store.active_task_pr(&task.id).unwrap().unwrap();
-        closed.abandoned_at = Some(now);
-        store.settle_task_pr(&closed).unwrap();
-        store.settle_task_pr(&closed).expect("repeat closure");
+        let pr = store.active_task_pr(&task.id).unwrap().unwrap();
+        (dir, store, pr)
+    }
 
-        let mut merged = closed.clone();
-        merged.abandoned_at = None;
+    #[test]
+    fn abandoned_pr_can_settle_as_merged_but_cannot_then_be_closed() {
+        let now = OffsetDateTime::now_utc();
+        let (_dir, store, open) = open_pr(now);
+        let mut closed = open.clone();
+        closed.abandoned_at = Some(now);
+        store.update_task_pr(&closed).unwrap();
+        store.update_task_pr(&open).expect("reopen");
+        assert_eq!(
+            store.task_pr(&open.id).unwrap().unwrap().phase(),
+            PrPhase::Open
+        );
+        store.update_task_pr(&closed).unwrap();
+
+        let mut merged = open.clone();
         merged.merge_commit = Some("abc".into());
+        store.update_task_pr(&merged).unwrap();
+        store.update_task_pr(&merged).expect("repeat merge");
+        let mut different_commit = merged.clone();
+        different_commit.merge_commit = Some("def".into());
+        assert!(matches!(
+            store.settle_task_pr_merged(&different_commit, Some(now - time::Duration::SECOND)),
+            Err(StoreError::InvalidData(_))
+        ));
+        let mut different_publication = merged.clone();
+        different_publication
+            .publication
+            .as_mut()
+            .unwrap()
+            .presentation = Some(copy());
+        for rejected in [open, closed, different_commit, different_publication] {
+            assert!(matches!(
+                store.update_task_pr(&rejected),
+                Err(StoreError::InvalidData(_))
+            ));
+        }
+
+        let saved = store.task_pr(&merged.id).unwrap().unwrap();
+        assert_eq!(saved, merged);
         store.settle_task_pr_merged(&merged, Some(now)).unwrap();
         store
             .settle_task_pr_merged(&merged, Some(now))
-            .expect("repeat merge");
-        assert!(matches!(
-            store.settle_task_pr(&closed),
-            Err(StoreError::InvalidData(_))
-        ));
-
-        let saved = store.task_pr(&closed.id).unwrap().unwrap();
-        assert_eq!(saved.abandoned_at, None);
-        assert_eq!(saved.merge_commit.as_deref(), Some("abc"));
+            .expect("repeat merge evidence");
         let (number, _, detail) = store
-            .landed_pr(None, None, task.id.as_str())
+            .landed_pr(None, None, merged.task_id.as_str())
             .unwrap()
             .unwrap();
         assert_eq!(number, github().number);
@@ -1538,16 +1547,29 @@ mod tests {
     }
 
     #[test]
-    fn late_merge_time_does_not_replace_a_newer_publication() {
-        let (_dir, store, task, placement) = crate::test_fixture::task();
-        store.seed_unplaced_task(&task);
-        let row = place(&store, &task, &placement, task.worktree().unwrap());
+    fn merge_evidence_requires_an_existing_pr_and_a_merge_commit() {
         let now = OffsetDateTime::now_utc();
-        store.reserve_workspace_pr(&row.id, now).unwrap();
-        store
-            .attach_workspace_pr(&row.id, &github(), false, now)
-            .unwrap();
-        let mut first = store.active_task_pr(&task.id).unwrap().unwrap();
+        let (_dir, store, mut pr) = open_pr(now);
+        for abandoned_at in [None, Some(now)] {
+            pr.abandoned_at = abandoned_at;
+            assert!(matches!(
+                store.settle_task_pr_merged(&pr, Some(now)),
+                Err(StoreError::InvalidData(_))
+            ));
+        }
+        pr.id = TaskPrId::new();
+        pr.abandoned_at = None;
+        pr.merge_commit = Some("abc".into());
+        assert!(matches!(
+            store.settle_task_pr_merged(&pr, Some(now)),
+            Err(StoreError::NotFound)
+        ));
+    }
+
+    #[test]
+    fn late_merge_time_does_not_replace_a_newer_publication() {
+        let now = OffsetDateTime::now_utc();
+        let (_dir, store, mut first) = open_pr(now);
         first.merge_commit = Some("abc".into());
         store.settle_task_pr_merged(&first, None).unwrap();
         let newer = PublishedPullRequest {
@@ -1558,7 +1580,7 @@ mod tests {
         };
         crate::test_fixture::edit(
             &store,
-            task.id.as_str(),
+            first.task_id.as_str(),
             &[Edit::TaskPullRequest(newer.clone())],
         )
         .unwrap();
@@ -1567,7 +1589,7 @@ mod tests {
             crate::TaskPrMergeEvidenceOutcome::Accepted
         );
         let (number, _, detail) = store
-            .landed_pr(None, None, task.id.as_str())
+            .landed_pr(None, None, first.task_id.as_str())
             .unwrap()
             .unwrap();
         assert_eq!(number, newer.number);
@@ -1616,8 +1638,8 @@ mod tests {
         assert_eq!(first.presentation(), Some(&copy));
         assert_eq!(first.base_commit, "advanced-base");
         first.abandoned_at = Some(now);
-        store.settle_task_pr(&first).unwrap();
-        assert!(store.workspace_pr(id).unwrap().unwrap().settled);
+        store.update_task_pr(&first).unwrap();
+        assert!(!store.workspace_pr(id).unwrap().unwrap().active);
         assert!(store.task_completion_pending(&task.id).unwrap().is_some());
 
         store.reserve_workspace_pr(id, now).unwrap();
@@ -1626,7 +1648,7 @@ mod tests {
         assert_eq!(next.phase(), PrPhase::Publishing);
         assert!(store.task_completion_pending(&task.id).unwrap().is_none());
         assert_eq!(store.task_prs(&task.id).unwrap().len(), 2);
-        assert!(store.task_pr(&first.id).unwrap().unwrap().is_settled());
+        assert!(!store.task_pr(&first.id).unwrap().unwrap().is_active());
     }
 
     #[test]
@@ -1661,7 +1683,7 @@ mod tests {
         assert!(store.workspace_pr(&new.id).unwrap().is_none());
         let mut previous = store.active_task_pr(&task.id).unwrap().unwrap();
         previous.merge_commit = Some("merged".into());
-        store.settle_task_pr(&previous).unwrap();
+        store.update_task_pr(&previous).unwrap();
         store.reserve_workspace_pr(&new.id, now).unwrap();
         assert!(store.workspace_pr(&old.id).unwrap().is_none());
         assert_eq!(store.active_task_pr(&task.id).unwrap().unwrap().sequence, 2);

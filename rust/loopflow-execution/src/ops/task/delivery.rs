@@ -263,7 +263,7 @@ async fn _task_pr_context_from_store(store: &SharedStore, task: &Task) -> OpsRes
         title: task.title.clone(),
         identifier: task.identifier.clone(),
         url,
-        merge_request: pr.as_ref().filter(|pr| !pr.is_settled()).and_then(|pr| {
+        merge_request: pr.as_ref().filter(|pr| pr.is_active()).and_then(|pr| {
             pr.merge_request()
                 .filter(|request| {
                     pr.github().and_then(|github| github.head_sha.as_deref())
@@ -329,7 +329,7 @@ pub(in crate::ops) fn matching_task_pr_merge_request_for(
         else {
             return Ok(None);
         };
-        if pr.is_settled() || branch.as_deref() != Some(pr.branch.as_str()) {
+        if !pr.is_active() || branch.as_deref() != Some(pr.branch.as_str()) {
             return Ok(None);
         }
         let Some(github) = pr.github() else {
@@ -409,7 +409,7 @@ pub(super) async fn clear_task_pr_merge(
     else {
         return Ok(false);
     };
-    if pr.is_settled() {
+    if !pr.is_active() {
         return Ok(false);
     }
     let Some(request) = pr
@@ -1291,8 +1291,6 @@ async fn apply_task_pr_observation(
                 result: GithubObservationResult::Partial { reason },
             });
         }
-    } else if pr.is_settled() {
-        store.settle_task_pr(&pr).await.map_err(task_error)?;
     } else {
         store.update_task_pr(&pr).await.map_err(task_error)?;
     }

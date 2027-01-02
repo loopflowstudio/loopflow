@@ -1716,7 +1716,7 @@ impl WorkspaceDelivery {
         } else if let Some(number) = store
             .workspace_pr(&workspace.id)
             .map_err(OpsError::message)?
-            .filter(|pr| !pr.settled)
+            .filter(|pr| pr.active)
             .and_then(|pr| pr.github)
             .map(|pr| pr.number)
             .filter(|number| Some(u64::from(*number)) != open_number)
@@ -1774,7 +1774,7 @@ impl WorkspaceDelivery {
             .workspace_pr(&workspace.id)
             .map_err(OpsError::message)?;
         if current.as_ref().is_some_and(|current| {
-            current.settled
+            !current.active
                 || current
                     .github
                     .as_ref()

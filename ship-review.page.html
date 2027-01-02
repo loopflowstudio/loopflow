@@ -1,0 +1,241 @@
+<h1>Ship review — align waiting completion Notice label</h1>
+
+<p>PR <a href="https://github.com/loopflowstudio/loopflow/pull/2572">#2572</a> at <code>52038e9336</code> (4 commits, 21 files, +104 &minus;50). The Machine now sends only the bare wait sentence in <code>TaskCompleted.pending</code> (matching <code>WorkExecution.completion.sentence</code>), and CLI, Loopflow Desktop, and Loopflow Mobile each prefix the Work name they already use everywhere else. No last-mile code edits were needed in this pass; <a href="tour.yaml">tour.yaml</a> is current at <code>52038e9336</code>.</p>
+
+<h2>What changes for the person</h2>
+
+<table>
+  <thead>
+    <tr>
+      <th>Surface</th>
+      <th>Unnamed, unticketed leaf (&ldquo;Update the guide&rdquo;, <code>f9ff80</code>, PR #912)</th>
+      <th>Named or ticketed leaf (<code>LOO-12</code>, &ldquo;Resume after sleep&rdquo;, PR #1979)</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><code>lf work complete</code> (stdout)</td>
+      <td><code>f9ff80: Completes when PR #912 merges</code> (unchanged)</td>
+      <td><code>LOO-12: Completes when PR #1979 merges</code> (unchanged)</td>
+    </tr>
+    <tr>
+      <td><code>lf work complete --json</code> / <code>work.complete</code> <code>pending</code></td>
+      <td><code>"Completes when PR #912 merges"</code></td>
+      <td><code>"Completes when PR #1979 merges"</code></td>
+    </tr>
+    <tr>
+      <td>Desktop Notice (<code>Work.displayName</code>)</td>
+      <td><code>Update the guide: Completes when PR #912 merges</code></td>
+      <td><code>Resume after sleep: Completes when PR #1979 merges</code></td>
+    </tr>
+    <tr>
+      <td>Mobile Notice (<code>MobileWorkRow.noticeName</code>, max 40 chars)</td>
+      <td><code>Update the guide: Completes when PR #912 merges</code></td>
+      <td><code>LOO-12: Completes when PR #1979 merges</code></td>
+    </tr>
+  </tbody>
+</table>
+
+<p>Try it against any leaf Task with an open PR:</p>
+
+<pre><code>lf work complete &lt;ID&gt; &amp;&amp; lf work complete &lt;ID&gt; --json | jq '{pending, children}'</code></pre>
+
+<p>Observed output from the private-Machine demo (<code>.lf/scratch/cli-demo/</code>):</p>
+
+<pre><code>$ lf work complete f9ff80
+f9ff80: Completes when PR #912 merges
+
+$ lf work complete f9ff80 --json | jq '{identifier, title, pending, children}'
+{
+  "identifier": "f9ff80",
+  "title": "Update the guide",
+  "pending": "Completes when PR #912 merges",
+  "children": []
+}</code></pre>
+
+<h3>Visual verification across Dark, Light, and Terracotta</h3>
+
+<p>Inspected the rendered QA screenshots from <code>.lf/scratch/screenshots/qa-desktop/</code> and <code>.lf/scratch/screenshots/qa-ios/</code> in <strong>Loopflow Dark</strong>, <strong>Loopflow Light</strong>, and <strong>Terracotta</strong>:</p>
+
+<ul>
+  <li><strong>Pane alignment &amp; hierarchy:</strong> Desktop sidebar and <em>All Work</em> header alignment stay untouched; the waiting Notice leads with the Work name matching the selected row (<code>Plot water</code>) followed by the wait sentence. Mobile places the Notice cleanly above the bottom edge beside <strong>Undo</strong>.</li>
+  <li><strong>Design controls:</strong> Reuses <code>NoticePill</code> from <code>Loopflow</code> (<code>.surfaceElement</code> fill, <code>palette.border</code> hairline, <code>Typography.text</code>, quiet <strong>Undo</strong> button on Mobile) with no added chrome, badges, or accent bars.</li>
+  <li><strong>No leaked internal IDs or raw paths:</strong> Desktop displays <code>Plot water: Completes when PR #101 merges</code> (no short hex ID); Mobile displays <code>LOO-2: Completes when PR #912 merges</code> for ticketed Work and truncates long unticketed titles (<code>Update the guide to restoring a session…: Completes when PR #912 merges</code>) without showing <code>task_…</code> UUIDs or workspace paths.</li>
+  <li><strong>Enlarged Dynamic Type (QA fix):</strong> Lifting <code>NoticePill</code>&rsquo;s 3-line cap above <code>.large</code> restores the full wait sentence on iPhone at accessibility-large instead of clipping after the name.</li>
+</ul>
+
+<h4>Desktop (real server, three themes)</h4>
+<img src="screenshots/qa-desktop/named-Loopflow-Dark.png" alt="Desktop waiting Notice in Loopflow Dark: Plot water: Completes when PR #101 merges">
+<img src="screenshots/qa-desktop/named-Loopflow-Light.png" alt="Desktop waiting Notice in Loopflow Light: Plot water: Completes when PR #101 merges">
+<img src="screenshots/qa-desktop/named-Terracotta.png" alt="Desktop waiting Notice in Terracotta: Plot water: Completes when PR #101 merges">
+
+<h4>Mobile (three themes + 85-character unticketed title at 375 pt)</h4>
+<img src="screenshots/qa-ios/notice-leaf-waiting-Loopflow-Dark.png" alt="Mobile waiting Notice in Loopflow Dark: LOO-2: Completes when PR #912 merges with Undo">
+<img src="screenshots/qa-ios/notice-leaf-waiting-Loopflow-Light.png" alt="Mobile waiting Notice in Loopflow Light: LOO-2: Completes when PR #912 merges with Undo">
+<img src="screenshots/qa-ios/notice-leaf-waiting-Terracotta.png" alt="Mobile waiting Notice in Terracotta: LOO-2: Completes when PR #912 merges with Undo">
+<img src="screenshots/qa-ios/notice-leaf-waiting-long-title.png" alt="Mobile long-title waiting Notice at 375 pt with 40-char truncation and Undo">
+
+<h4>Mobile accessibility-large Dynamic Type (before and after QA fix)</h4>
+<lf-component name="before-after">
+  <div slot="before">
+    <p>Before: 3-line cap hid the wait sentence completely.</p>
+    <img src="screenshots/qa-ios/big.png" alt="Mobile accessibility-large before fix showing only truncated title">
+  </div>
+  <div slot="after">
+    <p>After: line cap lifted above <code>.large</code>, full wait sentence visible beside Undo.</p>
+    <img src="screenshots/qa-ios/big2.png" alt="Mobile accessibility-large after fix showing full sentence beside Undo">
+  </div>
+</lf-component>
+
+<h2>How it works</h2>
+
+<p><code>CompletionHold::wait()</code> in <code>rust/loopflow-model/src/delivery.rs</code> stays the single author of the wait sentence. Instead of pre-formatting <code>"{label}: {wait}"</code> inside the execution op, the op returns both pieces separately so the wire receipt carries only the bare sentence and each rendering surface supplies its own Work name.</p>
+
+<div class="lf-split">
+  <div class="lf-sticky">
+    <lf-map group="node">
+      <lf-node key="op" title="task_complete" kicker="Rust op" delta="label + wait" diff="changed">Returns label and wait separately instead of a formatted reply.</lf-node>
+      <lf-node key="cli" title="CLI stdout" kicker="mutation.rs" delta="composes line" diff="changed">Formats "{label}: {wait}" at the plain-text boundary.</lf-node>
+      <lf-node key="wire" title="TaskCompleted.pending" kicker="Wire &amp; schema" delta="bare sentence" diff="changed">Emits bare wait sentence matching WorkExecution.completion.sentence.</lf-node>
+      <lf-node key="desktop" title="Desktop Notice" kicker="WorkWindow" delta="displayName" diff="changed">Prefixes Work.displayName via waitingMessage(for:).</lf-node>
+      <lf-node key="mobile" title="Mobile Notice" kicker="WorkFeed + NoticePill" delta="waitingNoticeName" diff="changed">Prefixes truncated noticeName and lifts line cap above .large.</lf-node>
+      <lf-tier label="Execution">op</lf-tier>
+      <lf-tier label="Wire &amp; CLI">cli wire</lf-tier>
+      <lf-tier label="Swift surfaces">desktop mobile</lf-tier>
+      <lf-edge from="op" to="cli"/>
+      <lf-edge from="op" to="wire" diff="changed"/>
+      <lf-edge from="wire" to="desktop" diff="changed"/>
+      <lf-edge from="wire" to="mobile" diff="changed"/>
+    </lf-map>
+  </div>
+
+  <div>
+    <section data-panel="node:op">
+      <h3>Rust op: separate <code>label</code> and <code>wait</code></h3>
+      <p><code>TaskCompletion::Waiting</code> drops its pre-baked <code>reply</code> string and carries <code>label</code> and <code>wait</code> separately.</p>
+      <lf-diff path="rust/loopflow-execution/src/ops/task.rs" lines="2405-2413">
+        <lf-note line="2409">CLI still needs <code>work_label</code>, but the wire path ignores it.</lf-note>
+      </lf-diff>
+      <lf-diff path="rust/loopflow-execution/src/ops/task.rs" lines="2470-2480">
+        <lf-note line="2478">No string formatting in the op; <code>wait</code> comes directly from <code>CompletionHold::wait()</code>.</lf-note>
+      </lf-diff>
+    </section>
+
+    <section data-panel="node:cli">
+      <h3>CLI plain text: unchanged output</h3>
+      <p><code>lf work complete</code> formats <code>{label}: {wait}</code> only for human stdout; <code>--json</code> goes through <code>task_completed</code>.</p>
+      <lf-diff path="rust/loopflow/src/lf/commands/mutation.rs" lines="170-180">
+        <lf-note line="175">Preserves existing plain-text CLI format (e.g. <code>LOO-12: Completes when PR #1979 merges</code>).</lf-note>
+      </lf-diff>
+    </section>
+
+    <section data-panel="node:wire">
+      <h3>Wire contract &amp; pinned fixtures</h3>
+      <p><code>TaskCompleted.pending</code> now equals <code>WorkExecution.completion.sentence</code> while queued and remains <code>null</code> once completed. Protocol revision stays at 83 (min 82) because the JSON shape is unchanged.</p>
+      <lf-diff path="rust/loopflow/src/lf/commands/waves.rs" lines="1165-1175">
+        <lf-note line="1170">Updated doc comment propagates into <code>tests/fixtures/dto/server_schema.json</code>.</lf-note>
+      </lf-diff>
+      <lf-diff path="rust/loopflow/src/lf/commands/waves.rs" lines="1214-1224">
+        <lf-note line="1219">Drops <code>label</code> at the wire boundary so both <code>work.complete</code> and <code>lf work complete --json</code> emit the bare sentence.</lf-note>
+      </lf-diff>
+      <lf-diff path="tests/fixtures/dto/work_completed.json" lines="24-34"></lf-diff>
+      <lf-diff path="swift/Loopflow/Models/WorkScopes.swift" lines="29-37">
+        <lf-note line="32">Single shared Swift composer so Desktop and Mobile never drift on <code>"&lt;name&gt;: &lt;sentence&gt;"</code>.</lf-note>
+      </lf-diff>
+    </section>
+
+    <section data-panel="node:desktop">
+      <h3>Desktop: <code>Work.displayName</code></h3>
+      <p><code>WorkWindow.write</code> pairs the bare sentence with <code>work.displayName</code> (<code>shortName</code> else <code>title</code>), matching the sidebar and other Desktop Notices. <code>WorkFixtureTransport.completeWork</code> also dropped its fake prefix so Desktop tests now exercise real composition.</p>
+      <lf-diff path="swift/LoopflowMac/Work/WorkWindow.swift" lines="188-200">
+        <lf-note line="193">Previously passed <code>receipt.pending</code> raw, leaking the Machine&rsquo;s CLI label.</lf-note>
+      </lf-diff>
+      <lf-diff path="swift/LoopflowTests/WorkFixtureTransport.swift" lines="428-443">
+        <lf-note line="440">Fixture now mirrors a real Machine by returning the bare wait sentence.</lf-note>
+      </lf-diff>
+    </section>
+
+    <section data-panel="node:mobile">
+      <h3>Mobile: <code>waitingNoticeName</code> &amp; Dynamic Type wrapping</h3>
+      <p><code>WorkFeed.answer</code> replaces the optimistic <code>Completed &lt;name&gt;</code> Notice under the same key, truncating names over 40 characters so the PR number and <strong>Undo</strong> fit in three lines at 375 pt. <code>NoticePill</code> lifts its 3-line cap when Dynamic Type exceeds <code>.large</code>.</p>
+      <lf-diff path="swift/LoopflowiOS/WorkListView.swift" lines="234-246">
+        <lf-note line="239">Same key replaces the optimistic completion Notice in place.</lf-note>
+      </lf-diff>
+      <lf-diff path="swift/LoopflowiOS/WorkListView.swift" lines="385-397">
+        <lf-note line="390">40-character name budget keeps the wait sentence readable beside Undo at default text size.</lf-note>
+      </lf-diff>
+      <lf-diff path="swift/Loopflow/Services/Notice.swift" lines="177-196">
+        <lf-note line="192">Shared between Desktop and Mobile; prevents clipped Notices at accessibility text sizes.</lf-note>
+      </lf-diff>
+    </section>
+  </div>
+</div>
+
+<h3>Key contracts future work builds on</h3>
+<table>
+  <thead>
+    <tr><th>Contract</th><th>Location</th><th>Invariant</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><code>TaskCompleted.pending</code></td>
+      <td><code>rust/loopflow/src/lf/commands/waves.rs</code> &amp; <code>tests/fixtures/dto/work_completed.json</code></td>
+      <td><code>Option&lt;String&gt;</code>; equals <code>WorkExecution.completion.sentence</code> while queued, <code>null</code> once completed. Never carries a Work label.</td>
+    </tr>
+    <tr>
+      <td><code>TaskCompletionReceipt.waitingMessage(for:)</code></td>
+      <td><code>swift/Loopflow/Models/WorkScopes.swift</code></td>
+      <td>Returns <code>"\(name): \(pending)"</code> when queued, <code>nil</code> when done. Both Apple surfaces call this helper.</td>
+    </tr>
+    <tr>
+      <td>Surface naming</td>
+      <td>CLI <code>work_label</code>, Desktop <code>Work.displayName</code>, Mobile <code>MobileWorkRow.noticeName</code></td>
+      <td>Each surface names the Work at render time; naming rules never cross the wire inside a sentence.</td>
+    </tr>
+  </tbody>
+</table>
+
+<h2>Trade-offs &amp; security</h2>
+
+<ul>
+  <li><strong>No protocol revision bump (staying on revision 83 / min 82):</strong> Passed over bumping to 84 because the JSON shape did not change and a mixed-version mismatch is purely cosmetic for one 6-second Notice (new app + old Machine shows <code>&lt;name&gt;: &lt;label&gt;: &lt;sentence&gt;</code>; old app + new Machine shows bare <code>&lt;sentence&gt;</code>) with no decode error or state divergence.</li>
+  <li><strong>Keep <code>pending: Option&lt;String&gt;</code> instead of a <code>QueuedCompletion</code> object:</strong> Avoids a breaking wire change for a Notice label fix; can be folded into a future breaking protocol bump.</li>
+  <li><strong>Keep per-surface naming:</strong> Desktop now drops tracker identifiers from this Notice (<code>Resume after sleep: …</code> instead of <code>LOO-12: …</code>), matching Desktop&rsquo;s sidebar and other Notices. Mobile retains <code>shortName ?? identifier ?? title</code>.</li>
+  <li><strong>Mobile 40-character name cap &amp; shared Dynamic Type line-cap lift:</strong> At default size on a 375 pt iPhone, an 85-character title clipped before the PR number; truncating the name at 40 characters fits the sentence beside <strong>Undo</strong>. Above <code>.large</code> Dynamic Type, lifting the 3-line cap on <code>NoticePill</code> applies to every Notice on Desktop and Mobile so enlarged text is never cut off before explaining what happened (at the cost of taller error Notices for 6 seconds).</li>
+  <li><strong>Security &amp; review scope:</strong> No changes to credentials, sandboxes, telemetry, outbound data, mobile/Tailscale auth, or release/install publishing — <code>lf security-review</code> is not needed. <code>lf tech-review</code> is also unnecessary unless we decide to unify the <code>work.complete</code> / <code>work.abandon</code> receipt contracts on a future protocol bump.</li>
+</ul>
+
+<h2>Outside findings</h2>
+
+<p>Everything below is outside this PR&rsquo;s scope. None blocks shipping.</p>
+
+<lf-component name="decision" id="d1" title="1. Desktop batch &amp; stale completion Notices" recommendation="File Task">
+  <p>Selecting multiple waiting leaves (or waiting leaves alongside a parent) and clicking Complete shows only one waiting Notice (the first in sidebar order), silently hiding other queued leaves and any completed parent&rsquo;s <code>Completed … Reopen</code> Notice. Now that the waiting Notice leads with a Work title instead of a short ID, it reads more specifically as if only that one Work was acted on. Separately (seen in QA), completing a single merged leaf on Desktop posts no Notice, leaving an earlier waiting Notice on screen until its 6-second timer expires.</p>
+  <p>Bundle both into one Task: summarize multi-Work completion outcomes (count form or per-outcome Notice) and clear stale waiting Notices when a subsequent single-leaf completion finishes immediately.</p>
+  <button data-lf='{"kind":"work.create","title":"Fix Desktop multi-select and stale completion Notices"}'>File Task</button>
+</lf-component>
+
+<lf-component name="decision" id="d2" title="2. Replace Mobile 40-char waitingNoticeName with action-aware NoticePill layout" recommendation="File Task">
+  <p><code>MobileWorkRow.waitingNoticeName</code> introduces a fourth Work-naming rule (cutting at 40 characters) purely to solve a layout constraint, and once QA lifted <code>NoticePill</code>&rsquo;s line cap above <code>.large</code> Dynamic Type, the name and the layout each hold half of one rule. At default size on iPhone, long refusal Notices still clip at 3 lines; on Desktop, an 85-character title stretches the Notice pill past the main pane over the sidebar edge (visible below).</p>
+  <img src="screenshots/qa-desktop/long-Loopflow-Dark.png" alt="Desktop long-title waiting Notice extending horizontally over the sidebar edge">
+  <p>Bundle into one Task: let <code>NoticePill</code> wrap cleanly beside an action button on 375 pt iPhone (deleting <code>waitingNoticeName</code>) and clamp Desktop&rsquo;s Notice width to the main pane.</p>
+  <button data-lf='{"kind":"work.create","title":"Fix NoticePill wrapping and width across Desktop and Mobile"}'>File Task</button>
+</lf-component>
+
+<lf-component name="decision" id="d3" title="3. Retire AbandonOutcome.label and fold pending into QueuedCompletion on the next protocol bump" recommendation="Drop">
+  <p><code>work.abandon</code> still sends a CLI <code>label</code> on the wire that Swift decodes and never reads (and <code>WorkFixtureTransport.abandonWork</code> substitutes <code>node.displayName</code>), and <code>TaskCompleted.pending</code> duplicates <code>QueuedCompletion.sentence</code> as a bare string. Nobody sees a wrong label today, and changing the wire requires a protocol bump. Defer both until the next breaking protocol revision made for another reason, or file a cleanup Task if you want the unused Swift field removed sooner.</p>
+  <button data-lf='{"kind":"work.create","title":"Remove unused AbandonOutcome.label from Swift and fixture transport"}'>File Task</button>
+</lf-component>
+
+<h3>Clear drops</h3>
+<ul>
+  <li><strong>Optimistic <code>Completed &lt;name&gt;</code> flash on Mobile (Deferred #5):</strong> Pre-existing optimistic UI; replaced in place under the same key when the Machine replies.</li>
+  <li><strong>Duplicated <code>task</code> / <code>label</code> fields across <code>TaskCompletion</code> variants (Deferred #6):</strong> Pure internal Rust ergonomics with no behavioral or maintenance payoff.</li>
+  <li><strong>Shared Dynamic Type line-cap lift across all Notices (Deferred #8):</strong> Deliberate QA trade-off favoring readability over height; revisit only if tall error Notices become disruptive on device.</li>
+</ul>
+
+<h3>Open questions</h3>
+<ol>
+  <li><strong>Mixed-version Notice window without a protocol bump:</strong> During the rollout window between updating the Machine and updating Desktop/Mobile, a queued-completion Notice briefly shows either a doubled name or no name for 6 seconds. Accept this trade-off (recommended), or bump to protocol revision 84 in a follow-up?</li>
+  <li><strong>Follow-up Tasks (cards 1&ndash;3 above):</strong> Reply with choices such as <code>1 File Task, 2 File Task, 3 Drop</code> (recommended).</li>
+</ol>

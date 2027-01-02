@@ -1781,7 +1781,7 @@ impl WorkspaceDelivery {
                     .is_some_and(|known| known.number != github.number || known.url != github.url)
         }) {
             return Err(OpsError::message(
-                "Workspace already owns a different or settled pull request",
+                "Workspace already owns a different or inactive pull request",
             ));
         }
         let clear_merge = delivery::invalidate_stale_merge_request(

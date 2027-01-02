@@ -247,10 +247,10 @@ pub struct TaskPr<Owner = WorkId> {
 
 impl<Owner> TaskPr<Owner> {
     pub fn phase(&self) -> PrPhase {
-        if self.abandoned_at.is_some() {
-            PrPhase::Abandoned
-        } else if self.merge_commit.is_some() {
+        if self.merge_commit.is_some() {
             PrPhase::Merged
+        } else if self.abandoned_at.is_some() {
+            PrPhase::Abandoned
         } else if self
             .publication
             .as_ref()
@@ -838,13 +838,17 @@ mod tests {
         });
         assert_eq!(pr.phase(), PrPhase::Open);
 
-        pr.merge_commit = Some("def".to_string());
-        assert_eq!(pr.phase(), PrPhase::Merged);
-        assert!(pr.validate().is_ok());
-
         pr.abandoned_at = Some(now);
         assert_eq!(pr.phase(), PrPhase::Abandoned);
+        assert!(pr.validate().is_ok());
+
+        pr.merge_commit = Some("def".to_string());
+        assert_eq!(pr.phase(), PrPhase::Merged);
         assert!(pr.validate().is_err());
+
+        pr.abandoned_at = None;
+        assert_eq!(pr.phase(), PrPhase::Merged);
+        assert!(pr.validate().is_ok());
     }
 
     #[test]

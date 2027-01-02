@@ -1132,7 +1132,7 @@ pub(super) async fn observe_task_pr(
         crate::ops::pr::PrObservation::NotFound => {
             // The PR ref was deleted remotely; a merge (if any) is already
             // persisted. Cache the successful absence briefly and keep the
-            // settled/working state.
+            // existing state.
             pr.github_observation = Some(GithubObservation {
                 checked_at: now,
                 result: GithubObservationResult::Fresh,

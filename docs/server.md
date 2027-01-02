@@ -16,8 +16,8 @@ running build (`executable_sha256`) and [Work readiness](#server-readiness-and-s
 Older servers that answer only the legacy probe report `unknown`.
 
 Update Loopflow Desktop, Loopflow Mobile, the CLI, and all connected Machine
-servers together. Protocol revision 83 requires an exact match
-(`x-revision: 83`, `x-min-revision: 83`). Older clients receive `incompatible`.
+servers together. Protocol revision 84 requires an exact match
+(`x-revision: 84`, `x-min-revision: 84`). Older clients receive `incompatible`.
 
 Run `lf server describe --json` to see the request and response schemas.
 Each operation lists its permitted callers (`x-callers`), visibility

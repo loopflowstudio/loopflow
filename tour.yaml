@@ -1,0 +1,25 @@
+at: dcc7fdd6b79a0c8020536c6542d45b1807adafc9
+first:
+  - path: docs/workspaces.md
+    why: which leftover checkouts retire and which hold
+  - path: docs/sessions.md
+    why: steers are read from the store
+  - path: rust/loopflow-execution/src/steer.rs
+    why: delivery no longer writes into checkouts
+  - path: rust/loopflow-execution/src/prompt/mod.rs
+    why: writers cannot recreate a missing checkout
+  - path: rust/loopflow-execution/src/harness/antigravity.rs
+  - path: rust/loopflow-execution/src/context_block.rs
+  - path: rust/loopflow-execution/src/ops/wt.rs
+    why: what counts as a checkout
+  - path: rust/loopflow-execution/src/ops/task/retirement.rs
+    why: gone versus broken, per sweep
+  - path: rust/loopflow-execution/src/ops/task/retirement_tests.rs
+    why: the two leftover states
+hide:
+  - path: rust/loopflow/src/server/
+    why: dropped path argument at call sites
+  - path: rust/loopflow/src/lf/commands/context.rs
+    why: dropped unused delivery argument
+  - path: rust/loopflow/tests/work/task_graph_launch_tests.rs
+    why: dropped argument

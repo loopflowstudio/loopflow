@@ -1,0 +1,39 @@
+warning: ignoring `registry.global-min-publish-age` without `-Zmin-publish-age`
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.79s
+     Running unittests src/lib.rs (target/debug/deps/loopflow_execution-a875ce42a99a1668)
+
+running 31 tests
+test ops::task::retirement::tests::abandon_reports_retained_checkout_for_a_merged_pr ... ok
+test ops::task::retirement::tests::merged_work_on_a_different_branch_offers_only_checkout_removal ... ok
+test ops::task::retirement::tests::retirement_retries_after_remote_deletion_and_worktree_failure ... ok
+test ops::task::retirement::tests::retirement_ends_a_pr_less_tasks_conversations_and_keeps_its_checkout ... ok
+test ops::task::retirement::tests::conversation_cleanup_owns_grace_membership_and_work ... ok
+test ops::task::retirement::tests::live_checkout_defers_retirement_for_an_unrelated_terminal ... ok
+test ops::task::retirement::tests::stale_viewing_after_sleep_asks_the_host_only_for_a_running_terminal ... ok
+test ops::task::retirement::tests::a_dangling_gitdir_holds_for_inspection_until_the_directory_is_removed ... ok
+test ops::task::retirement::tests::retirement_returning_viewer_and_reopen_cancel_closing_before_git_deletion ... ok
+test ops::wt::tests::deletion_removes_checkout_and_both_branches_and_retries_without_a_checkout ... ok
+test prompt::tests::write_prompt_log_creates_file ... ok
+test prompt::tests::write_prompt_log_leaves_a_missing_checkout_absent ... ok
+test prompt::tests::write_prompt_log_retains_each_invocations_context ... ok
+test prompt::tests::write_prompt_log_stays_out_of_git_without_editing_gitignore ... ok
+test prompt::tests::write_prompt_log_with_sources ... ok
+test steer::tests::claims_cite_the_complete_steer_without_writing_to_live_or_retired_checkouts ... ok
+test ops::task::retirement::tests::abandoned_checkout_retries_after_live_work_exits_and_keeps_dirty_files ... ok
+test ops::task::retirement::tests::cleanup_ends_a_done_tasks_held_conversation ... ok
+test ops::task::retirement::tests::persistent_checkout_ends_a_failure_streak_and_stays_visible ... ok
+test ops::task::retirement::tests::retirement_lost_viewers_and_ended_terminals_expire_without_reopening ... ok
+test ops::task::retirement::tests::a_closed_tasks_conversations_reopen_in_the_main_checkout ... ok
+test ops::task::retirement::tests::retirement_sweep_preserves_deleted_tasks_open_delivery ... ok
+test harness::antigravity::tests::launch_folder_leaves_a_missing_checkout_absent ... ok
+test ops::task::retirement::tests::retirement_open_viewers_hold_completed_checkout_and_an_ordinary_shell_does_not ... ok
+test ops::task::retirement::tests::retirement_sweep_releases_missing_finished_checkouts_even_when_held ... ok
+test ops::task::retirement::tests::retirement_sweep_resumes_an_interrupted_close ... ok
+test ops::task::retirement::tests::retirement_sweep_schedules_finished_checkouts_still_on_disk ... ok
+test ops::task::retirement::tests::retirement_waits_for_final_work_and_shell_job_settlement ... ok
+test ops::task::retirement::tests::settling_children_records_dirty_checkout_before_the_first_sweep ... ok
+test ops::task::retirement::tests::sweep_releases_recreated_directories_without_touching_their_contents ... ok
+test ops::task::retirement::tests::sweep_retries_dirty_abandoned_checkout_without_a_pr ... ok
+
+test result: ok. 31 passed; 0 failed; 0 ignored; 0 measured; 2105 filtered out; finished in 19.64s
+

@@ -1087,11 +1087,32 @@ tracker links, or starting a Run, Workspace, or Session. Binding also switches
 hub sync. You can resume an existing conversation, steer or pause a live Run,
 and let it finish without rebinding.
 
-`lf work complete`, `lf work reopen`, and `lf work abandon` apply locally to
-earlier Work. **Binding back can undo the change.** The first exchange takes
-the hub's copy of any Task both Machines hold and uploads Tasks the hub lacks.
-To close a shared Task on both Machines, bind its plan, sync with the hub,
-then close the Task and sync again.
+`lf work complete`, `lf work reopen`, and `lf work abandon` (including
+`--children abandon`)—and the same actions in Desktop or Mobile—apply to
+earlier Work without rebinding. When this Machine uses a hub, those
+changes—along with any steers or Run updates saved on earlier Work—wait
+locally under that earlier plan and stay out of the selected plan's unsent
+count. Other Machines and Linear or Asana keep seeing the previous state until
+you bind back and sync with the same hub:
+
+```text
+laptop$ lf work complete LOO-12
+LOO-12 done
+laptop$ lf repo tracker
+Hub mini.
+
+laptop$ lf repo --bind repo_0199a2f1000070008000000000000001
+repo_0199a2f1000070008000000000000001
+laptop$ lf machine hub sync
+nothing unsent
+```
+
+On bind-back, queued local changes survive the hub read and upload to the hub
+(and to Linear or Asana if the hub carries the tracker), while unrelated hub
+edits and untouched Tasks still pull in. Naming a hub for the first time,
+switching hubs (`lf machine hub <other>`), or clearing the hub
+(`lf machine hub --clear`) clears queued edits so the first exchange with a
+new hub still takes the hub's copy.
 
 In `lf work ls --all`, Desktop, and Mobile, an earlier repository stays visible
 while it has active or attended Work. Once idle, it moves to `Set aside` or

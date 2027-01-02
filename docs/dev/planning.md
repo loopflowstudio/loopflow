@@ -47,8 +47,21 @@ the `plan.watch` notification, checks that the store's planning epoch
 Pages and repository cursors carry the same version on the wire. A mismatch
 refuses the operation before any row, cursor, staged page, or receipt changes.
 Ordinary store opens and diagnostic carrier reads stay permissive. Rebinding a
-checkout to another repository ID resets that path's hub carrier cursor. An
-import in flight for the previous ID cannot commit its cursor after that reset.
+checkout to another repository ID resets that path's hub carrier cursor while
+preserving per-channel `plan_unsent` field edits and frozen `plan_outgoing`
+retry pages. An import in flight for the previous ID cannot commit its cursor
+after that reset. When a checkout has a hub carrier, local writes to
+earlier-plan records queue in `plan_unsent` under their owning record's plan,
+while selected-channel reads (`plan_unsent`, `sync_status`, `hub_delivery`,
+`plan_sync_repositories`, and upload staging) filter through
+`in_selected_channel`. On bind-back to the same hub, `exchange_pages` drains
+any frozen `plan_outgoing` page before the initial `pull(since: None)`, and
+`import_hub_page` applies `ImportFields::FirstRead` so queued field edits
+survive the hub read and upload on the next send while unrelated hub fields
+and untouched records still pull in. Naming a new hub, switching hubs, or
+clearing the hub clears `plan_unsent` and frozen `plan_outgoing.page` rows for
+the checkout's plans (keeping `plan_outgoing.seq` monotonic) so first join
+takes the hub's copy.
 
 If the hub can't read tracker settings or determine which Machine handles the
 tracker, `plan.apply` returns `unavailable`. The spoke retries the whole page

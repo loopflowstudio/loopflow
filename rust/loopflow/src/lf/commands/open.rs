@@ -19,7 +19,7 @@ use clap::ValueEnum;
 use serde::{Deserialize, Serialize};
 use sha2::Digest as _;
 
-use loopflow_execution::ops::context::{ContextExplanation, ContextFact};
+use loopflow_execution::ops::context::{repository_fact, ContextExplanation, ContextFact};
 use loopflow_execution::session::PrimaryScope;
 use loopflow_execution::store::Store;
 use loopflow_execution::work::link::{WorkTarget, WorkUrl};
@@ -832,28 +832,18 @@ fn available_target(
     let mut context = ContextExplanation::empty();
     context.repository_path = ContextFact::bound(&repo, "session");
     let primary = record.primary_scope.is_some();
-    let work = match store.sqlite.primary_scope(&session.id)? {
-        Some(PrimaryScope::Named(work)) => {
-            context.wave = ContextFact::bound(&work, "session");
-            Some(work)
+    let repository = match (store.sqlite.primary_scope(&session.id)?, &session.task_id) {
+        (Some(PrimaryScope::Named(id)), _) => {
+            context.wave = ContextFact::bound(&id, "session");
+            store.sqlite.work_repository_id(&id)?
         }
-        _ => {
-            if let Some(task) = &session.task_id {
-                context.task = ContextFact::bound(task, "session");
-            }
-            session.task_id.clone()
+        (_, Some(id)) => {
+            context.task = ContextFact::bound(id, "session");
+            store.sqlite.work_repository_id(id)?
         }
+        _ => None,
     };
-    let repository = work
-        .as_ref()
-        .map(|id| store.sqlite.work_repository_id(id))
-        .transpose()?
-        .flatten();
-    context.repository = loopflow_execution::ops::context::repository_fact(
-        &store.sqlite,
-        &repo,
-        repository.as_ref(),
-    )?;
+    context.repository = repository_fact(&store.sqlite, &repo, repository.as_ref())?;
     let exact = (!primary).then(|| record.id.to_string());
     let mut resolved = describe(
         Some(store),

@@ -325,7 +325,7 @@ async fn admit_scope_workspace(store: &SharedStore, session: LfSession) -> Resul
     };
     // Reconnecting can use the recorded directory (or the main checkout)
     // without placing a new Workspace on an earlier plan.
-    if let PrimaryScope::Task(id) | PrimaryScope::Named(id) = &scope {
+    if let Some(id) = scope.work_id() {
         match store.sqlite.require_selected_plan(id) {
             Ok(()) => {}
             Err(crate::store::StoreError::EarlierPlan { .. }) => return Ok(session),

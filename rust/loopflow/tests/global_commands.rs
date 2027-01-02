@@ -2308,6 +2308,9 @@ fn rebound_checkout_keeps_earlier_work_visible_and_explains_edits() {
         run(&["session", "ls", "--finished", "--work", address]);
         assert!(run(&["memory", "ls", "--work", address]).contains("Invoice rule"));
     }
+    let context = json(&["--work", child_id, "--explain", "--json"]);
+    assert_eq!(context["repository"]["value"], old);
+    assert_eq!(context["repository"]["source"], "earlier_id");
     let earlier_repository = format!("Repository: {old} (earlier_id)");
     let bind = format!("lf repo --bind {old}");
     let resume = run(&["session", "resume", "--work", child_id, "--explain"]);

@@ -1462,12 +1462,10 @@ paths in sorted order in `found_at` and includes them in `sentence`.
 To reconnect, send a matching path to `repositories.set` with
 `change.action: "relocate"`. Reading Machine state never moves a registration.
 
-`launchable` reports whether the checkout passes the physical checkout check
-used by `work.create` and `run.admit`. Read this required boolean directly.
-An unreadable `current` checkout reports `false`. A live checkout can
-report `true` even with `temporary`, `earlier_id`, or `not_selected` standing
-(on `earlier_id`, `run.admit` and `run.continue` still return `conflict` until
-`lf repo --bind <earlier-id>` selects that plan again).
+`launchable` reports whether `work.create` and `run.admit` can access the
+checkout. An unreadable `current` checkout reports `false`. A live checkout can
+report `true` even with `temporary`, `earlier_id`, or `not_selected` standing.
+Run admission also requires the [selected plan](work.md#earlier-tasks-after-rebinding).
 
 | Checkout | `standing` | `launchable` | `sentence` |
 |---|---|---|---|

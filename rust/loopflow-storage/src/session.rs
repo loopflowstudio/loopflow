@@ -263,6 +263,13 @@ pub enum PrimaryScope {
 }
 
 impl PrimaryScope {
+    pub fn work_id(&self) -> Option<&WorkId> {
+        match self {
+            Self::Repository(_) => None,
+            Self::Named(id) | Self::Task(id) => Some(id),
+        }
+    }
+
     /// Admission and replacement serialize on the same saved scope identity.
     pub fn lock_key(&self) -> String {
         match self {

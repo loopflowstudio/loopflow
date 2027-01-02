@@ -1068,57 +1068,29 @@ syncs with the hub. Earlier Tasks stay under their original repository IDs,
 grouped after the selected plan in `lf work ls` (including `--closed` pages)
 and still shown in `lf open`.
 
-For example, after rebinding to a new repository ID while `billing` and its
-Task `c77b2e` remain under an earlier ID, reads, `--explain`, existing
-conversations, and closing commands still work from this checkout, while edits
-and new launches point to the bind command:
+You can still read earlier Work by name or ID. If names overlap, the selected
+plan wins. Use the Work ID to choose an earlier match. For example, if
+`billing` belongs to an earlier plan, `--explain` shows its original ID and
+how to start a Run there.
 
 ```text
-$ lf work ls
-loopflow · open Work
-4a9f10 · Unstarted · New channel task
-
-Earlier ID repo_0199a2f1000070008000000000000001 · work on it with `lf repo --bind repo_0199a2f1000070008000000000000001`
-billing · Unstarted · Billing
-  c77b2e · Unstarted · Earlier invoice fix
-
 $ lf run billing --explain
 …
 Repository: repo_0199a2f1000070008000000000000001 (earlier_id)
 …
-Intended action: unavailable
 Impediment: billing belongs to earlier ID repo_0199a2f1000070008000000000000001. Run `lf repo --bind repo_0199a2f1000070008000000000000001` to work on it here.
-
-$ lf work complete c77b2e
-c77b2e done
 ```
 
-- **Read and inspect across plans:** `lf work ls --work billing`,
-  `lf work show billing`, `lf session ls --work billing`,
-  `lf memory ls --work billing`, `lf work link ls billing`, and `--explain`
-  views (`lf run --explain`, `lf resume --explain`,
-  `lf worktree create --work … --explain`, `lf work update --explain`,
-  `lf --explain`) resolve earlier Work by name or ID and report its original
-  repository ID with source `earlier_id`. If names overlap, the selected plan
-  wins; pass the Work ID to select an earlier match or disambiguate between
-  earlier plans.
-- **Edit or start new work on the selected plan only:** planning edits
-  (`lf work update`, `lf work create --parent`, `lf memory add` / `promote`,
-  `lf work link sync`) and starting new execution (`lf run`,
-  `lf worktree create --work`, and `lf resume <work>` when no Session exists
-  yet) refuse on earlier Work without changing storage or worktrees. Run the
-  `lf repo --bind <earlier-id>` command shown in the error or listing first;
-  binding back also switches hub sync to that plan.
-- **Close and tend live work without rebinding:** `lf work complete`,
-  `lf work reopen`, and `lf work abandon` work on earlier Work by name or ID.
-  The change is local. **Binding back can undo it.** The first exchange
-  takes the hub's copy of any Task both Machines hold and uploads Tasks
-  the hub lacks. To close a shared Task on both Machines, bind its plan,
-  sync with the hub, then close the Task and sync again.
-  Existing conversations (`lf resume <session>` or `lf resume <work>`
-  when a Session already exists) and already-live Runs (`lf run pause`,
-  `lf work interrupt`, `lf attend` / `lf unattend`, `lf steer`, and a Run
-  reaching its end) keep working without rebinding.
+Bind that plan before editing Work, adding children or memory, syncing
+tracker links, or starting a Run, Workspace, or Session. Binding also switches
+hub sync. You can resume an existing conversation, steer or pause a live Run,
+and let it finish without rebinding.
+
+`lf work complete`, `lf work reopen`, and `lf work abandon` apply locally to
+earlier Work. **Binding back can undo the change.** The first exchange takes
+the hub's copy of any Task both Machines hold and uploads Tasks the hub lacks.
+To close a shared Task on both Machines, bind its plan, sync with the hub,
+then close the Task and sync again.
 
 In `lf work ls --all`, Desktop, and Mobile, an earlier repository stays visible
 while it has active or attended Work. Once idle, it moves to `Set aside` or

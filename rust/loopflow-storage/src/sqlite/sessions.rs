@@ -1053,7 +1053,7 @@ fn ensure_primary_session_in(
     if let Some(current) = primary_session_in(conn, scope)? {
         return Ok(current);
     }
-    if let PrimaryScope::Named(id) | PrimaryScope::Task(id) = scope {
+    if let Some(id) = scope.work_id() {
         super::work_tree::require_selected_plan_in(conn, id)?;
     }
     let mut session = session;

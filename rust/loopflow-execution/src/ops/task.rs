@@ -265,14 +265,14 @@ fn check_execution_ownership(
     task: &Task,
 ) -> OpsResult<loopflow_storage::sqlite::task_ownership::OwnershipFacts> {
     crate::store::ownership::check_execution_ownership(&store.sqlite, &task.id)
-        .map_err(ownership_error)
+        .map_err(authority_error)
 }
 
-fn ownership_error(error: crate::store::StoreError) -> OpsError {
+fn authority_error(error: crate::store::StoreError) -> OpsError {
+    use crate::store::StoreError;
     match error {
-        crate::store::StoreError::TaskHeld { .. } => {
-            crate::engine::Error::written(&error.into()).into()
-        }
+        StoreError::TaskHeld { .. } => crate::engine::Error::written(&error.into()).into(),
+        StoreError::EarlierPlan { .. } => refused(error.to_string()),
         other => task_error(other),
     }
 }
@@ -1232,7 +1232,7 @@ async fn validate_task_preparation(store: &SharedStore, task: &Task) -> OpsResul
     store
         .sqlite
         .validate_task_planning(task)
-        .map_err(planning_error)?;
+        .map_err(authority_error)?;
     Ok(())
 }
 
@@ -1682,7 +1682,7 @@ async fn place_prepared_task(
             acquisition,
         )
         .await
-        .map_err(ownership_error)?;
+        .map_err(authority_error)?;
     if let Some(direction) = options.directive.as_deref().map(str::trim) {
         append_task_comment(store, &task, direction, true)?;
     }
@@ -2550,13 +2550,6 @@ fn open_children_error(message: String) -> OpsError {
     )
 }
 
-pub(super) fn planning_error(error: loopflow_storage::StoreError) -> OpsError {
-    match error {
-        loopflow_storage::StoreError::EarlierPlan { .. } => refused(error.to_string()),
-        other => task_error(other),
-    }
-}
-
 fn completion_error(error: loopflow_storage::StoreError) -> OpsError {
     use loopflow_storage::StoreError;
     match error {
@@ -3018,7 +3011,7 @@ pub fn task_edit(
         let edited = store
             .edit_task(&task.id, task.revision, &update)
             .await
-            .map_err(planning_error)?;
+            .map_err(authority_error)?;
         super::planning_sync::sync_after_save(
             &store,
             &repository_for_task(&store, &task)?.to_string_lossy(),

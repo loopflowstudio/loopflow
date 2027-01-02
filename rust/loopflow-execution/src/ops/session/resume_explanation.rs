@@ -152,7 +152,7 @@ pub async fn explain_resume(
         report.resolution.wave = ContextFact::Unbound;
     }
     if selector.is_none() {
-        if let Some(PrimaryScope::Named(id) | PrimaryScope::Task(id)) = &scope {
+        if let Some(id) = scope.as_ref().and_then(PrimaryScope::work_id) {
             if let Err(error) = store.sqlite.require_selected_plan(id) {
                 match error {
                     crate::store::StoreError::EarlierPlan { .. } => {

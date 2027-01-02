@@ -2,7 +2,10 @@
 //! absence. The read timestamp is not planning freshness or execution admission.
 use std::path::Path;
 
+use loopflow_model::durable::RepositoryId;
 use loopflow_model::id::WorkId;
+use loopflow_storage::sqlite::SqliteStore;
+use loopflow_storage::StoreResult;
 use serde::{Deserialize, Serialize};
 
 use crate::store::SharedStore;
@@ -18,17 +21,22 @@ pub enum ContextFact {
 }
 
 pub fn repository_fact(
-    store: &loopflow_storage::sqlite::SqliteStore,
+    store: &SqliteStore,
     path: &str,
-    work_repository: Option<&loopflow_model::durable::RepositoryId>,
-) -> loopflow_storage::StoreResult<ContextFact> {
-    let selected = store.repository_id(path)?;
-    Ok(match work_repository {
-        Some(id) if selected.as_ref() != Some(id) => ContextFact::bound(id, "earlier_id"),
-        _ => selected
-            .map(|id| ContextFact::bound(id, "selected_plan"))
-            .unwrap_or(ContextFact::Unbound),
-    })
+    work_repository: Option<&RepositoryId>,
+) -> StoreResult<ContextFact> {
+    if let Some(id) = work_repository {
+        let source = match store.plan_selected_at(path, id)? {
+            Some(true) => "selected_plan",
+            Some(false) => "earlier_id",
+            None => "work",
+        };
+        return Ok(ContextFact::bound(id, source));
+    }
+    Ok(store
+        .repository_id(path)?
+        .map(|id| ContextFact::bound(id, "selected_plan"))
+        .unwrap_or(ContextFact::Unbound))
 }
 
 impl ContextFact {

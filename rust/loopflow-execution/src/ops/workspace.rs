@@ -825,31 +825,23 @@ pub(super) fn prepare_placement(
 }
 
 fn require_selected(store: &SqliteStore, main: &Path, expected: &RepositoryId) -> OpsResult<()> {
-    let selected = store
-        .repository_id(&main.to_string_lossy())
-        .map_err(OpsError::message)?;
-    if selected.as_ref() != Some(expected) {
-        if store
-            .repository_path(expected)
-            .map_err(OpsError::message)?
-            .as_deref()
-            == Some(main.to_string_lossy().as_ref())
-        {
-            return Err(crate::engine::Error::conflict(
-                loopflow_storage::StoreError::EarlierPlan {
-                    address: format!("Checkout {}", main.display()),
-                    repository: expected.clone(),
-                }
-                .to_string(),
-            )
-            .into());
+    match store
+        .plan_selected_at(&main.to_string_lossy(), expected)
+        .map_err(OpsError::message)?
+    {
+        Some(true) => Ok(()),
+        Some(false) => {
+            let error = loopflow_storage::StoreError::EarlierPlan {
+                address: format!("Checkout {}", main.display()),
+                repository: expected.clone(),
+            };
+            Err(crate::engine::Error::conflict(error.to_string()).into())
         }
-        return Err(OpsError::Message(format!(
+        None => Err(OpsError::Message(format!(
             "Repository {expected} is not selected at {}; use `lf repo path` to find its checkout",
             main.display()
-        )));
+        ))),
     }
-    Ok(())
 }
 
 fn register_checkout(store: &SqliteStore, main: &Path) -> OpsResult<RepositoryId> {

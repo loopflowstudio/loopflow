@@ -65,3 +65,5 @@ Use mini's existing incoming `bin` directory for the Abandon test's GitHub CLI s
 
 CI repair used a temporary checkout-scoped HTTPS rewrite and the authenticated GitHub CLI credential helper after the SSH agent refused to sign. Keep the shared origin configuration and restore this checkout's original Git settings after the landing request.
 The sync refreshes `main` in its own checkout, so the same temporary Git settings apply there during this repair.
+
+Use the runner image’s bundled Cargo for Rust shards that consume prebuilt test artifacts. The reported shard failed at the redundant stable-channel download, before any test executed. Scope the CI change to rust-test. Use command-scoped HTTPS configuration for lf sync and land after the SSH fetch stalled.

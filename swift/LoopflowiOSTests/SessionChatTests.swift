@@ -1269,8 +1269,9 @@ final class SessionChatTests: XCTestCase {
             (ThemeDefinition.light, DynamicTypeSize.large, 17, "Light"),
             (.dark, .large, 17, "Dark"),
             (terracotta, .large, 17, "Terracotta"),
-            // At .large and a fixed offset, drawHierarchy captured toolbar shadow
-            // changes past 4 s. All 10 idle Simulator frames matched.
+            // At .large, forced draws kept the toolbar shadow changing past 4 s.
+            // Unforced sampling avoided the timeout, but 36 of 336 captures differed
+            // across runs. Repeated forced draws bring Liquid Glass to the same state.
             // .xLarge settles and keeps two columns with wrapped titles.
             (.light, .xLarge, 30, "last"),
             (.dark, .accessibility3, 17, "large"),

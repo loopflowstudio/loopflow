@@ -109,7 +109,7 @@ Updated ahead of implementation:
 
 ## Deferred findings
 
-From the plan-stage concept review (`.lf/scratch/concept-review.html`); none block this change.
+From the plan-stage and built concept reviews (`.lf/scratch/concept-review.html`); none block this change.
 
 1. **`pending` is a string slice of `QueuedCompletion`.** The receipt could carry `completion: QueuedCompletion | null` and retire the noun. Separate outcome; costs a breaking protocol revision for no visible change. Fold into the next bump made for another reason.
 2. **Receipt meaning changes at revision 83 with no bump (challenged constraint, kept).** Phone and Machine update at different times: new app + old Machine shows `<name>: <label>: <sentence>`, old app + new Machine shows a nameless sentence, 6 s each, no state divergence.
@@ -117,3 +117,7 @@ From the plan-stage concept review (`.lf/scratch/concept-review.html`); none blo
 4. **Desktop multi-select batch Notice.** In `WorkWindow.write` one `waiting` Notice overrides the rest: other queued leaves and a completed parent's `Completed … Reopen` Notice go unshown. Separate outcome (count form or one Notice per outcome).
 5. **Note:** Mobile posts `Completed <name>` before the receipt says the leaf only queued; briefly untrue on a slow Machine.
 6. **Note:** `TaskCompletion::Waiting` and `Done` both carry `task` and `label`; a struct with an outcome enum would say it once.
+7. **Mobile `waitingNoticeName` is a fourth naming rule solving a layout problem.** The 40-character budget and `NoticePill`'s text-size-dependent line cap each hold half of one rule. Cleaner: let `NoticePill` wrap whenever an action sits beside the text and delete the budget. Separate small outcome; needs a look at every Notice with an action at 375 pt.
+8. **Note:** the lifted line cap applies to every Notice on Desktop and Mobile at larger text sizes, not only the waiting one.
+
+Built concept review at `52038e9336`: code matches the plan's model, no `## Review targets` raised.

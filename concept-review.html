@@ -1219,197 +1219,244 @@ button.lf-mark-number {
 <main class="lf-page">
 <h1>Concept review — queued-completion receipt and its Notice</h1>
 
-<p>Area: what a person reads right after asking a leaf with an open PR to complete, on a setup of one laptop (Desktop + CLI), one always-on Machine, and a phone (Mobile). Plan review: no code exists on this branch yet, so every excerpt below is <code>HEAD</code> as it stands and every "after" is proposed.</p>
+<p>Area: what a person reads right after asking a leaf with an open PR to complete, on a setup of one laptop (Desktop + CLI), one always-on Machine, and a phone (Mobile). Built review of <code>HEAD</code> <code>52038e9336</code> (four commits over <code>main</code>, 21 files, +104 −50).</p>
 
-<p><strong>Verdict: the plan's model is right.</strong> The receipt carries the wait sentence, each surface supplies the name it already uses for that Work. Two small corrections went into <code>.lf/scratch/plan.md</code>; nothing needs a decision before building.</p>
+<p><strong>Verdict: the code now matches the domain model. Advance.</strong> The receipt carries the wait sentence, each surface supplies the name it already uses for that Work. Nothing found meets the bar for another implement pass; two new below-bar findings join the deferred list.</p>
 
 <h2>Domain vs code concepts</h2>
 
 <table>
-  <thead><tr><th>Domain concept</th><th>Code today</th><th>Match?</th></tr></thead>
+  <thead><tr><th>Domain concept</th><th>Code at HEAD</th><th>Match?</th></tr></thead>
   <tbody>
     <tr>
       <td>Queued completion: a standing request that settles when the PR merges</td>
       <td><code>QueuedCompletion { status, word, sentence }</code> on <code>WorkExecution.completion</code>, sentence authored by <code>CompletionHold::wait</code></td>
-      <td>Matches. One type, one author.</td>
+      <td>Matches. Untouched by this branch.</td>
     </tr>
     <tr>
       <td>The receipt for "I asked just now"</td>
-      <td><code>TaskCompleted.pending: Option&lt;String&gt;</code> = <code>"{label}: {wait}"</code></td>
-      <td><strong>Mismatch.</strong> A wire field holds a finished CLI stdout line. The name inside it is the CLI's name for the Work, so Desktop and Mobile print a name they use nowhere else (<code>a1d142: …</code>).</td>
+      <td><code>TaskCompleted.pending</code> = the bare wait sentence; <code>TaskCompletion::Waiting { task, label, wait }</code> keeps the CLI label beside it, off the wire</td>
+      <td>Matches. <code>pr_tests</code> uses one <code>sentence</code> value for the receipt, <code>show</code> and <code>status</code>, so a fifth wording fails a test.</td>
     </tr>
     <tr>
       <td>What a surface calls a Work</td>
-      <td>Three rules: CLI <code>work_label</code> (short name | tracker ID | 6-hex ID), Desktop <code>Work.displayName</code> (short name | title), Mobile <code>noticeName</code> (short name | tracker ID | title)</td>
-      <td>Three rules is the recorded direction for this Task. The mismatch is only that one of them crossed the wire.</td>
+      <td>CLI <code>work_label</code>, Desktop <code>Work.displayName</code>, Mobile <code>noticeName</code>; one shared Swift composer <code>TaskCompletionReceipt.waitingMessage(for:)</code></td>
+      <td>Matches recorded direction. Small wrinkle on Mobile: see finding 7.</td>
     </tr>
     <tr>
       <td>Test Machine behaves like a Machine</td>
-      <td><code>WorkFixtureTransport.completeWork</code> prefixes <code>node.displayName</code></td>
-      <td><strong>Mismatch.</strong> The fixture returns what Desktop wishes the Machine said, so tests and the offscreen snapshot pass while a real Machine shows the short ID.</td>
+      <td><code>WorkFixtureTransport.completeWork</code> returns <code>"Completes when …"</code> with no name</td>
+      <td>Matches. Desktop tests now compose the name themselves, so they would have caught the original bug.</td>
     </tr>
   </tbody>
 </table>
 
-<h2>Biggest mismatch: a CLI line travelling as wire data</h2>
-
-<p>The Rust op bakes the label into the only string it returns, and the wire mapping forwards it untouched:</p>
-
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/task.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/task.rs</span><span class="lf-codeblock-range">:2470-2481</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="2470"><td class="lf-ln lf-ln-single">2470</td><td>            let wait = hold.wait().ok_or_else(|| refused(hold.refusal()))?;</td></tr>
-<tr class="lf-code-row" data-line="2471"><td class="lf-ln lf-ln-single">2471</td><td>            // The write checks for open children even when a choice was supplied.</td></tr>
-<tr class="lf-code-row" data-line="2472"><td class="lf-ln lf-ln-single">2472</td><td>            store</td></tr>
-<tr class="lf-code-row" data-line="2473"><td class="lf-ln lf-ln-single">2473</td><td>                .sqlite</td></tr>
-<tr class="lf-code-row" data-line="2474"><td class="lf-ln lf-ln-single">2474</td><td>                .request_task_completion(&amp;task.id, note)</td></tr>
-<tr class="lf-code-row" data-line="2475"><td class="lf-ln lf-ln-single">2475</td><td>                .map_err(task_error)?</td></tr>
-<tr class="lf-code-row" data-line="2476"><td class="lf-ln lf-ln-single">2476</td><td>                .ok_or_else(|| refused(hold.refusal()))?;</td></tr>
-<tr class="lf-code-row" data-line="2477"><td class="lf-ln lf-ln-single">2477</td><td>            return Ok(TaskCompletion::Waiting {</td></tr>
-<tr class="lf-code-row" data-line="2478"><td class="lf-ln lf-ln-single">2478</td><td>                task,</td></tr>
-<tr class="lf-code-row" data-line="2479"><td class="lf-ln lf-ln-single">2479</td><td>                reply: format!(&quot;{label}: {wait}&quot;),</td></tr>
-<tr class="lf-code-row" data-line="2480"><td class="lf-ln lf-ln-single">2480</td><td>            });</td></tr>
-<tr class="lf-code-row" data-line="2481"><td class="lf-ln lf-ln-single">2481</td><td>        }</td></tr>
-</tbody></table></div></div>
-<div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/waves.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/waves.rs</span><span class="lf-codeblock-range">:1165-1176</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="1165"><td class="lf-ln lf-ln-single">1165</td><td>/// `lf work complete --json`: the Task, any wait, and what happened to its children. Wire type; no defaults.</td></tr>
-<tr class="lf-code-row" data-line="1166"><td class="lf-ln lf-ln-single">1166</td><td>#[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]</td></tr>
-<tr class="lf-code-row" data-line="1167"><td class="lf-ln lf-ln-single">1167</td><td>pub struct TaskCompleted {</td></tr>
-<tr class="lf-code-row" data-line="1168"><td class="lf-ln lf-ln-single">1168</td><td>    #[serde(flatten)]</td></tr>
-<tr class="lf-code-row" data-line="1169"><td class="lf-ln lf-ln-single">1169</td><td>    pub task: Task,</td></tr>
-<tr class="lf-code-row" data-line="1170"><td class="lf-ln lf-ln-single">1170</td><td>    /// Reply naming the Work for a queued request, null once completed.</td></tr>
-<tr class="lf-code-row" data-line="1171"><td class="lf-ln lf-ln-single">1171</td><td>    #[serde(deserialize_with = &quot;Option::deserialize&quot;)]</td></tr>
-<tr class="lf-code-row" data-line="1172"><td class="lf-ln lf-ln-single">1172</td><td>    pub pending: Option&lt;String&gt;,</td></tr>
-<tr class="lf-code-row" data-line="1173"><td class="lf-ln lf-ln-single">1173</td><td>    /// One entry per Task filed from it that was open, in the order the</td></tr>
-<tr class="lf-code-row" data-line="1174"><td class="lf-ln lf-ln-single">1174</td><td>    /// command prints them.</td></tr>
-<tr class="lf-code-row" data-line="1175"><td class="lf-ln lf-ln-single">1175</td><td>    pub children: Vec&lt;CompletedChild&gt;,</td></tr>
-<tr class="lf-code-row" data-line="1176"><td class="lf-ln lf-ln-single">1176</td><td>}</td></tr>
-</tbody></table></div></div>
-
-<p>Both apps then post it verbatim:</p>
-
-<div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkWindow.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkWindow.swift</span><span class="lf-codeblock-range">:190-196</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="190"><td class="lf-ln lf-ln-single">190</td><td>                case .end(.complete):</td></tr>
-<tr class="lf-code-row" data-line="191"><td class="lf-ln lf-ln-single">191</td><td>                    guard let work else { throw Self.triageUnavailable }</td></tr>
-<tr class="lf-code-row" data-line="192"><td class="lf-ln lf-ln-single">192</td><td>                    let (revisions, receipt) = try await store.transport.completeWork(id, children: children)</td></tr>
-<tr class="lf-code-row" data-line="193"><td class="lf-ln lf-ln-single">193</td><td>                    if let pending = receipt.pending {</td></tr>
-<tr class="lf-code-row" data-line="194"><td class="lf-ln lf-ln-single">194</td><td>                        waiting = Notice(pending, key: &quot;complete-\(id.rawValue)&quot;)</td></tr>
-<tr class="lf-code-row" data-line="195"><td class="lf-ln lf-ln-single">195</td><td>                        continue</td></tr>
-<tr class="lf-code-row" data-line="196"><td class="lf-ln lf-ln-single">196</td><td>                    }</td></tr>
-</tbody></table></div></div>
-<div class="lf-codeblock" data-path="swift/LoopflowiOS/WorkListView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowiOS/WorkListView.swift</span><span class="lf-codeblock-range">:233-241</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="233"><td class="lf-ln lf-ln-single">233</td><td>            notices.post(Notice(&quot;Completed \(row.noticeName)&quot;, key: key, action: action))</td></tr>
-<tr class="lf-code-row" data-line="234"><td class="lf-ln lf-ln-single">234</td><td>            change(.workComplete(work: row.id, children: choice), for: row, verb: &quot;completed&quot;,</td></tr>
-<tr class="lf-code-row" data-line="235"><td class="lf-ln lf-ln-single">235</td><td>                   show: question.show, received: { [weak self] result in</td></tr>
-<tr class="lf-code-row" data-line="236"><td class="lf-ln lf-ln-single">236</td><td>                guard let self, !undone else { return }</td></tr>
-<tr class="lf-code-row" data-line="237"><td class="lf-ln lf-ln-single">237</td><td>                do {</td></tr>
-<tr class="lf-code-row" data-line="238"><td class="lf-ln lf-ln-single">238</td><td>                    if let pending = try result.decode(TaskCompletionReceipt.self).pending {</td></tr>
-<tr class="lf-code-row" data-line="239"><td class="lf-ln lf-ln-single">239</td><td>                        notices.post(Notice(pending, key: key, action: action))</td></tr>
-<tr class="lf-code-row" data-line="240"><td class="lf-ln lf-ln-single">240</td><td>                    }</td></tr>
-<tr class="lf-code-row" data-line="241"><td class="lf-ln lf-ln-single">241</td><td>                } catch {</td></tr>
-</tbody></table></div></div>
+<h2>Biggest mismatch, now closed: a CLI line travelling as wire data</h2>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-    <p>Unnamed, unticketed leaf "Update the guide", PR #912 open.</p>
+    <p>Unnamed, unticketed leaf "Update the guide", PR #912 open, on <code>main</code>.</p>
     <ul>
       <li><code>work.complete</code> → <code>"pending": "a1d142: Completes when PR #912 merges"</code></li>
-      <li>CLI prints <code>a1d142: Completes when PR #912 merges</code></li>
-      <li>Desktop Notice: <code>a1d142: Completes when PR #912 merges</code></li>
-      <li>Mobile Notice: "Completed Update the guide", then <code>a1d142: Completes when PR #912 merges</code></li>
-      <li>Fixture transport: <code>Update the guide: Completes when …</code> (so no test sees the above)</li>
+      <li>Desktop and Mobile Notice: <code>a1d142: Completes when PR #912 merges</code></li>
+      <li>Fixture transport prefixed the title, so no test saw it</li>
     </ul>
   
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-    <p>Same leaf, proposed.</p>
+    <p>Same leaf at <code>HEAD</code>.</p>
     <ul>
-      <li><code>work.complete</code> → <code>"pending": "Completes when PR #912 merges"</code>, equal to <code>execution.completion.sentence</code> on the next read</li>
-      <li>CLI prints <code>a1d142: Completes when PR #912 merges</code> (unchanged; <code>a1d142</code> is what the next <code>lf</code> command accepts)</li>
-      <li>Desktop Notice: <code>Update the guide: Completes when PR #912 merges</code></li>
-      <li>Mobile Notice: "Completed Update the guide", then <code>Update the guide: Completes when PR #912 merges</code></li>
-      <li>Fixture transport returns the bare sentence, like a Machine</li>
+      <li><code>work.complete</code> → <code>"pending": "Completes when PR #912 merges"</code></li>
+      <li>CLI prints <code>a1d142: Completes when PR #912 merges</code> (unchanged)</li>
+      <li>Desktop and Mobile Notice: <code>Update the guide: Completes when PR #912 merges</code></li>
+      <li>Ticketed leaf on Mobile: <code>LOO-12: Completes when PR #1979 merges</code></li>
     </ul>
   
   </div>
 </div>
 
 
-<p>Why this is the right cut and not just a patch: the sentence is a state sentence shared by CLI and apps, so it stays authored once in Rust and travels. The name is a per-surface presentation choice, so it cannot travel. After the change <code>pending</code> stops being a fourth wording and becomes the same string the standing state already serves:</p>
+<p>The op stops formatting; the two renderers that need a label add it where they print:</p>
 
-<div class="lf-codeblock" data-path="rust/loopflow-model/src/delivery.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-model/src/delivery.rs</span><span class="lf-codeblock-range">:24-32</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="24"><td class="lf-ln lf-ln-single">24</td><td>impl CompletionHold {</td></tr>
-<tr class="lf-code-row" data-line="25"><td class="lf-ln lf-ln-single">25</td><td>    pub fn wait(self) -&gt; Option&lt;String&gt; {</td></tr>
-<tr class="lf-code-row" data-line="26"><td class="lf-ln lf-ln-single">26</td><td>        Some(match self {</td></tr>
-<tr class="lf-code-row" data-line="27"><td class="lf-ln lf-ln-single">27</td><td>            Self::Opening =&gt; &quot;Completes when its pull request opens and merges&quot;.into(),</td></tr>
-<tr class="lf-code-row" data-line="28"><td class="lf-ln lf-ln-single">28</td><td>            Self::Open(Some(number)) =&gt; format!(&quot;Completes when PR #{number} merges&quot;),</td></tr>
-<tr class="lf-code-row" data-line="29"><td class="lf-ln lf-ln-single">29</td><td>            Self::Open(None) =&gt; &quot;Completes when its pull request merges&quot;.into(),</td></tr>
-<tr class="lf-code-row" data-line="30"><td class="lf-ln lf-ln-single">30</td><td>            Self::Closed(_) =&gt; return None,</td></tr>
-<tr class="lf-code-row" data-line="31"><td class="lf-ln lf-ln-single">31</td><td>        })</td></tr>
-<tr class="lf-code-row" data-line="32"><td class="lf-ln lf-ln-single">32</td><td>    }</td></tr>
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/task.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/task.rs</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -2406,7 +2406,8 @@ pub enum TaskCompletion {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="2406" data-line="2406"><td class="lf-ln lf-ln-old">2406</td><td class="lf-ln lf-ln-new">2406</td><td class="lf-sign"> </td><td>    },</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="2407" data-line="2407"><td class="lf-ln lf-ln-old">2407</td><td class="lf-ln lf-ln-new">2407</td><td class="lf-sign"> </td><td>    Waiting {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="2408" data-line="2408"><td class="lf-ln lf-ln-old">2408</td><td class="lf-ln lf-ln-new">2408</td><td class="lf-sign"> </td><td>        task: Task,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="2409"><td class="lf-ln lf-ln-old">2409</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        reply: String,</td></tr>
+<tr class="lf-add lf-code-row" data-line="2409"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2409</td><td class="lf-sign">+</td><td>        label: String,</td></tr>
+<tr class="lf-add lf-code-row" data-line="2410"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2410</td><td class="lf-sign">+</td><td>        wait: String,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="2410" data-line="2411"><td class="lf-ln lf-ln-old">2410</td><td class="lf-ln lf-ln-new">2411</td><td class="lf-sign"> </td><td>    },</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="2411" data-line="2412"><td class="lf-ln lf-ln-old">2411</td><td class="lf-ln lf-ln-new">2412</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="2412" data-line="2413"><td class="lf-ln lf-ln-old">2412</td><td class="lf-ln lf-ln-new">2413</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -2474,10 +2475,7 @@ pub fn task_complete(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="2474" data-line="2475"><td class="lf-ln lf-ln-old">2474</td><td class="lf-ln lf-ln-new">2475</td><td class="lf-sign"> </td><td>                .request_task_completion(&amp;task.id, note)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="2475" data-line="2476"><td class="lf-ln lf-ln-old">2475</td><td class="lf-ln lf-ln-new">2476</td><td class="lf-sign"> </td><td>                .map_err(task_error)?</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="2476" data-line="2477"><td class="lf-ln lf-ln-old">2476</td><td class="lf-ln lf-ln-new">2477</td><td class="lf-sign"> </td><td>                .ok_or_else(|| refused(hold.refusal()))?;</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="2477"><td class="lf-ln lf-ln-old">2477</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            return Ok(TaskCompletion::Waiting {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="2478"><td class="lf-ln lf-ln-old">2478</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                task,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="2479"><td class="lf-ln lf-ln-old">2479</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                reply: format!(&quot;{label}: {wait}&quot;),</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="2480"><td class="lf-ln lf-ln-old">2480</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            });</td></tr>
+<tr class="lf-add lf-code-row" data-line="2478"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2478</td><td class="lf-sign">+</td><td>            return Ok(TaskCompletion::Waiting { task, label, wait });</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="2481" data-line="2479"><td class="lf-ln lf-ln-old">2481</td><td class="lf-ln lf-ln-new">2479</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="2482" data-line="2480"><td class="lf-ln lf-ln-old">2482</td><td class="lf-ln lf-ln-new">2480</td><td class="lf-sign"> </td><td>        check_child_choice(&amp;store, &amp;task, WorkEnding::Complete, children)?;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="2483" data-line="2481"><td class="lf-ln lf-ln-old">2483</td><td class="lf-ln lf-ln-new">2481</td><td class="lf-sign"> </td><td>        let settled = store</td></tr>
 </tbody></table></div></div>
-<div class="lf-codeblock" data-path="rust/loopflow-model/src/delivery.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-model/src/delivery.rs</span><span class="lf-codeblock-range">:60-79</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="60"><td class="lf-ln lf-ln-single">60</td><td>/// A standing request on this Machine, independent of the Run&#39;s status.</td></tr>
-<tr class="lf-code-row" data-line="61"><td class="lf-ln lf-ln-single">61</td><td>#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]</td></tr>
-<tr class="lf-code-row" data-line="62"><td class="lf-ln lf-ln-single">62</td><td>#[serde(deny_unknown_fields)]</td></tr>
-<tr class="lf-code-row" data-line="63"><td class="lf-ln lf-ln-single">63</td><td>pub struct QueuedCompletion {</td></tr>
-<tr class="lf-code-row" data-line="64"><td class="lf-ln lf-ln-single">64</td><td>    pub status: QueuedCompletionStatus,</td></tr>
-<tr class="lf-code-row" data-line="65"><td class="lf-ln lf-ln-single">65</td><td>    pub word: String,</td></tr>
-<tr class="lf-code-row" data-line="66"><td class="lf-ln lf-ln-single">66</td><td>    pub sentence: String,</td></tr>
-<tr class="lf-code-row" data-line="67"><td class="lf-ln lf-ln-single">67</td><td>}</td></tr>
-<tr class="lf-code-row" data-line="68"><td class="lf-ln lf-ln-single">68</td><td></td></tr>
-<tr class="lf-code-row" data-line="69"><td class="lf-ln lf-ln-single">69</td><td>impl QueuedCompletion {</td></tr>
-<tr class="lf-code-row" data-line="70"><td class="lf-ln lf-ln-single">70</td><td>    /// A current PR hold takes precedence over an earlier settlement error.</td></tr>
-<tr class="lf-code-row" data-line="71"><td class="lf-ln lf-ln-single">71</td><td>    pub fn of(label: &amp;str, hold: Option&lt;CompletionHold&gt;, error: Option&lt;&amp;str&gt;) -&gt; Self {</td></tr>
-<tr class="lf-code-row" data-line="72"><td class="lf-ln lf-ln-single">72</td><td>        use QueuedCompletionStatus::{Failed, Waiting};</td></tr>
-<tr class="lf-code-row" data-line="73"><td class="lf-ln lf-ln-single">73</td><td>        let (status, word, sentence) = match (hold, error) {</td></tr>
-<tr class="lf-code-row" data-line="74"><td class="lf-ln lf-ln-single">74</td><td>            (Some(hold), _) =&gt; match hold.wait() {</td></tr>
-<tr class="lf-code-row" data-line="75"><td class="lf-ln lf-ln-single">75</td><td>                Some(wait) =&gt; (Waiting, &quot;Completes on merge&quot;, wait),</td></tr>
-<tr class="lf-code-row" data-line="76"><td class="lf-ln lf-ln-single">76</td><td>                None =&gt; (Failed, &quot;Completion failed&quot;, hold.refusal()),</td></tr>
-<tr class="lf-code-row" data-line="77"><td class="lf-ln lf-ln-single">77</td><td>            },</td></tr>
-<tr class="lf-code-row" data-line="78"><td class="lf-ln lf-ln-single">78</td><td>            (None, Some(reason)) =&gt; (</td></tr>
-<tr class="lf-code-row" data-line="79"><td class="lf-ln lf-ln-single">79</td><td>                Failed,</td></tr>
+<div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/waves.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/waves.rs</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -1167,7 +1167,7 @@ pub(crate) async fn task_with_family(store: &amp;SharedStore, task: &amp;Task) -&gt; Result</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1167" data-line="1167"><td class="lf-ln lf-ln-old">1167</td><td class="lf-ln lf-ln-new">1167</td><td class="lf-sign"> </td><td>pub struct TaskCompleted {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1168" data-line="1168"><td class="lf-ln lf-ln-old">1168</td><td class="lf-ln lf-ln-new">1168</td><td class="lf-sign"> </td><td>    #[serde(flatten)]</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1169" data-line="1169"><td class="lf-ln lf-ln-old">1169</td><td class="lf-ln lf-ln-new">1169</td><td class="lf-sign"> </td><td>    pub task: Task,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1170"><td class="lf-ln lf-ln-old">1170</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    /// Reply naming the Work for a queued request, null once completed.</td></tr>
+<tr class="lf-add lf-code-row" data-line="1170"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1170</td><td class="lf-sign">+</td><td>    /// The wait sentence from `WorkExecution.completion.sentence` while queued, null once completed.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1171" data-line="1171"><td class="lf-ln lf-ln-old">1171</td><td class="lf-ln lf-ln-new">1171</td><td class="lf-sign"> </td><td>    #[serde(deserialize_with = &quot;Option::deserialize&quot;)]</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1172" data-line="1172"><td class="lf-ln lf-ln-old">1172</td><td class="lf-ln lf-ln-new">1172</td><td class="lf-sign"> </td><td>    pub pending: Option&lt;String&gt;,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1173" data-line="1173"><td class="lf-ln lf-ln-old">1173</td><td class="lf-ln lf-ln-new">1173</td><td class="lf-sign"> </td><td>    /// One entry per Task filed from it that was open, in the order the</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -1216,7 +1216,7 @@ pub(crate) fn task_completed(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1216" data-line="1216"><td class="lf-ln lf-ln-old">1216</td><td class="lf-ln lf-ln-new">1216</td><td class="lf-sign"> </td><td>            .collect()</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1217" data-line="1217"><td class="lf-ln lf-ln-old">1217</td><td class="lf-ln lf-ln-new">1217</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1218" data-line="1218"><td class="lf-ln lf-ln-old">1218</td><td class="lf-ln lf-ln-new">1218</td><td class="lf-sign"> </td><td>    let (task, pending, children) = match completion {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1219"><td class="lf-ln lf-ln-old">1219</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        TaskCompletion::Waiting { task, reply } =&gt; (task, Some(reply), Vec::new()),</td></tr>
+<tr class="lf-add lf-code-row" data-line="1219"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1219</td><td class="lf-sign">+</td><td>        TaskCompletion::Waiting { task, wait, .. } =&gt; (task, Some(wait), Vec::new()),</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1220" data-line="1220"><td class="lf-ln lf-ln-old">1220</td><td class="lf-ln lf-ln-new">1220</td><td class="lf-sign"> </td><td>        TaskCompletion::Done { task, settled, .. } =&gt; (task, None, settled.children),</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1221" data-line="1221"><td class="lf-ln lf-ln-old">1221</td><td class="lf-ln lf-ln-new">1221</td><td class="lf-sign"> </td><td>    };</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1222" data-line="1222"><td class="lf-ln lf-ln-old">1222</td><td class="lf-ln lf-ln-new">1222</td><td class="lf-sign"> </td><td>    let mut settled = Vec::new();</td></tr>
+</tbody></table></div></div>
+<div class="lf-codeblock" data-path="swift/Loopflow/Models/WorkScopes.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Models/WorkScopes.swift</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -28,6 +28,12 @@ public extension WorkEnding {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="28" data-line="28"><td class="lf-ln lf-ln-old">28</td><td class="lf-ln lf-ln-new">28</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="29" data-line="29"><td class="lf-ln lf-ln-old">29</td><td class="lf-ln lf-ln-new">29</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="30" data-line="30"><td class="lf-ln lf-ln-old">30</td><td class="lf-ln lf-ln-new">30</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="31"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">31</td><td class="lf-sign">+</td><td>public extension TaskCompletionReceipt {</td></tr>
+<tr class="lf-add lf-code-row" data-line="32"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">32</td><td class="lf-sign">+</td><td>    func waitingMessage(for name: String) -&gt; String? {</td></tr>
+<tr class="lf-add lf-code-row" data-line="33"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">33</td><td class="lf-sign">+</td><td>        pending.map { &quot;\(name): \($0)&quot; }</td></tr>
+<tr class="lf-add lf-code-row" data-line="34"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">34</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="35"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">35</td><td class="lf-sign">+</td><td>}</td></tr>
+<tr class="lf-add lf-code-row" data-line="36"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">36</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="31" data-line="37"><td class="lf-ln lf-ln-old">31</td><td class="lf-ln lf-ln-new">37</td><td class="lf-sign"> </td><td>public extension CompletionPreview {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="32" data-line="38"><td class="lf-ln lf-ln-old">32</td><td class="lf-ln lf-ln-new">38</td><td class="lf-sign"> </td><td>    var moveTitle: String {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="33" data-line="39"><td class="lf-ln lf-ln-old">33</td><td class="lf-ln lf-ln-new">39</td><td class="lf-sign"> </td><td>        let destination = parents.first?.destination</td></tr>
+</tbody></table></div></div>
+<div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkWindow.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkWindow.swift</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -190,8 +190,8 @@ final class WorkWindow {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="190" data-line="190"><td class="lf-ln lf-ln-old">190</td><td class="lf-ln lf-ln-new">190</td><td class="lf-sign"> </td><td>                case .end(.complete):</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="191" data-line="191"><td class="lf-ln lf-ln-old">191</td><td class="lf-ln lf-ln-new">191</td><td class="lf-sign"> </td><td>                    guard let work else { throw Self.triageUnavailable }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="192" data-line="192"><td class="lf-ln lf-ln-old">192</td><td class="lf-ln lf-ln-new">192</td><td class="lf-sign"> </td><td>                    let (revisions, receipt) = try await store.transport.completeWork(id, children: children)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="193"><td class="lf-ln lf-ln-old">193</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    if let pending = receipt.pending {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="194"><td class="lf-ln lf-ln-old">194</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                        waiting = Notice(pending, key: &quot;complete-\(id.rawValue)&quot;)</td></tr>
+<tr class="lf-add lf-code-row" data-line="193"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">193</td><td class="lf-sign">+</td><td>                    if let text = receipt.waitingMessage(for: work.displayName) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="194"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">194</td><td class="lf-sign">+</td><td>                        waiting = Notice(text, key: &quot;complete-\(id.rawValue)&quot;)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="195" data-line="195"><td class="lf-ln lf-ln-old">195</td><td class="lf-ln lf-ln-new">195</td><td class="lf-sign"> </td><td>                        continue</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="196" data-line="196"><td class="lf-ln lf-ln-old">196</td><td class="lf-ln lf-ln-new">196</td><td class="lf-sign"> </td><td>                    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="197" data-line="197"><td class="lf-ln lf-ln-old">197</td><td class="lf-ln lf-ln-new">197</td><td class="lf-sign"> </td><td>                    store.confirm(id, ended: true, at: revisions)</td></tr>
 </tbody></table></div></div>
 
 <h2>Review targets</h2>
 
-<p><code>plan.md</code> had no <code>## Review targets</code> section; nothing to mark. None added: no finding here blocks the outcome.</p>
+<p><code>plan.md</code> carries no <code>## Review targets</code>; the plan-stage review set none and this pass adds none. Checked against the plan's outcome table instead:</p>
 
-<h2>Applied to the plan</h2>
+<table>
+  <thead><tr><th>Outcome row</th><th>Evidence</th><th></th></tr></thead>
+  <tbody>
+    <tr><td>CLI stdout <code>&lt;label&gt;: &lt;sentence&gt;</code></td><td><code>pr_tests.rs</code> asserts <code>INF-123: Completes when PR #912 merges</code>; private-home demo in <code>.lf/scratch/cli-demo/plain</code></td><td>met</td></tr>
+    <tr><td><code>pending</code> equals <code>completion.sentence</code></td><td>same test, same <code>sentence</code> binding for receipt, <code>show</code>, <code>status</code>; <code>work_completed.json</code> and <code>server_schema.json</code> updated</td><td>met</td></tr>
+    <tr><td>Desktop Notice uses <code>displayName</code></td><td><code>WorkDesktopNavigationTests</code> (<code>"\(title): Completes when PR #1979 merges"</code>), offscreen snapshot <code>workNoticeLeafWaiting</code></td><td>met</td></tr>
+    <tr><td>Mobile Notice uses <code>noticeName</code></td><td><code>WorkFeedTests</code> title and <code>LOO-2</code> cases; Simulator captures in three themes</td><td>met</td></tr>
+  </tbody>
+</table>
 
-<ol>
-  <li><strong>The Swift composer lives with ending wording, not in the wire mirror.</strong> The plan put <code>waiting(naming:)</code> in <code>Models/Contract/WorkContract.swift</code>, a file whose job is mirroring DTOs. It now goes beside <code>WorkEnding.question(issue:openChildren:)</code>, which already owns "how an ending reads with a Work's name in it":
-    <div class="lf-codeblock" data-path="swift/Loopflow/Models/WorkScopes.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Models/WorkScopes.swift</span><span class="lf-codeblock-range">:12-30</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="12"><td class="lf-ln lf-ln-single">12</td><td>public extension WorkEnding {</td></tr>
-<tr class="lf-code-row" data-line="13"><td class="lf-ln lf-ln-single">13</td><td>    var consequence: String? {</td></tr>
-<tr class="lf-code-row" data-line="14"><td class="lf-ln lf-ln-single">14</td><td>        switch self {</td></tr>
-<tr class="lf-code-row" data-line="15"><td class="lf-ln lf-ln-single">15</td><td>        case .complete: nil</td></tr>
-<tr class="lf-code-row" data-line="16"><td class="lf-ln lf-ln-single">16</td><td>        case .abandon: &quot;Cancels the Work, closes its PRs and deletes its branches.&quot;</td></tr>
-<tr class="lf-code-row" data-line="17"><td class="lf-ln lf-ln-single">17</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="18"><td class="lf-ln lf-ln-single">18</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="19"><td class="lf-ln lf-ln-single">19</td><td></td></tr>
-<tr class="lf-code-row" data-line="20"><td class="lf-ln lf-ln-single">20</td><td>    func question(issue: String, openChildren: Int) -&gt; String {</td></tr>
-<tr class="lf-code-row" data-line="21"><td class="lf-ln lf-ln-single">21</td><td>        let verb = self == .complete ? &quot;Complete&quot; : &quot;Abandon&quot;</td></tr>
-<tr class="lf-code-row" data-line="22"><td class="lf-ln lf-ln-single">22</td><td>        let question = &quot;\(verb) \(issue)?&quot;</td></tr>
-<tr class="lf-code-row" data-line="23"><td class="lf-ln lf-ln-single">23</td><td>        switch openChildren {</td></tr>
-<tr class="lf-code-row" data-line="24"><td class="lf-ln lf-ln-single">24</td><td>        case 0: return question</td></tr>
-<tr class="lf-code-row" data-line="25"><td class="lf-ln lf-ln-single">25</td><td>        case 1: return &quot;\(question) 1 child is open&quot;</td></tr>
-<tr class="lf-code-row" data-line="26"><td class="lf-ln lf-ln-single">26</td><td>        default: return &quot;\(question) \(openChildren) children are open&quot;</td></tr>
-<tr class="lf-code-row" data-line="27"><td class="lf-ln lf-ln-single">27</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="28"><td class="lf-ln lf-ln-single">28</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="29"><td class="lf-ln lf-ln-single">29</td><td>}</td></tr>
-<tr class="lf-code-row" data-line="30"><td class="lf-ln lf-ln-single">30</td><td></td></tr>
-</tbody></table></div></div>
-  </li>
-  <li><strong>Pin the equality, not just the string.</strong> The <code>pr_tests</code> check now asserts <code>receipt["pending"]</code> equals the <code>execution.completion.sentence</code> it reads back from <code>lf work show --json</code>, and the <code>pending</code> doc comment names that field. That is the invariant that stops a fifth wording from appearing.</li>
-  <li><strong>Noun inventory gained three rows</strong>: <code>QueuedCompletion</code> (survives; <code>pending</code> is its sentence at request time), the three naming rules (survive by recorded direction), and <code>AbandonOutcome.label</code> (see finding 3).</li>
-</ol>
+<p>Not re-run in this pass; the plan records the Rust, Desktop and iOS runs from the implement, compress and qa steps. Affected suites belong to gate and CI.</p>
 
 <h2>Findings and open questions</h2>
 
-<p>All are <em>separate outcome</em> or notes; each is recorded under <code>## Deferred findings</code> in the plan for ship-review.</p>
+<p>None is <em>this work</em>. All sit under <code>## Deferred findings</code> in the plan for ship-review.</p>
+
+<div class="lf-decision" data-decision-id="f7">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">7. Mobile grew a fourth naming rule to solve a layout problem</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
+  </div>
+  <div class="lf-decision-body">
+  <p><em>New. Separate outcome, small; reversible.</em> <code>waitingNoticeName</code> cuts <code>noticeName</code> to 40 characters so the wait sentence and <strong>Undo</strong> fit in three lines at 375 pt.</p>
+  <div class="lf-codeblock" data-path="swift/LoopflowiOS/WorkListView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowiOS/WorkListView.swift</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -235,8 +235,9 @@ final class WorkFeed {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="235" data-line="235"><td class="lf-ln lf-ln-old">235</td><td class="lf-ln lf-ln-new">235</td><td class="lf-sign"> </td><td>                   show: question.show, received: { [weak self] result in</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="236" data-line="236"><td class="lf-ln lf-ln-old">236</td><td class="lf-ln lf-ln-new">236</td><td class="lf-sign"> </td><td>                guard let self, !undone else { return }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="237" data-line="237"><td class="lf-ln lf-ln-old">237</td><td class="lf-ln lf-ln-new">237</td><td class="lf-sign"> </td><td>                do {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="238"><td class="lf-ln lf-ln-old">238</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    if let pending = try result.decode(TaskCompletionReceipt.self).pending {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="239"><td class="lf-ln lf-ln-old">239</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                        notices.post(Notice(pending, key: key, action: action))</td></tr>
+<tr class="lf-add lf-code-row" data-line="238"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">238</td><td class="lf-sign">+</td><td>                    let receipt = try result.decode(TaskCompletionReceipt.self)</td></tr>
+<tr class="lf-add lf-code-row" data-line="239"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">239</td><td class="lf-sign">+</td><td>                    if let text = receipt.waitingMessage(for: row.waitingNoticeName) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="240"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">240</td><td class="lf-sign">+</td><td>                        notices.post(Notice(text, key: key, action: action))</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="240" data-line="241"><td class="lf-ln lf-ln-old">240</td><td class="lf-ln lf-ln-new">241</td><td class="lf-sign"> </td><td>                    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="241" data-line="242"><td class="lf-ln lf-ln-old">241</td><td class="lf-ln lf-ln-new">242</td><td class="lf-sign"> </td><td>                } catch {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="242" data-line="243"><td class="lf-ln lf-ln-old">242</td><td class="lf-ln lf-ln-new">243</td><td class="lf-sign"> </td><td>                    notices.post(Notice(&quot;Couldn’t read the completion result&quot;, failure: FailureText(error), key: key))</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -384,6 +385,14 @@ final class WorkFeed {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="384" data-line="385"><td class="lf-ln lf-ln-old">384</td><td class="lf-ln lf-ln-new">385</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="385" data-line="386"><td class="lf-ln lf-ln-old">385</td><td class="lf-ln lf-ln-new">386</td><td class="lf-sign"> </td><td>extension MobileWorkRow {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="386" data-line="387"><td class="lf-ln lf-ln-old">386</td><td class="lf-ln lf-ln-new">387</td><td class="lf-sign"> </td><td>    var noticeName: String { shortName ?? identifier ?? title }</td></tr>
+<tr class="lf-add lf-code-row" data-line="388"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">388</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="389"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">389</td><td class="lf-sign">+</td><td>    // Leave room for the merge sentence beside Undo in the three-line Notice.</td></tr>
+<tr class="lf-add lf-code-row" data-line="390"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">390</td><td class="lf-sign">+</td><td>    fileprivate var waitingNoticeName: String {</td></tr>
+<tr class="lf-add lf-code-row" data-line="391"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">391</td><td class="lf-sign">+</td><td>        let name = noticeName</td></tr>
+<tr class="lf-add lf-code-row" data-line="392"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">392</td><td class="lf-sign">+</td><td>        let prefix = name.prefix(40)</td></tr>
+<tr class="lf-add lf-code-row" data-line="393"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">393</td><td class="lf-sign">+</td><td>        guard prefix.endIndex &lt; name.endIndex else { return name }</td></tr>
+<tr class="lf-add lf-code-row" data-line="394"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">394</td><td class="lf-sign">+</td><td>        return prefix.trimmingCharacters(in: .whitespacesAndNewlines) + &quot;…&quot;</td></tr>
+<tr class="lf-add lf-code-row" data-line="395"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">395</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="387" data-line="396"><td class="lf-ln lf-ln-old">387</td><td class="lf-ln lf-ln-new">396</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="388" data-line="397"><td class="lf-ln lf-ln-old">388</td><td class="lf-ln lf-ln-new">397</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="389" data-line="398"><td class="lf-ln lf-ln-old">389</td><td class="lf-ln lf-ln-new">398</td><td class="lf-sign"> </td><td>struct MachineMenu {</td></tr>
+</tbody></table></div></div>
+  <p>What a person sees: a leaf with an 85-character title reads <code>First forty characters of the title…: Completes when PR #912 merges</code>. Then the qa pass lifted the three-line cap above the default text size, so the budget only does work at default size and below. The name and the layout now each hold half of one rule. The cleaner shape is for <code>NoticePill</code> to let the text wrap whenever an action sits beside it and delete the budget. Cost: one view change plus a fresh look at every Notice with an action on the smallest phone. Not blocking: the sentence is readable today at every size captured.</p>
+</div>
+  <div data-choice="f7" data-label="7. Mobile grew a fourth naming rule to solve a layout problem">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+
+<div class="lf-decision" data-decision-id="f8">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">8. Every Notice now wraps without limit at large text sizes</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
+  </div>
+  <div class="lf-decision-body">
+  <p><em>New. Note.</em> The <code>NoticePill</code> change is shared code, so Desktop and every Mobile Notice inherit it, not only the waiting one.</p>
+  <div class="lf-codeblock" data-path="swift/Loopflow/Services/Notice.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Services/Notice.swift</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -177,6 +177,7 @@ struct NoticePill: View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="177" data-line="177"><td class="lf-ln lf-ln-old">177</td><td class="lf-ln lf-ln-new">177</td><td class="lf-sign"> </td><td>    let center: NoticeCenter</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="178" data-line="178"><td class="lf-ln lf-ln-old">178</td><td class="lf-ln lf-ln-new">178</td><td class="lf-sign"> </td><td>    let palette: LoopflowPalette</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="179" data-line="179"><td class="lf-ln lf-ln-old">179</td><td class="lf-ln lf-ln-new">179</td><td class="lf-sign"> </td><td>    var widthLimit: CGFloat?</td></tr>
+<tr class="lf-add lf-code-row" data-line="180"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">180</td><td class="lf-sign">+</td><td>    @Environment(\.dynamicTypeSize) private var textSize</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="180" data-line="181"><td class="lf-ln lf-ln-old">180</td><td class="lf-ln lf-ln-new">181</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="181" data-line="182"><td class="lf-ln lf-ln-old">181</td><td class="lf-ln lf-ln-new">182</td><td class="lf-sign"> </td><td>    var body: some View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="182" data-line="183"><td class="lf-ln lf-ln-old">182</td><td class="lf-ln lf-ln-new">183</td><td class="lf-sign"> </td><td>        NoticeLayout(widthLimit: widthLimit) { content }</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -187,7 +188,8 @@ struct NoticePill: View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="187" data-line="188"><td class="lf-ln lf-ln-old">187</td><td class="lf-ln lf-ln-new">188</td><td class="lf-sign"> </td><td>        return VStack(alignment: .leading, spacing: Spacing.xs) {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="188" data-line="189"><td class="lf-ln lf-ln-old">188</td><td class="lf-ln lf-ln-new">189</td><td class="lf-sign"> </td><td>            HStack(spacing: Spacing.md) {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="189" data-line="190"><td class="lf-ln lf-ln-old">189</td><td class="lf-ln lf-ln-new">190</td><td class="lf-sign"> </td><td>                Text(notice.text)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="190"><td class="lf-ln lf-ln-old">190</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    .lineLimit(3)</td></tr>
+<tr class="lf-add lf-code-row" data-line="191"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">191</td><td class="lf-sign">+</td><td>                    // Three lines of enlarged text can end before the sentence says what happened.</td></tr>
+<tr class="lf-add lf-code-row" data-line="192"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">192</td><td class="lf-sign">+</td><td>                    .lineLimit(textSize &gt; .large ? nil : 3)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="191" data-line="193"><td class="lf-ln lf-ln-old">191</td><td class="lf-ln lf-ln-new">193</td><td class="lf-sign"> </td><td>                    .accessibilityIdentifier(&quot;notice&quot;)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="192" data-line="194"><td class="lf-ln lf-ln-old">192</td><td class="lf-ln lf-ln-new">194</td><td class="lf-sign"> </td><td>                if let action = notice.action {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="193" data-line="195"><td class="lf-ln lf-ln-old">193</td><td class="lf-ln lf-ln-new">195</td><td class="lf-sign"> </td><td>                    Button(action.title) {</td></tr>
+</tbody></table></div></div>
+  <p>A long refusal at accessibility sizes can cover a good part of the phone for six seconds. Recorded as a deliberate qa choice in <code>questions.md</code>; readable beats clipped. Speculative until someone meets a Notice that tall.</p>
+</div>
+  <div data-choice="f8" data-label="8. Every Notice now wraps without limit at large text sizes">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
 
 <div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
@@ -1417,7 +1464,7 @@ button.lf-mark-number {
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-  <p><em>Separate outcome.</em> Once <code>pending</code> equals <code>completion.sentence</code>, the receipt could carry <code>completion: QueuedCompletion | null</code> and the noun <code>pending</code> would disappear. A person would see no difference. Cost: a breaking protocol revision with every client and Machine updated together, for zero visible change. Worth folding into the next revision bump that happens for another reason; not worth its own.</p>
+  <p><em>Separate outcome.</em> The receipt could carry <code>completion: QueuedCompletion | null</code> and retire the noun. No visible change; costs a breaking protocol revision. Fold into the next bump made for another reason.</p>
 </div>
   <div data-choice="f1" data-label="1. pending is a string slice of QueuedCompletion">
     <button type="button" data-value="Fix here">Fix here</button>
@@ -1429,13 +1476,13 @@ button.lf-mark-number {
 
 <div class="lf-decision" data-decision-id="f2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">2. Receipt meaning changes with no revision bump</span>
+    <span class="lf-decision-title">2. Receipt meaning changed with no revision bump</span>
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-  <p><em>This work, challenged constraint.</em> <code>pending</code> keeps its shape and changes its content at revision 83 / min 82. On the real setup the phone and the Machine update at different times, so for that window a new phone against an old Machine shows <code>LOO-2: LOO-2: Completes when PR #912 merges</code> and an old phone against a new Machine shows the sentence with no name, each for six seconds, with no state divergence. Reversible: a later bump can still draw the line. Keeping the plan's choice.</p>
+  <p><em>This work, challenged constraint, kept.</em> Until phone and Machine are both updated: new app + old Machine shows <code>LOO-2: LOO-2: Completes when PR #912 merges</code>, old app + new Machine shows the sentence with no name. Six seconds each, no state divergence. A later bump can still draw the line.</p>
 </div>
-  <div data-choice="f2" data-label="2. Receipt meaning changes with no revision bump">
+  <div data-choice="f2" data-label="2. Receipt meaning changed with no revision bump">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1449,7 +1496,7 @@ button.lf-mark-number {
     <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-  <p><em>Separate outcome, small.</em> <code>work.abandon</code> returns the CLI label, Swift decodes and never reads it, and the fixture transport again substitutes <code>node.displayName</code>. No one sees a wrong name today because no surface prints it. Deleting the Swift field and the fixture's value is a few lines; removing it from the wire is a revision bump.</p>
+  <p><em>Separate outcome, small.</em> <code>work.abandon</code> returns the CLI label, Swift decodes and never reads it, and the fixture transport substitutes <code>node.displayName</code>. Nobody sees a wrong name today. Deleting the Swift field is a few lines; wire removal needs a bump.</p>
 </div>
   <div data-choice="f3" data-label="3. AbandonOutcome.label has the same shape of leak">
     <button type="button" data-value="Fix here">Fix here</button>
@@ -1465,20 +1512,7 @@ button.lf-mark-number {
     <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-  <p><em>Separate outcome.</em> In <code>WorkWindow.write</code> a single <code>waiting</code> Notice wins over everything else in the batch:</p>
-  <div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkWindow.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkWindow.swift</span><span class="lf-codeblock-range">:218-227</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="218"><td class="lf-ln lf-ln-single">218</td><td>        if !failed, let waiting {</td></tr>
-<tr class="lf-code-row" data-line="219"><td class="lf-ln lf-ln-single">219</td><td>            notices.post(waiting)</td></tr>
-<tr class="lf-code-row" data-line="220"><td class="lf-ln lf-ln-single">220</td><td>        } else if !failed, let first = parents.first {</td></tr>
-<tr class="lf-code-row" data-line="221"><td class="lf-ln lf-ln-single">221</td><td>            let text = parents.count == 1 ? first.displayName : &quot;\(parents.count) parents&quot;</td></tr>
-<tr class="lf-code-row" data-line="222"><td class="lf-ln lf-ln-single">222</td><td>            let key = parents.count == 1 ? &quot;complete-\(first.id.rawValue)&quot; : &quot;complete-batch&quot;</td></tr>
-<tr class="lf-code-row" data-line="223"><td class="lf-ln lf-ln-single">223</td><td>            let actions = parents.map { UndoAction.reopen($0.id) }</td></tr>
-<tr class="lf-code-row" data-line="224"><td class="lf-ln lf-ln-single">224</td><td>            notices.post(Notice(&quot;Completed \(text)&quot;, key: key, action: .init(&quot;Reopen&quot;) { [weak self] in</td></tr>
-<tr class="lf-code-row" data-line="225"><td class="lf-ln lf-ln-single">225</td><td>                Task { await self?.undo(actions) }</td></tr>
-<tr class="lf-code-row" data-line="226"><td class="lf-ln lf-ln-single">226</td><td>            }))</td></tr>
-<tr class="lf-code-row" data-line="227"><td class="lf-ln lf-ln-single">227</td><td>        }</td></tr>
-</tbody></table></div></div>
-  <p>Select two waiting leaves and a parent, press Complete: the person reads <code>A: Completes when PR #1 merges</code>. B's queued request and the parent's "Completed … Reopen" Notice are not shown. Naming the Work by title makes the single-name Notice read more specific than it is. Pre-existing and excluded by the plan; the fix is a count form ("3 complete when their PRs merge") or posting per outcome.</p>
+  <p><em>Separate outcome.</em> Select two waiting leaves and a parent, press Complete: one Notice, <code>A: Completes when PR #1 merges</code>. Now that it leads with a title it reads more specific than it is. Fix is a count form or a Notice per outcome.</p>
 </div>
   <div data-choice="f4" data-label="4. Desktop multi-select: one Notice speaks for several outcomes">
     <button type="button" data-value="Fix here">Fix here</button>
@@ -1488,25 +1522,9 @@ button.lf-mark-number {
 </div>
 
 
-<div class="lf-decision" data-decision-id="f5">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">5. Mobile says Completed before it knows</span>
-    <span class="lf-decision-rec">Recommended: Drop</span>
-  </div>
-  <div class="lf-decision-body">
-  <p><em>Note.</em> Mobile posts "Completed X" optimistically, then swaps in the wait sentence when the receipt lands. For a leaf whose row already shows an open PR, the first Notice is briefly untrue. The swap is fast on a reachable Machine; on a slow one the false word sits longer. Speculative until someone sees it linger.</p>
-</div>
-  <div data-choice="f5" data-label="5. Mobile says Completed before it knows">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<p><em>Note, no action:</em> <code>TaskCompletion::Waiting</code> and <code>Done</code> will both carry <code>task</code> and <code>label</code>. A struct with an outcome enum would say that once, but two variants with two shared fields is not yet a split concept.</p>
+<p><em>Notes, no action:</em> Mobile posts "Completed X" before the receipt says the leaf only queued (5). <code>TaskCompletion::Waiting</code> and <code>Done</code> both carry <code>task</code> and <code>label</code> (6).</p>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"958e9a"},"steer":{"kind":"work","work_id":"958e9aaa-0124-8502-8455-3c446c667700"},"operations":[],"images":[],"base":"538b3ae1938f07994d79012ee315f0ad71883b8e","head":"538b3ae193","path":".lf/scratch/concept-review.html","build_id":"50b66de3c52a91f7","controls":[{"kind":"choice","id":"f1","label":"1. pending is a string slice of QueuedCompletion","reference":"`.lf/scratch/concept-review.html` § 1. pending is a string slice of QueuedCompletion: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"2. Receipt meaning changes with no revision bump","reference":"`.lf/scratch/concept-review.html` § 2. Receipt meaning changes with no revision bump: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"3. AbandonOutcome.label has the same shape of leak","reference":"`.lf/scratch/concept-review.html` § 3. AbandonOutcome.label has the same shape of leak: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"4. Desktop multi-select: one Notice speaks for several outcomes","reference":"`.lf/scratch/concept-review.html` § 4. Desktop multi-select: one Notice speaks for several outcomes: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f5","label":"5. Mobile says Completed before it knows","reference":"`.lf/scratch/concept-review.html` § 5. Mobile says Completed before it knows: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":83,"min_revision":82}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"958e9a"},"steer":{"kind":"work","work_id":"958e9aaa-0124-8502-8455-3c446c667700"},"operations":[],"images":[],"base":"538b3ae1938f07994d79012ee315f0ad71883b8e","head":"52038e9336","path":".lf/scratch/concept-review.html","build_id":"eb1c67614ccf777d","controls":[{"kind":"choice","id":"f7","label":"7. Mobile grew a fourth naming rule to solve a layout problem","reference":"`.lf/scratch/concept-review.html` § 7. Mobile grew a fourth naming rule to solve a layout problem: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f8","label":"8. Every Notice now wraps without limit at large text sizes","reference":"`.lf/scratch/concept-review.html` § 8. Every Notice now wraps without limit at large text sizes: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f1","label":"1. pending is a string slice of QueuedCompletion","reference":"`.lf/scratch/concept-review.html` § 1. pending is a string slice of QueuedCompletion: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"2. Receipt meaning changed with no revision bump","reference":"`.lf/scratch/concept-review.html` § 2. Receipt meaning changed with no revision bump: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"3. AbandonOutcome.label has the same shape of leak","reference":"`.lf/scratch/concept-review.html` § 3. AbandonOutcome.label has the same shape of leak: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"4. Desktop multi-select: one Notice speaks for several outcomes","reference":"`.lf/scratch/concept-review.html` § 4. Desktop multi-select: one Notice speaks for several outcomes: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":83,"min_revision":82}}</script>
 <script>
 (function () {
   "use strict";

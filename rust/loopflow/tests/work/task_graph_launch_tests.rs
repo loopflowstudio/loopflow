@@ -2276,7 +2276,6 @@ fn task_steer_skips_sending_session_on_every_harness() {
         let primary_hook = || {
             loopflow_execution::steer::claim(
                 store,
-                task.repo.path(),
                 &adapter,
                 "native",
                 loopflow_execution::steer::NativeBoundary::Turn,

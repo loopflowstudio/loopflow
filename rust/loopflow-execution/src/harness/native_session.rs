@@ -818,7 +818,6 @@ fn run_provider(
 ) -> Result<NativeOutcome> {
     let environment = &launch.config.env;
     let program = launch.harness.kind().as_str();
-    let cwd = client.launch.cwd.clone();
     let agent_session = client.thread.as_ref();
     let started = std::time::Instant::now();
     let attachment = launch.recording;
@@ -925,7 +924,7 @@ fn run_provider(
             title.refresh();
         }
         if let Some((wake, adapter)) = &mut wake {
-            if let Err(error) = wake.poll(attachment, adapter, &cwd, pid) {
+            if let Err(error) = wake.poll(attachment, adapter, pid) {
                 tracing::warn!(%error, "Antigravity chat wake could not start");
             }
         }

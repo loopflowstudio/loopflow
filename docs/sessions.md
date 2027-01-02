@@ -474,6 +474,7 @@ Resuming an unregistered thread returns `no_conversation`.
 lf steer <session> "use the existing retry helper"   # one Session
 lf --work billing steer "invoices before refunds"    # every Session on a Work area
 lf session steers <session>                          # deliveries and what's holding up pending steers
+lf session steers <session> --source <steer-id>      # complete JSON for one steer from the store
 ```
 
 ```console
@@ -488,7 +489,7 @@ Saved 0199a318 · Task conversation "LOO-15 empty lists" will read it when you s
 
 $ lf session steers session_21fe…
 1 pending (will read it when you submit your draft)
-0199a318 pending
+0199a318-10db-4db6-bccd-7ac74e1d0565 pending
 ```
 
 `lf steer` names each reader by title, falling back to its Session ID when the
@@ -507,6 +508,10 @@ conversation titles. `lf session ls --headless` includes running workers.
 Use the ID with `lf session steers` to see what's holding up pending steers.
 Its JSON field `waiting` is `null` when none are pending. A steer stays
 pending until delivery is recorded.
+
+Hooks show an excerpt and the command to read the full steer. Use the full
+ID from `lf session steers` with `--source`. Delivery reads from the store
+and never recreates a removed checkout.
 
 - **Running Sessions** receive steers according to `delivery_mode`.
   `immediate` (the default) delivers after a tool call or on the next turn.

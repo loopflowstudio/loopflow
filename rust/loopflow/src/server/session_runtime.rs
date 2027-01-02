@@ -137,7 +137,6 @@ pub(super) fn wake(
 ) -> Result<bool> {
     let IdleConversation {
         adapter,
-        cwd,
         pid,
         reach,
         ..
@@ -163,7 +162,7 @@ pub(super) fn wake(
     if continuation.is_none() && !restarts_to_wake {
         return Ok(false);
     }
-    let Some((steers, claimed_at)) = steer::claim_launch(store, cwd, adapter, true)? else {
+    let Some((steers, claimed_at)) = steer::claim_launch(store, adapter, true)? else {
         return Ok(false);
     };
     let ids = steers.ids();

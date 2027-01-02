@@ -37,10 +37,10 @@ What to read afterwards:
   different one in `agent:` to tell them apart on screen.
 - `lf session show <id> --receipts` shows an open OpenCode work session's finished turns as
   `running`: completions are written when OpenCode exits.
-- A steer the plugin claimed: `steer_delivered` in `$LF_HOME/loopflow.db`;
-  `.lf/prompts/*-steer.md` in the checkout. Plugin context goes into the
-  request's system text, which OpenCode does not store, so a steer is never in
-  `session_message`; read the code the model wrote.
+- Check delivery with `lf session steers <session> --json` and read the
+  full steer with `lf session steers <session> --source <steer-id>`.
+  OpenCode omits the request's system text from `session_message`, so check
+  the code the model wrote for the effect of the steer.
 - Usage: `lf usage <id>`.
 - Interrupt: `lf task interrupt <id>` a few seconds in; the worker's turn reads
   `interrupted` in `lf session show <worker session> --receipts`.

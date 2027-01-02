@@ -1,6 +1,4 @@
 //! Launch-owned authority for provider context callbacks.
-use std::path::Path;
-
 use loopflow_model::id::SteerId;
 
 /// The [`SteerAdapter`] of a launch whose hooks report to the Machine server.
@@ -43,7 +41,6 @@ impl ClaimedSteers {
 /// select the Session's native conversation.
 pub fn claim(
     store: &loopflow_storage::sqlite::SqliteStore,
-    repo: &Path,
     adapter: &SteerAdapter,
     thread: &str,
     boundary: NativeBoundary<'_>,
@@ -54,7 +51,7 @@ pub fn claim(
     store.with_provider_context(adapter, thread, boundary, || {
         let (steers, remaining) = store.claim_session_steers(adapter, thread)?;
         render_claim(steers, remaining, |steers, remaining| {
-            render(repo, &adapter.session, steers, remaining)
+            render(&adapter.session, steers, remaining)
         })
     })
 }
@@ -75,7 +72,6 @@ pub fn claim_work_session_wake(
 /// Supply opening input to a provider that takes steers on its command line.
 pub fn claim_launch(
     store: &loopflow_storage::sqlite::SqliteStore,
-    cwd: &Path,
     adapter: &SteerAdapter,
     require_idle: bool,
 ) -> crate::store::StoreResult<Option<(ClaimedSteers, i64)>> {
@@ -83,30 +79,28 @@ pub fn claim_launch(
         return Ok(None);
     }
     let claim = store.claim_launch_steers(adapter, require_idle)?;
-    render_terminal_claim(store, cwd, adapter, claim)
+    render_terminal_claim(store, adapter, claim)
 }
 
 /// Claim the named direction for a chat's idle turn.
 pub fn claim_chat_wake(
     store: &loopflow_storage::sqlite::SqliteStore,
-    cwd: &Path,
     adapter: &SteerAdapter,
     thread: Option<&str>,
 ) -> crate::store::StoreResult<Option<ClaimedSteers>> {
     let claim = store.claim_wake_steers(adapter, thread, true)?;
-    Ok(render_terminal_claim(store, cwd, adapter, claim)?.map(|(claim, _)| claim))
+    Ok(render_terminal_claim(store, adapter, claim)?.map(|(claim, _)| claim))
 }
 
-/// Terminal prompts have a per-argument cap. Save complete sources and
+/// Terminal prompts have a per-argument cap. Render bounded excerpts and
 /// return the claim time so a failed spawn can release exactly these rows.
 pub(crate) fn render_terminal_claim(
     store: &loopflow_storage::sqlite::SqliteStore,
-    cwd: &Path,
     adapter: &SteerAdapter,
     (steers, remaining, claimed_at): (Vec<Steer>, usize, i64),
 ) -> crate::store::StoreResult<Option<(ClaimedSteers, i64)>> {
     let claimed = render_claim(steers, remaining, |steers, remaining| {
-        render(cwd, &adapter.session, steers, remaining).inspect_err(|_| {
+        render(&adapter.session, steers, remaining).inspect_err(|_| {
             let ids = steers.iter().map(|s| s.id.clone()).collect::<Vec<_>>();
             if let Err(error) = store.release_launch_steers(&adapter.session, &ids, claimed_at) {
                 tracing::warn!(%error, "unrendered steer claims will lapse");
@@ -145,11 +139,7 @@ pub fn delivered(
 }
 
 fn excerpt(text: &str, bytes: usize) -> &str {
-    let mut end = text.len().min(bytes);
-    while !text.is_char_boundary(end) {
-        end -= 1;
-    }
-    &text[..end]
+    &text[..text.floor_char_boundary(bytes)]
 }
 
 #[derive(Clone, Copy)]
@@ -180,52 +170,36 @@ impl SteerKind {
     }
 }
 
-/// Each steer's attribution, a pointer to its complete source saved under the
-/// checkout, and a bounded excerpt of its text.
-fn render(
-    repo: &Path,
-    session: &str,
-    steers: &[Steer],
-    remaining: usize,
-) -> anyhow::Result<String> {
+/// Cite the complete steer in the store alongside its bounded excerpt.
+fn render(session: &str, steers: &[Steer], remaining: usize) -> anyhow::Result<String> {
     let mut text = String::from("<lf:steers>\n");
     for steer in steers {
-        let path = crate::prompt::write_prompt_log(
-            repo,
-            &serde_json::to_string_pretty(steer)?,
-            "steer",
-            None,
-        )?;
-        let path = path.strip_prefix(repo).unwrap_or(&path);
-        let kind = SteerKind::of(steer);
-        let attribution = match kind {
-            SteerKind::Direction => format!(
-                "Steer {}. Source {} revision {}; author {}.",
-                steer.id,
-                serde_json::to_string(excerpt(&steer.source, 96))?,
-                serde_json::to_string(excerpt(&steer.revision, 64))?,
-                serde_json::to_string(excerpt(&steer.author.to_string(), 96))?,
+        let (attribution, limit) = match SteerKind::of(steer) {
+            SteerKind::Direction => (
+                format!(
+                    "Steer {}. Source {} revision {}; author {}.",
+                    steer.id,
+                    serde_json::to_string(excerpt(&steer.source, 96))?,
+                    serde_json::to_string(excerpt(&steer.revision, 64))?,
+                    serde_json::to_string(excerpt(&steer.author.to_string(), 96))?,
+                ),
+                400,
             ),
-            _ => kind.header(steer),
+            kind => (kind.header(steer), 600),
         };
         let mut item = format!(
-            "{attribution} Complete source: {}\n",
-            serde_json::to_string(path)?
+            "{attribution} Complete source: lf session steers {session} --source {}\n",
+            steer.id
         );
-        let mut body = excerpt(
-            &steer.text,
-            if matches!(kind, SteerKind::Direction) {
-                400
-            } else {
-                600
-            },
-        );
-        while !body.is_empty()
-            && item.len() + crate::prompt::render_reference(body).len() + 32 > 1024
-        {
+        let mut body = excerpt(&steer.text, limit);
+        loop {
+            let rendered = crate::prompt::render_reference(body);
+            if body.is_empty() || item.len() + rendered.len() + 32 <= 1024 {
+                item.push_str(&rendered);
+                break;
+            }
             body = excerpt(body, body.len() - 1);
         }
-        item.push_str(&crate::prompt::render_reference(body));
         if body.len() != steer.text.len() {
             item.push_str(" [excerpt; full source above]");
         }
@@ -267,7 +241,7 @@ pub struct IdleConversation {
     pub adapter: SteerAdapter,
     /// The Session's selected native conversation, once reported.
     pub thread: Option<String>,
-    /// The Session's working directory, where rendered steers are saved.
+    /// The Session's working directory for replaying a launch.
     pub cwd: std::path::PathBuf,
     pub reach: Reach,
     pub held_terminal: Option<loopflow_model::id::TerminalId>,
@@ -413,4 +387,52 @@ pub fn sessions_to_start(
         .into_iter()
         .filter(|wake| !is_live(wake.identity) && named.insert(wake.session.clone()))
         .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn claims_cite_the_complete_steer_without_writing_to_live_or_retired_checkouts() {
+        let (home, store, adapter) = loopflow_storage::test_fixture::steer();
+        let checkout = home.path().join("checkout");
+        std::fs::create_dir(&checkout).unwrap();
+        let session = &adapter.session;
+        store.relocate_session(session, &checkout).unwrap();
+        store
+            .record_native_turn(&adapter, "native", true, Some(1))
+            .unwrap();
+        let body = "direction 🐬".repeat(100);
+        for live in [true, false] {
+            if !live {
+                std::fs::remove_dir(&checkout).unwrap();
+            }
+            for mode in ["hook", "chat", "launch"] {
+                let steer = store
+                    .save_session_steer(session, "Fixture", &body, SteerDeliveryMode::Immediate)
+                    .unwrap();
+                let claimed = match mode {
+                    "hook" => claim(&store, &adapter, "native", NativeBoundary::Turn),
+                    "chat" => claim_chat_wake(&store, &adapter, Some("native")),
+                    _ => claim_launch(&store, &adapter, false).map(|c| c.map(|(claim, _)| claim)),
+                }
+                .unwrap()
+                .expect(mode);
+                assert!(claimed.text.contains(&format!(
+                    "lf session steers {session} --source {}",
+                    steer.id
+                )));
+                assert!(claimed.text.contains("[excerpt; full source above]"));
+                assert!(!claimed.text.contains(".lf/prompts"));
+                delivered(&store, session, &claimed);
+                assert_eq!(
+                    store.session_steer_source(session, &steer.id).unwrap().text,
+                    body
+                );
+                assert_eq!(checkout.exists(), live);
+                assert!(!checkout.join(".lf").exists());
+            }
+        }
+    }
 }

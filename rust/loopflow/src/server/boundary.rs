@@ -1086,7 +1086,6 @@ mod tests {
             .unwrap();
                 let claimed = loopflow_execution::steer::claim(
                     &store,
-                    &ContextDelivery::load(&delivery).unwrap().repo,
                     &adapter,
                     "native",
                     NativeBoundary::Select { source: "resume" },
@@ -1104,11 +1103,11 @@ mod tests {
             )
             .unwrap();
                 let quiet = NativeBoundary::Turn;
-                assert!(loopflow_execution::steer::claim(
-                    &store, &delivery, &adapter, "native", quiet
-                )
-                .unwrap()
-                .is_none());
+                assert!(
+                    loopflow_execution::steer::claim(&store, &adapter, "native", quiet)
+                        .unwrap()
+                        .is_none()
+                );
                 answer(
             &store,
             &at(
@@ -1174,7 +1173,7 @@ mod tests {
         // Nor does a hook's steer check with nothing to claim.
         let quiet = NativeBoundary::Turn;
         assert!(
-            loopflow_execution::steer::claim(&store, &delivery, &adapter, "native", quiet)
+            loopflow_execution::steer::claim(&store, &adapter, "native", quiet)
                 .unwrap()
                 .is_none()
         );

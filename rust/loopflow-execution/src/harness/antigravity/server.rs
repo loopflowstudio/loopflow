@@ -213,8 +213,7 @@ pub fn wake(
     );
 
     let pending = store.claim_wake_steers(adapter, Some(thread), *chat)?;
-    let Some((claim, claimed_at)) = steer::render_terminal_claim(store, cwd, adapter, pending)?
-    else {
+    let Some((claim, claimed_at)) = steer::render_terminal_claim(store, adapter, pending)? else {
         return Ok(());
     };
     let result = (|| {

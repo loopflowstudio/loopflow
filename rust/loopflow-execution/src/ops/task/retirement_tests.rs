@@ -24,6 +24,9 @@ struct Workspace {
     task: Task,
 }
 
+const ABANDON_WITHOUT_PR: &str = "DELETE FROM pull_requests;
+    UPDATE tasks SET planning_state='canceled', planning_completed_at=NULL, abandoned_at=1";
+
 struct Child(std::process::Child);
 
 impl Drop for Child {
@@ -588,6 +591,12 @@ impl Workspace {
         terminal
     }
 
+    fn recreate_directory(&self) {
+        let path = self.checkout.to_str().unwrap();
+        git(self.repo.path(), &["worktree", "remove", "--force", path]);
+        std::fs::create_dir(&self.checkout).unwrap();
+    }
+
     fn due(&self) {
         self.store
             .sqlite
@@ -884,6 +893,69 @@ fn retirement_sweep_releases_missing_finished_checkouts_even_when_held() {
                     .unwrap()
                     .is_empty());
             }
+        }
+    });
+}
+
+#[test]
+fn sweep_releases_recreated_directories_without_touching_their_contents() {
+    let _ledger = crate::journal::TestLedgerGuard::new();
+    tokio::runtime::Runtime::new().unwrap().block_on(async {
+        for finish in ["", "DELETE FROM pull_requests", ABANDON_WITHOUT_PR] {
+            let fixture = Workspace::new().await;
+            fixture.sql().execute_batch(finish).unwrap();
+            fixture.due();
+            let store = &fixture.store.sqlite;
+            let id = &fixture.task.id;
+            for _ in 0..3 {
+                store
+                    .record_retirement_blocker(id, RetirementCause::Other, "old error", now())
+                    .unwrap();
+            }
+            assert!(fixture.projected_retirement().needs_person);
+            fixture.recreate_directory();
+            // Discovery from the recreated directory would find this unrelated repo.
+            let parent = fixture.checkout.parent().unwrap();
+            git(parent, &["init"]);
+            let log = fixture.checkout.join("stdout.log");
+            std::fs::write(&log, "still running").unwrap();
+
+            let pending = store.pending_retirements().unwrap();
+            sweep(&fixture.store, &pending).await.unwrap();
+            assert_eq!(fixture.intent().phase, "retired");
+            assert!(store.pending_retirements().unwrap().is_empty());
+            assert!(!fixture.listed());
+            assert_eq!(std::fs::read_to_string(log).unwrap(), "still running");
+            assert_eq!(std::fs::read_dir(&fixture.checkout).unwrap().count(), 1);
+            assert!(!parent.join(".git/lf-pr-mutation.lock").exists());
+        }
+    });
+}
+
+#[test]
+fn a_dangling_gitdir_holds_for_inspection_until_the_directory_is_removed() {
+    let _ledger = crate::journal::TestLedgerGuard::new();
+    tokio::runtime::Runtime::new().unwrap().block_on(async {
+        for finish in ["", ABANDON_WITHOUT_PR] {
+            let fixture = Workspace::new().await;
+            fixture.sql().execute_batch(finish).unwrap();
+            // Model the result of a failed Git removal without relying on
+            // permission errors or the order in which Git unlinks files.
+            let gitfile = fixture.checkout.join(".git");
+            let pointer = std::fs::read(&gitfile).unwrap();
+            fixture.recreate_directory();
+            std::fs::write(&gitfile, &pointer).unwrap();
+            let retirement = fixture.blocked_delivery().await;
+            assert_eq!(retirement.sentence, format!(
+                "Checkout removal did not finish. Inspect {}, save anything needed, then delete the directory.",
+                fixture.checkout.display()
+            ));
+            let facts = fixture.retirement();
+            assert_eq!((facts.failures, facts.retry_at), (0, None));
+            assert_eq!(std::fs::read(&gitfile).unwrap(), pointer);
+            std::fs::remove_dir_all(&fixture.checkout).unwrap();
+            sweep(&fixture.store, std::slice::from_ref(&fixture.task.id)).await.unwrap();
+            assert_eq!(fixture.intent().phase, "retired");
         }
     });
 }
@@ -1297,13 +1369,7 @@ fn sweep_retries_dirty_abandoned_checkout_without_a_pr() {
     let _gh = stub_gh(ledger.home(), "#!/bin/sh\necho '[]'\n");
     tokio::runtime::Runtime::new().unwrap().block_on(async {
         let fixture = Workspace::new().await;
-        fixture
-            .sql()
-            .execute_batch(
-                "DELETE FROM pull_requests;
-             UPDATE tasks SET planning_state='canceled',planning_completed_at=NULL,abandoned_at=1;",
-            )
-            .unwrap();
+        fixture.sql().execute_batch(ABANDON_WITHOUT_PR).unwrap();
         fixture.due();
         let pending = || fixture.store.sqlite.pending_retirements().unwrap();
         let error = sweep(&fixture.store, &pending()).await.unwrap_err();

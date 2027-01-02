@@ -208,8 +208,9 @@ tab, splits follow that shell's current `cd` directory. After detaching with
   [Unassigning a Task](work.md#unassign-a-task) commits and pushes its branch
   first, then closes held terminals and removes the local worktree and local
   branch while keeping the remote branch and any open PR intact.
-  If a finished Task's checkout is already missing, the next retirement pass
-  releases its Workspace even during the grace period.
+  If a finished Task's checkout is already missing—or its directory no longer
+  has a `.git` entry—the next retirement pass releases its Workspace even
+  during the grace period and leaves any non-Git directory untouched.
   Task and conversation history always remain.
 
 - **Checkouts awaiting cleanup.** Run `lf machine state`, `lf work show <WORK>`,
@@ -221,6 +222,7 @@ tab, splits follow that shell's current `cd` directory. After detaching with
     LOO-19: Checkout has uncommitted changes. Discard them: lf work abandon 9c4e12 --force
     LOO-22: Work ended without a PR, so its checkout was kept. Save any work first; removal also deletes the branch. Remove it: lf --cwd /src/repo.loo-22 worktree rm loo-22
     LOO-24: Checkout is removed after Jan 1 13:25.
+    LOO-25: Checkout removal did not finish. Inspect /src/repo.loo-25, save anything needed, then delete the directory.
   ```
 
   In Loopflow Desktop, open Machine health to find checkouts that need
@@ -233,7 +235,9 @@ tab, splits follow that shell's current `cd` directory. After detaching with
   `lf --cwd … worktree rm` removes the checkout and deletes the branch locally
   and on origin. For a detached checkout or a different branch, the message
   gives `git -C … worktree remove .`, which keeps both copies of the branch.
-  After Git removes the checkout, run `lf machine cleanup <WORK>` to clear
+  If a previous removal left a directory with a broken `.git` entry, Loopflow
+  holds the Workspace until you inspect and delete the directory.
+  After removing the checkout, run `lf machine cleanup <WORK>` to clear
   the Workspace immediately or wait for the next hourly pass.
 
 Next: [Surfaces](surfaces.md) · [Connect clients](server.md).

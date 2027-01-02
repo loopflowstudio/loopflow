@@ -35,3 +35,8 @@ Assumptions taken headless; each is reversible.
 5. **Desktop is untouched.** Its TUI panes run `lf open … --here`, which goes
    through the `routed_terminal` fallthrough and already shows the take-over
    reading in one step.
+
+6. `ServerError` conforms to `StructuredError`, so both
+   `machineConnectionMessage(refusal)` and `FailureText(refusal)` return
+   `refusal.failure`. Share the entire handler in TerminalLink. Keep
+   `outcome_unknown` on writes in the separate reconnect branch.

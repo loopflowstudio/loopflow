@@ -618,13 +618,14 @@ open or being published, it queues completion, leaves the Task open, and exits 0
 
 ```text
 $ lf work complete LOO-12
-LOO-12 will complete when PR #1979 merges
+LOO-12: Completes when PR #1979 merges
 ```
 
-`lf work show LOO-12` lists the same line under `completion:` and stays offline.
-Loopflow Desktop keeps a [completion label](surfaces.md#changes-show-at-once)
-on the Task after the Notice expires. Hover the sidebar title for the full
-sentence. At Run end, **Brief → Workflow** shows that sentence once.
+`lf work show LOO-12` lists `Completes when PR #1979 merges` under `completion:`
+and stays offline. Loopflow Desktop keeps a
+[completion label](surfaces.md#changes-show-at-once) on the Task after the
+Notice expires. Hover the sidebar title for the full sentence. At Run end,
+**Brief → Workflow** shows that sentence once.
 
 Loopflow completes the Task when it sees the merge through `lf land`, `auto`,
 `lf publish`, `lf submit`, `lf sync` in a stacked child, or the five-minute
@@ -1797,7 +1798,8 @@ the next pass and opens the next PR linked to the same issue.
 
 [`lf work complete`](#finish) can queue completion for a leaf or ask how to
 handle open children. Its `--json` result always includes `pending` and `children`.
-While queued, `pending` holds the waiting sentence and `children` is empty.
+While queued, `pending` holds the reply `lf work complete` prints
+(`<label>: <sentence>`) and `children` is empty.
 Once completed, `pending` is `null`. To check a queued request later, read
 `execution.completion` in `lf work show <ID> --json` or `runtime.completion`
 in `lf work status <ID> --json` (also `lf task status`). Each Work execution

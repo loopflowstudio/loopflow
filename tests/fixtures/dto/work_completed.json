@@ -27,7 +27,7 @@
     "created_at": "2026-09-30T00:00:00Z",
     "updated_at": "2026-09-30T00:00:00Z",
     "children": [],
-    "pending": "INF-123 will complete when PR #912 merges"
+    "pending": "INF-123: Completes when PR #912 merges"
   },
   "done": {
     "id": "task_11111111111111111111111111111111",

@@ -222,7 +222,7 @@ fn task_run_checks_admission_while_standalone_graphs_run_with_task_context() {
         assert!(output.status.success(), "{output:?}");
         assert_eq!(
             String::from_utf8_lossy(&output.stdout).trim(),
-            "INF-123 will complete when its pull request opens and merges"
+            "INF-123: Completes when its pull request opens and merges"
         );
         assert_eq!(support::recorded_graphs(home.path()).len(), 3);
         let status = run(&["work", "pane", "INF-123", "--json"]);
@@ -3849,10 +3849,7 @@ fn queued_completion_at_paused_end_agrees_across_task_and_roadmap_until_reopened
     assert!(output.status.success(), "{output:?}");
     let pane: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     let queued = &pane["execution"]["completion"];
-    assert_eq!(
-        queued["sentence"],
-        "INF-123 will complete when PR #42 merges"
-    );
+    assert_eq!(queued["sentence"], "Completes when PR #42 merges");
     assert_eq!(pane["row"]["runtime"]["completion"], *queued);
     assert_eq!(pane["execution"]["actions"]["reason"], queued["sentence"]);
     assert_eq!(pane["row"]["actions"]["reason"], queued["sentence"]);
@@ -3933,7 +3930,7 @@ fn end_is_retained_while_the_tasks_pr_blocks_completion() {
     task.ok(&["task", "run", "INF-123"]);
     assert_eq!(
         task.status()["completion"]["sentence"],
-        "INF-123 will complete when PR #42 merges"
+        "Completes when PR #42 merges"
     );
     assert_eq!(task.graph()["position"], at("end"));
     // Nothing runs while completion waits on the PR, so the Task reads idle.

@@ -530,7 +530,7 @@ struct OffscreenSnapshotHarnessTests {
                         window.notices.current?.text == "Resume after sleep couldn't be completed: PR #1979 has not merged; merge it or abandon the Task"
                     )
                 } else if surface.scene == .workNoticeLeafWaiting {
-                    try #require(window.notices.current?.text == "Resume after sleep will complete when PR #1979 merges")
+                    try #require(window.notices.current?.text == "Resume after sleep: Completes when PR #1979 merges")
                     try #require(window.sidebarSelection == [task])
                 } else if surface.scene == .workNoticeRefusal {
                     await transport.handleTriageWrites { _, _ in

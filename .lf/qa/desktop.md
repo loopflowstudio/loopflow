@@ -10,6 +10,8 @@ uv run python scripts/loopflow-dev.py screenshots --catalog
 lf page show .lf/scratch/screenshots/catalog/index.html
 ```
 
+Each case has a one-minute limit, so don't run captures or Desktop suites beside a Simulator or Cargo build: a loaded Mac fails them on time. Nothing is published when any case fails.
+
 The harness renders 2x AppKit PNGs at narrow and wide Mac sizes and a phone-sized viewport with WindowServer and external network denied. The Settings capture opens Appearance, which can render without a configuration server. Use `.lf/scratch/screenshots/manifest.json` to find the current captures and compare them with the plan's Visual Intent across themes.
 
 Use `--skip-build` to reuse the Swift test build. If the full capture exceeds the test time limit, run once per theme with `--themes "$theme" --output ".lf/scratch/screenshots/$theme"` for `Loopflow Dark`, `Loopflow Light` and `Terracotta`. Each directory has its own manifest.

@@ -1,0 +1,232 @@
+<h1>Concept review: where Abandon runs</h1>
+
+<p>
+  Area: ending Work across Machines, for one laptop and one always-on Machine
+  (<code>mini</code>) that holds most claims. This is a plan review. No code
+  exists on the branch yet, so every excerpt below is the code as it stands
+  and every proposal is marked as proposed.
+</p>
+
+<p>
+  <strong>Verdict:</strong> the plan's model is right and checks out against
+  the code. Two places spelled one rule twice; both are fixed in
+  <code>.lf/scratch/plan.md</code>. Nothing needs a decision before
+  <code>implement</code>.
+</p>
+
+<section data-region="concepts">
+  <h2>Domain vs code concepts</h2>
+
+  <table>
+    <thead>
+      <tr><th>Domain concept</th><th>Code today</th><th>Plan</th><th>Aligned?</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>Abandon cancels the Work and clears its checkout, branch and PR where the Work lives</td>
+        <td><code>work.abandon</code> runs on whichever Machine received it. Its refusals and cleanup read only that Machine's store.</td>
+        <td><code>Runs::OnHolder</code>: the Machine holding your claim, else here</td>
+        <td>Yes, after the plan</td>
+      </tr>
+      <tr>
+        <td>"Your claim on another Machine"</td>
+        <td><code>Reading::claimed_machine</code> → <code>TaskExecutionSource::Owner</code>. One definition in storage.</td>
+        <td>Draft spelled it three times: <code>remote_holder</code>, an inlined copy in the CLI, and <code>owner == routes[id]</code> in Swift</td>
+        <td>CLI copy removed. Swift copy stays as a hint (finding 2).</td>
+      </tr>
+      <tr>
+        <td>"This Mac has seen the abandon"</td>
+        <td><code>pendingEnded</code> compares the answer's revision to <code>work.ls</code>. Sound only when both counters come from one Machine.</td>
+        <td>Draft chose between two hold rules from a guess at where the server routed</td>
+        <td>Fixed: one rule (biggest mismatch, below)</td>
+      </tr>
+      <tr>
+        <td>Complete vs Abandon</td>
+        <td>Both <code>Runs::Here</code></td>
+        <td>Complete stays here, Abandon follows the claim</td>
+        <td>Yes. Abandon closes conversations, deletes a branch and closes a PR, and refuses on a stop in progress. Complete records a merged outcome and needs none of that.</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <p>The catalog row this work changes, beside the ownership writes it resembles:</p>
+  <lf-file path="rust/loopflow/src/server/catalog.rs" lines="281-287"></lf-file>
+
+  <p>
+    <code>OnHolder</code> earns its place against <code>OnHub</code>.
+    <code>remote_ownership_writer</code> returns the hub for unclaimed Work on
+    a spoke, so reusing <code>OnHub</code> would make a never-started idea
+    impossible to abandon from a laptop that can't reach <code>mini</code>.
+    Unclaimed Work has no checkout anywhere, so there is nothing for the hub
+    to refuse or clean.
+  </p>
+  <lf-file path="rust/loopflow-execution/src/machine/task.rs" lines="176-188"></lf-file>
+
+  <p>
+    Both refusals the plan promises do exist in the abandon path and do read
+    local state only, which is the reason to route:
+    <code>task_pause::require_settled_in</code> inside
+    <code>abandon_task_in</code>, and <code>live_abandon_refusal</code> inside
+    <code>check_child_choice</code>.
+  </p>
+</section>
+
+<section data-region="targets">
+  <h2>Review targets</h2>
+  <p>
+    <code>plan.md</code> records no <code>## Review targets</code>, and this
+    pass adds none: with no code built, clear fixes went straight into the
+    plan.
+  </p>
+</section>
+
+<section data-region="mismatch">
+  <h2>Biggest mismatch: the hold asked which Machine answered, and nothing says</h2>
+
+  <p>
+    After an abandon, Desktop keeps the row ended until a reading catches up.
+    Today that means "this Mac's <code>work.ls</code> revision covers the
+    answer's revision".
+  </p>
+  <lf-file path="swift/LoopflowMac/Work/WorkStore.swift" lines="281-302"></lf-file>
+
+  <p>
+    A forwarded abandon answers with <code>mini</code>'s counter. The draft
+    plan noticed and added <code>confirm(…, on machine:)</code>: fence by
+    revision when the abandon ran here, wait for the list when it ran
+    elsewhere. But the answer is a bare <code>[domain: revision]</code> map.
+    It names no Machine. Desktop would pass its own guess, and wherever that
+    guess differs from the server's route the cross-Machine comparison comes
+    back: a row that reappears open, or one that stays ended.
+  </p>
+
+  <lf-component name="before-after">
+    <div slot="before">
+      <h4>Draft plan (proposed, not built)</h4>
+      <pre><code>func confirm(_ id: WorkId, ended: Bool,
+             at revisions: Revisions?,
+             on machine: String? = nil) {
+    if machine == nil || machine == localMachineId {
+        pendingEnded.hold(id, ended, at: revisions)   // fence
+    } else {
+        pendingEnded.entries[id] = .init(value: ended, phase: .unconfirmed)
+    }
+    …
+}
+// WorkWindow
+store.confirm(id, ended: true, at: revisions,
+              on: store.abandonMachine(for: id))      // a guess</code></pre>
+      <p>Two rules, picked by a Swift copy of Rust's routing.</p>
+    </div>
+    <div slot="after">
+      <h4>Plan now (proposed)</h4>
+      <pre><code>func confirmAbandoned(_ id: WorkId) {
+    pendingEnded.entries[id] = .init(value: true, phase: .unconfirmed)
+    completedWork.insert(id)
+}
+// releaseEnded: an .unconfirmed entry goes once
+//   projection.work(id) == nil || projection.work(id)?.ended != nil
+// WorkWindow
+store.confirmAbandoned(id)</code></pre>
+      <p>
+        One rule: wait until this Mac's list drops or ends the row. A stale
+        reading that still shows it open can't release the hold, wherever the
+        abandon ran. <code>confirm(_:ended:at:)</code> is untouched for
+        Complete and Reopen.
+      </p>
+    </div>
+  </lf-component>
+
+  <p>
+    What someone sees: abandon a Work claimed on <code>mini</code>, the row
+    leaves the sidebar at once and stays gone while plan sync brings the
+    cancellation to this Mac. Same for a Work abandoned here. Cost accepted:
+    if another client reopens the Work before this Mac's next list reading,
+    the row shows ended until the window reloads. No real case of that was
+    found.
+  </p>
+</section>
+
+<section data-region="findings">
+  <h2>Findings</h2>
+
+  <lf-component name="decision" id="f1" title="1. CLI inlined the holder rule the server gets from remote_holder" recommendation="Fix here">
+    <p>
+      <em>This work. Applied to the plan.</em> The noun inventory said
+      <code>remote_holder</code> gives server and CLI one definition, while
+      the CLI step re-spelled <code>source == Owner</code> plus the move
+      check. The existing ownership branch shows how such copies drift: it
+      already uses a different move rule than the server.
+    </p>
+    <lf-file path="rust/loopflow/src/lf/commands/work_route.rs" lines="747-756"></lf-file>
+    <p>
+      The plan now has <code>remote_holder_in(&amp;SqliteStore, &amp;WorkId)</code>
+      hold the rule; the CLI calls it with the store it already has.
+    </p>
+  </lf-component>
+
+  <lf-component name="decision" id="f2" title="2. Desktop derives “your claim” from owner == routes[id]" recommendation="File Task">
+    <p>
+      <em>Separate outcome, about half a day (wire shape, Rust and Swift
+      fixtures). Deferred to ship-review.</em> The style guide wants
+      predicates shared by CLI and Desktop to live once in Rust. The Swift
+      copy disagrees with Rust in two cases: a move from here that has not
+      arrived, and a teammate's claim on a Machine that is also your
+      <code>machine.tasks</code> default. Either way only the enabled state
+      and tooltip are wrong. The server still decides, and the plan now says
+      so: the gate is a hint, a disagreement surfaces as the server's answer
+      or an <code>unavailable</code> Notice, and no hold is left behind.
+      Carrying the claim on <code>work.ls</code> would give Pause, Attend and
+      Abandon one predicate.
+    </p>
+  </lf-component>
+
+  <lf-component name="decision" id="f3" title="3. An asleep holder blocks Abandon, and Unassign is no way around it" recommendation="Drop">
+    <p>
+      <em>Challenged constraint, kept.</em> <code>work.unassign</code> routes
+      to the same Machine, so with <code>mini</code> asleep the laptop can
+      neither abandon nor release the claim. That is the recorded direction
+      (no silent local fallback), and it reverses what the CLI did after
+      #2554: <code>lf abandon</code> used to cancel locally. The plan now
+      makes the release note say that plainly, has
+      <code>docs/work.md</code> name the two ways out (wake the Machine, or
+      <code>lf machine rm</code> for a dead one), and has the peer test
+      assert the refusal names the Machine. A hub-delegated claim on a dead
+      rental still has no way out; see <code>questions.md</code> #2.
+    </p>
+  </lf-component>
+
+  <lf-component name="decision" id="f4" title="4. CLI and server route Claim/Unassign differently during a move" recommendation="File Task">
+    <p>
+      <em>Separate outcome, small. Pre-existing.</em> The CLI keeps ownership
+      writes here whenever <code>task_move_in_flight</code> is set (excerpt
+      under finding 1). The server's <code>OnHub</code> uses
+      <code>move_awaiting_arrival</code>, which sends them on once a sent move
+      has arrived. Same command, two answers depending on entry point.
+    </p>
+  </lf-component>
+
+  <h3>Notes</h3>
+  <ul>
+    <li>
+      <strong>"Holder" stays.</strong> Storage already says a person
+      <code>holds</code> a claim. Desktop's <code>holders(of:)</code> means
+      attendance, so the <code>Runs::OnHolder</code> comment must say "your
+      claim". Worth settling now because <code>x-runs: "on_holder"</code>
+      lands in the schema fixture.
+    </li>
+    <li>
+      <strong>Descendants on a third Machine</strong> are settled in the
+      parent's transaction on the parent's holder and cleaned up by sync.
+      Speculative for a two-Machine setup; left as the plan has it.
+    </li>
+  </ul>
+</section>
+
+<section data-region="open">
+  <h2>Open questions</h2>
+  <p>
+    None that block. The one choice that is hard to undo once shipped is the
+    <code>on_holder</code> name in the schema, and it is settled above.
+  </p>
+</section>

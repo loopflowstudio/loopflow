@@ -1,19 +1,19 @@
 <h1>Ship review — Offer Take over on Mobile as soon as a Session is running elsewhere</h1>
 
-<p>PR #2566 · Task <code>dd771e</code> · Protocol revision 82 → 83 · Built against <code>4443d3f99a</code>.</p>
+<p>PR #2566 · Task <code>dd771e</code> · Protocol revision 83 → 84 (exact match) · Built against <code>a0a39d4249</code>.</p>
 
 <section data-region="what-changes">
 <h2>What changes for the person</h2>
 
-<p>Opening a Session whose provider runs unshared in another terminal (<code>lf -i</code>) from Loopflow Mobile now lands straight on <em>"This Session is running in another terminal."</em> with <strong>Take over…</strong> instead of first claiming <em>"The Session is saved, but not running."</em> with <strong>Start it</strong>. Confirming sends one <code>session.open</code> with <code>take_over: true</code> and opens the shared terminal. Saved Sessions with no live client still show <strong>Start it</strong>.</p>
+<p>Opening a Session whose provider runs unshared in another terminal (<code>lf -i</code>) from Loopflow Mobile now lands directly on <em>"This Session is running in another terminal."</em> with <strong>Take over…</strong> instead of first claiming <em>"The Session is saved, but not running."</em> with <strong>Start it</strong>. Confirming sends one <code>session.open</code> with <code>take_over: true</code> and opens the shared terminal. After a connection drop, <strong>Reconnect</strong> asks for fresh confirmation if that unshared client is still running. Saved Sessions with no live client still show <strong>Start it</strong>.</p>
 
 <p>Riding along from QA (<code>8806951cff</code>): after a Mobile terminal ends, <strong>Start it again</strong> and <strong>New shell</strong> now work. On <code>main</code>, <code>TerminalLink.receive(.ended)</code> called <code>close()</code>, marking the link permanently closed so both buttons sent nothing.</p>
 
-<p><strong>Manual check (owed on a physical phone after merge):</strong> start <code>lf -i</code> on a Machine, then open that Session on Loopflow Mobile via <strong>Use terminal here</strong>. Confirm the first screen is <strong>Take over…</strong> (no <strong>Start it</strong>), confirm take-over to watch the Machine client exit and the phone go live, then run <code>/exit</code> and tap <strong>Start it again</strong>.</p>
+<p><strong>Try it on a physical iPhone (owed after merge):</strong> start <code>lf -i</code> on a Machine, then open that Session on Loopflow Mobile via <strong>Use terminal here</strong>. Confirm the first screen is <strong>Take over…</strong> (no <strong>Start it</strong>), confirm take-over to watch the Machine client exit and the phone go live, then exit the Session and tap <strong>Start it again</strong>.</p>
 
 <h3>Rendered Mobile UI — Dark, Light, and Terracotta</h3>
 
-<p>Verified in <code>Loopflow-Dark</code>, <code>Loopflow-Light</code>, and bundled non-default <code>Terracotta</code> across both the initial offer and the confirmation popover: left-aligned headline and full-width primary action button from <code>LoopflowDesign</code>, centered destructive confirmation alert with legible contrast in all three palettes, clean spacing and visual hierarchy, and no leaked internal Session IDs or raw filesystem paths.</p>
+<p>Inspected all six rendered iOS QA PNGs across <code>Loopflow-Dark</code>, <code>Loopflow-Light</code>, and bundled non-default <code>Terracotta</code> for both the initial offer and the confirmation popover: left-aligned headline and full-width primary action button from <code>LoopflowDesign</code>, centered destructive confirmation dialog with crisp contrast and hierarchy across all three themes, clean pane alignment and margins, and no leaked internal Session IDs or raw filesystem paths.</p>
 
 <lf-component name="capture-grid">
   <figure>
@@ -42,32 +42,28 @@
   </figure>
 </lf-component>
 
-<h3>Real private protocol-83 server walkthrough (Simulator over Unix socket)</h3>
+<h3>Live protocol-84 private server walkthrough (Simulator over Unix socket)</h3>
 
-<lf-component name="capture-grid">
-  <figure>
-    <img src="screenshots/live/take-over.png" alt="Offer, confirmation, live terminal, elsewhere, and ended states against a real protocol-83 server">
-    <figcaption>Live server: direct offer → confirm → Claude terminal → open on another device → ended</figcaption>
-  </figure>
-  <figure>
-    <img src="screenshots/live/saved-ended.png" alt="Saved Session, ended terminal, and working Start it again restart after the fix">
-    <figcaption>Live server (after fix): saved Session → ended → Start it again restarts cleanly</figcaption>
-  </figure>
-</lf-component>
+<p>Captured at <code>24107421ef</code> against a real private protocol-84 server and <code>lf -i</code> client (stand-in <code>claude</code>): first open lands directly on <strong>Take over…</strong>, confirmation makes the phone live and echoes a reply (<code>hello from phone</code> → <code data-no-check>reply 0895f51e: hello from phone</code>), exiting shows <strong>The Session ended.</strong> with a working <strong>Start it again</strong>, and reopening after exit returns to <strong>The Session is saved, but not running.</strong> / <strong>Start it</strong>.</p>
+
+<figure>
+  <img src="screenshots/live/head.png" alt="Five Mobile terminal states against a live protocol-84 server: Take over offer, resumed live terminal, echoed reply, ended terminal with Start it again, and saved Session with Start it">
+  <figcaption>Live protocol-84 server: direct offer → taken over → echoed reply → ended (Start it again) → saved (Start it)</figcaption>
+</figure>
 </section>
 
 <section data-region="how-it-works">
 <h2>How it works</h2>
 
-<p>Previously, the terminal registry answered <code>session.attach</code> while the Machine store answered <code>session.open</code>, so any unshared client looked "not running" on attach. Both now share <code>ops::session::resume_intent</code> and the same <code>conflict take_over_required</code> refusal. Click any node in the map to inspect its diff and contract.</p>
+<p>Previously, the terminal registry answered <code>session.attach</code> while the Machine store answered <code>session.open</code>, so any unshared client looked "not running" on attach. Both now share <code>ops::session::resume_intent</code> and the same <code>conflict take_over_required</code> refusal, and Session and Workspace shell attach share one server answer path (<code>24107421ef</code>). Select any node in the map to inspect its diff and contract.</p>
 
 <div class="lf-split">
   <div class="lf-sticky">
     <lf-map group="node">
       <lf-node key="mobile" title="Mobile TerminalLink" kicker="Swift · iOS" delta="handles attach conflict + fixes ended restart" diff="changed">Turns take_over_required on attach directly into .takeOverRequired and keeps the grid alive when a terminal ends.</lf-node>
       <lf-node key="cli" title="CLI &amp; Desktop" kicker="Rust · lf open" delta="falls through to session.open" diff="changed">Treats take_over_required on attach like a miss so session.open remains the single admission path.</lf-node>
-      <lf-node key="wire" title="Protocol 83" kicker="Wire contract" delta="rev 82 → 83 (exact match)" diff="changed">session.attach now returns conflict take_over_required or unavailable in addition to not_found.</lf-node>
-      <lf-node key="server" title="Server attach_here" kicker="Rust · service.rs" delta="consults store read-only" diff="changed">Checks held/pending terminals first, then opens the Machine store read-only on bare Session misses.</lf-node>
+      <lf-node key="wire" title="Protocol 84" kicker="Wire contract" delta="rev 83 → 84 (exact match)" diff="changed">session.attach now returns conflict take_over_required or unavailable in addition to not_found.</lf-node>
+      <lf-node key="server" title="Server attach_here" kicker="Rust · service.rs" delta="shared answer path + store read" diff="changed">Checks held/pending terminals first, then opens the Machine store read-only on bare Session misses.</lf-node>
       <lf-node key="ops" title="ops::session::attach_refusal" kicker="Rust · loopflow-execution" delta="new read-only verdict" diff="added">Applies resume_intent without starting a provider or settling an unrecorded exit.</lf-node>
       <lf-tier label="Clients">mobile cli</lf-tier>
       <lf-tier label="Wire">wire</lf-tier>
@@ -89,7 +85,7 @@
         <lf-note line="188">Shared by attach (open) and confirmed start (begin) so refusal parsing exists once.</lf-note>
       </lf-diff>
       <p>QA fix for ended terminals: keeping <code>lifespan</code> open lets <strong>Start it again</strong> and <strong>New shell</strong> proceed.</p>
-      <lf-diff path="swift/LoopflowMobile/TerminalLink.swift" lines="284-298">
+      <lf-diff path="swift/LoopflowMobile/TerminalLink.swift" lines="288-300">
         <lf-note line="295">close() permanently set lifespan = .closed; disconnect() tears down the stream without blocking restart.</lf-note>
       </lf-diff>
     </section>
@@ -97,14 +93,14 @@
     <section data-panel="node:cli">
       <h3>CLI &amp; Desktop — <code>routed_terminal</code></h3>
       <p>Desktop's TUI panes invoke <code>lf open … --here</code>, so Desktop inherits this fallthrough with zero Swift Desktop changes. Falling through to <code>session.open</code> keeps the launch lock as the single place where providers are admitted or stopped.</p>
-      <lf-diff path="rust/loopflow/src/lf/commands/open/conversation.rs" lines="344-358">
+      <lf-diff path="rust/loopflow/src/lf/commands/open/conversation.rs" lines="346-356">
         <lf-note line="351">Without --take-over, session.open returns the same refusal; with --take-over, it confirms under the launch lock.</lf-note>
       </lf-diff>
     </section>
 
     <section data-panel="node:wire">
-      <h3>Protocol 83 wire contract</h3>
-      <p><code>session.attach</code> with no <code>terminal_id</code> and no held/pending terminal now distinguishes three refusals:</p>
+      <h3>Protocol 84 wire contract</h3>
+      <p><code>session.attach</code> with no <code>terminal_id</code> and no held or pending terminal distinguishes three refusals:</p>
       <table>
         <thead><tr><th>State</th><th>Code</th><th>Key payload</th></tr></thead>
         <tbody>
@@ -114,7 +110,7 @@
         </tbody>
       </table>
       <lf-diff path="rust/loopflow-execution/src/machine/wire.rs" lines="19-26">
-        <lf-note line="23">Exact match required (x-revision: 83, x-min-revision: 83); older clients get incompatible at handshake.</lf-note>
+        <lf-note line="23">Exact match required (x-revision: 84, x-min-revision: 84); older clients get incompatible at handshake.</lf-note>
       </lf-diff>
       <p>Pinned error payload shared identically by <code>session.attach</code> and <code>session.open</code>:</p>
       <lf-file path="rust/loopflow-execution/tests/fixtures/dto/server/error_take_over_required.json"></lf-file>
@@ -122,9 +118,10 @@
 
     <section data-panel="node:server">
       <h3>Server — <code>attach_here</code></h3>
-      <p>Explicit <code>terminal_id</code> requests still answer <em>"terminal has ended"</em>. Only a bare Session attach that misses the terminal registry opens the Machine store read-only.</p>
-      <lf-diff path="rust/loopflow/src/server/service.rs" lines="1765-1804">
-        <lf-note line="1797">Read-only validated store open: never mutates rows, and reports unavailable if the store does not exist.</lf-note>
+      <p>Explicit <code>terminal_id</code> requests still answer <em>"terminal has ended"</em>. Held terminals win over pending holders, pending holders answer <code>waiting</code>, and only a bare Session miss opens the Machine store read-only. Session and Workspace shell attach now share <code>answered</code> and <code>terminal_ticket</code>.</p>
+      <lf-diff path="rust/loopflow/src/server/service.rs" lines="1751-1797">
+        <lf-note line="1784">Read-only validated store open: never mutates rows, and reports unavailable if the store does not exist.</lf-note>
+        <lf-note line="1791">Shared by Session attach and Workspace shell attach; peer bridge keeps its own ticket expiry.</lf-note>
       </lf-diff>
     </section>
 
@@ -144,10 +141,10 @@
 
 <ul>
   <li><strong>Reused <code>conflict take_over_required</code> instead of an attach-only code.</strong> Mobile needs only <code>summary</code> and <code>cost</code>; keeping one error shape means one parser in Rust and Swift and an exact equality test between attach and open.</li>
-  <li><strong>Lockstep protocol bump (82 → 83).</strong> An older CLI would stop at the attach conflict before reaching <code>session.open --take-over</code>, and an older Mobile build would display <strong>Disconnected</strong>. Documented in <code>release/unreleased/protocol-83-session-attach-take-over.md</code>; no SQLite migration needed.</li>
+  <li><strong>Lockstep protocol bump (83 → 84, exact match).</strong> <code>main</code> took 83 for <code>work.abandon</code>; this branch moves both <code>REVISION</code> and <code>MIN_REVISION</code> to 84 because an older CLI would stop at the attach conflict before reaching <code>session.open --take-over</code> and an older Mobile build would display <strong>Disconnected</strong>. Documented in <code>release/unreleased/protocol-84-session-attach-take-over.md</code>, and <code>cd0fdc506e</code> removed the superseded rev-82 compatibility line from <code>release/unreleased/route-work-abandon.md</code>. No SQLite migration is needed.</li>
   <li><strong>Missing store answers <code>unavailable</code> on attach.</strong> Routed through <code>with_machine_store</code> rather than adding a separate <code>path.exists()</code> branch; a server without a store holds no Session.</li>
-  <li><strong>QA transport limit.</strong> The Mac firewall blocked the ad-hoc branch server, so QA exercised real <code>TerminalLink</code>, <code>TerminalView</code>, and a private protocol-83 server in Simulator over the Unix socket (skipping phone pairing, TLS, and WebSocket). The physical iPhone check stays on the PR's post-merge checklist. Refused <strong>Start it</strong> (a client appearing after load) is covered by fixture test because <code>lf -i resume</code> comes back shared.</li>
-  <li><strong>Provider trust prompt on take-over.</strong> A taken-over Claude conversation can reopen on Claude's directory trust prompt (<code>Adding a new directory…</code>); it renders and responds normally on the phone.</li>
+  <li><strong>QA transport limit.</strong> The Mac firewall held the ad-hoc branch server, so QA exercised real <code>TerminalLink</code>, <code>TerminalView</code>, and a private protocol-84 server in Simulator over the Unix socket (skipping phone pairing, TLS, and WebSocket). The physical iPhone check remains on the PR's post-merge checklist. Refused <strong>Start it</strong> (a client appearing after load) is covered by fixture test because <code>lf -i resume</code> comes back shared.</li>
+  <li><strong>Provider trust prompt on take-over.</strong> A taken-over Claude conversation can reopen on Claude's directory trust prompt; it renders and responds normally on the phone.</li>
   <li><strong>Deeper reviews.</strong> No auth, credential forwarding, telemetry, or release-publishing paths changed (no <code>lf security-review</code> needed). Because this bumps the wire protocol revision, run <code>lf tech-review</code> if you want a full map of server wire contracts.</li>
 </ul>
 </section>
@@ -156,7 +153,7 @@
 <h2>Outside findings</h2>
 
 <lf-component name="decision" id="f1" title="1. Unknown liveness reads as 'is running'" recommendation="Drop">
-  <p>A launcher admitted without a provider PID (<code>ProcessIdentityEvidence::Unknown</code>) gets <em>"This Session is running in another terminal."</em> on both <code>session.attach</code> and <code>session.open</code>. Taking over a client that is actually gone is harmless and confirmation-gated, so keeping one rule and one sentence avoids splitting <code>take_over_required</code>, <code>opening</code>, and both clients. File a small follow-up Task only if you want distinct <em>"may still be running"</em> wording.</p>
+  <p>A launcher admitted without a provider PID (<code>ProcessIdentityEvidence::Unknown</code>) gets <em>"This Session is running in another terminal."</em> on both <code>session.attach</code> and <code>session.open</code>. Taking over a client that is actually gone is harmless and confirmation-gated, so keeping one rule and one sentence avoids splitting <code>take_over_required</code>, <code>opening</code>, and both clients. Note: the pre-sync review already marked this Drop. File a small follow-up Task only if you want distinct <em>"may still be running"</em> wording.</p>
   <button data-lf='{"kind":"work.create","title":"Distinguish unknown liveness copy in take_over_required"}'>File follow-up Task</button>
 </lf-component>
 
@@ -166,7 +163,6 @@
   <li><strong>Listing vs attach both carry the take-over verdict:</strong> <code>SessionRecord.action</code> and <code>session.attach</code> both call <code>resume_intent</code> and differ only by staleness; checking fresh on attach is intentional.</li>
   <li><strong>Non-take-over CLI makes two round trips:</strong> <code>routed_terminal</code> falls through to <code>session.open</code> even without <code>--take-over</code>; kept so <code>session.open</code> under the launch lock remains the single admission path.</li>
   <li><strong>Refusal sentence names <code>lf resume --take-over</code>:</strong> Mobile displays <code>data.summary</code> and <code>data.cost</code>, never <code>sentence</code>, while CLI users need the exact command.</li>
-  <li><strong>Claude directory trust prompt on taken-over resume:</strong> provider-side prompt, visible and answerable in the Mobile terminal.</li>
-  <li><strong>Mid-screen Start it race live repro:</strong> covered by <code>SessionTerminalTests</code>; <code>lf -i resume</code> of a saved Session comes back shared in live QA.</li>
+  <li><strong>Two unreleased notes disagreed on rev-82 compatibility:</strong> resolved in <code>cd0fdc506e</code> (<code>release/unreleased/route-work-abandon.md</code>).</li>
 </ul>
 </section>

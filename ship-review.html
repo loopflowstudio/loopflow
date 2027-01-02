@@ -1230,20 +1230,20 @@ main.lf-page:has(.capture-grid) { max-width: 100rem; }
 <main class="lf-page">
 <h1>Ship review — Offer Take over on Mobile as soon as a Session is running elsewhere</h1>
 
-<p>PR #2566 · Task <code>dd771e</code> · Protocol revision 82 → 83 · Built against <code>4443d3f99a</code>.</p>
+<p>PR #2566 · Task <code>dd771e</code> · Protocol revision 83 → 84 (exact match) · Built against <code>a0a39d4249</code>.</p>
 
 <section data-region="what-changes">
 <h2>What changes for the person</h2>
 
-<p>Opening a Session whose provider runs unshared in another terminal (<code>lf -i</code>) from Loopflow Mobile now lands straight on <em>"This Session is running in another terminal."</em> with <strong>Take over…</strong> instead of first claiming <em>"The Session is saved, but not running."</em> with <strong>Start it</strong>. Confirming sends one <code>session.open</code> with <code>take_over: true</code> and opens the shared terminal. Saved Sessions with no live client still show <strong>Start it</strong>.</p>
+<p>Opening a Session whose provider runs unshared in another terminal (<code>lf -i</code>) from Loopflow Mobile now lands directly on <em>"This Session is running in another terminal."</em> with <strong>Take over…</strong> instead of first claiming <em>"The Session is saved, but not running."</em> with <strong>Start it</strong>. Confirming sends one <code>session.open</code> with <code>take_over: true</code> and opens the shared terminal. After a connection drop, <strong>Reconnect</strong> asks for fresh confirmation if that unshared client is still running. Saved Sessions with no live client still show <strong>Start it</strong>.</p>
 
 <p>Riding along from QA (<code>8806951cff</code>): after a Mobile terminal ends, <strong>Start it again</strong> and <strong>New shell</strong> now work. On <code>main</code>, <code>TerminalLink.receive(.ended)</code> called <code>close()</code>, marking the link permanently closed so both buttons sent nothing.</p>
 
-<p><strong>Manual check (owed on a physical phone after merge):</strong> start <code>lf -i</code> on a Machine, then open that Session on Loopflow Mobile via <strong>Use terminal here</strong>. Confirm the first screen is <strong>Take over…</strong> (no <strong>Start it</strong>), confirm take-over to watch the Machine client exit and the phone go live, then run <code>/exit</code> and tap <strong>Start it again</strong>.</p>
+<p><strong>Try it on a physical iPhone (owed after merge):</strong> start <code>lf -i</code> on a Machine, then open that Session on Loopflow Mobile via <strong>Use terminal here</strong>. Confirm the first screen is <strong>Take over…</strong> (no <strong>Start it</strong>), confirm take-over to watch the Machine client exit and the phone go live, then exit the Session and tap <strong>Start it again</strong>.</p>
 
 <h3>Rendered Mobile UI — Dark, Light, and Terracotta</h3>
 
-<p>Verified in <code>Loopflow-Dark</code>, <code>Loopflow-Light</code>, and bundled non-default <code>Terracotta</code> across both the initial offer and the confirmation popover: left-aligned headline and full-width primary action button from <code>LoopflowDesign</code>, centered destructive confirmation alert with legible contrast in all three palettes, clean spacing and visual hierarchy, and no leaked internal Session IDs or raw filesystem paths.</p>
+<p>Inspected all six rendered iOS QA PNGs across <code>Loopflow-Dark</code>, <code>Loopflow-Light</code>, and bundled non-default <code>Terracotta</code> for both the initial offer and the confirmation popover: left-aligned headline and full-width primary action button from <code>LoopflowDesign</code>, centered destructive confirmation dialog with crisp contrast and hierarchy across all three themes, clean pane alignment and margins, and no leaked internal Session IDs or raw filesystem paths.</p>
 
 <div class="capture-grid">
   <figure>
@@ -1273,25 +1273,20 @@ main.lf-page:has(.capture-grid) { max-width: 100rem; }
 </div>
 
 
-<h3>Real private protocol-83 server walkthrough (Simulator over Unix socket)</h3>
+<h3>Live protocol-84 private server walkthrough (Simulator over Unix socket)</h3>
 
-<div class="capture-grid">
-  <figure>
-    <img width="1590" height="1698" data-lf-src="screenshots/live/take-over.png"  alt="Offer, confirmation, live terminal, elsewhere, and ended states against a real protocol-83 server">
-    <figcaption>Live server: direct offer → confirm → Claude terminal → open on another device → ended</figcaption>
-  </figure>
-  <figure>
-    <img width="1200" height="844" data-lf-src="screenshots/live/saved-ended.png"  alt="Saved Session, ended terminal, and working Start it again restart after the fix">
-    <figcaption>Live server (after fix): saved Session → ended → Start it again restarts cleanly</figcaption>
-  </figure>
-</div>
+<p>Captured at <code>24107421ef</code> against a real private protocol-84 server and <code>lf -i</code> client (stand-in <code>claude</code>): first open lands directly on <strong>Take over…</strong>, confirmation makes the phone live and echoes a reply (<code>hello from phone</code> → <code data-no-check>reply 0895f51e: hello from phone</code>), exiting shows <strong>The Session ended.</strong> with a working <strong>Start it again</strong>, and reopening after exit returns to <strong>The Session is saved, but not running.</strong> / <strong>Start it</strong>.</p>
 
+<figure>
+  <img width="1982" height="844" data-lf-src="screenshots/live/head.png"  alt="Five Mobile terminal states against a live protocol-84 server: Take over offer, resumed live terminal, echoed reply, ended terminal with Start it again, and saved Session with Start it">
+  <figcaption>Live protocol-84 server: direct offer → taken over → echoed reply → ended (Start it again) → saved (Start it)</figcaption>
+</figure>
 </section>
 
 <section data-region="how-it-works">
 <h2>How it works</h2>
 
-<p>Previously, the terminal registry answered <code>session.attach</code> while the Machine store answered <code>session.open</code>, so any unshared client looked "not running" on attach. Both now share <code>ops::session::resume_intent</code> and the same <code>conflict take_over_required</code> refusal. Click any node in the map to inspect its diff and contract.</p>
+<p>Previously, the terminal registry answered <code>session.attach</code> while the Machine store answered <code>session.open</code>, so any unshared client looked "not running" on attach. Both now share <code>ops::session::resume_intent</code> and the same <code>conflict take_over_required</code> refusal, and Session and Workspace shell attach share one server answer path (<code>24107421ef</code>). Select any node in the map to inspect its diff and contract.</p>
 
 <div class="lf-split">
   <div class="lf-sticky">
@@ -1320,9 +1315,9 @@ main.lf-page:has(.capture-grid) { max-width: 100rem; }
 <div class="lf-map-tier">
 <button type="button" class="lf-map-node" data-lf-node="wire" data-show="node:wire" data-lf-diff="changed">
 <span class="lf-kicker">Wire contract</span>
-<strong class="lf-map-title">Protocol 83</strong>
+<strong class="lf-map-title">Protocol 84</strong>
 <span class="lf-map-detail">session.attach now returns conflict take_over_required or unavailable in addition to not_found.</span>
-<span class="lf-delta">rev 82 → 83 (exact match)</span>
+<span class="lf-delta">rev 83 → 84 (exact match)</span>
 </button>
 </div>
 </div>
@@ -1333,7 +1328,7 @@ main.lf-page:has(.capture-grid) { max-width: 100rem; }
 <span class="lf-kicker">Rust · service.rs</span>
 <strong class="lf-map-title">Server attach_here</strong>
 <span class="lf-map-detail">Checks held/pending terminals first, then opens the Machine store read-only on bare Session misses.</span>
-<span class="lf-delta">consults store read-only</span>
+<span class="lf-delta">shared answer path + store read</span>
 </button>
 </div>
 </div>
@@ -1400,12 +1395,11 @@ main.lf-page:has(.capture-grid) { max-width: 100rem; }
 <tr class="lf-ctx lf-code-row" data-old-line="212" data-line="219"><td class="lf-ln lf-ln-old">212</td><td class="lf-ln lf-ln-new">219</td><td class="lf-sign"> </td><td>            switch target {</td></tr>
 </tbody></table></div></div>
       <p>QA fix for ended terminals: keeping <code>lifespan</code> open lets <strong>Start it again</strong> and <strong>New shell</strong> proceed.</p>
-      <div class="lf-codeblock" data-path="swift/LoopflowMobile/TerminalLink.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMobile/TerminalLink.swift</span><span class="lf-codeblock-range">:284-298</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+      <div class="lf-codeblock" data-path="swift/LoopflowMobile/TerminalLink.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMobile/TerminalLink.swift</span><span class="lf-codeblock-range">:288-300</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-hunk"><td colspan="4">@@ -284,7 +291,8 @@ public final class TerminalLink {</td></tr>
 <tr class="lf-ctx lf-code-row" data-old-line="284" data-line="291"><td class="lf-ln lf-ln-old">284</td><td class="lf-ln lf-ln-new">291</td><td class="lf-sign"> </td><td>            state = sizing ? .live : .elsewhere</td></tr>
 <tr class="lf-ctx lf-code-row" data-old-line="285" data-line="292"><td class="lf-ln lf-ln-old">285</td><td class="lf-ln lf-ln-new">292</td><td class="lf-sign"> </td><td>            if state == .live, let size, sentSize != size { fit(columns: size.columns, rows: size.rows) }</td></tr>
 <tr class="lf-ctx lf-code-row" data-old-line="286" data-line="293"><td class="lf-ln lf-ln-old">286</td><td class="lf-ln lf-ln-new">293</td><td class="lf-sign"> </td><td>        case .ended:</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="287"><td class="lf-ln lf-ln-old">287</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            close()</td></tr>
 <tr class="lf-add lf-code-row" data-line="294"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">294</td><td class="lf-sign">+</td><td>            // Keep the grid: Start it again needs it.</td></tr>
 <tr class="lf-add lf-code-row" data-line="295"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">295</td><td class="lf-sign">+</td><td>            disconnect()</td></tr>
 <tr class="lf-line-note" data-notes><td colspan="4">close() permanently set lifespan = .closed; disconnect() tears down the stream without blocking restart.</td></tr>
@@ -1418,7 +1412,7 @@ main.lf-page:has(.capture-grid) { max-width: 100rem; }
     <section data-panel="node:cli">
       <h3>CLI &amp; Desktop — <code>routed_terminal</code></h3>
       <p>Desktop's TUI panes invoke <code>lf open … --here</code>, so Desktop inherits this fallthrough with zero Swift Desktop changes. Falling through to <code>session.open</code> keeps the launch lock as the single place where providers are admitted or stopped.</p>
-      <div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/open/conversation.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/open/conversation.rs</span><span class="lf-codeblock-range">:344-358</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+      <div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/open/conversation.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/open/conversation.rs</span><span class="lf-codeblock-range">:346-356</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-hunk"><td colspan="4">@@ -344,7 +346,10 @@ fn routed_terminal(</td></tr>
 <tr class="lf-ctx lf-code-row" data-old-line="344" data-line="346"><td class="lf-ln lf-ln-old">344</td><td class="lf-ln lf-ln-new">346</td><td class="lf-sign"> </td><td>        (open(&amp;mut client)?, true)</td></tr>
 <tr class="lf-ctx lf-code-row" data-old-line="345" data-line="347"><td class="lf-ln lf-ln-old">345</td><td class="lf-ln lf-ln-new">347</td><td class="lf-sign"> </td><td>    } else {</td></tr>
@@ -1436,8 +1430,8 @@ main.lf-page:has(.capture-grid) { max-width: 100rem; }
     </section>
 
     <section data-panel="node:wire">
-      <h3>Protocol 83 wire contract</h3>
-      <p><code>session.attach</code> with no <code>terminal_id</code> and no held/pending terminal now distinguishes three refusals:</p>
+      <h3>Protocol 84 wire contract</h3>
+      <p><code>session.attach</code> with no <code>terminal_id</code> and no held or pending terminal distinguishes three refusals:</p>
       <table>
         <thead><tr><th>State</th><th>Code</th><th>Key payload</th></tr></thead>
         <tbody>
@@ -1451,13 +1445,13 @@ main.lf-page:has(.capture-grid) { max-width: 100rem; }
 <tr class="lf-ctx lf-code-row" data-old-line="19" data-line="19"><td class="lf-ln lf-ln-old">19</td><td class="lf-ln lf-ln-new">19</td><td class="lf-sign"> </td><td>use schemars::JsonSchema;</td></tr>
 <tr class="lf-ctx lf-code-row" data-old-line="20" data-line="20"><td class="lf-ln lf-ln-old">20</td><td class="lf-ln lf-ln-new">20</td><td class="lf-sign"> </td><td>use serde::{Deserialize, Serialize};</td></tr>
 <tr class="lf-ctx lf-code-row" data-old-line="21" data-line="21"><td class="lf-ln lf-ln-old">21</td><td class="lf-ln lf-ln-new">21</td><td class="lf-sign"> </td><td></td></tr>
-<tr class="lf-del lf-code-row" data-old-line="22"><td class="lf-ln lf-ln-old">22</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>/// Revision 82 requires retirement on every Workspace.</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="23"><td class="lf-ln lf-ln-old">23</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>pub const REVISION: u32 = 82;</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="22"><td class="lf-ln lf-ln-old">22</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>/// Revision 83 routes work.abandon to the holding Machine (compatible with 82).</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="23"><td class="lf-ln lf-ln-old">23</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>pub const REVISION: u32 = 83;</td></tr>
 <tr class="lf-del lf-code-row" data-old-line="24"><td class="lf-ln lf-ln-old">24</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>pub const MIN_REVISION: u32 = 82;</td></tr>
-<tr class="lf-add lf-code-row" data-line="22"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">22</td><td class="lf-sign">+</td><td>/// Revision 83 reports unshared clients on session.attach so clients can offer take-over.</td></tr>
-<tr class="lf-add lf-code-row" data-line="23"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">23</td><td class="lf-sign">+</td><td>pub const REVISION: u32 = 83;</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="4">Exact match required (x-revision: 83, x-min-revision: 83); older clients get incompatible at handshake.</td></tr>
-<tr class="lf-add lf-code-row" data-line="24"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">24</td><td class="lf-sign">+</td><td>pub const MIN_REVISION: u32 = 83;</td></tr>
+<tr class="lf-add lf-code-row" data-line="22"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">22</td><td class="lf-sign">+</td><td>/// Revision 84 reports unshared clients on session.attach so clients can offer take-over.</td></tr>
+<tr class="lf-add lf-code-row" data-line="23"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">23</td><td class="lf-sign">+</td><td>pub const REVISION: u32 = 84;</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">Exact match required (x-revision: 84, x-min-revision: 84); older clients get incompatible at handshake.</td></tr>
+<tr class="lf-add lf-code-row" data-line="24"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">24</td><td class="lf-sign">+</td><td>pub const MIN_REVISION: u32 = 84;</td></tr>
 <tr class="lf-ctx lf-code-row" data-old-line="25" data-line="25"><td class="lf-ln lf-ln-old">25</td><td class="lf-ln lf-ln-new">25</td><td class="lf-sign"> </td><td></td></tr>
 <tr class="lf-ctx lf-code-row" data-old-line="26" data-line="26"><td class="lf-ln lf-ln-old">26</td><td class="lf-ln lf-ln-new">26</td><td class="lf-sign"> </td><td>pub fn compatible_revision(revision: u32, min_revision: u32) -&gt; Option&lt;u32&gt; {</td></tr>
 </tbody></table></div></div>
@@ -1482,30 +1476,31 @@ main.lf-page:has(.capture-grid) { max-width: 100rem; }
 
     <section data-panel="node:server">
       <h3>Server — <code>attach_here</code></h3>
-      <p>Explicit <code>terminal_id</code> requests still answer <em>"terminal has ended"</em>. Only a bare Session attach that misses the terminal registry opens the Machine store read-only.</p>
-      <div class="lf-codeblock" data-path="rust/loopflow/src/server/service.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/server/service.rs</span><span class="lf-codeblock-range">:1765-1804</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-hunk"><td colspan="4">@@ -1758,60 +1762,45 @@ fn answered(id: String, answer: Result&lt;serde_json::Value, Error&gt;) -&gt; ServerMessa</td></tr>
-<tr class="lf-add lf-code-row" data-line="1765"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1765</td><td class="lf-sign">+</td><td>async fn attach_here(</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1763" data-line="1766"><td class="lf-ln lf-ln-old">1763</td><td class="lf-ln lf-ln-new">1766</td><td class="lf-sign"> </td><td>    session: loopflow_model::id::LfSessionId,</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1764" data-line="1767"><td class="lf-ln lf-ln-old">1764</td><td class="lf-ln lf-ln-new">1767</td><td class="lf-sign"> </td><td>    terminal_id: Option&lt;loopflow_model::id::TerminalId&gt;,</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1765" data-line="1768"><td class="lf-ln lf-ln-old">1765</td><td class="lf-ln lf-ln-new">1768</td><td class="lf-sign"> </td><td>    terminals: Option&lt;&amp;Registry&gt;,</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1766" data-line="1769"><td class="lf-ln lf-ln-old">1766</td><td class="lf-ln lf-ln-new">1769</td><td class="lf-sign"> </td><td>    tickets: &amp;Tickets,</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1767" data-line="1770"><td class="lf-ln lf-ln-old">1767</td><td class="lf-ln lf-ln-new">1770</td><td class="lf-sign"> </td><td>    admission: &amp;Admission,</td></tr>
+      <p>Explicit <code>terminal_id</code> requests still answer <em>"terminal has ended"</em>. Held terminals win over pending holders, pending holders answer <code>waiting</code>, and only a bare Session miss opens the Machine store read-only. Session and Workspace shell attach now share <code>answered</code> and <code>terminal_ticket</code>.</p>
+      <div class="lf-codeblock" data-path="rust/loopflow/src/server/service.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/server/service.rs</span><span class="lf-codeblock-range">:1751-1797</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -1758,60 +1751,49 @@ fn answered(id: String, answer: Result&lt;serde_json::Value, Error&gt;) -&gt; ServerMessa</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1758" data-line="1751"><td class="lf-ln lf-ln-old">1758</td><td class="lf-ln lf-ln-new">1751</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1759" data-line="1752"><td class="lf-ln lf-ln-old">1759</td><td class="lf-ln lf-ln-new">1752</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1760" data-line="1753"><td class="lf-ln lf-ln-old">1760</td><td class="lf-ln lf-ln-new">1753</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1761"><td class="lf-ln lf-ln-old">1761</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>fn attach_here(</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1762"><td class="lf-ln lf-ln-old">1762</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    id: String,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1763"><td class="lf-ln lf-ln-old">1763</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    session: loopflow_model::id::LfSessionId,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1764"><td class="lf-ln lf-ln-old">1764</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    terminal_id: Option&lt;loopflow_model::id::TerminalId&gt;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1754"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1754</td><td class="lf-sign">+</td><td>async fn attach_here(</td></tr>
+<tr class="lf-add lf-code-row" data-line="1755"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1755</td><td class="lf-sign">+</td><td>    session: LfSessionId,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1756"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1756</td><td class="lf-sign">+</td><td>    wanted: Option&lt;TerminalId&gt;,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1765" data-line="1757"><td class="lf-ln lf-ln-old">1765</td><td class="lf-ln lf-ln-new">1757</td><td class="lf-sign"> </td><td>    terminals: Option&lt;&amp;Registry&gt;,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1766" data-line="1758"><td class="lf-ln lf-ln-old">1766</td><td class="lf-ln lf-ln-new">1758</td><td class="lf-sign"> </td><td>    tickets: &amp;Tickets,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1767" data-line="1759"><td class="lf-ln lf-ln-old">1767</td><td class="lf-ln lf-ln-new">1759</td><td class="lf-sign"> </td><td>    admission: &amp;Admission,</td></tr>
 <tr class="lf-del lf-code-row" data-old-line="1768"><td class="lf-ln lf-ln-old">1768</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>) -&gt; ServerMessage {</td></tr>
-<tr class="lf-add lf-code-row" data-line="1771"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1771</td><td class="lf-sign">+</td><td>    reservation: Arc&lt;Reservation&gt;,</td></tr>
-<tr class="lf-add lf-code-row" data-line="1772"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1772</td><td class="lf-sign">+</td><td>) -&gt; Result&lt;Value, Error&gt; {</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1769" data-line="1773"><td class="lf-ln lf-ln-old">1769</td><td class="lf-ln lf-ln-new">1773</td><td class="lf-sign"> </td><td>    let held = terminals</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1769"><td class="lf-ln lf-ln-old">1769</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    let held = terminals</td></tr>
 <tr class="lf-del lf-code-row" data-old-line="1770"><td class="lf-ln lf-ln-old">1770</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        .and_then(|terminals| terminals.session_terminal_for(&amp;session, terminal_id.as_ref()));</td></tr>
 <tr class="lf-del lf-code-row" data-old-line="1771"><td class="lf-ln lf-ln-old">1771</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    // A terminal whose holder has not answered this server yet.</td></tr>
-<tr class="lf-add lf-code-row" data-line="1774"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1774</td><td class="lf-sign">+</td><td>        .and_then(|registry| registry.session_terminal_for(&amp;session, terminal_id.as_ref()));</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1772" data-line="1775"><td class="lf-ln lf-ln-old">1772</td><td class="lf-ln lf-ln-new">1775</td><td class="lf-sign"> </td><td>    let pending =</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1772"><td class="lf-ln lf-ln-old">1772</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    let pending =</td></tr>
 <tr class="lf-del lf-code-row" data-old-line="1773"><td class="lf-ln lf-ln-old">1773</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        terminals.and_then(|terminals| terminals.pending_terminal(&amp;session, terminal_id.as_ref()));</td></tr>
 <tr class="lf-del lf-code-row" data-old-line="1774"><td class="lf-ln lf-ln-old">1774</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    match (terminal_id, held, pending) {</td></tr>
 <tr class="lf-del lf-code-row" data-old-line="1775"><td class="lf-ln lf-ln-old">1775</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        (wanted, Some(held), _) if wanted.as_ref().is_none_or(|wanted| *wanted == held) =&gt; {</td></tr>
-<tr class="lf-add lf-code-row" data-line="1776"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1776</td><td class="lf-sign">+</td><td>        terminals.and_then(|registry| registry.pending_terminal(&amp;session, terminal_id.as_ref()));</td></tr>
-<tr class="lf-add lf-code-row" data-line="1777"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1777</td><td class="lf-sign">+</td><td>    let refusal = match (terminal_id, held, pending) {</td></tr>
-<tr class="lf-add lf-code-row" data-line="1778"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1778</td><td class="lf-sign">+</td><td>        (wanted, Some(held), _) if wanted.as_ref().is_none_or(|id| *id == held) =&gt; {</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1776" data-line="1779"><td class="lf-ln lf-ln-old">1776</td><td class="lf-ln lf-ln-new">1779</td><td class="lf-sign"> </td><td>            let ticket = tickets.issue(admission.clone(), Purpose::Terminal(held.clone()));</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1776"><td class="lf-ln lf-ln-old">1776</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            let ticket = tickets.issue(admission.clone(), Purpose::Terminal(held.clone()));</td></tr>
 <tr class="lf-del lf-code-row" data-old-line="1777"><td class="lf-ln lf-ln-old">1777</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            response(</td></tr>
 <tr class="lf-del lf-code-row" data-old-line="1778"><td class="lf-ln lf-ln-old">1778</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                id,</td></tr>
 <tr class="lf-del lf-code-row" data-old-line="1779"><td class="lf-ln lf-ln-old">1779</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                serde_json::to_value(SessionAttached {</td></tr>
@@ -1515,13 +1510,14 @@ main.lf-page:has(.capture-grid) { max-width: 100rem; }
 <tr class="lf-del lf-code-row" data-old-line="1783"><td class="lf-ln lf-ln-old">1783</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                })</td></tr>
 <tr class="lf-del lf-code-row" data-old-line="1784"><td class="lf-ln lf-ln-old">1784</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                .expect(&quot;a ticket serializes&quot;),</td></tr>
 <tr class="lf-del lf-code-row" data-old-line="1785"><td class="lf-ln lf-ln-old">1785</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            )</td></tr>
-<tr class="lf-add lf-code-row" data-line="1780"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1780</td><td class="lf-sign">+</td><td>            return Ok(serde_json::to_value(SessionAttached {</td></tr>
-<tr class="lf-add lf-code-row" data-line="1781"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1781</td><td class="lf-sign">+</td><td>                ticket,</td></tr>
-<tr class="lf-add lf-code-row" data-line="1782"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1782</td><td class="lf-sign">+</td><td>                terminal_id: held,</td></tr>
-<tr class="lf-add lf-code-row" data-line="1783"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1783</td><td class="lf-sign">+</td><td>                expires_in_ms: TICKET_LIFETIME.as_millis() as u64,</td></tr>
-<tr class="lf-add lf-code-row" data-line="1784"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1784</td><td class="lf-sign">+</td><td>            })</td></tr>
-<tr class="lf-add lf-code-row" data-line="1785"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1785</td><td class="lf-sign">+</td><td>            .expect(&quot;a ticket serializes&quot;));</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1786" data-line="1786"><td class="lf-ln lf-ln-old">1786</td><td class="lf-ln lf-ln-new">1786</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="1760"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1760</td><td class="lf-sign">+</td><td>    reservation: Arc&lt;Reservation&gt;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1761"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1761</td><td class="lf-sign">+</td><td>) -&gt; Result&lt;Value, Error&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1762"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1762</td><td class="lf-sign">+</td><td>    let current =</td></tr>
+<tr class="lf-add lf-code-row" data-line="1763"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1763</td><td class="lf-sign">+</td><td>        terminals.and_then(|registry| registry.session_terminal_for(&amp;session, wanted.as_ref()));</td></tr>
+<tr class="lf-add lf-code-row" data-line="1764"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1764</td><td class="lf-sign">+</td><td>    if wanted.is_none() || wanted == current {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1765"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1765</td><td class="lf-sign">+</td><td>        if let Some(held) = current {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1766"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1766</td><td class="lf-sign">+</td><td>            return Ok(terminal_ticket(tickets, admission, held));</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1786" data-line="1767"><td class="lf-ln lf-ln-old">1786</td><td class="lf-ln lf-ln-new">1767</td><td class="lf-sign"> </td><td>        }</td></tr>
 <tr class="lf-del lf-code-row" data-old-line="1787"><td class="lf-ln lf-ln-old">1787</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        // Nothing ended; asking again later attaches.</td></tr>
 <tr class="lf-del lf-code-row" data-old-line="1788"><td class="lf-ln lf-ln-old">1788</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        (_, _, Some(pending)) =&gt; ServerMessage::error(</td></tr>
 <tr class="lf-del lf-code-row" data-old-line="1789"><td class="lf-ln lf-ln-old">1789</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            Some(id),</td></tr>
@@ -1533,32 +1529,38 @@ main.lf-page:has(.capture-grid) { max-width: 100rem; }
 <tr class="lf-del lf-code-row" data-old-line="1795"><td class="lf-ln lf-ln-old">1795</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                ErrorCode::NotFound,</td></tr>
 <tr class="lf-del lf-code-row" data-old-line="1796"><td class="lf-ln lf-ln-old">1796</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                format!(</td></tr>
 <tr class="lf-del lf-code-row" data-old-line="1797"><td class="lf-ln lf-ln-old">1797</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    &quot;Session {} has no running terminal; nothing was started&quot;,</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="1798"><td class="lf-ln lf-ln-old">1798</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    session.as_str()</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="1799"><td class="lf-ln lf-ln-old">1799</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                ),</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="1800"><td class="lf-ln lf-ln-old">1800</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            )</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="1801"><td class="lf-ln lf-ln-old">1801</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            .with(serde_json::json!({ &quot;session&quot;: session })),</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="1802"><td class="lf-ln lf-ln-old">1802</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        ),</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="1803"><td class="lf-ln lf-ln-old">1803</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        (wanted, current, None) =&gt; ServerMessage::error(</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="1804"><td class="lf-ln lf-ln-old">1804</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            Some(id),</td></tr>
-<tr class="lf-add lf-code-row" data-line="1787"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1787</td><td class="lf-sign">+</td><td>        (_, _, Some(pending)) =&gt; loopflow_execution::transport::registry::waiting(&amp;pending),</td></tr>
-<tr class="lf-add lf-code-row" data-line="1788"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1788</td><td class="lf-sign">+</td><td>        (Some(wanted), current, None) =&gt; Error::new(</td></tr>
-<tr class="lf-add lf-code-row" data-line="1789"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1789</td><td class="lf-sign">+</td><td>            ErrorCode::NotFound,</td></tr>
-<tr class="lf-add lf-code-row" data-line="1790"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1790</td><td class="lf-sign">+</td><td>            &quot;terminal has ended; nothing was started and no input replayed&quot;,</td></tr>
-<tr class="lf-add lf-code-row" data-line="1791"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1791</td><td class="lf-sign">+</td><td>        )</td></tr>
-<tr class="lf-add lf-code-row" data-line="1792"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1792</td><td class="lf-sign">+</td><td>        .with(serde_json::json!({</td></tr>
-<tr class="lf-add lf-code-row" data-line="1793"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1793</td><td class="lf-sign">+</td><td>            &quot;terminal_id&quot;: wanted,</td></tr>
-<tr class="lf-add lf-code-row" data-line="1794"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1794</td><td class="lf-sign">+</td><td>            &quot;current_terminal_id&quot;: current</td></tr>
-<tr class="lf-add lf-code-row" data-line="1795"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1795</td><td class="lf-sign">+</td><td>        })),</td></tr>
-<tr class="lf-add lf-code-row" data-line="1796"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1796</td><td class="lf-sign">+</td><td>        (None, _, None) =&gt; {</td></tr>
-<tr class="lf-add lf-code-row" data-line="1797"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1797</td><td class="lf-sign">+</td><td>            with_machine_store(reservation, open_read_only_validated, move |store| {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1814" data-line="1768"><td class="lf-ln lf-ln-old">1814</td><td class="lf-ln lf-ln-new">1768</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="1769"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1769</td><td class="lf-sign">+</td><td>    if let Some(pending) =</td></tr>
+<tr class="lf-add lf-code-row" data-line="1770"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1770</td><td class="lf-sign">+</td><td>        terminals.and_then(|registry| registry.pending_terminal(&amp;session, wanted.as_ref()))</td></tr>
+<tr class="lf-add lf-code-row" data-line="1771"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1771</td><td class="lf-sign">+</td><td>    {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1772"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1772</td><td class="lf-sign">+</td><td>        return Err(loopflow_execution::transport::registry::waiting(&amp;pending));</td></tr>
+<tr class="lf-add lf-code-row" data-line="1773"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1773</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="1774"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1774</td><td class="lf-sign">+</td><td>    if let Some(wanted) = wanted {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1775"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1775</td><td class="lf-sign">+</td><td>        return Err(Error::new(</td></tr>
+<tr class="lf-add lf-code-row" data-line="1776"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1776</td><td class="lf-sign">+</td><td>            ErrorCode::NotFound,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1777"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1777</td><td class="lf-sign">+</td><td>            &quot;terminal has ended; nothing was started and no input replayed&quot;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1778"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1778</td><td class="lf-sign">+</td><td>        )</td></tr>
+<tr class="lf-add lf-code-row" data-line="1779"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1779</td><td class="lf-sign">+</td><td>        .with(serde_json::json!({</td></tr>
+<tr class="lf-add lf-code-row" data-line="1780"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1780</td><td class="lf-sign">+</td><td>            &quot;terminal_id&quot;: wanted,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1781"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1781</td><td class="lf-sign">+</td><td>            &quot;current_terminal_id&quot;: current</td></tr>
+<tr class="lf-add lf-code-row" data-line="1782"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1782</td><td class="lf-sign">+</td><td>        })));</td></tr>
+<tr class="lf-add lf-code-row" data-line="1783"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1783</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="1784"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1784</td><td class="lf-sign">+</td><td>    let refusal = with_machine_store(reservation, open_read_only_validated, move |store| {</td></tr>
 <tr class="lf-line-note" data-notes><td colspan="4">Read-only validated store open: never mutates rows, and reports unavailable if the store does not exist.</td></tr>
-<tr class="lf-add lf-code-row" data-line="1798"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1798</td><td class="lf-sign">+</td><td>                loopflow_execution::ops::session::attach_refusal(store, &amp;session)</td></tr>
-<tr class="lf-add lf-code-row" data-line="1799"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1799</td><td class="lf-sign">+</td><td>            })</td></tr>
-<tr class="lf-add lf-code-row" data-line="1800"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1800</td><td class="lf-sign">+</td><td>            .await?</td></tr>
-<tr class="lf-add lf-code-row" data-line="1801"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1801</td><td class="lf-sign">+</td><td>        }</td></tr>
-<tr class="lf-add lf-code-row" data-line="1802"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1802</td><td class="lf-sign">+</td><td>    };</td></tr>
-<tr class="lf-add lf-code-row" data-line="1803"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1803</td><td class="lf-sign">+</td><td>    Err(refusal)</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1815" data-line="1804"><td class="lf-ln lf-ln-old">1815</td><td class="lf-ln lf-ln-new">1804</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-add lf-code-row" data-line="1785"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1785</td><td class="lf-sign">+</td><td>        loopflow_execution::ops::session::attach_refusal(store, &amp;session)</td></tr>
+<tr class="lf-add lf-code-row" data-line="1786"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1786</td><td class="lf-sign">+</td><td>    })</td></tr>
+<tr class="lf-add lf-code-row" data-line="1787"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1787</td><td class="lf-sign">+</td><td>    .await?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="1788"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1788</td><td class="lf-sign">+</td><td>    Err(refusal)</td></tr>
+<tr class="lf-add lf-code-row" data-line="1789"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1789</td><td class="lf-sign">+</td><td>}</td></tr>
+<tr class="lf-add lf-code-row" data-line="1790"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1790</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="1791"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1791</td><td class="lf-sign">+</td><td>fn terminal_ticket(tickets: &amp;Tickets, admission: &amp;Admission, terminal_id: TerminalId) -&gt; Value {</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">Shared by Session attach and Workspace shell attach; peer bridge keeps its own ticket expiry.</td></tr>
+<tr class="lf-add lf-code-row" data-line="1792"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1792</td><td class="lf-sign">+</td><td>    serde_json::json!(SessionAttached {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1793"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1793</td><td class="lf-sign">+</td><td>        ticket: tickets.issue(admission.clone(), Purpose::Terminal(terminal_id.clone())),</td></tr>
+<tr class="lf-add lf-code-row" data-line="1794"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1794</td><td class="lf-sign">+</td><td>        terminal_id,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1795"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1795</td><td class="lf-sign">+</td><td>        expires_in_ms: TICKET_LIFETIME.as_millis() as u64,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1796"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1796</td><td class="lf-sign">+</td><td>    })</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1815" data-line="1797"><td class="lf-ln lf-ln-old">1815</td><td class="lf-ln lf-ln-new">1797</td><td class="lf-sign"> </td><td>}</td></tr>
 </tbody></table></div></div>
     </section>
 
@@ -1602,10 +1604,10 @@ main.lf-page:has(.capture-grid) { max-width: 100rem; }
 
 <ul>
   <li><strong>Reused <code>conflict take_over_required</code> instead of an attach-only code.</strong> Mobile needs only <code>summary</code> and <code>cost</code>; keeping one error shape means one parser in Rust and Swift and an exact equality test between attach and open.</li>
-  <li><strong>Lockstep protocol bump (82 → 83).</strong> An older CLI would stop at the attach conflict before reaching <code>session.open --take-over</code>, and an older Mobile build would display <strong>Disconnected</strong>. Documented in <code>release/unreleased/protocol-83-session-attach-take-over.md</code>; no SQLite migration needed.</li>
+  <li><strong>Lockstep protocol bump (83 → 84, exact match).</strong> <code>main</code> took 83 for <code>work.abandon</code>; this branch moves both <code>REVISION</code> and <code>MIN_REVISION</code> to 84 because an older CLI would stop at the attach conflict before reaching <code>session.open --take-over</code> and an older Mobile build would display <strong>Disconnected</strong>. Documented in <code>release/unreleased/protocol-84-session-attach-take-over.md</code>, and <code>cd0fdc506e</code> removed the superseded rev-82 compatibility line from <code>release/unreleased/route-work-abandon.md</code>. No SQLite migration is needed.</li>
   <li><strong>Missing store answers <code>unavailable</code> on attach.</strong> Routed through <code>with_machine_store</code> rather than adding a separate <code>path.exists()</code> branch; a server without a store holds no Session.</li>
-  <li><strong>QA transport limit.</strong> The Mac firewall blocked the ad-hoc branch server, so QA exercised real <code>TerminalLink</code>, <code>TerminalView</code>, and a private protocol-83 server in Simulator over the Unix socket (skipping phone pairing, TLS, and WebSocket). The physical iPhone check stays on the PR's post-merge checklist. Refused <strong>Start it</strong> (a client appearing after load) is covered by fixture test because <code>lf -i resume</code> comes back shared.</li>
-  <li><strong>Provider trust prompt on take-over.</strong> A taken-over Claude conversation can reopen on Claude's directory trust prompt (<code>Adding a new directory…</code>); it renders and responds normally on the phone.</li>
+  <li><strong>QA transport limit.</strong> The Mac firewall held the ad-hoc branch server, so QA exercised real <code>TerminalLink</code>, <code>TerminalView</code>, and a private protocol-84 server in Simulator over the Unix socket (skipping phone pairing, TLS, and WebSocket). The physical iPhone check remains on the PR's post-merge checklist. Refused <strong>Start it</strong> (a client appearing after load) is covered by fixture test because <code>lf -i resume</code> comes back shared.</li>
+  <li><strong>Provider trust prompt on take-over.</strong> A taken-over Claude conversation can reopen on Claude's directory trust prompt; it renders and responds normally on the phone.</li>
   <li><strong>Deeper reviews.</strong> No auth, credential forwarding, telemetry, or release-publishing paths changed (no <code>lf security-review</code> needed). Because this bumps the wire protocol revision, run <code>lf tech-review</code> if you want a full map of server wire contracts.</li>
 </ul>
 </section>
@@ -1619,7 +1621,7 @@ main.lf-page:has(.capture-grid) { max-width: 100rem; }
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-  <p>A launcher admitted without a provider PID (<code>ProcessIdentityEvidence::Unknown</code>) gets <em>"This Session is running in another terminal."</em> on both <code>session.attach</code> and <code>session.open</code>. Taking over a client that is actually gone is harmless and confirmation-gated, so keeping one rule and one sentence avoids splitting <code>take_over_required</code>, <code>opening</code>, and both clients. File a small follow-up Task only if you want distinct <em>"may still be running"</em> wording.</p>
+  <p>A launcher admitted without a provider PID (<code>ProcessIdentityEvidence::Unknown</code>) gets <em>"This Session is running in another terminal."</em> on both <code>session.attach</code> and <code>session.open</code>. Taking over a client that is actually gone is harmless and confirmation-gated, so keeping one rule and one sentence avoids splitting <code>take_over_required</code>, <code>opening</code>, and both clients. Note: the pre-sync review already marked this Drop. File a small follow-up Task only if you want distinct <em>"may still be running"</em> wording.</p>
   <button data-lf='{"kind":"work.create","follows":null,"creation_id":"__LF_CREATION_ID__","parent_id":"repo_30115cfb3a8ecb51494082029703a1fa","title":"Distinguish unknown liveness copy in take_over_required","request":null,"flow":null,"session_id":null,"run":false}'>File follow-up Task</button>
 </div>
   <div data-choice="f1" data-label="1. Unknown liveness reads as &#39;is running&#39;">
@@ -1636,12 +1638,11 @@ main.lf-page:has(.capture-grid) { max-width: 100rem; }
   <li><strong>Listing vs attach both carry the take-over verdict:</strong> <code>SessionRecord.action</code> and <code>session.attach</code> both call <code>resume_intent</code> and differ only by staleness; checking fresh on attach is intentional.</li>
   <li><strong>Non-take-over CLI makes two round trips:</strong> <code>routed_terminal</code> falls through to <code>session.open</code> even without <code>--take-over</code>; kept so <code>session.open</code> under the launch lock remains the single admission path.</li>
   <li><strong>Refusal sentence names <code>lf resume --take-over</code>:</strong> Mobile displays <code>data.summary</code> and <code>data.cost</code>, never <code>sentence</code>, while CLI users need the exact command.</li>
-  <li><strong>Claude directory trust prompt on taken-over resume:</strong> provider-side prompt, visible and answerable in the Mobile terminal.</li>
-  <li><strong>Mid-screen Start it race live repro:</strong> covered by <code>SessionTerminalTests</code>; <code>lf -i resume</code> of a saved Session comes back shared in live QA.</li>
+  <li><strong>Two unreleased notes disagreed on rev-82 compatibility:</strong> resolved in <code>cd0fdc506e</code> (<code>release/unreleased/route-work-abandon.md</code>).</li>
 </ul>
 </section>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"dd771e"},"steer":{"kind":"work","work_id":"dd771ee3-aa15-8bd3-8465-38ae6c667700"},"operations":[{"creation_id":"__LF_CREATION_ID__","flow":null,"follows":null,"kind":"work.create","parent_id":"repo_30115cfb3a8ecb51494082029703a1fa","request":null,"run":false,"session_id":null,"title":"Distinguish unknown liveness copy in take_over_required"}],"images":[{"src":"screenshots/ios/terminal-confirm-take-over-Loopflow-Dark.png","path":".lf/scratch/screenshots/ios/terminal-confirm-take-over-Loopflow-Dark.png","sha256":"4016a6cf187e64dc612bb7bc53e0c74c2c5da4f9a5b32c8707740aeda42f6e41","width":1170,"height":2532,"mime":"image/png"},{"src":"screenshots/ios/terminal-confirm-take-over-Loopflow-Light.png","path":".lf/scratch/screenshots/ios/terminal-confirm-take-over-Loopflow-Light.png","sha256":"d09c665ad861028362e75e3a948b86fd74e5b3c239b669cc6b6cbfef46522e39","width":1170,"height":2532,"mime":"image/png"},{"src":"screenshots/ios/terminal-confirm-take-over-Terracotta.png","path":".lf/scratch/screenshots/ios/terminal-confirm-take-over-Terracotta.png","sha256":"4d8e3abb63cd99d41502987e6b411df20a37f1ddf298357b272b8fc5447902d1","width":1170,"height":2532,"mime":"image/png"},{"src":"screenshots/ios/terminal-take-over-Loopflow-Dark.png","path":".lf/scratch/screenshots/ios/terminal-take-over-Loopflow-Dark.png","sha256":"b999fb9fc032c50659b16ef18483af9f898c87297b191b5178e63632e414bba9","width":1170,"height":2532,"mime":"image/png"},{"src":"screenshots/ios/terminal-take-over-Loopflow-Light.png","path":".lf/scratch/screenshots/ios/terminal-take-over-Loopflow-Light.png","sha256":"7b1626b499f7084bf1b2fac764e67689d6c08670e489d9d35a2091cd4ff9b28b","width":1170,"height":2532,"mime":"image/png"},{"src":"screenshots/ios/terminal-take-over-Terracotta.png","path":".lf/scratch/screenshots/ios/terminal-take-over-Terracotta.png","sha256":"7a2577d5a471838bb38f423257c9c860cc984d97f5d13d115b99bb4085cdab4d","width":1170,"height":2532,"mime":"image/png"},{"src":"screenshots/live/saved-ended.png","path":".lf/scratch/screenshots/live/saved-ended.png","sha256":"943c42249ef0185f0e131c123fa969a742ff4635a9c3188bc3ae15b642b0ec6c","width":1200,"height":844,"mime":"image/png"},{"src":"screenshots/live/take-over.png","path":".lf/scratch/screenshots/live/take-over.png","sha256":"293a07925f763e91243623aa534eb13e25536ee889ca8c215bfaaceb38c13d1f","width":1590,"height":1698,"mime":"image/png"}],"base":"064d82b839092433bb72be4f87d65ccb99c306f1","head":"4443d3f99a","path":".lf/scratch/ship-review.html","build_id":"920081cd0c6801a2","controls":[{"kind":"choice","id":"f1","label":"1. Unknown liveness reads as 'is running'","reference":"`.lf/scratch/ship-review.html` § 1. Unknown liveness reads as 'is running': ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":82,"min_revision":82}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"dd771e"},"steer":{"kind":"work","work_id":"dd771ee3-aa15-8bd3-8465-38ae6c667700"},"operations":[{"creation_id":"__LF_CREATION_ID__","flow":null,"follows":null,"kind":"work.create","parent_id":"repo_30115cfb3a8ecb51494082029703a1fa","request":null,"run":false,"session_id":null,"title":"Distinguish unknown liveness copy in take_over_required"}],"images":[{"src":"screenshots/ios/terminal-confirm-take-over-Loopflow-Dark.png","path":".lf/scratch/screenshots/ios/terminal-confirm-take-over-Loopflow-Dark.png","sha256":"4016a6cf187e64dc612bb7bc53e0c74c2c5da4f9a5b32c8707740aeda42f6e41","width":1170,"height":2532,"mime":"image/png"},{"src":"screenshots/ios/terminal-confirm-take-over-Loopflow-Light.png","path":".lf/scratch/screenshots/ios/terminal-confirm-take-over-Loopflow-Light.png","sha256":"d09c665ad861028362e75e3a948b86fd74e5b3c239b669cc6b6cbfef46522e39","width":1170,"height":2532,"mime":"image/png"},{"src":"screenshots/ios/terminal-confirm-take-over-Terracotta.png","path":".lf/scratch/screenshots/ios/terminal-confirm-take-over-Terracotta.png","sha256":"4d8e3abb63cd99d41502987e6b411df20a37f1ddf298357b272b8fc5447902d1","width":1170,"height":2532,"mime":"image/png"},{"src":"screenshots/ios/terminal-take-over-Loopflow-Dark.png","path":".lf/scratch/screenshots/ios/terminal-take-over-Loopflow-Dark.png","sha256":"b999fb9fc032c50659b16ef18483af9f898c87297b191b5178e63632e414bba9","width":1170,"height":2532,"mime":"image/png"},{"src":"screenshots/ios/terminal-take-over-Loopflow-Light.png","path":".lf/scratch/screenshots/ios/terminal-take-over-Loopflow-Light.png","sha256":"7b1626b499f7084bf1b2fac764e67689d6c08670e489d9d35a2091cd4ff9b28b","width":1170,"height":2532,"mime":"image/png"},{"src":"screenshots/ios/terminal-take-over-Terracotta.png","path":".lf/scratch/screenshots/ios/terminal-take-over-Terracotta.png","sha256":"7a2577d5a471838bb38f423257c9c860cc984d97f5d13d115b99bb4085cdab4d","width":1170,"height":2532,"mime":"image/png"},{"src":"screenshots/live/head.png","path":".lf/scratch/screenshots/live/head.png","sha256":"0b25987838c55809c1809f886c37941910a2fbe40fe8a776f5cd1401d6d25695","width":1982,"height":844,"mime":"image/png"}],"base":"538b3ae1938f07994d79012ee315f0ad71883b8e","head":"a0a39d4249","path":".lf/scratch/ship-review.html","build_id":"a82b03c2142ddd33","controls":[{"kind":"choice","id":"f1","label":"1. Unknown liveness reads as 'is running'","reference":"`.lf/scratch/ship-review.html` § 1. Unknown liveness reads as 'is running': ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":83,"min_revision":82}}</script>
 <script>
 (function () {
   "use strict";

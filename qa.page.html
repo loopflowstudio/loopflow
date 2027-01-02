@@ -1,0 +1,42 @@
+<h1>Abandon runs on the Machine holding your claim: QA</h1>
+<p>It holds. Two disposable Machines over loopback SSH (“laptop” and “mini”), the branch's debug <code>lf</code>, real served requests, the CLI, and Desktop's <code>WorkStore</code> over <code>LiveWorkTransport</code>. No code defect found. One documentation gap fixed.</p>
+
+<h2>Open</h2>
+<ul>
+<li><b>Dead Machine with a hub selected.</b> <code>lf machine rm</code> alone does not release a claim the hub recorded, and the refusal still says “unreachable” (the removed Machine's SSH address stays in <code>connections</code>). The plan expected “is not added”. Behavior left as is; the docs now give the recovery.</li>
+<li><b>Not exercised by hand:</b> the stopping-Session and live-descendant refusals (they need a live provider; the branch's integration tests cover the stopping-Session case), released rentals, a hub that is a third Machine, Mobile, and a clicked native Desktop window.</li>
+</ul>
+
+<h2>Fixed</h2>
+<p>The dead-Machine recovery in <code>docs/work.md</code> and the release note now says where to run it. Both ways were run: laptop as hub, and dead hub after <code>lf machine hub --clear</code>.</p>
+<lf-diff path="docs/work.md"></lf-diff>
+
+<h2>What a person sees</h2>
+<table>
+<tr><th>Scenario</th><th>Result</th></tr>
+<tr><td>Served <code>work.abandon</code> from laptop, Work held by mini</td><td>1.3 s; canceled, mini's checkout and branch removed</td></tr>
+<tr><td><code>lf abandon</code>, dirty checkout on mini</td><td><code>cac72c is canceled. Checkout has uncommitted changes. Discard them: lf work abandon cac72c --force</code>. That command, run on the laptop, reached mini and removed it.</td></tr>
+<tr><td><code>lf work abandon … --reason "… --work c56df1 …" --json</code></td><td>Reason arrived verbatim</td></tr>
+<tr><td>Open children</td><td>CLI and served both list them; <code>--children rehome</code> is forwarded</td></tr>
+<tr><td>mini unreachable (CLI twice, served once)</td><td><code>unavailable</code> in 0.3–0.5 s; both stores' dump line counts unchanged</td></tr>
+<tr><td>Unclaimed Work on a spoke, hub down</td><td>Canceled locally</td></tr>
+<tr><td>Teammate's claim (different Git <code>user.email</code>), mini down</td><td>Canceled locally</td></tr>
+<tr><td>Two abandons at once</td><td>Both report canceled</td></tr>
+<tr><td>Unknown selector</td><td><code>Error: unknown Work "nope123"</code></td></tr>
+<tr><td>Laptop's list after a remote abandon</td><td>Row gone at once</td></tr>
+<tr><td>Desktop, mini online</td><td>Asks for confirmation, then the row drops and stays dropped</td></tr>
+<tr><td>Desktop, mini offline</td><td>Abandon disabled, <code>mini is offline.</code>; Complete still available</td></tr>
+</table>
+
+<h2>Rendered at HEAD</h2>
+<p>Only the three Abandon surfaces: the full capture run had three one-minute timeouts at load 60–100, in views this branch doesn’t change, and published nothing.</p>
+<img src="abandon-preview/desktop-sidebar-triage-window-loopflow-dark.png" alt="sidebar-triage-window, loopflow-dark">
+<img src="abandon-preview/desktop-sidebar-triage-window-loopflow-light.png" alt="sidebar-triage-window, loopflow-light">
+<img src="abandon-preview/desktop-sidebar-triage-window-terracotta.png" alt="sidebar-triage-window, terracotta">
+<img src="abandon-preview/desktop-end-work-abandon-sheet-loopflow-dark.png" alt="end-work-abandon-sheet, loopflow-dark">
+<img src="abandon-preview/desktop-end-work-abandon-sheet-loopflow-light.png" alt="end-work-abandon-sheet, loopflow-light">
+<img src="abandon-preview/desktop-end-work-abandon-sheet-terracotta.png" alt="end-work-abandon-sheet, terracotta">
+<img src="abandon-preview/desktop-work-notice-abandon-retained-narrow-loopflow-dark.png" alt="work-notice-abandon-retained-narrow, loopflow-dark">
+<img src="abandon-preview/desktop-work-notice-abandon-retained-narrow-loopflow-light.png" alt="work-notice-abandon-retained-narrow, loopflow-light">
+<img src="abandon-preview/desktop-work-notice-abandon-retained-narrow-terracotta.png" alt="work-notice-abandon-retained-narrow, terracotta">
+

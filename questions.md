@@ -53,3 +53,8 @@
 8. **Desktop transport during compression.** Treated the Swift WorkTransport
    protocol as an in-repo API. Both conformers and the only caller now use
    AbandonOutcome directly. The server response still carries its revisions.
+
+9. **`lf machine rm` with a hub selected (QA).** Removal leaves the address in
+   `connections`, so a hub-recorded claim still refuses as "unreachable", not
+   "is not added" (see #2). Took the simpler option: documented where to run the
+   recovery, left behavior alone.

@@ -1,0 +1,101 @@
+[
+  {
+    "density" : "compact",
+    "file" : "desktop-end-work-abandon-sheet-loopflow-dark.png",
+    "group" : "desktop",
+    "height" : 360,
+    "host" : "appkit",
+    "surface" : "desktop-end-work-abandon",
+    "theme" : "Loopflow Dark",
+    "view" : "LoopflowMac.EndWorkSheet · Abandon",
+    "width" : 960
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-end-work-abandon-sheet-loopflow-light.png",
+    "group" : "desktop",
+    "height" : 360,
+    "host" : "appkit",
+    "surface" : "desktop-end-work-abandon",
+    "theme" : "Loopflow Light",
+    "view" : "LoopflowMac.EndWorkSheet · Abandon",
+    "width" : 960
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-end-work-abandon-sheet-terracotta.png",
+    "group" : "desktop",
+    "height" : 360,
+    "host" : "appkit",
+    "surface" : "desktop-end-work-abandon",
+    "theme" : "Terracotta",
+    "view" : "LoopflowMac.EndWorkSheet · Abandon",
+    "width" : 960
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-sidebar-triage-window-loopflow-dark.png",
+    "group" : "desktop",
+    "height" : 1120,
+    "host" : "appkit",
+    "surface" : "desktop-sidebar-triage",
+    "theme" : "Loopflow Dark",
+    "view" : "LoopflowMac.WorkWindowView · Sidebar triage",
+    "width" : 1680
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-sidebar-triage-window-loopflow-light.png",
+    "group" : "desktop",
+    "height" : 1120,
+    "host" : "appkit",
+    "surface" : "desktop-sidebar-triage",
+    "theme" : "Loopflow Light",
+    "view" : "LoopflowMac.WorkWindowView · Sidebar triage",
+    "width" : 1680
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-sidebar-triage-window-terracotta.png",
+    "group" : "desktop",
+    "height" : 1120,
+    "host" : "appkit",
+    "surface" : "desktop-sidebar-triage",
+    "theme" : "Terracotta",
+    "view" : "LoopflowMac.WorkWindowView · Sidebar triage",
+    "width" : 1680
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-work-notice-abandon-retained-narrow-loopflow-dark.png",
+    "group" : "desktop",
+    "height" : 1120,
+    "host" : "appkit",
+    "surface" : "desktop-work-notice-abandon-retained",
+    "theme" : "Loopflow Dark",
+    "view" : "LoopflowMac.WorkWindowView · Abandoned with cleanup pending",
+    "width" : 1680
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-work-notice-abandon-retained-narrow-loopflow-light.png",
+    "group" : "desktop",
+    "height" : 1120,
+    "host" : "appkit",
+    "surface" : "desktop-work-notice-abandon-retained",
+    "theme" : "Loopflow Light",
+    "view" : "LoopflowMac.WorkWindowView · Abandoned with cleanup pending",
+    "width" : 1680
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-work-notice-abandon-retained-narrow-terracotta.png",
+    "group" : "desktop",
+    "height" : 1120,
+    "host" : "appkit",
+    "surface" : "desktop-work-notice-abandon-retained",
+    "theme" : "Terracotta",
+    "view" : "LoopflowMac.WorkWindowView · Abandoned with cleanup pending",
+    "width" : 1680
+  }
+]

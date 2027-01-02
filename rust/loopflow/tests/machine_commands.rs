@@ -10719,14 +10719,14 @@ fn checkout_on_mini(
     plan: &SharedPlan,
     task: &loopflow_model::id::WorkId,
 ) -> std::path::PathBuf {
-    // The preview fixture normally refuses every GitHub command. Give only
-    // mini an open PR so the test also observes which Machine closes it.
+    // Give only mini an open PR so the test observes which Machine closes it.
+    // The incoming PATH must find this stub before a runner's /usr/bin/gh.
     let repo = loopflow_execution::repository::RepoId::discover(&plan.remote_path).unwrap();
     let prs = serde_json::json!([{
         "number": 7, "state": "OPEN", "headRepository": {"nameWithOwner": repo.as_str()}
     }]);
     executable(
-        &fixture.root.path().join("remote/.local/bin/gh"),
+        &fixture.root.path().join("remote/bin/gh"),
         &format!(
             r#"#!/bin/sh
 case "$1 $2" in
@@ -11072,7 +11072,7 @@ fn mini_command(fixture: &Machines, args: &[&str]) -> Command {
     command
         .env_clear()
         .env("HOME", &remote)
-        .env("PATH", "/usr/bin:/bin")
+        .env("PATH", format!("{}/bin:/usr/bin:/bin", remote.display()))
         .current_dir(&remote)
         .args(args);
     command

@@ -443,12 +443,11 @@ actor WorkFixtureTransport: WorkTransport {
         return (try setWorkEnded(work, reason: .completed), TaskCompletionReceipt(pending: nil, children: open.map { .string($0.id.rawValue) }))
     }
 
-    func abandonWork(_ work: WorkId, children: TaskChildChoice?) async throws
-        -> (revisions: Revisions?, receipt: AbandonOutcome) {
+    func abandonWork(_ work: WorkId, children: TaskChildChoice?) async throws -> AbandonOutcome {
         try await recordTriage(.abandon, work, children: children)
         guard let node = works[work] else { throw FixtureError.missingWork }
-        let receipt = AbandonOutcome(label: node.displayName, retained: retainedAbandons[work])
-        return (try setWorkEnded(work, reason: .abandoned), receipt)
+        try setWorkEnded(work, reason: .abandoned)
+        return AbandonOutcome(label: node.displayName, retained: retainedAbandons[work])
     }
 
     func reopenWork(_ work: WorkId) async throws -> Revisions? {

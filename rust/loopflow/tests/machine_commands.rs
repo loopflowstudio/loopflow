@@ -10714,13 +10714,243 @@ exit 1
     assert!(offline.to_string().contains("mini"));
 }
 
+fn checkout_on_mini(
+    fixture: &Machines,
+    plan: &SharedPlan,
+    task: &loopflow_model::id::WorkId,
+) -> std::path::PathBuf {
+    // Give only mini an open PR so the test observes which Machine closes it.
+    // The incoming PATH must find this stub before a runner's /usr/bin/gh.
+    let repo = loopflow_execution::repository::RepoId::discover(&plan.remote_path).unwrap();
+    let prs = serde_json::json!([{
+        "number": 7, "state": "OPEN", "headRepository": {"nameWithOwner": repo.as_str()}
+    }]);
+    executable(
+        &fixture.root.path().join("remote/bin/gh"),
+        &format!(
+            r#"#!/bin/sh
+case "$1 $2" in
+"pr list") echo '{prs}' ;;
+"pr close") echo "$3" > "$HOME/closed" ;;
+*) exit 1 ;;
+esac
+"#
+        ),
+    );
+    assert_success(
+        &mini_command(fixture, &["work", "checkout", task.as_str()])
+            .current_dir(&plan.remote_path)
+            .output()
+            .unwrap(),
+    );
+    plan.remote.task_checkout(task).unwrap().unwrap().worktree
+}
+
+fn send_abandon(socket: &str, task: &loopflow_model::id::WorkId) -> anyhow::Result<Value> {
+    use loopflow::lf::commands::write::Write;
+    use loopflow::server::wire::Operation;
+    use loopflow_execution::machine::client::Connection;
+
+    let mut client = Connection::open_at(Path::new(socket))?;
+    let answer = client.request(Operation::Write(Write::WorkAbandon {
+        work_id: task.clone(),
+        children: None,
+    }))?;
+    Ok(answer.result)
+}
+
+#[test]
+fn served_abandon_runs_on_the_holder_and_never_falls_back_locally() {
+    use loopflow_execution::engine::{Error, ErrorCode};
+    use loopflow_storage::{execution::TaskState, process::Starter};
+
+    let fixture = preview_machines();
+    let (plan, task) = task_on_mini(&fixture);
+    let checkout = checkout_on_mini(&fixture, &plan, &task);
+    let branch = plan.remote.task(&task).unwrap().unwrap().branch;
+    let label = plan.remote.work_label(&task).unwrap();
+    let _mini = served_mini(&fixture);
+    let (_server, socket) = served(&fixture);
+
+    plan.remote
+        .begin_task_pause(&task, &Starter::Person { name: None }, vec![])
+        .unwrap();
+    let refused = send_abandon(&socket, &task).unwrap_err();
+    assert!(
+        refused.to_string().contains("still stopping"),
+        "{refused:#}"
+    );
+    assert_eq!(plan.local.task_state(&task).unwrap(), TaskState::Unstarted);
+    assert_eq!(plan.remote.task_state(&task).unwrap(), TaskState::Idle);
+    assert!(checkout.exists());
+    plan.remote.settle_task_pause(&task, false).unwrap();
+
+    let down = fixture.root.path().join("bin/ssh.offline");
+    fs::write(&down, "").unwrap();
+    let offline = send_abandon(&socket, &task)
+        .unwrap_err()
+        .downcast::<Error>()
+        .unwrap();
+    assert_eq!(offline.code, ErrorCode::Unavailable, "{offline:?}");
+    assert!(offline.to_string().contains("mini"), "{offline:?}");
+    assert_eq!(plan.local.task_state(&task).unwrap(), TaskState::Unstarted);
+    assert_eq!(plan.remote.task_state(&task).unwrap(), TaskState::Idle);
+    assert!(checkout.exists());
+
+    fs::remove_file(down).unwrap();
+    let answer = send_abandon(&socket, &task).unwrap();
+    assert_eq!(answer, serde_json::json!({"label":label, "retained":null}));
+    assert_eq!(plan.remote.task_state(&task).unwrap(), TaskState::Abandoned);
+    assert!(!checkout.exists());
+
+    assert_eq!(
+        fs::read_to_string(fixture.root.path().join("remote/closed"))
+            .unwrap()
+            .trim(),
+        "7"
+    );
+    assert!(git(&plan.remote_path, &["branch", "--list", &branch]).is_empty());
+
+    let (dirty_plan, dirty) = task_on_mini(&fixture);
+    let retained = checkout_on_mini(&fixture, &dirty_plan, &dirty);
+    fs::write(retained.join("notes"), "keep me").unwrap();
+    let answer = send_abandon(&socket, &dirty).unwrap();
+    let label = dirty_plan.remote.work_label(&dirty).unwrap();
+    assert_eq!(answer["retained"], format!("{label} is canceled. Checkout has uncommitted changes. Discard them: lf work abandon {label} --force"));
+    assert!(retained.join("notes").exists());
+}
+
+#[test]
+fn served_abandon_stays_here_for_a_default_or_a_teammates_claim() {
+    use loopflow_execution::store::ownership::task_execution_route;
+    use loopflow_storage::execution::TaskState;
+
+    let fixture = preview_machines();
+    let plan = SharedPlan::new(&fixture);
+    let claimed = plan.task();
+    let unclaimed = plan.task();
+    git(&plan.remote_path, &["config", "user.email", "ada@test.com"]);
+    git(
+        &plan.local_path,
+        &["config", "user.email", "grace@test.com"],
+    );
+    assert_success(
+        &mini_command(&fixture, &["work", "claim", claimed.as_str()])
+            .current_dir(&plan.remote_path)
+            .output()
+            .unwrap(),
+    );
+    plan.exchange();
+    assert_success(
+        &fixture
+            .command(&["--work", "owners", "config", "set", "machine.tasks", "mini"])
+            .current_dir(&plan.local_path)
+            .output()
+            .unwrap(),
+    );
+    fs::write(fixture.root.path().join("bin/ssh.offline"), "").unwrap();
+    let (_server, socket) = served(&fixture);
+    for task in [unclaimed, claimed] {
+        let route = task_execution_route(&plan.local, &task).unwrap();
+        assert_eq!(
+            route.machine_id,
+            plan.remote.saved_local_machine().unwrap().id
+        );
+        send_abandon(&socket, &task).unwrap();
+        assert_eq!(plan.local.task_state(&task).unwrap(), TaskState::Abandoned);
+        assert_eq!(plan.remote.task_state(&task).unwrap(), TaskState::Unstarted);
+    }
+}
+
+/// A command with no input must finish while stdin is still open at the terminal.
+fn output_with_open_stdin(command: &mut Command) -> Vec<u8> {
+    use std::time::{Duration, Instant};
+
+    let mut cli = command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while cli.try_wait().unwrap().is_none() {
+        if Instant::now() >= deadline {
+            let _ = cli.kill();
+            let _ = cli.wait();
+            panic!("remote command waited for stdin EOF");
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let output = cli.wait_with_output().unwrap();
+    assert_success(&output);
+    output.stdout
+}
+
+#[test]
+fn served_abandon_cli_preserves_the_target_and_cleanup_options() {
+    use loopflow_model::plan::PlanField;
+    use loopflow_storage::execution::TaskState;
+
+    let fixture = preview_machines();
+    let (plan, task) = task_on_mini(&fixture);
+    let checkout = checkout_on_mini(&fixture, &plan, &task);
+    fs::write(checkout.join("notes"), "discard me").unwrap();
+    let child = plan.task();
+    plan.remote
+        .save_work(&child, &[PlanField::Parent(Some(task.clone()))], None)
+        .unwrap();
+    plan.local
+        .save_work(&task, &[PlanField::ShortName(Some("draft".into()))], None)
+        .unwrap();
+
+    let down = fixture.root.path().join("bin/ssh.offline");
+    fs::write(&down, "").unwrap();
+    let offline = fixture
+        .command(&["work", "abandon", task.as_str()])
+        .current_dir(&plan.local_path)
+        .output()
+        .unwrap();
+    assert!(!offline.status.success());
+    let error = String::from_utf8(offline.stderr).unwrap();
+    assert!(
+        error.contains("mini") && error.contains("unreachable"),
+        "{error}"
+    );
+    assert_eq!(plan.local.task_state(&task).unwrap(), TaskState::Unstarted);
+    assert_eq!(plan.remote.task_state(&task).unwrap(), TaskState::Idle);
+    fs::remove_file(down).unwrap();
+
+    let output = output_with_open_stdin(
+        fixture
+            .command(&[
+                "abandon",
+                "owners/draft",
+                "--force",
+                "--children",
+                "abandon",
+                "--reason",
+                "replace owners/draft",
+                "--json",
+            ])
+            .current_dir(&plan.local_path),
+    );
+    let answer: Value = serde_json::from_slice(&output).unwrap();
+    assert_eq!(answer["task"]["id"], task.as_str());
+    assert_eq!(answer["task"]["end_reason"], "replace owners/draft");
+    assert_eq!(plan.remote.task_state(&task).unwrap(), TaskState::Abandoned);
+    assert_eq!(
+        plan.remote.task_state(&child).unwrap(),
+        TaskState::Abandoned
+    );
+    assert!(!checkout.exists());
+}
+
 #[test]
 fn served_ownership_routes_to_its_writer_and_never_falls_back_locally() {
     use loopflow::lf::commands::write::Write as Mutation;
     use loopflow::server::wire::Operation;
     use loopflow_execution::machine::client::Connection;
-    use std::io::Read;
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     let fixture = preview_machines();
     let (plan, task) = task_on_mini(&fixture);
@@ -10751,38 +10981,7 @@ fn served_ownership_routes_to_its_writer_and_never_falls_back_locally() {
         loopflow_execution::store::ownership::task_ownership(&plan.local, &task).unwrap(),
         local
     );
-    // A CLI mutation that takes no body must finish with stdin still open,
-    // as it is at a terminal. Sharing request I/O must not wait for EOF.
-    let mut cli = Child(
-        fixture
-            .command(&["task", "claim", task.as_str(), "--json"])
-            .stdin(std::process::Stdio::piped())
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::piped())
-            .spawn()
-            .unwrap(),
-    );
-    let _input = cli.0.stdin.take().unwrap();
-    let deadline = Instant::now() + Duration::from_secs(20);
-    loop {
-        if let Some(status) = cli.0.try_wait().unwrap() {
-            let mut error = String::new();
-            cli.0
-                .stderr
-                .take()
-                .unwrap()
-                .read_to_string(&mut error)
-                .unwrap();
-            assert!(status.success(), "{error}");
-            break;
-        }
-        assert!(
-            Instant::now() < deadline,
-            "remote claim waited for stdin EOF"
-        );
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    drop(cli);
+    output_with_open_stdin(&mut fixture.command(&["task", "claim", task.as_str(), "--json"]));
     executable(
         &fixture.root.path().join("bin/ssh"),
         "#!/bin/sh\necho 'peer unavailable' >&2\nexit 255\n",
@@ -10873,7 +11072,7 @@ fn mini_command(fixture: &Machines, args: &[&str]) -> Command {
     command
         .env_clear()
         .env("HOME", &remote)
-        .env("PATH", "/usr/bin:/bin")
+        .env("PATH", format!("{}/bin:/usr/bin:/bin", remote.display()))
         .current_dir(&remote)
         .args(args);
     command

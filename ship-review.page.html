@@ -1,0 +1,73 @@
+<h1>Ship review: Enforce merge-is-final in <code>update_task_pr</code> and collapse <code>is_settled()</code></h1>
+
+<p>Task <code>d1130e</code> · PR <a href="https://github.com/loopflowstudio/loopflow/pull/2569">#2569</a> · <code>HEAD</code> <code>d35458ce8</code>. Follow-up from <code>4ca3ef</code> (#2565): every Task PR write now goes through one guarded store path where <code>Merged</code> is final and <code>Abandoned</code> is reversible, and the redundant <code>is_settled()</code> / <code>CurrentPr::settled</code> predicate collapses into <code>is_active()</code> / <code>CurrentPr::active</code>.</p>
+
+<h2>What changes for the person</h2>
+<ul>
+  <li><strong>Closing a PR is reversible; merging is final.</strong> If a PR is closed on GitHub and reopened (or merged after close), Loopflow accepts the transition instead of rejecting it as already settled. Once a PR has a <code>merge_commit</code>, any later write that clears the merge, changes the commit or publication, or marks it abandoned fails with <code>StoreError::InvalidData("Task PR &lt;id&gt; is already merged")</code>.</li>
+  <li><strong>Clearer Workspace-blocking errors.</strong> Blocking-PR errors now name an <em>active</em> pull request instead of an <em>unsettled</em> one (<code>Work has an active pull request outside this Workspace (…)</code> and <code>Workspace already owns a different or inactive pull request</code>), matching <code>docs/work.md</code> and <code>rust/loopflow/src/server/README.md</code>.</li>
+  <li><strong>Try the invariant directly:</strong>
+<pre><code>env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow-storage --lib sqlite::workspaces::tests::closing_a_pr_is_reversible_but_merging_is_final &lt; /dev/null</code></pre>
+  </li>
+</ul>
+
+<h2>How it works</h2>
+
+<p>No SQLite schema migration or wire format changes. The canonical table (<code>pull_requests</code>) and JSON wire shapes for <code>PrPhase</code> are untouched; only the write boundary and live-ness predicate change.</p>
+
+<h3>1. Single guarded write path on <code>pull_requests</code></h3>
+<p><code>SqliteStore::settle_task_pr</code>, <code>SharedStore::settle_task_pr</code>, <code>settle_task_pr_on</code>, and <code>validate_task_pr_settlement</code> are deleted. Both public entry points (<code>SqliteStore::update_task_pr</code> and <code>SqliteStore::settle_task_pr_merged</code>) validate the incoming <code>TaskPr</code> before taking the SQLite mutex, then delegate row persistence to the private <code>update_task_pr(conn, pr)</code> inside an <code>IMMEDIATE</code> transaction.</p>
+
+<lf-diff path="rust/loopflow-storage/src/sqlite/workspaces.rs" lines="698-767">
+  <lf-note line="700">Validation runs before locking SQLite so malformed rows fail without starting a write transaction.</lf-note>
+  <lf-note line="753"><code>settle_task_pr_merged</code> now explicitly requires <code>PrPhase::Merged</code> and still owns write-once <code>merged_at</code> evidence.</lf-note>
+</lf-diff>
+
+<lf-file path="rust/loopflow-storage/src/sqlite/workspaces.rs" lines="1025-1068" changes="inline">
+  <lf-note line="1032">Reads <code>merge_commit IS NOT NULL</code> alongside <code>publication_changed</code> on the primary key so ordinary updates avoid decoding JSON observation columns.</lf-note>
+  <lf-note line="1054">Only merged rows load the full <code>TaskPr</code> to check <code>same_task_pr</code>: identical repeats return <code>Ok(())</code>, any differing write returns <code>StoreError::InvalidData</code>.</lf-note>
+</lf-file>
+
+<h3>2. Callers collapse onto <code>update_task_pr</code> and <code>is_active()</code></h3>
+<p><code>PrPhase::is_settled()</code> and <code>TaskPr::is_settled()</code> are deleted in favor of the existing <code>is_active()</code> (<code>Working | Publishing | Open</code>), and <code>CurrentPr::settled</code> in SQL becomes <code>CurrentPr::active</code> (<code>merge_commit IS NULL AND abandoned_at IS NULL</code>).</p>
+
+<lf-diff path="rust/loopflow-storage/src/sqlite/workspaces.rs" lines="41-64">
+  <lf-note line="45">Internal projection only; not exposed on the wire.</lf-note>
+</lf-diff>
+
+<lf-diff path="rust/loopflow-execution/src/ops/task/delivery.rs" lines="1276-1299">
+  <lf-note line="1294">Refresh no longer picks a different store method for closed vs open PRs.</lf-note>
+</lf-diff>
+
+<h3>3. Model ordering matches the invariant</h3>
+<lf-diff path="rust/loopflow-storage/src/work/task/mod.rs" lines="248-265">
+  <lf-note line="250"><code>merge_commit</code> now precedes <code>abandoned_at</code> in <code>TaskPr::phase()</code> so the method reads in the same order as the merge-is-final rule.</lf-note>
+</lf-diff>
+
+<h2>Trade-offs &amp; security</h2>
+<ul>
+  <li><strong>Collapse to <code>is_active()</code> instead of renaming to <code>is_inactive()</code>.</strong> <code>PrPhase</code> and <code>TaskPr</code> already had <code>is_active()</code>, four call sites were double-negating <code>!is_settled()</code>, and keeping a single predicate avoids a synonym pair while keeping "not live" distinct from "final (<code>Merged</code>)".</li>
+  <li><strong>Keep <code>settle_task_pr_merged</code> and <code>settle_unowned_pr</code> named "settle".</strong> The first only accepts <code>PrPhase::Merged</code> (final) and manages write-once <code>merged_at</code> evidence; the second retires an unowned Workspace reservation row as <code>historical=1</code>. Neither implies a closed Task PR is final.</li>
+  <li><strong>Repeat writes to a merged PR stay an idempotent no-op.</strong> Moved verbatim from <code>settle_task_pr_on</code>: if <code>same_task_pr</code> matches, <code>update_task_pr</code> returns <code>Ok(())</code> without running <code>UPDATE</code> (so observation/Linear metadata fields on that repeat call are ignored). No production caller writes observations to a merged row because <code>refresh_task_pr</code> returns early on <code>PrPhase::Merged</code>.</li>
+  <li><strong>Intentional behavior change on cross-process races.</strong> A caller holding a pre-merge copy of a <code>TaskPr</code> now gets <code>StoreError::InvalidData("Task PR … is already merged")</code> instead of silently overwriting the merge. That is the right outcome for armed-merge writes; for a status read (<code>NotFound</code> / <code>Degraded</code> observation writes in <code>delivery.rs</code>) it surfaces an error on an unlocked cross-process race, and the next read recovers.</li>
+  <li><strong>Security &amp; review scope.</strong> Local SQLite write guards and internal method cleanup only — no credential forwarding, telemetry, outbound data, auth, wire DTO, or schema changes. Neither <code>lf security-review</code> nor <code>lf tech-review</code> is warranted.</li>
+</ul>
+
+<h2>Fixed here</h2>
+<ul>
+  <li>Checked <code>merge_commit</code> before <code>abandoned_at</code> in <code>TaskPr::phase()</code> and updated <code>pr_phase_is_derived_from_durable_evidence</code> in <code>rust/loopflow-storage/src/work/task/mod.rs</code> so the method's order matches merge-is-final.</li>
+  <li>Updated the stale error message in <code>rust/loopflow-execution/src/ops/workspace.rs</code> from <code>"Workspace already owns a different or settled pull request"</code> to <code>"Workspace already owns a different or inactive pull request"</code> right below <code>!current.active</code>.</li>
+  <li>Cleaned up the stale <code>settled/working state</code> comment in <code>rust/loopflow-execution/src/ops/task/delivery.rs</code> (<code>PrPhase::Merged</code> returns early above that branch).</li>
+  <li>Cleared the two resolved items from <code>## Deferred findings</code> in <code>.lf/scratch/plan.md</code> (the remaining "settle" wording item was already resolved in <code>9e141c209</code>, and <code>phase()</code> ordering is fixed in <code>d35458ce8</code>) and refreshed <code>.lf/scratch/tour.yaml</code> to <code>d35458ce8</code>.</li>
+</ul>
+
+<h2>Outside findings</h2>
+
+<lf-component name="decision" id="f1" title="1. Quietly re-read instead of erroring when a status read races a merge" recommendation="Drop">
+  <p><strong>What happens today:</strong> If another process records a merge between <code>refresh_task_pr</code>'s initial read and a <code>NotFound</code> or <code>Degraded</code> observation write (<code>rust/loopflow-execution/src/ops/task/delivery.rs</code>), <code>update_task_pr</code> now returns <code>Task PR &lt;id&gt; is already merged</code> instead of silently clobbering the merged row. <code>lock_task_pr_mutation</code> already serializes writers sharing a checkout, and the next read sees <code>PrPhase::Merged</code> and returns early.</p>
+  <p><strong>Choice:</strong> <strong>Drop</strong> (keep the error unless seen in real runs) or <strong>File Task</strong> to catch the already-merged error on observation writes and re-read quietly.</p>
+</lf-component>
+
+<ul>
+  <li><strong>Drop — repeat merged writes drop observation/Linear fields:</strong> <code>same_task_pr</code> ignores <code>github_observation</code>, <code>ci_observation</code>, <code>linear_*</code>, and <code>updated_at</code>, preserving existing <code>settle_task_pr_on</code> behavior; no production caller writes observations to a merged PR (<code>refresh_task_pr</code> exits early on <code>Merged</code>).</li>
+</ul>

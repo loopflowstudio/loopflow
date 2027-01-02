@@ -89,13 +89,11 @@ for captures, and `xcrun simctl ui "$U"` for `appearance dark` or `content_size 
   screenshot coordinates (then `--label Backlog`). Expand “N without a conversation” for seeded Tasks.
 - Swipe from x=330 to x=120 on a row to show "Complete".
 
-If the firewall holds an ad-hoc `lf` (ready, but connections time out), leave
-it on. A temporary XCTest can give `RemoteMobileClient` a `ServerEndpoint` and
-`openTerminal` over its Unix socket; this skips pairing and WebSocket. Both
-carriers are newline JSON; after `bridged` the ticketed socket carries raw
-terminal bytes. Build the Work with `MobileWork(MobileWorkRow(id:title:))`,
-since an unstarted Task gets no row in the phone's tree. Delete the test and
-stop its `lf holder run` afterwards.
+If the firewall holds an ad-hoc `lf` (connections time out), leave it on.
+A temporary XCTest can give `RemoteMobileClient` a Unix-socket `ServerEndpoint`
+and `openTerminal` (skips pairing and WebSocket; newline JSON, then raw bytes
+after `bridged`). Build unstarted Tasks with `MobileWork(MobileWorkRow(id:title:))`.
+Delete the test and stop its `lf holder run` afterwards.
 
 ## Disposable Tasks on the live Machine
 
@@ -126,8 +124,6 @@ resumes drawing when that view leaves.
 To see a refused action, `mv` a started Task's checkout out of the folder while
 visible (Run/Auto-Ship grey with reason), then move it back. Decline any
 provider trust prompt.
-
-iPad: use any listed Simulator; uninstall and shut down, don't delete. Nothing headless rotates.
 
 Don't run `pgrep -fl` (prints prompts); use `ps -axo pid,command | grep <clone name> | cut -c1-110`.
 

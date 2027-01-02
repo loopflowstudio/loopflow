@@ -1,9 +1,26 @@
-at: 9e141c20932719bedffe8233a1ef673f605f1337
+at: d35458ce8d1db83b386d3ef19b782b8bfc232f44
 first:
-  - path: rust/loopflow-storage/src/sqlite/workspaces.rs
-    why: merge-is-final guard in update_task_pr
+  - path: docs/work.md
+    why: active-PR wording replaces unsettled PR
+  - path: rust/loopflow/src/server/README.md
   - path: rust/loopflow-model/src/delivery.rs
-    why: is_settled removed
+    why: PrPhase::is_settled removed
   - path: rust/loopflow-storage/src/work/task/mod.rs
+    why: TaskPr::is_settled removed; phase checks merge first
+  - path: rust/loopflow-storage/src/sqlite/workspaces.rs
+    why: merge-is-final guard in update_task_pr and CurrentPr::active
+  - path: rust/loopflow-execution/src/store/children.rs
+    why: SharedStore::settle_task_pr removed
   - path: rust/loopflow-execution/src/ops/task/delivery.rs
-    why: callers collapse onto update_task_pr
+    why: callers collapse onto update_task_pr and is_active
+  - path: rust/loopflow-execution/src/ops/workspace.rs
+    why: CurrentPr::active callers and error wording
+  - path: rust/loopflow-execution/src/ops/task/tests.rs
+    why: snapshot test reordered so merge comes last
+hide:
+  - path: rust/loopflow/tests/machine_commands.rs
+    why: mechanical settle_task_pr to update_task_pr rename
+  - path: rust/loopflow/tests/task_pr_range_tests.rs
+    why: mechanical settle_task_pr to update_task_pr rename
+  - path: rust/loopflow/tests/work/pr_tests.rs
+    why: mechanical settle_task_pr and is_settled rename

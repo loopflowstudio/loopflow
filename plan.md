@@ -101,12 +101,7 @@ No Swift production code or layout changes; one displayed string gets 3 characte
 
 ## Review targets
 
-From the built concept review at `00538c9a36`. Docs only; no code, fixture, or test changes.
-
-- **t1 — no doc calls `pending` the waiting sentence.** After this change "the waiting sentence" is `completion.sentence`; `pending` is `<label>: <sentence>`, as `docs/server.md:767` already says. Two lines still use the old description:
-  - `docs/work.md:1769` — `While queued, \`pending\` holds the waiting sentence and \`children\` is empty.` Say it holds the reply `lf work complete` prints (`<label>: <sentence>`).
-  - `docs/surfaces.md:1458` — `Mobile replaces the completion Notice with the Machine’s waiting sentence.` Say the Machine's reply, with the `LOO-12: Completes when PR #1979 merges` example if it helps.
-  - Check: `rg -n "waiting sentence" docs` matches only lines that mean `completion.sentence`, or nothing.
+Resolved t1 in `a2d7fd2bc6`. The CLI and Mobile docs describe the labelled reply in `pending`. Examples match the receipt and execution fixtures.
 
 ## Deferred findings
 

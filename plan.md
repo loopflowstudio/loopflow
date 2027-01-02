@@ -72,11 +72,7 @@ No schema migrations, no wire DTO changes, no new CLI flags or config keys.
 
 ## Passes
 
-### Pass 1: Store-home tracker resolution (the whole fix)
-1. Add `settings::outside_at`, wire `placement::global_settings_at`, give `config::load_planning_transport` and `tracker::configured_tracker` a `home` parameter, and pass `store.home_dir()` from every caller that holds a store (list above). Callers without a store go through `queued_tracker` / `transport`.
-2. Update `reconcile_repository::Pair` and `bind_back_preserves_local_closes_and_lost_reply_newer_edit` to use real temp checkout directories inside their `TempDir`s.
-3. Add a regression test: `apply_here` resolves tracker settings from `hub.home_dir()` and succeeds while process-global `LF_HOME` points at a directory with a malformed `config.yaml`.
-4. Verify: parallel and `--test-threads=1` `cargo test -p loopflow --lib server::plan_sync::`, plus `cargo test -p loopflow-execution --lib ops::tracker::` and `cargo test -p loopflow-execution --lib config::placement::`, then `cargo fmt --all -- --check`.
+Pass 1 completed in f8692ab5b. The new apply test reproduced the hub error before the fix. All 35 plan-sync tests passed serially and in parallel, plus CLI tracker status and 16 tracker and placement tests. Formatting passed. Test shells raised the descriptor limit from 256 to 4096.
 
 ## Review targets
 
@@ -93,4 +89,3 @@ For `ship-review`. Detail and code excerpts: `.lf/scratch/concept-review.html`.
 1. **Idle pooled connections to deleted databases (separate outcome, about one pass).** `loopflow-storage/src/pool.rs` keeps up to `MAX_TOTAL_IDLE = 48` idle connections at 5–6 descriptors each. A test that drops its `SqliteStore` before its `TempDir` leaves the connection pooled after the files are unlinked. Probe from kickoff: under `ulimit -n 256`, the 34 `server::plan_sync::` tests fail around test #27 with `Too many open files (os error 24)` / SQLite `CannotOpen (14)` even with `--test-threads=1`; they pass at 4096. Not specific to this area: any test binary opening enough temp stores crosses 256. Two candidate fixes to weigh there: prune idle entries whose `(path, dev, ino)` no longer matches disk when `checkout`/`put` sees another `DbId` (stat and drop outside the `POOL` lock), or have test binaries raise their descriptor limit in `isolate_from_the_developers_machine()` as `server::raise_descriptor_limit` does. `lf`-launched shells report `ulimit -n` 1048576, so gate does not see it.
 2. **`request::isolate` in handlers (rejected, recorded in case it returns).** The `LF_SETTINGS` / `LF_USER_NAME` race with `launch_policy_tests` was argued, not reproduced, and those values cannot change a tracker answer. If one is observed, isolate in the test's stand-in for the service (`TestHub`'s `PlanCarrierClient` impl), not in `apply_here` / `replica_here` / `tracker_here`.
 3. **Settings find the store by file name (note, large separate outcome).** `WorkContextWalk::read` opens `home/loopflow.db` by convention even when the caller holds the store, and a store under another file name resolves without Work-declared settings. That is why the `work_shadow` fixtures (`hub.db`, `peer.db`) keep `"/repo"` while `Pair` needs a real directory.
-4. **`transport(repo)` callers in `ops/tracker.rs` (lines ~556–608) were not traced.** If any holds a store, it should pass that store's home in the same pass; otherwise leave it ambient.

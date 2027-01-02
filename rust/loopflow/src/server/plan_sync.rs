@@ -851,14 +851,31 @@ fn exchange_pages(
     hub: &MachineId,
     client: &mut impl PlanCarrierClient,
 ) -> Result<Vec<NotTakenRecord>> {
+    let mut skipped = Vec::new();
+    let mut sent = false;
     if !held.may_upload() {
-        // Establish the hub’s copy before offering any local records.
-        let skipped = pull(store, client, repo, scope, hub, held.seen_seq)?;
+        // Resolve a lost reply before merging the first read. Acknowledgement
+        // clears delivered fields while retaining edits made after staging.
+        if let Some(request) = store.staged_plan_upload(repo, scope, hub.as_str())? {
+            skipped.extend(send_page(store, client, repo, hub, request)?);
+            sent = true;
+        }
+        skipped.extend(pull(store, client, repo, scope, hub, held.seen_seq)?);
         if !carrier(store, repo, scope)?.may_upload() {
             return Ok(skipped);
         }
     }
-    let (mut skipped, sent) = send(store, client, repo, scope, hub)?;
+    let mut cursor = None;
+    while let Some((request, next)) =
+        store.stage_plan_upload(repo, scope, hub.as_str(), cursor.as_ref(), BUDGET)?
+    {
+        skipped.extend(send_page(store, client, repo, hub, request)?);
+        sent = true;
+        cursor = next;
+        if cursor.is_none() {
+            break;
+        }
+    }
     skipped.extend(pull(
         store,
         client,
@@ -938,34 +955,22 @@ fn pull(
     )?)
 }
 
-fn send(
+fn send_page(
     store: &SqliteStore,
     client: &mut impl PlanCarrierClient,
     repo: &str,
-    scope: &SyncScope,
     hub: &MachineId,
-) -> Result<(Vec<NotTakenRecord>, bool)> {
-    let mut cursor = None;
-    let mut skipped = Vec::new();
-    let mut sent = false;
-    while let Some((request, next)) =
-        store.stage_plan_upload(repo, scope, hub.as_str(), cursor.as_ref(), BUDGET)?
-    {
-        let sequence = request.sender_seq;
-        let applied = client.apply(request)?;
-        // Show a new Task in the tracker queue before removing it from "unsent".
-        if let Some(repository) = scope.repository_id() {
-            refresh_tracker(store, client, repo, &repository, hub);
-        }
-        store.acknowledge_plan_upload(repo, scope, hub.as_str(), sequence, &applied.not_taken)?;
-        sent = true;
-        skipped.extend(applied.not_taken);
-        cursor = next;
-        if cursor.is_none() {
-            break;
-        }
+    request: PlanApplyRequest,
+) -> Result<Vec<NotTakenRecord>> {
+    let sequence = request.sender_seq;
+    let scope = request.scope.clone();
+    let applied = client.apply(request)?;
+    // Show a new Task in the tracker queue before removing it from "unsent".
+    if let Some(repository) = scope.repository_id() {
+        refresh_tracker(store, client, repo, &repository, hub);
     }
-    Ok((skipped, sent))
+    store.acknowledge_plan_upload(repo, &scope, hub.as_str(), sequence, &applied.not_taken)?;
+    Ok(applied.not_taken)
 }
 
 fn refresh_tracker(
@@ -2210,6 +2215,82 @@ mod tests {
             );
         }
         unchanged();
+    }
+
+    #[test]
+    fn bind_back_preserves_local_closes_and_lost_reply_newer_edit() {
+        use loopflow_storage::execution::TaskState;
+        let dir = tempfile::tempdir().unwrap();
+        let hub = opening::open_ephemeral(&dir.path().join("hub.db")).unwrap();
+        let spoke = opening::open_ephemeral(&dir.path().join("spoke.db")).unwrap();
+        let peer = hub.saved_local_machine().unwrap().id;
+        let repo = "/spoke";
+        let project = loopflow_storage::test_fixture::project(&hub, "/previous", "previous");
+        let previous = hub.repository_id("/previous").unwrap().unwrap();
+        let current = loopflow_storage::test_fixture::repository(&hub, "/current");
+        let add = |title: &str| {
+            let id = WorkId::new();
+            hub.create_task(&NewTask {
+                parent_task_id: None,
+                repository_id: previous.clone(),
+                id: id.clone(),
+                project_id: Some(project.id.clone()),
+                title: title.into(),
+                description: String::new(),
+                due_date: None,
+            })
+            .unwrap();
+            id
+        };
+        let done = add("Complete while away");
+        let abandoned = add("Abandon while away");
+        let reopen = add("Reopen after losing reply");
+        let delivered = add("Hub reopened after delivery");
+        let bind = |id| {
+            spoke
+                .register_repository(
+                    repo,
+                    &spoke.repository_registration(repo).unwrap(),
+                    id,
+                    true,
+                    None,
+                )
+                .unwrap();
+        };
+        let sync = || exchange(&spoke, repo, &peer, &mut TestHub::new(&hub, changes_here)).unwrap();
+        bind(&previous);
+        sync();
+        for id in [&reopen, &delivered] {
+            spoke.abandon_task_now(id, "Retired", None).unwrap();
+        }
+        let scope = SyncScope::repository(previous.clone());
+        let (request, _) = spoke
+            .stage_plan_upload(repo, &scope, peer.as_str(), None, BUDGET)
+            .unwrap()
+            .unwrap();
+        assert!(apply_here(&hub, &request).unwrap().not_taken.is_empty());
+        // Drop the receipt. Only one of these fields is still owed to the hub.
+        hub.reopen_task(&delivered, None).unwrap();
+        bind(&current);
+        spoke.reopen_task(&reopen, None).unwrap();
+        spoke
+            .complete_task_now(&spoke.task(&done).unwrap().unwrap(), None, None)
+            .unwrap();
+        spoke
+            .abandon_task_now(&abandoned, "No longer needed", None)
+            .unwrap();
+        sync();
+        assert_eq!(hub.task_state(&done).unwrap(), TaskState::Unstarted);
+        assert_eq!(hub.task_state(&reopen).unwrap(), TaskState::Abandoned);
+        bind(&previous);
+        sync();
+        for store in [&hub, &spoke] {
+            assert_eq!(store.task_state(&done).unwrap(), TaskState::Done);
+            assert_eq!(store.task_state(&abandoned).unwrap(), TaskState::Abandoned);
+            assert_eq!(store.task_state(&reopen).unwrap(), TaskState::Unstarted);
+            assert_eq!(store.task_state(&delivered).unwrap(), TaskState::Unstarted);
+        }
+        assert_eq!(spoke.plan_unsent(repo, peer.as_str(), 0).unwrap().count, 0);
     }
 
     #[test]

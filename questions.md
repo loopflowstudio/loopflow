@@ -50,3 +50,6 @@
    Desktop's `holders(of:)` means attendance. The `x-runs: "on_holder"` value
    lands in the schema fixture, so renaming later is a schema change.
 
+8. **Desktop transport during compression.** Treated the Swift WorkTransport
+   protocol as an in-repo API. Both conformers and the only caller now use
+   AbandonOutcome directly. The server response still carries its revisions.

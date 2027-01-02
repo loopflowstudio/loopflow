@@ -1,0 +1,786 @@
+diff --git a/docs/server.md b/docs/server.md
+index defe053825..7ab64893bf 100644
+--- a/docs/server.md
++++ b/docs/server.md
+@@ -292,7 +292,7 @@ before touching storage:
+ | `work.review.pr` | Takes `{ work_id, machine }` and returns `LandedPr` (`{ title, merge_commit, merged_at, body }`), taking `merged_at` from the synced PR when known, checking local `pull_requests` first, and falling back on demand to cached `gh api` reads for `github.com` PR URLs. [`body.state`](../tests/fixtures/dto/contract_work_review_pr.json) is `available` with `body.text`, `empty`, or `unavailable` with `body.reason`. |
+ | `work.create` | Takes `creation_id` and `follows` in the body. Send `null` for ordinary Work or `{ work_id, kind }` to link the new Work to landed Work in the same repository (synced across Machines through the hub). The kind is `follow_up` or `revert`. Returns `task`, `graph`, `session_id`, `milestone`, `session`, `parent`, `worktree`, `branch`, and `launch_error`. Every field on the answer and its Tasks must be present, including nulls. Checks the [checkout](#missing-or-removed-checkout) before filing. See [creation recovery](#recover-a-submitted-creation). |
+ | `work.completion` | [Preview open children](#previewing-and-settling-open-children) for `{ work_ids, ending }` (`"complete"` or `"abandon"`) once on this Machine. |
+-| `work.abandon` | Cancels Work (`{ work_id, children }`) and attempts checkout, branch, and PR cleanup, returning [`AbandonOutcome`](#previewing-and-settling-open-children). Runs on the Machine holding your claim (`x-runs: "on_holder"`), or here when none does (unclaimed Work, released rentals, Areas, or a teammate’s claim). Returns `unavailable` with nothing written when the holding Machine is unreachable. |
++| `work.abandon` | Takes `{ work_id, children }` and returns [`AbandonOutcome`](#previewing-and-settling-open-children). Runs on the Machine holding your claim (`x-runs: "on_holder"`), or here if none does. |
+ | `work.{update,complete,reopen,claim,unassign,move}` | ID-only Work planning mutations. `work.complete` takes [`{ work_id, children }`](#previewing-and-settling-open-children). `work.move` takes `{ work_id, machine }`. |
+ | `work.link.{ls,add,rm,sync,resolve}` | Lists, attaches, removes, and syncs external tracker links on a `work_id`, or resolves a `loopflow://` address (`work.link.resolve`) through the same Rust resolver as `lf open --link --json` (including `?path=<file>&line=<n>`). Every [link target](../tests/fixtures/dto/work_links.json) field must be present, including nulls. `repo_id` and `task_id` each hold a `WorkId` or `null`. |
+ | `work.proof` | Takes `{ work_id, machine }` and returns up to 64 recent verification receipts across up to 24 Sessions (at most 500 tool items or 16 transcript pages per Session), with `outcome` (`passed`, `failed`, `running`, or `unknown`), `stale_after_edits`, and `truncated`. |
+@@ -770,10 +770,10 @@ and `pending` holds the `<label>: <sentence>` reply (such as
+ Once completed, `pending` is `null`. The standing queued state on live reads
+ lives on [`WorkExecution.completion`](#work-and-agent-fields).
+ 
+-`work.abandon` runs on the Machine holding your claim (`on_holder`)—or here
+-when none does—enforcing that Machine’s stopping-session and live-descendant
+-refusals before writing anything. If the holding Machine is unreachable, it
+-returns `unavailable` and writes nothing on either Machine. Otherwise it returns
++If the Machine holding your claim is unreachable, `work.abandon` returns
++`unavailable` without writing on either Machine. The executing Machine checks
++for stopping Sessions and live work on affected descendants before canceling
++the Work and attempting cleanup. On success it returns
+ an [`AbandonOutcome`](../tests/fixtures/dto/abandon_outcome.json)
+ for the named Work, excluding descendants. Both keys are required and extra
+ keys are rejected. For example, `{ "label": "LOO-18", "retained": null }`
+diff --git a/docs/surfaces.md b/docs/surfaces.md
+index 68a2224dfd..5f03bca3ae 100644
+--- a/docs/surfaces.md
++++ b/docs/surfaces.md
+@@ -571,10 +571,9 @@ workflow alongside it.
+     Desktop posts a Notice.
+   - **Complete** needs only this Mac online, even for Work claimed by a
+     teammate or merged on a rental you’ve released.
+-  - **Abandon…** runs on the Machine holding your claim, or on this Mac when
+-    none does (unclaimed Work, released rentals, Areas, or Work claimed by a
+-    teammate). It stays disabled while that Machine is offline, and the tooltip
+-    names it (for example, `Mini is offline.`).
++  - **Abandon…** runs on the [Machine holding your claim](work.md#end-work)
++    or on this Mac if none does. While that Machine is offline, Desktop
++    disables the action and names the Machine in the tooltip (`Mini is offline.`).
+ 
+   To abandon one open Work inside a repository, right-click its sidebar or
+   table row and choose **Abandon Work…**. This targets only that row, even
+diff --git a/docs/work.md b/docs/work.md
+index 9fa6649100..77dd0d1a23 100644
+--- a/docs/work.md
++++ b/docs/work.md
+@@ -1588,28 +1588,25 @@ branches, local `refs/lf/pruned-scratch/<branch>`, and
+ cleanup retires the Workspace immediately. Unstarted Work with no checkout,
+ branch, or PR skips Git and GitHub and prints the same `<label>: canceled` line.
+ 
+-When you hold a claim on the Work on another Machine, `lf abandon` forwards to
+-that Machine so it enforces stopping-session and live-descendant refusals before
+-canceling and retires its checkout immediately:
++**Save commits you want to keep on another branch first.** A clean checkout
++can be removed even if its commits were never pushed.
+ 
+-```text
+-laptop$ lf abandon LOO-18
+-LOO-18: canceled
++`lf abandon` runs on the Machine holding your claim. It checks for stopping
++Sessions and live work on descendants before canceling the Work and starting
++cleanup. Abandon runs locally for unclaimed Work, Areas, Work returned from
++a rental, and Work claimed by a teammate, even if `machine.tasks` names a
++remote hub. A teammate’s Machine learns of the cancellation on sync.
++
++If the holding Machine is unreachable, neither Machine writes anything.
+ 
+-laptop$ lf abandon LOO-20    # claimed on mini while mini is unreachable
++```text
++$ lf abandon LOO-20
+ Error: machine "mini": unreachable: run ssh -o ControlPath=none -- 'mini' to check the address, network and SSH service…
+ ```
+ 
+-If the holding Machine is unreachable, `lf abandon` refuses without writing
+-anything on either Machine. Bring that Machine back online and retry, or if a
+-personal Machine is gone for good, run `lf machine rm <machine>` to forget it
+-so its claims abandon locally. Unclaimed Work (even when `machine.tasks` names
+-a remote hub), released rentals, Areas, and Work claimed by a teammate abandon
+-locally without contacting another Machine (a teammate's Machine converges on
+-sync).
+-
+-**Save commits you want to keep on another branch first.** A clean checkout
+-can be removed even if its commits were never pushed.
++Bring the Machine online and retry. If a personal Machine is gone for good,
++run `lf machine rm <machine>` and retry locally. This won’t bypass a claim
++that the hub assigned to that Machine.
+ 
+ Cancellation still takes effect if cleanup is blocked. The CLI explains why
+ it kept the checkout.
+diff --git a/release/unreleased/route-work-abandon.md b/release/unreleased/route-work-abandon.md
+index 169e83a787..8986102dce 100644
+--- a/release/unreleased/route-work-abandon.md
++++ b/release/unreleased/route-work-abandon.md
+@@ -1,15 +1,12 @@
+-### `work.abandon` now routes to the Machine holding your claim
++### Abandon runs on the Machine holding your claim
+ 
+-No protocol revision bump or database migration is needed.
++`lf abandon`, `lf work abandon`, and `work.abandon` now check for live work
++and attempt checkout, branch, and PR cleanup on the Machine holding your
++claim. If you have no claim, Abandon still runs locally.
+ 
+-`lf abandon`, `lf work abandon`, and served `work.abandon` now forward to the
+-Machine holding your claim so it enforces stopping-session and live-descendant
+-refusals and retires its checkout, branch, and PR immediately. Unclaimed Work,
+-released rentals, Areas, and Work claimed by a teammate continue to abandon
+-locally.
++If that Machine is unreachable, Abandon no longer cancels the plan locally.
++The server returns `unavailable` and neither Machine writes anything. Bring
++the Machine online and retry. If a personal Machine is gone for good, run
++`lf machine rm <machine>` and retry locally unless the hub assigned the claim.
+ 
+-Previously, abandoning Work claimed on an unreachable Machine canceled the plan
+-locally on the calling Machine. It now refuses with `unavailable` and writes
+-nothing on either Machine. To cancel that Work, bring the holding Machine back
+-online and retry, or run `lf machine rm <machine>` if a personal Machine is
+-gone for good (claims held there then abandon locally).
++No protocol revision bump or database migration is required.
+diff --git a/rust/loopflow-execution/src/machine/task.rs b/rust/loopflow-execution/src/machine/task.rs
+index b4b2b22b0e..c2dab71d3a 100644
+--- a/rust/loopflow-execution/src/machine/task.rs
++++ b/rust/loopflow-execution/src/machine/task.rs
+@@ -177,14 +177,7 @@ fn task_route_in(store: &SqliteStore, work: &WorkId) -> Result<Option<TaskExecut
+ /// a move from here has not arrived, which leaves the next entry here. A sent
+ /// move's target is asked first: one that took the Task in, its answer lost,
+ /// writes it like any Task that runs there.
+-pub fn remote_ownership_writer(work: &WorkId) -> Result<Option<TaskExecutionRoute>> {
+-    let Some(store) = read_registry()? else {
+-        return Ok(None);
+-    };
+-    remote_ownership_writer_in(&store, work)
+-}
+-
+-fn remote_ownership_writer_in(
++pub fn remote_ownership_writer(
+     store: &SqliteStore,
+     work: &WorkId,
+ ) -> Result<Option<TaskExecutionRoute>> {
+@@ -196,15 +189,8 @@ fn remote_ownership_writer_in(
+ 
+ /// The Machine holding your claim elsewhere. A default for new Tasks
+ /// doesn't move cleanup off this Machine.
+-pub fn remote_holder(work: &WorkId) -> Result<Option<TaskExecutionRoute>> {
+-    let Some(store) = read_registry()? else {
+-        return Ok(None);
+-    };
+-    remote_holder_in(&store, work)
+-}
+-
+-pub fn remote_holder_in(store: &SqliteStore, work: &WorkId) -> Result<Option<TaskExecutionRoute>> {
+-    Ok(remote_ownership_writer_in(store, work)?
++pub fn remote_holder(store: &SqliteStore, work: &WorkId) -> Result<Option<TaskExecutionRoute>> {
++    Ok(remote_ownership_writer(store, work)?
+         .filter(|route| route.source == TaskExecutionSource::Owner))
+ }
+ 
+diff --git a/rust/loopflow/src/lf/commands/work_route.rs b/rust/loopflow/src/lf/commands/work_route.rs
+index 0dcabf93c9..bfb21422a9 100644
+--- a/rust/loopflow/src/lf/commands/work_route.rs
++++ b/rust/loopflow/src/lf/commands/work_route.rs
+@@ -5,7 +5,9 @@ use std::time::{Duration, Instant};
+ use crate::lf::{Cli, Commands, SessionCommand, TaskCommand};
+ use anyhow::{anyhow, Result};
+ use loopflow_execution::durable::TaskExecutionRoute;
+-use loopflow_execution::machine::task::{read_registry, remote_task, resolve_task_id, task_route};
++use loopflow_execution::machine::task::{
++    read_registry, remote_holder, remote_task, resolve_task_id, task_route,
++};
+ use loopflow_execution::ops::work_move::packet::other_machine;
+ use loopflow_model::durable::{Machine, MachineId, RepositoryId, RepositoryIdentity, TaskRunsOn};
+ use loopflow_model::id::WorkId;
+@@ -572,9 +574,6 @@ fn launch_task(cli: &Cli) -> Option<&str> {
+             target: Some(target),
+             ..
+         }) if cli.task.as_ref() == Some(target) => None,
+-        Some(Commands::Task {
+-            cmd: TaskCommand::Detail { issue, .. },
+-        }) => Some(issue),
+         // Auto is turned on where the Task runs; `off` routes itself.
+         Some(Commands::Task {
+             cmd:
+@@ -582,12 +581,9 @@ fn launch_task(cli: &Cli) -> Option<&str> {
+                     issue,
+                     auto: Some(crate::lf::AutoSwitch::On),
+                     ..
+-                },
+-        }) => Some(issue.as_str()),
+-        // These writes follow the selected Task, independent of --work.
+-        Some(Commands::Task {
+-            cmd:
+-                TaskCommand::Claim { issue, .. }
++                }
++                | TaskCommand::Detail { issue, .. }
++                | TaskCommand::Claim { issue, .. }
+                 | TaskCommand::Unassign { issue, .. }
+                 | TaskCommand::Pause { issue, .. }
+                 | TaskCommand::Abandon { issue, .. },
+@@ -745,112 +741,91 @@ pub fn forward(cli: &Cli, args: &[String], directory: &Path) -> Result<Option<Fo
+     if route.machine_id == loopflow_execution::store::machines::local_machine(&store)?.id {
+         return Ok(None);
+     }
+-    let ownership = matches!(
+-        cli.command,
+-        Some(Commands::Task {
+-            cmd: TaskCommand::Claim { .. } | TaskCommand::Unassign { .. }
+-        })
+-    );
+-    // A move from here that has not arrived leaves the next entry here.
+-    if ownership && store.task_move_in_flight(&route.task_id)?.is_some() {
+-        return Ok(None);
+-    }
++    let command = match &cli.command {
++        Some(Commands::Task { cmd }) => Some(cmd),
++        _ => None,
++    };
++    let forwarded = match command {
++        Some(TaskCommand::Abandon {
++            children,
++            reason,
++            force,
++            issue: _,
++        }) => {
++            // Only this Machine may know the original selector. Send the exact
++            // Task even when the same text is also part of the reason.
++            let mut args = vec!["work".into(), "abandon".into(), route.task_id.to_string()];
++            if let Some(policy) = children {
++                use clap::ValueEnum;
++                let value = policy
++                    .to_possible_value()
++                    .expect("child policies are CLI values");
++                args.push(format!("--children={}", value.get_name()));
++            }
++            if let Some(reason) = reason {
++                args.push(format!("--reason={reason}"));
++            }
++            if *force {
++                args.push("--force".into());
++            }
++            if cli.json {
++                args.push("--json".into());
++            }
++            args
++        }
++        Some(TaskCommand::Claim { .. } | TaskCommand::Unassign { .. }) => {
++            // A move from here that has not arrived leaves the next entry here.
++            if store.task_move_in_flight(&route.task_id)?.is_some() {
++                return Ok(None);
++            }
++            let mut forwarded = args[1..].to_vec();
++            // Ownership needs no checkout on the writer; name the exact Task in place.
++            match forwarded.iter().rposition(|arg| arg == selector) {
++                Some(position) => forwarded[position] = route.task_id.to_string(),
++                None => forwarded.extend(["--work".into(), route.task_id.to_string()]),
++            }
++            forwarded
++        }
++        // Placement already chose this Machine; the destination runs in place.
++        Some(TaskCommand::Run(_)) => without_placement(pin_work(&args[1..], &route.task_id)),
++        _ => pin_work(&args[1..], &route.task_id),
++    };
+     // A command that arrived over SSH runs where it arrived.
+     if std::env::var_os(loopflow_execution::machine::ssh::EXPECTED_MACHINE_ID_ENV).is_some() {
+         return Err(anyhow!("Task {selector} resolves to Machine {} on the destination; reconcile its planning/location before retrying (no work was started)", route.machine_id));
+     }
+-    if let Some(Commands::Task {
+-        cmd:
+-            TaskCommand::Abandon {
+-                children,
+-                reason,
+-                force,
+-                ..
+-            },
+-    }) = &cli.command
+-    {
+-        // Only this Machine may know the original selector. Send the exact
+-        // Task even when the same text is also part of the reason.
+-        let mut args = vec!["work".into(), "abandon".into(), route.task_id.to_string()];
+-        if let Some(policy) = children {
+-            use clap::ValueEnum;
+-            let value = policy
+-                .to_possible_value()
+-                .expect("child policies are CLI values");
+-            args.push(format!("--children={}", value.get_name()));
+-        }
+-        if let Some(reason) = reason {
+-            args.push(format!("--reason={reason}"));
+-        }
+-        if *force {
+-            args.push("--force".into());
+-        }
+-        if cli.json {
+-            args.push("--json".into());
+-        }
+-        return Ok(Some(Forward {
+-            machine: route.machine_id.clone(),
+-            args,
+-            route: Some(route),
+-            repository: None,
+-        }));
+-    }
+-    let mut forwarded = args[1..].to_vec();
+-    if ownership {
+-        // Ownership needs no checkout on the writer; name the exact Task in place.
+-        match forwarded.iter().rposition(|arg| arg == selector) {
+-            Some(position) => forwarded[position] = route.task_id.to_string(),
+-            None => forwarded.extend(["--work".into(), route.task_id.to_string()]),
+-        }
+-        return Ok(Some(Forward {
+-            machine: route.machine_id.clone(),
+-            args: forwarded,
+-            route: Some(route),
+-            repository: None,
+-        }));
+-    }
+-    // Carry the observed exact target in addition to the positional selector.
+-    // Destination resolution rejects an alias that now names different Work.
++    Ok(Some(Forward {
++        machine: route.machine_id.clone(),
++        args: forwarded,
++        route: Some(route),
++        repository: None,
++    }))
++}
++
++/// Carry the exact target alongside the selector so the destination can
++/// reject an alias that now names different Work.
++fn pin_work(args: &[String], task: &WorkId) -> Vec<String> {
++    let mut forwarded = args.to_vec();
+     let mut found = false;
+-    let mut i = 0;
+-    while i < forwarded.len() {
+-        if forwarded[i] == "--" {
++    let mut words = forwarded.iter_mut();
++    while let Some(word) = words.next() {
++        if word == "--" {
+             break;
+         }
+-        let (name, attached) = forwarded[i]
+-            .split_once('=')
+-            .map_or((forwarded[i].as_str(), false), |(name, _)| (name, true));
+-        if name == "--work" {
+-            if attached {
+-                forwarded[i] = format!("--work={}", route.task_id);
+-                found = true;
+-            } else if i + 1 < forwarded.len() {
+-                forwarded[i] = "--work".into();
+-                forwarded[i + 1] = route.task_id.to_string();
++        if word == "--work" {
++            if let Some(value) = words.next() {
++                *value = task.to_string();
+                 found = true;
+-                i += 1;
+             }
++        } else if word.starts_with("--work=") {
++            *word = format!("--work={task}");
++            found = true;
+         }
+-        i += 1;
+     }
+     if !found {
+-        forwarded.splice(0..0, ["--work".into(), route.task_id.to_string()]);
++        forwarded.splice(0..0, ["--work".into(), task.to_string()]);
+     }
+-    if matches!(
+-        cli.command,
+-        Some(Commands::Task {
+-            cmd: TaskCommand::Run(_)
+-        })
+-    ) {
+-        // Placement already chose this Machine; the destination runs in place.
+-        forwarded = without_placement(forwarded);
+-    }
+-    Ok(Some(Forward {
+-        machine: route.machine_id.clone(),
+-        args: forwarded,
+-        route: Some(route),
+-        repository: None,
+-    }))
++    forwarded
+ }
+ 
+ /// The Session an explicit `resume <session>` names.
+@@ -1080,7 +1055,7 @@ fn resolve_task(
+     match cli.command {
+         Some(Commands::Task {
+             cmd: TaskCommand::Abandon { .. },
+-        }) => loopflow_execution::machine::task::remote_holder_in(store, &task),
++        }) => remote_holder(store, &task),
+         Some(Commands::Task {
+             cmd: TaskCommand::Pause { .. },
+         }) => Ok(Some(task_pause_route(store, &task)?)),
+diff --git a/rust/loopflow/src/lf/commands/write.rs b/rust/loopflow/src/lf/commands/write.rs
+index d1b316cdb4..6d19cc6173 100644
+--- a/rust/loopflow/src/lf/commands/write.rs
++++ b/rust/loopflow/src/lf/commands/write.rs
+@@ -1065,10 +1065,13 @@ impl Write {
+         if let Self::RunAdmit(request) = self {
+             return self.run_admission(request, steering, context, save);
+         }
++        use loopflow_execution::machine::task::{
++            read_registry, remote_holder, remote_ownership_writer,
++        };
+         let spec = catalog::of(self);
+         let (work, machine) = address_of!(self);
+-        match (spec.runs, machine.and_then(Option::as_ref)) {
+-            (Runs::OnPinnedWork, pin) => {
++        let route = match (spec.runs, work, machine.and_then(Option::as_ref)) {
++            (Runs::OnPinnedWork, work, pin) => {
+                 use super::work_route::{
+                     is_local_machine, pinned_work_route, require_local_machine,
+                 };
+@@ -1092,7 +1095,7 @@ impl Write {
+                 let sender = origin_sender(route.repository_id)?;
+                 return self.answered(context.received(save(&peer, Some(sender), self)?));
+             }
+-            (Runs::OnMachine | Runs::OnMachineOrWork | Runs::OnSteerTarget, Some(id)) => {
++            (Runs::OnMachine | Runs::OnMachineOrWork | Runs::OnSteerTarget, _, Some(id)) => {
+                 let Some(peer) = super::work_route::explicit_peer(id)? else {
+                     return self.execute(None, steering, context);
+                 };
+@@ -1113,21 +1116,46 @@ impl Write {
+                 let remote = Remote::new(peer, repository, self.clone(), false, None)?;
+                 return remote.forward(context, save);
+             }
+-            (
+-                Runs::Here
+-                | Runs::AllMachines
+-                | Runs::OnHub
+-                | Runs::OnHolder
+-                | Runs::OnWork
+-                | Runs::OnSession,
+-                _,
+-            )
+-            | (Runs::OnMachine | Runs::OnMachineOrWork | Runs::OnSteerTarget, None) => {}
+-        }
+-        let Some(remote) = self.remote()? else {
++            (Runs::OnWork | Runs::OnMachineOrWork | Runs::OnSteerTarget, Some(work), pin) => {
++                super::work_route::route_to(work, pin)?
++            }
++            (Runs::OnHub | Runs::OnHolder, Some(work), _) => {
++                let Some(store) = read_registry()? else {
++                    return self.execute(None, steering, context);
++                };
++                if spec.runs == Runs::OnHolder {
++                    remote_holder(&store, work)?
++                } else {
++                    remote_ownership_writer(&store, work)?
++                }
++            }
++            (Runs::Here | Runs::AllMachines | Runs::OnMachine | Runs::OnSession, _, _)
++            | (_, None, _) => None,
++        };
++        let Some(route) = route else {
+             return self.execute(None, steering, context);
+         };
+-        remote.forward(context, save)
++        // A launch there takes this Machine's secrets, and auto its Task source.
++        let auto = matches!(self, Self::WorkAuto { auto: true, .. });
++        let launching = auto || matches!(self, Self::RunContinue { .. });
++        let source = if auto {
++            loopflow_execution::runtime::block_on(task_source(&route.task_id))?
++        } else {
++            None
++        };
++        let machine = if spec.runs == Runs::OnHolder {
++            super::work_route::owner_machine(&route.machine_id)?
++        } else {
++            find_machine(route.machine_id.as_str())?
++        };
++        Remote::new(
++            machine,
++            route.repository_id,
++            self.clone(),
++            launching,
++            source,
++        )?
++        .forward(context, save)
+     }
+ 
+     fn run_admission(
+@@ -1257,51 +1285,6 @@ impl Write {
+         write
+     }
+ 
+-    /// The Machine a Task or Session write goes to when its Work runs
+-    /// elsewhere, with the write naming that Work exactly. `None` runs it here.
+-    fn remote(&self) -> anyhow::Result<Option<Remote>> {
+-        use loopflow_execution::machine::task::{remote_holder, remote_ownership_writer};
+-        let (work, machine) = address_of!(self);
+-        let Some(work) = work else {
+-            return Ok(None);
+-        };
+-        let route = match catalog::of(self).runs {
+-            Runs::OnWork => super::work_route::route_to(work, machine.and_then(Option::as_ref))?,
+-            Runs::OnMachineOrWork | Runs::OnSteerTarget => super::work_route::route_to(work, None)?,
+-            Runs::OnHub => remote_ownership_writer(work)?,
+-            Runs::OnHolder => remote_holder(work)?,
+-            Runs::Here
+-            | Runs::AllMachines
+-            | Runs::OnMachine
+-            | Runs::OnSession
+-            | Runs::OnPinnedWork => None,
+-        };
+-        let Some(route) = route else {
+-            return Ok(None);
+-        };
+-        // A launch there takes this Machine's secrets, and auto its Task source.
+-        let auto = matches!(self, Self::WorkAuto { auto: true, .. });
+-        let launching = auto || matches!(self, Self::RunContinue { .. });
+-        let source = if auto {
+-            loopflow_execution::runtime::block_on(task_source(work))?
+-        } else {
+-            None
+-        };
+-        let machine = if matches!(catalog::of(self).runs, Runs::OnHolder) {
+-            super::work_route::owner_machine(&route.machine_id)?
+-        } else {
+-            find_machine(route.machine_id.as_str())?
+-        };
+-        Remote::new(
+-            machine,
+-            route.repository_id,
+-            self.clone(),
+-            launching,
+-            source,
+-        )
+-        .map(Some)
+-    }
+-
+     pub(crate) fn directory(&self) -> &Path {
+         directory_of!(self).map_or(Path::new("/"), PathBuf::as_path)
+     }
+diff --git a/rust/loopflow/tests/machine_commands.rs b/rust/loopflow/tests/machine_commands.rs
+index 23d4be80a6..c31b74bfb5 100644
+--- a/rust/loopflow/tests/machine_commands.rs
++++ b/rust/loopflow/tests/machine_commands.rs
+@@ -10746,13 +10746,22 @@ esac
+     plan.remote.task_checkout(task).unwrap().unwrap().worktree
+ }
+ 
+-#[test]
+-fn served_abandon_runs_on_the_holder_and_never_falls_back_locally() {
++fn send_abandon(socket: &str, task: &loopflow_model::id::WorkId) -> anyhow::Result<Value> {
+     use loopflow::lf::commands::write::Write;
+     use loopflow::server::wire::Operation;
+-    use loopflow_execution::engine::{Error, ErrorCode};
+     use loopflow_execution::machine::client::Connection;
+-    use loopflow_model::id::WorkId;
++
++    let mut client = Connection::open_at(Path::new(socket))?;
++    let answer = client.request(Operation::Write(Write::WorkAbandon {
++        work_id: task.clone(),
++        children: None,
++    }))?;
++    Ok(answer.result)
++}
++
++#[test]
++fn served_abandon_runs_on_the_holder_and_never_falls_back_locally() {
++    use loopflow_execution::engine::{Error, ErrorCode};
+     use loopflow_storage::{execution::TaskState, process::Starter};
+ 
+     let fixture = preview_machines();
+@@ -10762,19 +10771,11 @@ fn served_abandon_runs_on_the_holder_and_never_falls_back_locally() {
+     let label = plan.remote.work_label(&task).unwrap();
+     let _mini = served_mini(&fixture);
+     let (_server, socket) = served(&fixture);
+-    let send = |id: &WorkId| {
+-        Connection::open_at(Path::new(&socket))
+-            .unwrap()
+-            .request(Operation::Write(Write::WorkAbandon {
+-                work_id: id.clone(),
+-                children: None,
+-            }))
+-    };
+ 
+     plan.remote
+         .begin_task_pause(&task, &Starter::Person { name: None }, vec![])
+         .unwrap();
+-    let refused = send(&task).unwrap_err();
++    let refused = send_abandon(&socket, &task).unwrap_err();
+     assert!(
+         refused.to_string().contains("still stopping"),
+         "{refused:#}"
+@@ -10786,7 +10787,10 @@ fn served_abandon_runs_on_the_holder_and_never_falls_back_locally() {
+ 
+     let down = fixture.root.path().join("bin/ssh.offline");
+     fs::write(&down, "").unwrap();
+-    let offline = send(&task).unwrap_err().downcast::<Error>().unwrap();
++    let offline = send_abandon(&socket, &task)
++        .unwrap_err()
++        .downcast::<Error>()
++        .unwrap();
+     assert_eq!(offline.code, ErrorCode::Unavailable, "{offline:?}");
+     assert!(offline.to_string().contains("mini"), "{offline:?}");
+     assert_eq!(plan.local.task_state(&task).unwrap(), TaskState::Unstarted);
+@@ -10794,7 +10798,7 @@ fn served_abandon_runs_on_the_holder_and_never_falls_back_locally() {
+     assert!(checkout.exists());
+ 
+     fs::remove_file(down).unwrap();
+-    let answer = send(&task).unwrap().result;
++    let answer = send_abandon(&socket, &task).unwrap();
+     assert_eq!(answer, serde_json::json!({"label":label, "retained":null}));
+     assert_eq!(plan.remote.task_state(&task).unwrap(), TaskState::Abandoned);
+     assert!(!checkout.exists());
+@@ -10810,7 +10814,7 @@ fn served_abandon_runs_on_the_holder_and_never_falls_back_locally() {
+     let (dirty_plan, dirty) = task_on_mini(&fixture);
+     let retained = checkout_on_mini(&fixture, &dirty_plan, &dirty);
+     fs::write(retained.join("notes"), "keep me").unwrap();
+-    let answer = send(&dirty).unwrap().result;
++    let answer = send_abandon(&socket, &dirty).unwrap();
+     let label = dirty_plan.remote.work_label(&dirty).unwrap();
+     assert_eq!(answer["retained"], format!("{label} is canceled. Checkout has uncommitted changes. Discard them: lf work abandon {label} --force"));
+     assert!(retained.join("notes").exists());
+@@ -10818,9 +10822,6 @@ fn served_abandon_runs_on_the_holder_and_never_falls_back_locally() {
+ 
+ #[test]
+ fn served_abandon_stays_here_for_a_default_or_a_teammates_claim() {
+-    use loopflow::lf::commands::write::Write;
+-    use loopflow::server::wire::Operation;
+-    use loopflow_execution::machine::client::Connection;
+     use loopflow_execution::store::ownership::task_execution_route;
+     use loopflow_storage::execution::TaskState;
+ 
+@@ -10849,19 +10850,13 @@ fn served_abandon_stays_here_for_a_default_or_a_teammates_claim() {
+     );
+     fs::write(fixture.root.path().join("bin/ssh.offline"), "").unwrap();
+     let (_server, socket) = served(&fixture);
+-    let mut client = Connection::open_at(Path::new(&socket)).unwrap();
+     for task in [unclaimed, claimed] {
+         let route = task_execution_route(&plan.local, &task).unwrap();
+         assert_eq!(
+             route.machine_id,
+             plan.remote.saved_local_machine().unwrap().id
+         );
+-        client
+-            .request(Operation::Write(Write::WorkAbandon {
+-                work_id: task.clone(),
+-                children: None,
+-            }))
+-            .unwrap();
++        send_abandon(&socket, &task).unwrap();
+         assert_eq!(plan.local.task_state(&task).unwrap(), TaskState::Abandoned);
+         assert_eq!(plan.remote.task_state(&task).unwrap(), TaskState::Unstarted);
+     }
+@@ -10869,43 +10864,26 @@ fn served_abandon_stays_here_for_a_default_or_a_teammates_claim() {
+ 
+ /// A command with no input must finish while stdin is still open at the terminal.
+ fn output_with_open_stdin(command: &mut Command) -> Vec<u8> {
+-    use std::io::Read;
+     use std::time::{Duration, Instant};
+ 
+-    let mut cli = Child(
+-        command
+-            .stdin(Stdio::piped())
+-            .stdout(Stdio::piped())
+-            .stderr(Stdio::piped())
+-            .spawn()
+-            .unwrap(),
+-    );
++    let mut cli = command
++        .stdin(Stdio::piped())
++        .stdout(Stdio::piped())
++        .stderr(Stdio::piped())
++        .spawn()
++        .unwrap();
+     let deadline = Instant::now() + Duration::from_secs(20);
+-    loop {
+-        if let Some(status) = cli.0.try_wait().unwrap() {
+-            let mut error = String::new();
+-            cli.0
+-                .stderr
+-                .take()
+-                .unwrap()
+-                .read_to_string(&mut error)
+-                .unwrap();
+-            assert!(status.success(), "{error}");
+-            let mut output = Vec::new();
+-            cli.0
+-                .stdout
+-                .take()
+-                .unwrap()
+-                .read_to_end(&mut output)
+-                .unwrap();
+-            return output;
++    while cli.try_wait().unwrap().is_none() {
++        if Instant::now() >= deadline {
++            let _ = cli.kill();
++            let _ = cli.wait();
++            panic!("remote command waited for stdin EOF");
+         }
+-        assert!(
+-            Instant::now() < deadline,
+-            "remote command waited for stdin EOF"
+-        );
+         std::thread::sleep(Duration::from_millis(20));
+     }
++    let output = cli.wait_with_output().unwrap();
++    assert_success(&output);
++    output.stdout
+ }
+ 
+ #[test]
+diff --git a/swift/Loopflow/Services/WorkTransport.swift b/swift/Loopflow/Services/WorkTransport.swift
+index 353865aac2..41bbfb33c4 100644
+--- a/swift/Loopflow/Services/WorkTransport.swift
++++ b/swift/Loopflow/Services/WorkTransport.swift
+@@ -20,8 +20,7 @@ public protocol WorkTransport: Sendable {
+     func completionPreview(_ works: [WorkId], ending: WorkEnding) async throws -> CompletionPreview
+     func completeWork(_ work: WorkId, children: TaskChildChoice?) async throws
+         -> (revisions: Revisions?, receipt: TaskCompletionReceipt)
+-    func abandonWork(_ work: WorkId, children: TaskChildChoice?) async throws
+-        -> (revisions: Revisions?, receipt: AbandonOutcome)
++    func abandonWork(_ work: WorkId, children: TaskChildChoice?) async throws -> AbandonOutcome
+     func reopenWork(_ work: WorkId) async throws -> Revisions?
+     func workDetail(_ work: WorkId) async throws -> WorkDetail
+     func workReviewPage(_ work: WorkId, path: String, on machine: String) async throws -> RetainedReviewPage
+diff --git a/swift/LoopflowMac/Work/LiveWorkTransport.swift b/swift/LoopflowMac/Work/LiveWorkTransport.swift
+index 25f5f88637..8397703880 100644
+--- a/swift/LoopflowMac/Work/LiveWorkTransport.swift
++++ b/swift/LoopflowMac/Work/LiveWorkTransport.swift
+@@ -69,10 +69,8 @@ actor LiveWorkTransport: WorkTransport {
+         return (answer.revisions, try answer.result.decode(TaskCompletionReceipt.self))
+     }
+ 
+-    func abandonWork(_ work: WorkId, children: TaskChildChoice?) async throws
+-        -> (revisions: Revisions?, receipt: AbandonOutcome) {
+-        let answer = try await answer(.workAbandon(work: work, children: children), requestID: UUID().uuidString)
+-        return (answer.revisions, try answer.result.decode(AbandonOutcome.self))
++    func abandonWork(_ work: WorkId, children: TaskChildChoice?) async throws -> AbandonOutcome {
++        try await write(.workAbandon(work: work, children: children), requestID: UUID().uuidString).decode()
+     }
+ 
+     func reopenWork(_ work: WorkId) async throws -> Revisions? {
+diff --git a/swift/LoopflowMac/Work/WorkStore.swift b/swift/LoopflowMac/Work/WorkStore.swift
+index 5e0905727b..b87de3520f 100644
+--- a/swift/LoopflowMac/Work/WorkStore.swift
++++ b/swift/LoopflowMac/Work/WorkStore.swift
+@@ -305,9 +305,7 @@ final class WorkStore {
+         let remaining = pendingEnded.releasing { id, phase in
+             switch phase {
+             case .answered(let answer): return list.revisions.covers(answer)
+-            case .unconfirmed:
+-                guard let work = reading.work(id) else { return true }
+-                return work.ended != nil
++            case .unconfirmed: return reading.work(id)?.isOpen != true
+             case .sending: return false
+             }
+         }
+diff --git a/swift/LoopflowMac/Work/WorkWindow.swift b/swift/LoopflowMac/Work/WorkWindow.swift
+index 76af0f7619..238a5e1b84 100644
+--- a/swift/LoopflowMac/Work/WorkWindow.swift
++++ b/swift/LoopflowMac/Work/WorkWindow.swift
+@@ -184,7 +184,7 @@ final class WorkWindow {
+                 case .end(let ending) where store.endRoute(ending, for: id) != .live:
+                     throw Self.triageUnavailable
+                 case .end(.abandon):
+-                    let (_, receipt) = try await store.transport.abandonWork(id, children: children)
++                    let receipt = try await store.transport.abandonWork(id, children: children)
+                     if let sentence = receipt.retained { retained.append((id, sentence)) }
+                     store.confirmAbandoned(id)
+                 case .end(.complete):
+diff --git a/swift/LoopflowTests/WorkFixtureTransport.swift b/swift/LoopflowTests/WorkFixtureTransport.swift
+index 89a99eb965..3bfb45dfd0 100644
+--- a/swift/LoopflowTests/WorkFixtureTransport.swift
++++ b/swift/LoopflowTests/WorkFixtureTransport.swift
+@@ -443,12 +443,11 @@ actor WorkFixtureTransport: WorkTransport {
+         return (try setWorkEnded(work, reason: .completed), TaskCompletionReceipt(pending: nil, children: open.map { .string($0.id.rawValue) }))
+     }
+ 
+-    func abandonWork(_ work: WorkId, children: TaskChildChoice?) async throws
+-        -> (revisions: Revisions?, receipt: AbandonOutcome) {
++    func abandonWork(_ work: WorkId, children: TaskChildChoice?) async throws -> AbandonOutcome {
+         try await recordTriage(.abandon, work, children: children)
+         guard let node = works[work] else { throw FixtureError.missingWork }
+-        let receipt = AbandonOutcome(label: node.displayName, retained: retainedAbandons[work])
+-        return (try setWorkEnded(work, reason: .abandoned), receipt)
++        try setWorkEnded(work, reason: .abandoned)
++        return AbandonOutcome(label: node.displayName, retained: retainedAbandons[work])
+     }
+ 
+     func reopenWork(_ work: WorkId) async throws -> Revisions? {

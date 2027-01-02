@@ -1,0 +1,22 @@
+warning: ignoring `registry.global-min-publish-age` without `-Zmin-publish-age`
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/9819e8-route-work-abandon/rust/loopflow-execution)
+   Compiling loopflow v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/9819e8-route-work-abandon/rust/loopflow)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `loopflow` (bin "lf") generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2m 19s
+     Running tests/integration.rs (target/debug/deps/integration-fb5757f2ac6117a5)
+
+running 5 tests
+test machine_commands::served_ownership_routes_to_its_writer_and_never_falls_back_locally ... ok
+test machine_commands::served_abandon_runs_on_the_holder_and_never_falls_back_locally ... ok
+test machine_commands::served_abandon_cli_preserves_the_target_and_cleanup_options ... ok
+test machine_commands::routed_run_leaves_reply_stdin_for_the_owner has been running for over 60 seconds
+test machine_commands::served_abandon_stays_here_for_a_default_or_a_teammates_claim has been running for over 60 seconds
+test machine_commands::routed_run_leaves_reply_stdin_for_the_owner ... ok
+test machine_commands::served_abandon_stays_here_for_a_default_or_a_teammates_claim ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 718 filtered out; finished in 70.54s
+

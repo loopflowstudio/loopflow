@@ -1,0 +1,9 @@
+at: 9e141c20932719bedffe8233a1ef673f605f1337
+first:
+  - path: rust/loopflow-storage/src/sqlite/workspaces.rs
+    why: merge-is-final guard in update_task_pr
+  - path: rust/loopflow-model/src/delivery.rs
+    why: is_settled removed
+  - path: rust/loopflow-storage/src/work/task/mod.rs
+  - path: rust/loopflow-execution/src/ops/task/delivery.rs
+    why: callers collapse onto update_task_pr

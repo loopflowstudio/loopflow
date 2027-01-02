@@ -38,8 +38,8 @@ Each operation lists its permitted callers (`x-callers`), visibility
 Machine commands choose **where work runs**. The server opens files and
 shells on the Machine hosting the Workspace. It keeps idle SSH connections
 for a minute. To check reachability before dispatch, `run.admit`, `run.answer`,
-`run.continue`, `run.pause`, `work.auto`, `work.claim`, and `work.unassign` each
-open a fresh connection.
+`run.continue`, `run.pause`, `work.abandon`, `work.auto`, `work.claim`, and
+`work.unassign` each open a fresh connection.
 
 Work trees and the board read this Machine's store (`work.ls`).
 `machines.state` (`lf machine state`, and `lf ready` with
@@ -292,7 +292,8 @@ before touching storage:
 | `work.review.pr` | Takes `{ work_id, machine }` and returns `LandedPr` (`{ title, merge_commit, merged_at, body }`), taking `merged_at` from the synced PR when known, checking local `pull_requests` first, and falling back on demand to cached `gh api` reads for `github.com` PR URLs. [`body.state`](../tests/fixtures/dto/contract_work_review_pr.json) is `available` with `body.text`, `empty`, or `unavailable` with `body.reason`. |
 | `work.create` | Takes `creation_id` and `follows` in the body. Send `null` for ordinary Work or `{ work_id, kind }` to link the new Work to landed Work in the same repository (synced across Machines through the hub). The kind is `follow_up` or `revert`. Returns `task`, `graph`, `session_id`, `milestone`, `session`, `parent`, `worktree`, `branch`, and `launch_error`. Every field on the answer and its Tasks must be present, including nulls. Checks the [checkout](#missing-or-removed-checkout) before filing. See [creation recovery](#recover-a-submitted-creation). |
 | `work.completion` | [Preview open children](#previewing-and-settling-open-children) for `{ work_ids, ending }` (`"complete"` or `"abandon"`) once on this Machine. |
-| `work.{update,complete,abandon,reopen,claim,unassign,move}` | ID-only Work planning mutations. `work.complete` and `work.abandon` take [`{ work_id, children }`](#previewing-and-settling-open-children). `work.move` takes `{ work_id, machine }`. |
+| `work.abandon` | Cancels Work (`{ work_id, children }`) and attempts checkout, branch, and PR cleanup, returning [`AbandonOutcome`](#previewing-and-settling-open-children). Runs on the Machine holding your claim (`x-runs: "on_holder"`), or here when none does (unclaimed Work, released rentals, Areas, or a teammate’s claim). Returns `unavailable` with nothing written when the holding Machine is unreachable. |
+| `work.{update,complete,reopen,claim,unassign,move}` | ID-only Work planning mutations. `work.complete` takes [`{ work_id, children }`](#previewing-and-settling-open-children). `work.move` takes `{ work_id, machine }`. |
 | `work.link.{ls,add,rm,sync,resolve}` | Lists, attaches, removes, and syncs external tracker links on a `work_id`, or resolves a `loopflow://` address (`work.link.resolve`) through the same Rust resolver as `lf open --link --json` (including `?path=<file>&line=<n>`). Every [link target](../tests/fixtures/dto/work_links.json) field must be present, including nulls. `repo_id` and `task_id` each hold a `WorkId` or `null`. |
 | `work.proof` | Takes `{ work_id, machine }` and returns up to 64 recent verification receipts across up to 24 Sessions (at most 500 tool items or 16 transcript pages per Session), with `outcome` (`passed`, `failed`, `running`, or `unknown`), `stale_after_edits`, and `truncated`. |
 | `workspace.*` | `workspace.ls` lists Workspaces for `{ work_id, machine }`. `workspace.{commit,sync}` commit and sync branch changes. `workspace.shell.{start,attach,close}` manage shells by `(workspace_id, shell_id)`. |
@@ -768,7 +769,11 @@ and `pending` holds the waiting sentence for the one-shot receipt and Notice.
 Once completed, `pending` is `null`. The standing queued state on live reads
 lives on [`WorkExecution.completion`](#work-and-agent-fields).
 
-`work.abandon` returns an [`AbandonOutcome`](../tests/fixtures/dto/abandon_outcome.json)
+`work.abandon` runs on the Machine holding your claim (`on_holder`)—or here
+when none does—enforcing that Machine’s stopping-session and live-descendant
+refusals before writing anything. If the holding Machine is unreachable, it
+returns `unavailable` and writes nothing on either Machine. Otherwise it returns
+an [`AbandonOutcome`](../tests/fixtures/dto/abandon_outcome.json)
 for the named Work, excluding descendants. Both keys are required and extra
 keys are rejected. For example, `{ "label": "LOO-18", "retained": null }`
 means [cleanup](work.md#end-work) finished or there was nothing to retire.

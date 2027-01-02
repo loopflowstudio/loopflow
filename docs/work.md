@@ -1587,6 +1587,26 @@ branches, local `refs/lf/pruned-scratch/<branch>`, and
 cleanup retires the Workspace immediately. Unstarted Work with no checkout,
 branch, or PR skips Git and GitHub and prints the same `<label>: canceled` line.
 
+When you hold a claim on the Work on another Machine, `lf abandon` forwards to
+that Machine so it enforces stopping-session and live-descendant refusals before
+canceling and retires its checkout immediately:
+
+```text
+laptop$ lf abandon LOO-18
+LOO-18: canceled
+
+laptop$ lf abandon LOO-20    # claimed on mini while mini is unreachable
+Error: mini is unavailable. Check lf machine ls --check 'mini'.
+```
+
+If the holding Machine is unreachable, `lf abandon` refuses without writing
+anything on either Machine. Bring that Machine back online and retry, or if a
+personal Machine is gone for good, run `lf machine rm <machine>` to forget it
+so its claims abandon locally. Unclaimed Work (even when `machine.tasks` names
+a remote hub), released rentals, Areas, and Work claimed by a teammate abandon
+locally without contacting another Machine (a teammate's Machine converges on
+sync).
+
 **Save commits you want to keep on another branch first.** A clean checkout
 can be removed even if its commits were never pushed.
 

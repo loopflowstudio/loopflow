@@ -49,6 +49,7 @@ against each wire type.
 | `on_pinned_work` | `work_id`, `machine` | Follow the owner. If a named Machine no longer owns the Work, return `conflict` with `reason: "moved"`. Without Work, only continuity can target a remote Machine. |
 | `on_steer_target` | `target`, `machine` | explicit `machine`, else `target`'s resolved owner (`steer.preview`, `steer.send`) |
 | `on_hub` | `work_id` | the Machine that writes the Work's ownership |
+| `on_holder` | `work_id` | the Machine holding your claim, else here (`work.abandon`) |
 
 `service.rs` uses `place_server_operation` to resolve local requests and
 validate incoming repository scopes and ownership pins. A peer never forwards

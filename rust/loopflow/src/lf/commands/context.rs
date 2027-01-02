@@ -827,7 +827,7 @@ mod tests {
             .with_provider_context(
                 &adapter,
                 "native",
-                loopflow_execution::steer::NativeBoundary::Activate { source: "startup" },
+                loopflow_execution::steer::NativeBoundary::Select { source: "startup" },
                 || Ok(()),
             )
             .unwrap();

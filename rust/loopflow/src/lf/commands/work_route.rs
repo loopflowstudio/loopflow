@@ -381,11 +381,6 @@ pub fn resolve_repository_selection(cli: &mut Cli) -> Result<()> {
         return Ok(());
     };
     let repository = loopflow_execution::repository::current()?.map(|repo| repo.to_string());
-    let scope = if repository.is_some() {
-        checkout_owner(&store, &directory)?
-    } else {
-        None
-    };
     let compare = cli.task.is_some() && command_task.is_some();
     for selector in cli
         .task
@@ -397,7 +392,12 @@ pub fn resolve_repository_selection(cli: &mut Cli) -> Result<()> {
         .chain(cli.work.as_mut())
     {
         if let Some(repo) = &repository {
-            if let Some(work) = store.work_at_from(repo, selector, scope.as_ref())? {
+            if let Some(work) = store.work_in_checkout(
+                repo,
+                selector,
+                Some(&directory),
+                loopflow_storage::sqlite::work_tree::WorkAccess::Read,
+            )? {
                 anyhow::ensure!(
                     !takes_checkout || !work.is_repository(),
                     "the repository root has no Work checkout; select a child to run"
@@ -413,13 +413,6 @@ pub fn resolve_repository_selection(cli: &mut Cli) -> Result<()> {
         }
     }
     Ok(())
-}
-
-pub(crate) fn checkout_owner(store: &SqliteStore, directory: &Path) -> Result<Option<WorkId>> {
-    let Ok(root) = loopflow_execution::git::worktree_root(directory) else {
-        return Ok(None);
-    };
-    Ok(store.task_checkout_owner(&root)?)
 }
 
 /// Select the existing conversation or execution role from the Work row.

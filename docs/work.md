@@ -1063,27 +1063,34 @@ On compatible old builds, check each shared repository on every spoke.
 
 #### Earlier Tasks after rebinding
 
-`lf repo --bind <id>` selects the plan to edit and sync with the hub. It leaves
-earlier Tasks under their original repository IDs. The plain `lf work ls`
-listing groups them by ID after the selected plan, including on each page of
-`--closed` results. The `lf open` overview still includes their Workspaces.
+`lf repo --bind <id>` selects the repository plan where new work starts and
+syncs with the hub. Earlier Tasks stay under their original repository IDs,
+grouped after the selected plan in `lf work ls` (including `--closed` pages)
+and still shown in `lf open`.
 
-For example, if `billing` belongs to an earlier plan, you can still read its
-Tasks, Sessions, and notes from this checkout.
+You can still read earlier Work by name or ID. If names overlap, the selected
+plan wins. Use the Work ID to choose an earlier match. For example, if
+`billing` belongs to an earlier plan, `--explain` shows its original ID and
+how to start a Run there.
 
-```bash
-lf work ls --work billing
-lf work show billing
-lf session ls --work billing
-lf memory ls --work billing
+```text
+$ lf run billing --explain
+…
+Repository: repo_0199a2f1000070008000000000000001 (earlier_id)
+…
+Impediment: billing belongs to earlier ID repo_0199a2f1000070008000000000000001. Run `lf repo --bind repo_0199a2f1000070008000000000000001` to work on it here.
 ```
 
-If names overlap, the selected plan wins. Use the full Work ID to choose an
-earlier match or resolve ambiguity between earlier plans.
+Bind that plan before editing Work, adding children or memory, syncing
+tracker links, or starting a Run, Workspace, or Session. Binding also switches
+hub sync. You can resume an existing conversation, steer or pause a live Run,
+and let it finish without rebinding.
 
-To edit earlier Work, run the `lf repo --bind <earlier-id>` command shown in
-the listing or edit error. Binding back also switches hub sync. You can
-complete or reopen an earlier Task by ID without switching plans.
+`lf work complete`, `lf work reopen`, and `lf work abandon` apply locally to
+earlier Work. **Binding back can undo the change.** The first exchange takes
+the hub's copy of any Task both Machines hold and uploads Tasks the hub lacks.
+To close a shared Task on both Machines, bind its plan, sync with the hub,
+then close the Task and sync again.
 
 In `lf work ls --all`, Desktop, and Mobile, an earlier repository stays visible
 while it has active or attended Work. Once idle, it moves to `Set aside` or

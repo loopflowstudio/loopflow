@@ -1420,6 +1420,7 @@ pub(super) fn require_task_not_deleted(conn: &Connection, task: &Task) -> StoreR
 /// Saved planning admits work without acquisition. Retained contrary provider
 /// evidence still applies; missing inventory cannot erase the saved Task.
 pub(super) fn require_task_planning(conn: &Connection, task: &Task) -> StoreResult<()> {
+    super::work_tree::require_selected_plan_in(conn, &task.id)?;
     require_task_planning_identity(conn, task)?;
     let state: Option<String> = conn.query_row(
         "SELECT planning_state FROM tasks WHERE id=?1",

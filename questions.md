@@ -62,3 +62,6 @@
 ## CI repair
 
 Use mini's existing incoming `bin` directory for the Abandon test's GitHub CLI stub and give direct mini commands the same PATH prefix as simulated SSH. This keeps `/usr/bin/gh` from taking precedence on the Linux runner.
+
+CI repair used a temporary checkout-scoped HTTPS rewrite and the authenticated GitHub CLI credential helper after the SSH agent refused to sign. Keep the shared origin configuration and restore this checkout's original Git settings after the landing request.
+The sync refreshes `main` in its own checkout, so the same temporary Git settings apply there during this repair.

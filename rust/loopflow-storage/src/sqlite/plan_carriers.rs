@@ -2601,7 +2601,8 @@ mod tests {
             assert!(carrier.seen_seq.unwrap() >= page.seq);
             assert_eq!(unsent(db), 0);
         }
-        retitle(&store, &old, "local only");
+        let earlier_task = store.task(&old).unwrap().unwrap();
+        store.complete_task_now(&earlier_task, None, None).unwrap();
         assert_eq!(unsent(&store), 0);
         assert_eq!(store.hub_delivery(&hub).unwrap().unsent, 0);
 

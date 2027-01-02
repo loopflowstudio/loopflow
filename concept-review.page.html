@@ -1,73 +1,76 @@
 <h1>Concept review — opening a Session that runs in someone's terminal</h1>
 
-<p>Area: how a phone (or a second Machine) opens a Session's terminal — <code>session.attach</code>, <code>session.open</code>, the CLI's <code>routed_terminal</code>, and Loopflow Mobile's <code>TerminalLink</code>. Setup: one laptop running <code>lf -i</code>, one always-on Machine, one phone. This is a plan review; no code exists on the branch yet.</p>
+<p>Area: how a phone (or a second Machine) opens a Session's terminal — <code>session.attach</code>, <code>session.open</code>, the CLI's <code>routed_terminal</code>, and Loopflow Mobile's <code>TerminalLink</code>. Setup: one laptop running <code>lf -i</code>, one always-on Machine, one phone. This is the built review, read against <code>8806951cff</code>.</p>
 
-<p><strong>Verdict: the plan's model is right.</strong> One fix was applied to <code>.lf/scratch/plan.md</code> (reuse <code>with_machine_store</code>), one simplification to the Swift arm, and four notes wait under <code>## Deferred findings</code>. Nothing irreversible is open.</p>
+<p><strong>Verdict: advance.</strong> The code now has one owner for "is this Session running?", and the phone's first screen asks it. No review target is open. Five notes wait under <code>## Deferred findings</code> for <code>ship-review</code>; none is irreversible.</p>
 
 <h2>Domain vs code concepts</h2>
 
 <table>
-<thead><tr><th>Domain concept</th><th>Code today</th><th>Aligned?</th></tr></thead>
+<thead><tr><th>Domain concept</th><th>Code at HEAD</th><th>Aligned?</th></tr></thead>
 <tbody>
-<tr><td>How opening this Session reads: view it, take it over, resume it, start it</td><td><code>ops::session::resume_intent</code>, one rule over <code>SessionSummary</code></td><td>Yes. <code>session.open</code>, <code>lf resume</code> and the listing's <code>SessionRecord.action</code> all use it.</td></tr>
-<tr><td>The phone's first screen for a Session's terminal</td><td><code>attach_here</code>, which reads only the in-memory terminal <code>Registry</code></td><td><strong>No.</strong> The registry knows shared terminals. An unshared client lives only in the store, so attach calls it "not running".</td></tr>
-<tr><td>"Running in another terminal" refusal</td><td><code>conflict take_over_required</code> with <code>summary</code> and <code>cost</code></td><td>Yes, and it stays the only shape. Attach will give it verbatim.</td></tr>
-<tr><td>"Saved, not running"</td><td><code>not_found {session}</code> → <code>SessionNotRunning</code> → <code>.notRunning</code> / <strong>Start it</strong></td><td>Yes once attach stops using it for live clients.</td></tr>
-<tr><td>Single place a provider is admitted or stopped</td><td><code>session.open</code> under the launch lock (<code>admit_resume</code>)</td><td>Yes. Attach stays a reading: no lock, no settling, no start.</td></tr>
+<tr><td>How opening this Session reads: view it, take it over, resume it, start it</td><td><code>ops::session::resume_intent</code>, one rule over <code>SessionSummary</code></td><td>Yes. <code>session.open</code>, <code>lf resume</code>, the listing's <code>SessionRecord.action</code> and now <code>session.attach</code> all use it.</td></tr>
+<tr><td>The phone's first screen for a Session's terminal</td><td><code>attach_here</code>: registry first, then <code>attach_refusal</code> reads the store on a miss</td><td>Yes. This was the mismatch; the registry no longer answers for clients it cannot see.</td></tr>
+<tr><td>"Running in another terminal" refusal</td><td><code>conflict take_over_required</code> with <code>summary</code> and <code>cost</code></td><td>Yes, still one shape. A test pins that attach and open return equal errors.</td></tr>
+<tr><td>"Saved, not running"</td><td><code>not_found {session}</code> → <code>SessionNotRunning</code> → <code>.notRunning</code> / <strong>Start it</strong></td><td>Yes. Attach keeps it for saved Sessions, provably dead clients and headless Sessions.</td></tr>
+<tr><td>Single place a provider is admitted or stopped</td><td><code>session.open</code> under the launch lock</td><td>Yes. Attach opens the store read-only and the test checks the holder row is untouched after the client dies.</td></tr>
+<tr><td>What the phone does with a refusal</td><td><code>TerminalLink.handle</code>, shared by attach and open</td><td>Yes. One arm turns the conflict into <code>.takeOverRequired</code>; two copies became one.</td></tr>
 </tbody>
 </table>
 
-<h2>Biggest mismatch and recommendation</h2>
+<h2>Biggest mismatch, now closed</h2>
 
-<p>Two owners answer "is this Session running?". The registry answers for attach; the store answers for open. They disagree exactly when a client runs unshared, and the phone shows the registry's answer first: <em>"The Session is saved, but not running."</em> with <strong>Start it</strong>. Tapping it is what finally asks the store.</p>
-
-<p>The plan makes attach ask the same rule on a registry miss. That is the smallest change that leaves one owner. After it, attach answers three arms of <code>resume_intent</code>: a ticket (view), <code>take_over_required</code>, or <code>not_found</code> (resume or start).</p>
+<p>Two owners used to answer "is this Session running?". The terminal registry answered for attach and the store answered for open. They disagreed exactly when a client ran unshared, and the phone showed the registry's answer first: <em>"The Session is saved, but not running."</em> with <strong>Start it</strong>.</p>
 
 <lf-component name="before-after">
 <div slot="before">
-<p>Attach on a registry miss, today. No store read; every miss is "no running terminal".</p>
-<lf-file path="rust/loopflow/src/server/service.rs" lines="1791-1801"></lf-file>
+<p>Attach on a registry miss at the base: no store read, every miss is "no running terminal".</p>
+<lf-file path="rust/loopflow/src/server/service.rs" rev="base" lines="1791-1801"></lf-file>
 </div>
 <div slot="after">
-<p>The rule attach will consult on that miss, wrapped read-only and guarded on <code>summary.interactive</code>.</p>
-<lf-file path="rust/loopflow-execution/src/ops/session.rs" lines="318-330"></lf-file>
+<p>The miss now asks the same rule as open, read-only, and only for interactive Sessions.</p>
+<lf-file path="rust/loopflow-execution/src/ops/session.rs" lines="1265-1280"></lf-file>
 </div>
 </lf-component>
 
-<p>What someone sees: run <code>lf -i</code> on the laptop, open that Session on the phone with <strong>Use terminal here</strong>. Before: "saved, but not running" and <strong>Start it</strong>, then the take-over offer. After: <em>"This Session is running in another terminal."</em> with <strong>Take over…</strong> straight away.</p>
+<p>The server side of the change. The arm with a terminal ID still answers "terminal has ended"; only a bare Session attach consults the store.</p>
+
+<lf-diff path="rust/loopflow/src/server/service.rs" lines="1765-1804">
+<lf-note line="1797">An absent or unreadable store answers <code>unavailable</code> here, through the shared helper. A server without a store holds no Session to open.</lf-note>
+</lf-diff>
+
+<p>The phone side. Attach refusals used to fall to the generic catch and read as <strong>Disconnected</strong>.</p>
+
+<lf-diff path="swift/LoopflowMobile/TerminalLink.swift" lines="164-196"></lf-diff>
+
+<p>What someone sees: run <code>lf -i</code> on the laptop, open that Session on the phone with <strong>Use terminal here</strong>. First screen: <em>"This Session is running in another terminal."</em> with <strong>Take over…</strong>. <strong>Start it</strong> never appears. Confirming sends one <code>session.open</code> with <code>take_over: true</code>.</p>
 
 <h2>Review targets</h2>
 
-<p><code>plan.md</code> has no <code>## Review targets</code> section, and this pass adds none: nothing found blocks the outcome or contradicts recorded direction.</p>
+<p><code>plan.md</code> has no <code>## Review targets</code> section and this pass adds none. The plan's outcome was checked against the code by reading; the test runs it records (13 Rust checks including both PTY paths, two iOS take-over tests, 20 headless Swift checks) were not rerun in this pass. The physical phone demo is still owed at review.</p>
 
 <h2>Findings</h2>
 
-<h3>Applied to the plan (this work)</h3>
+<h3>Checked at HEAD and kept (this work)</h3>
 
 <ul>
-<li><strong>Reuse <code>with_machine_store</code> instead of a bespoke store read.</strong> The plan hand-rolled <code>spawn_blocking</code> + <code>journal::request::isolate</code> + a <code>path.exists()</code> branch so an absent store would still answer <code>not_found</code>. The existing helper does the first two and answers <code>unavailable</code> for an absent store, as <code>session.image.save</code> does. No test pins <code>not_found</code> there: <code>server::remote</code> asserts only an error carrying the request ID. A server with no store holds no Session to open. The plan now uses the helper and the answer table loses a row. Reversible; recorded in <code>questions.md</code>.
-<lf-file path="rust/loopflow/src/server/service.rs" lines="3156-3173"></lf-file></li>
-<li><strong>Drop the doubled <code>mayHaveHappened</code> check in the Swift arm.</strong> <code>takeOverRefusal(for:)</code> requires <code>conflict</code>, so it can never match <code>outcome_unknown</code>. <code>offer(in:)</code> is now only the target check plus that call.</li>
-<li><strong>Doc comments to move with revision 83.</strong> The <code>REVISION</code> comment still gives 82's reason, and <code>SessionAttach</code>'s says a Session no terminal runs is <code>not_found</code>. Both are named in pass 3 now.</li>
-</ul>
-
-<h3>Checked and kept</h3>
-
-<ul>
-<li><strong>Protocol bump to 83.</strong> <code>REVISION</code> and <code>MIN_REVISION</code> move together in this repository. Without the bump an older phone would show the attach conflict as <strong>Disconnected</strong> and could no longer reach the take-over it reaches today through <strong>Start it</strong>; an older CLI would fail <code>lf resume --take-over</code> against a newer peer. The bump is the cheaper side.</li>
-<li><strong>Peer forwarding.</strong> <code>PeerPool::operate</code> sends attach as a read and returns the peer's error intact, so a Session on the always-on Machine gives the phone the same refusal through the laptop. No change needed.</li>
-<li><strong>Only three callers read an attach miss.</strong> <code>routed_terminal</code> (gets the fallthrough), its reconnect (passes a terminal ID, skips the arm) and <code>follow()</code> (ignores errors). Desktop Swift never calls <code>session.attach</code>.</li>
+<li><strong>Attach never writes.</strong> <code>attach_refusal</code> takes the summary and returns an error value. <code>attach_reads_the_unshared_client_without_settling_its_exit</code> walks one Session through missing, saved, running and dead-without-recorded-exit, and asserts the attachment row survives.</li>
+<li><strong>CLI fallthrough.</strong> <code>routed_terminal</code> treats the attach conflict like the attach miss and goes to <code>session.open</code>, so <code>lf resume --take-over</code> against a peer still reaches the one admission path.
+<lf-diff path="rust/loopflow/src/lf/commands/open/conversation.rs"></lf-diff></li>
+<li><strong>Protocol 83, exact match.</strong> An older phone would read the new conflict as <strong>Disconnected</strong> and lose its only route to take-over; an older CLI would stop before a confirmed open. The release note says to update everything together.</li>
+<li><strong>The ended-terminal fix rides along.</strong> <code>.ended</code> called <code>close()</code>, which marks the link closed for good, so <strong>Start it again</strong> and <strong>New shell</strong> did nothing. It now calls <code>disconnect()</code>. This is the screen a taken-over Session reaches when it exits, and the release note names it.</li>
 </ul>
 
 <h3>Deferred (notes for ship-review, none blocking)</h3>
 
 <ul>
-<li><strong>Unknown liveness reads as "is running"</strong> — <em>separate outcome</em>. A launcher with no provider PID yet gets the "running in another terminal" sentence, as it already does on <code>session.open</code>. Taking over a client that is gone is harmless and confirmation-gated. A distinct "may still be running" sentence would touch the refusal, <code>opening</code> and both clients: roughly one small Task.</li>
-<li><strong>Running headless Session opened on the phone</strong> — <em>note, speculative</em>. Attach keeps <code>not_found</code> for a running <code>lf -b</code> worker, so the phone would read "saved, but not running". No Mobile path to that was found.</li>
-<li><strong>Listing and attach both carry the take-over verdict</strong> — <em>note</em>. <code>SessionRecord.action</code> already says "Take over" on listings. Both come from <code>resume_intent</code> and differ only by staleness.</li>
-<li><strong>Two round trips for the CLI without <code>--take-over</code></strong> — <em>note</em>. The fallthrough reaches <code>session.open</code>, which refuses with the same error. Kept so open stays the single admission path.</li>
+<li><strong>Unknown liveness reads as "is running"</strong> — <em>separate outcome</em>, roughly one small Task. A launcher with no provider PID gets the "running in another terminal" sentence on attach, as on open. Taking over a client that is gone is harmless and confirmation-gated.</li>
+<li><strong>Running headless Session opened on the phone</strong> — <em>note, speculative</em>. Attach keeps <code>not_found</code> for a running <code>lf -b</code> worker. No Mobile path to one was found.</li>
+<li><strong>Listing and attach both carry the take-over verdict</strong> — <em>note</em>. Both come from <code>resume_intent</code> and differ only by staleness.</li>
+<li><strong>Two round trips for the CLI without <code>--take-over</code></strong> — <em>note</em>. The fallthrough reaches open, which refuses with the same error. Kept so open stays the single admission path.</li>
+<li><strong>The refusal sentence names a command a phone cannot run</strong> — <em>note</em>. The sentence says <code>lf resume --take-over</code>. Mobile shows <code>summary</code> and <code>cost</code>, never the sentence, so nobody sees it there today.</li>
 </ul>
 
 <h2>Open questions</h2>
 
-<p>None that cannot be undone. The protocol revision is the only outward-facing choice, and it follows the repository's lockstep habit.</p>
+<p>None. The protocol revision is the only outward-facing choice and it follows the repository's lockstep habit.</p>

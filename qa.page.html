@@ -1,0 +1,34 @@
+<h1>dd771e · Take over on first open</h1>
+<p><b>Passes.</b> Against a real private server (protocol 83) and a real <code>lf -i</code> Claude conversation, Loopflow Mobile's screen opened straight on the offer. One older bug turned up and is fixed.</p>
+<h2>Still open</h2>
+<ul>
+<li><b>Phone transport not exercised.</b> The Mac firewall held the ad-hoc branch server, so pairing, TLS and the WebSocket were skipped: the real client, <code>TerminalLink</code> and <code>TerminalView</code> ran in a Simulator over the server's Unix socket. The physical-phone demo in the plan is still yours.</li>
+<li><b>A taken-over Claude conversation can reopen on a directory trust prompt</b> (<code>Adding a new directory…</code>). The provider asks it; it is visible and answerable on the phone.</li>
+<li><b>Refused Start it after a client appears</b> was not reproduced live: <code>lf -i resume</code> of a saved conversation comes back shared. The fixture test covers that branch.</li>
+</ul>
+<h2>Fixed: Start it again did nothing</h2>
+<p>When a terminal ended, the link discarded its grid, so <b>Start it again</b> and <b>New shell</b> sent nothing. <code>main</code> does the same. The new test failed before the fix; all 27 terminal tests pass after it, and the real server accepted two restarts in a row.</p>
+<lf-diff path="swift/LoopflowMobile/TerminalLink.swift"></lf-diff>
+<h2>Walked</h2>
+<table>
+<tr><th>Scenario</th><th>Seen</th></tr>
+<tr><td>Socket <code>session.attach</code>: live unshared / unknown Session</td><td><code>conflict take_over_required</code> / <code>not_found</code></td></tr>
+<tr><td><code>lf resume &lt;session&gt;</code> without <code>--take-over</code></td><td>Refusal, exit 1, client left running</td></tr>
+<tr><td>Phone first open, then dismiss and reconnect</td><td>Offer both times, no <code>session.open</code> sent, client alive</td></tr>
+<tr><td>Confirm take over</td><td>Mac client exited 0, phone live, reply answered after a return from the Mac</td></tr>
+<tr><td>Mac resumes while phone is live</td><td>"Open on another device", Continue here</td></tr>
+<tr><td>Saved Session</td><td>"saved, but not running" / Start it → live</td></tr>
+<tr><td><code>/exit</code>, then Start it again</td><td>Live (after the fix)</td></tr>
+</table>
+<h2>Real server: offer, confirm, live, elsewhere, ended</h2>
+<p>Captured before the fix.</p>
+<img src="screenshots/live/take-over.png" alt="Eight states of the phone screen against the real server">
+<h2>Real server: saved, ended, restarted (after the fix)</h2>
+<img src="screenshots/live/saved-ended.png" alt="Saved, ended, and restarted terminal">
+<h2>Take over in Dark, Light, Terracotta</h2>
+<img src="screenshots/ios/terminal-take-over-Loopflow-Dark.png" alt="take-over Loopflow-Dark">
+<img src="screenshots/ios/terminal-take-over-Loopflow-Light.png" alt="take-over Loopflow-Light">
+<img src="screenshots/ios/terminal-take-over-Terracotta.png" alt="take-over Terracotta">
+<img src="screenshots/ios/terminal-confirm-take-over-Loopflow-Dark.png" alt="confirm-take-over Loopflow-Dark">
+<img src="screenshots/ios/terminal-confirm-take-over-Loopflow-Light.png" alt="confirm-take-over Loopflow-Light">
+<img src="screenshots/ios/terminal-confirm-take-over-Terracotta.png" alt="confirm-take-over Terracotta">

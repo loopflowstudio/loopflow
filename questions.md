@@ -44,3 +44,12 @@ Assumptions taken headless; each is reversible.
 7. The Mobile fixture scripts attach and open refusals in arrival order.
    The tests check the first operation and the confirmed writes separately.
    The routed CLI still consults session.open under the launch lock as planned.
+
+## QA
+
+8. The Mac firewall held the ad-hoc branch server. I did not sign it with the
+   Developer ID or relay around the firewall; the app reached the private server
+   over its Unix socket from a temporary Simulator test instead.
+9. Fixed a bug that `main` also has: after a terminal ends, **Start it again** /
+   **New shell** sent nothing. One line in `TerminalLink`; included here because
+   it is the screen after a taken-over Session exits.

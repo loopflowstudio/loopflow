@@ -54,3 +54,10 @@ For `ship-review`; none blocks this outcome.
   open refuses with the same error. Kept: open under the launch lock is the
   single admission path.
 
+- **The refusal sentence names a command a phone cannot run.**
+  `take_over_required` says `lf resume --take-over`. Mobile shows `summary`
+  and `cost`, never the sentence, so nobody sees it there today. Note only.
+
+Built concept review at `8806951cff`: no review targets; the attach and open
+readings share `resume_intent` and one refusal. Test runs above were not
+rerun in that pass.

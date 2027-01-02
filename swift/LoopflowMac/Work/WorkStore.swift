@@ -599,7 +599,7 @@ final class WorkStore {
     func canOperateWorkspace(_ selection: ViewAddress.Place) -> Bool {
         guard case .workspace(let machine, _) = selection,
               let report = projection.workspace(selection) else { return false }
-        return machine == localMachineId && isLive(machine) && report.value.endedAt == nil
+        return machine == localMachineId && isLive(machine) && report.value.endedAt == nil && report.value.retirement == nil
     }
 
     func workspaceDestinations(from selection: ViewAddress.Place) -> [String] {

@@ -303,7 +303,7 @@ actor HeldServer: ServerCarrier {
             [["id": "ws_0000000000000000000000000000000\(number)", "work_id": task(number), "repository": repository,
               "path": $0, "branch": "task-\(number)", "base_commit": String(repeating: "b", count: 40),
               "stack_parent_work_id": NSNull(), "stack_parent_branch": NSNull(), "pull_request": pr ?? NSNull(),
-              "landing": NSNull(), "ci_incident": NSNull(), "primary_run_id": NSNull(), "ended_at": NSNull()]]
+              "landing": NSNull(), "ci_incident": NSNull(), "retirement": NSNull(), "primary_run_id": NSNull(), "ended_at": NSNull()]]
         } ?? []
         return ["work_id": task(number), "attended": false, "auto": false, "status": status, "failed": false,
                 "status_word": status == "idle" ? NSNull() : status.capitalized, "completion": NSNull(),
@@ -1485,7 +1485,7 @@ final class WorkFeedTests: XCTestCase {
         await feed.refresh()
         let held = await server.writes
         XCTAssertEqual(held.count, 1, "Undo waits for the command answer even across a fresh reading")
-        try await server.queueCompletion("LOO-1 will complete when PR #912 merges")
+        try await server.queueCompletion("LOO-1: Completes when PR #912 merges")
         try await Self.until { await server.writes.count == 2 }
         XCTAssertNil(feed.notices.event, "A late answer must not offer Undo a second time")
         let commands = await server.commands
@@ -1671,7 +1671,7 @@ final class WorkFeedTests: XCTestCase {
     }
 
     func testAbandonNoticesOnlyRetainedCleanup() async throws {
-        let sentence = "LOO-19 is canceled, but cleanup didn’t finish. Its checkout, branch or PR may remain."
+        let sentence = "LOO-19 is canceled. Checkout has uncommitted changes. Discard them: lf work abandon 9c4e12 --force"
         for cleaned in [true, false] {
             let (server, feed, row) = try await endingFixture(openChildren: 0)
             var shown = false
@@ -1712,7 +1712,7 @@ final class WorkFeedTests: XCTestCase {
         feed.end(leaf, .complete)
         let key = try XCTUnwrap(feed.notices.event?.key)
         try await Self.until { await server.heldWrites.count == 1 }
-        let pending = "LOO-2 will complete when PR #912 merges"
+        let pending = "LOO-2: Completes when PR #912 merges"
         try await server.queueCompletion(pending)
         try await Self.until { feed.pendingChanges.changes.isEmpty }
         XCTAssertEqual(feed.row(leaf.id)?.ended, false)

@@ -44,6 +44,10 @@ pub enum CoreError {
 #[derive(Debug, Error, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum GitError {
+    #[error(
+        "remove worktree: Session {session} is running in this worktree; stop it before removing"
+    )]
+    RunningSession { session: String },
     #[error("{command}: {stderr}")]
     CommandFailed { command: String, stderr: String },
     #[error("io error: {0}")]

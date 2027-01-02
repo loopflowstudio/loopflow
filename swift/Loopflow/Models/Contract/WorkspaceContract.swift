@@ -15,6 +15,38 @@ public struct WorkspaceList: Codable, Equatable, Sendable {
     }
 }
 
+public enum RetirementCause: String, Codable, Sendable {
+    case viewed, running, persistent, other
+    case uncommittedChanges = "uncommitted_changes"
+    case unsettledDelivery = "unsettled_delivery"
+    case unreadablePr = "unreadable_pr"
+}
+
+public struct WorkspaceRetirement: Codable, Equatable, Sendable {
+    public let cause: RetirementCause?
+    public let needsPerson: Bool
+    public let sentence: String
+
+    private enum CodingKeys: String, CodingKey, CaseIterable {
+        case cause, sentence
+        case needsPerson = "needs_person"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.contractFields(CodingKeys.self)
+        cause = try fields.decode(RetirementCause?.self, forKey: .cause)
+        needsPerson = try fields.decode(Bool.self, forKey: .needsPerson)
+        sentence = try fields.decode(String.self, forKey: .sentence)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        try fields.encode(cause, forKey: .cause)
+        try fields.encode(needsPerson, forKey: .needsPerson)
+        try fields.encode(sentence, forKey: .sentence)
+    }
+}
+
 /// Machine-owned Git slot. A stack points at Work and a branch, never at a
 /// Workspace ID on another Machine.
 public struct Workspace: Codable, Equatable, Sendable {
@@ -31,9 +63,10 @@ public struct Workspace: Codable, Equatable, Sendable {
     public let ciIncident: CiIncident?
     public let primaryRunId: RunId?
     public let endedAt: UnixSeconds?
+    public let retirement: WorkspaceRetirement?
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
-        case id, path, branch, landing
+        case id, path, branch, landing, retirement
         case workId = "work_id"
         case repository
         case baseCommit = "base_commit"
@@ -60,6 +93,7 @@ public struct Workspace: Codable, Equatable, Sendable {
         ciIncident = try fields.decode(CiIncident?.self, forKey: .ciIncident)
         primaryRunId = try fields.decode(RunId?.self, forKey: .primaryRunId)
         endedAt = try fields.decode(UnixSeconds?.self, forKey: .endedAt)
+        retirement = try fields.decode(WorkspaceRetirement?.self, forKey: .retirement)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -77,6 +111,7 @@ public struct Workspace: Codable, Equatable, Sendable {
         try fields.encode(ciIncident, forKey: .ciIncident)
         try fields.encode(primaryRunId, forKey: .primaryRunId)
         try fields.encode(endedAt, forKey: .endedAt)
+        try fields.encode(retirement, forKey: .retirement)
     }
 }
 

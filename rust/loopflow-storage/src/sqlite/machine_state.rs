@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use loopflow_model::contract::{Checkpoint, QueuedCompletion};
+use loopflow_model::contract::{Checkpoint, QueuedCompletion, RetirementCause};
 
 use loopflow_model::id::{LfSessionId, RunId, RunStepId, WorkId, WorkspaceId};
 use rusqlite::{Connection, Params};
@@ -23,10 +23,21 @@ pub type WorkspacePr = TaskPr<Option<WorkId>>;
 #[derive(Debug)]
 pub struct WorkspaceFacts {
     pub workspace: WorkspaceRecord,
+    pub retirement: Option<RetirementFacts>,
     pub pr: Option<WorkspacePr>,
     pub landing: Option<PrLanding>,
     pub incident: Option<IncidentFacts>,
     pub primary_run_id: Option<RunId>,
+}
+
+#[derive(Debug)]
+pub struct RetirementFacts {
+    pub cause: Option<RetirementCause>,
+    pub detail: Option<String>,
+    pub due_at: Option<i64>,
+    pub retry_at: Option<i64>,
+    pub failures: u32,
+    pub selector: String,
 }
 
 #[derive(Debug)]
@@ -109,6 +120,52 @@ fn provider_waits_in(conn: &Connection) -> StoreResult<Vec<ProviderWait>> {
     Ok(waits)
 }
 
+fn workspace_retirements_in(
+    conn: &Connection,
+    ids: &str,
+) -> StoreResult<HashMap<WorkspaceId, RetirementFacts>> {
+    // The same Work can have checkouts in multiple repositories. Only the
+    // exact checkout pinned at closure carries this intent.
+    let mut query = conn.prepare_cached(
+        "SELECT w.id,r.task_id,r.cause,r.reason,r.due_at,r.retry_at,r.failures
+         FROM json_each(?1) j
+         CROSS JOIN workspaces w ON w.id=j.value
+         CROSS JOIN task_retirements r ON r.task_id=w.work_id AND r.checkout=w.path
+         WHERE r.phase!='retired'",
+    )?;
+    let mut rows = query.query([ids])?;
+    let mut matched = Vec::new();
+    while let Some(row) = rows.next()? {
+        let id = WorkspaceId::from_raw(row.get::<_, String>(0)?);
+        let work: WorkId = row.get(1)?;
+        let facts = RetirementFacts {
+            selector: work.to_string(),
+            cause: row
+                .get::<_, Option<String>>(2)?
+                .map(|value| serde_json::from_value(value.into()))
+                .transpose()?,
+            detail: row.get(3)?,
+            due_at: row.get(4)?,
+            retry_at: row.get(5)?,
+            failures: row.get(6)?,
+        };
+        matched.push((id, work, facts));
+    }
+    // Only the discard command needs a short, unambiguous Work selector.
+    let dirty = matched.iter().filter_map(|(_, work, facts)| {
+        (facts.cause == Some(RetirementCause::UncommittedChanges)).then_some(work)
+    });
+    let mut prefixes = super::children::short_task_prefixes(conn, dirty)?;
+    let mut retirements = HashMap::new();
+    for (id, work, mut facts) in matched {
+        if let Some(prefix) = prefixes.remove(&work) {
+            facts.selector = prefix;
+        }
+        retirements.insert(id, facts);
+    }
+    Ok(retirements)
+}
+
 /// Read delivery and Run facts only for the selected Workspaces, preserving
 /// the order of the input. Each history lookup starts from a selected ID.
 pub(super) fn workspace_facts_in(
@@ -119,6 +176,7 @@ pub(super) fn workspace_facts_in(
         return Ok(Vec::new());
     }
     let ids = serde_json::to_string(&workspaces.iter().map(|ws| &ws.id).collect::<Vec<_>>())?;
+    let mut retirements = workspace_retirements_in(conn, &ids)?;
     let mut prs = super::workspaces::workspace_task_prs_in(conn, &ids)?;
     let published = prs
         .iter()
@@ -179,6 +237,7 @@ pub(super) fn workspace_facts_in(
             let incident = landing.as_ref().and_then(|l| incidents.remove(&l.id));
             let primary_run_id = primary_runs.remove(id).flatten();
             WorkspaceFacts {
+                retirement: retirements.remove(id),
                 workspace,
                 pr,
                 landing,

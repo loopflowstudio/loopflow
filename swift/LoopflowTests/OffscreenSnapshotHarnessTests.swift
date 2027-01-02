@@ -127,6 +127,8 @@ struct OffscreenSnapshotHarnessTests {
         case endWorkAbandonChildren = "LoopflowMac.EndWorkSheet · Abandon with children"
         case endWorkAbandonBatch = "LoopflowMac.EndWorkSheet · Abandon batch"
         case sidebarTriage = "LoopflowMac.WorkWindowView · Sidebar triage"
+        case workBriefRetirementBlocked = "LoopflowMac.WorkWindowView · Retained checkout"
+        case healthPopoverCleanup = "LoopflowMac.MachineHealthContent · Checkout needs cleanup"
         case workNoticeAbandonRetained = "LoopflowMac.WorkWindowView · Abandoned with cleanup pending"
         case queuedTable = "LoopflowMac.WorkWindowView · Queued completion rows"
         case queuedWaiting = "LoopflowMac.WorkWindowView · Completes on merge"
@@ -216,7 +218,7 @@ struct OffscreenSnapshotHarnessTests {
             case .fresh: .fresh
             case .work, .endWorkComplete, .endWorkCompleteFinish, .endWorkCompleteBatch,
                  .endWorkAbandon, .endWorkAbandonChildren, .endWorkAbandonBatch,
-                 .workNoticeAbandonRetained, .workNoticeRefusal, .workNoticeParentPr,
+                 .workBriefRetirementBlocked, .healthPopoverCleanup, .workNoticeAbandonRetained, .workNoticeRefusal, .workNoticeParentPr,
                  .themeBanner, .indexAll, .repoScope, .workScope, .nestedScope, .sidebarTriage, .collapsedScope, .workArea,
                  .live, .files, .palette, .paletteAbandon, .shell, .staleShell, .endedShell, .staleTUI, .disconnectedTUI,
                  .disconnectedEndTUI, .replacedTUI, .endedTUI, .takeOverTUI: .live
@@ -358,6 +360,8 @@ struct OffscreenSnapshotHarnessTests {
             Surface(group: "desktop", name: "end-work-abandon-children", scene: .endWorkAbandonChildren, viewports: [("sheet", 480, 240)]),
             Surface(group: "desktop", name: "end-work-abandon-batch", scene: .endWorkAbandonBatch, viewports: [("sheet", 480, 360)]),
             Surface(group: "desktop", name: "sidebar-triage", scene: .sidebarTriage, viewports: [("window", 840, 560)]),
+            Surface(group: "desktop", name: "work-brief-retirement-blocked", scene: .workBriefRetirementBlocked, viewports: [("narrow", 840, 560)]),
+            Surface(group: "desktop", name: "health-popover-cleanup", scene: .healthPopoverCleanup, viewports: [("popover", 340, 104)]),
             Surface(group: "desktop", name: "work-notice-abandon-retained", scene: .workNoticeAbandonRetained, viewports: [("narrow", 840, 560)]),
             Surface(group: "desktop", name: "work-notice-leaf-waiting", scene: .workNoticeLeafWaiting, viewports: [("narrow", 840, 560)]),
             Surface(group: "desktop", name: "work-notice-parent-pr", scene: .workNoticeParentPr, viewports: [("narrow", 840, 560)]),
@@ -526,7 +530,7 @@ struct OffscreenSnapshotHarnessTests {
                         window.notices.current?.text == "Resume after sleep couldn't be completed: PR #1979 has not merged; merge it or abandon the Task"
                     )
                 } else if surface.scene == .workNoticeLeafWaiting {
-                    try #require(window.notices.current?.text == "Resume after sleep will complete when PR #1979 merges")
+                    try #require(window.notices.current?.text == "Resume after sleep: Completes when PR #1979 merges")
                     try #require(window.sidebarSelection == [task])
                 } else if surface.scene == .workNoticeRefusal {
                     await transport.handleTriageWrites { _, _ in
@@ -536,16 +540,23 @@ struct OffscreenSnapshotHarnessTests {
                 } else {
                     endWorkSheet = EndWorkSheet(window: window, question: try #require(window.asking))
                 }
-            case .workNoticeAbandonRetained:
+            case .workNoticeAbandonRetained, .workBriefRetirementBlocked, .healthPopoverCleanup:
                 let window = try #require(fixture.page)
                 let transport = try #require(window.store.transport as? WorkFixtureTransport)
-                let siblings = window.store.projection.catalog.filter {
-                    ["Retain queued drafts", "Pair a second Mac"].contains($0.work.title)
-                }.map(\.id)
-                try #require(siblings.count == 2)
-                await transport.setRetainedAbandon(for: siblings)
-                await window.triage(.abandon, works: siblings)
+                let task = try #require(window.store.projection.catalog.first { $0.work.title == "Retain queued drafts" }?.work)
+                let machine = await transport.localMachine()
+                let checkout = try await transport.reportRetirement(for: task.id, on: machine, needsPerson: true)
+                let sentence = try #require(checkout.retirement?.sentence)
+                try await awaitWorkChange { window.store.projection.health.machineCount == 1 }
+                await transport.setRetainedAbandon(for: [task.id], sentence: "\(task.displayName) is canceled. \(sentence)")
+                await window.triage(.abandon, works: [task.id])
                 await window.answer(try #require(window.asking), with: nil)
+                try await awaitWorkChange { window.store.projection.work(task.id) == nil }
+                let show = try #require(window.notices.event?.action)
+                if surface.scene == .workBriefRetirementBlocked {
+                    show.perform()
+                    window.notices.dismiss()
+                }
             case .shellCloseFailure:
                 let window = try #require(fixture.page)
                 let transport = try #require(window.store.transport as? WorkFixtureTransport)
@@ -822,6 +833,10 @@ struct OffscreenSnapshotHarnessTests {
                                .disconnectedEndTUI, .replacedTUI, .endedTUI, .staleShell, .endedShell,
                                .staleChanges].contains(surface.scene) {
                         bitmap = try await connectionSnapshot(surface.scene, fixture: fixture, size: size, theme: theme, density: density)
+                    } else if surface.scene == .healthPopoverCleanup {
+                        let window = try #require(fixture.page)
+                        bitmap = try OffscreenSnapshot.render(MachineHealthContent(window: window, close: {}),
+                                                              size: size, theme: theme, density: density)
                     } else if let stage = surface.stage, surface.scene != .workArea {
                         let workWindow = try #require(fixture.page)
                         await fixture.seedTranscripts(in: workWindow)
@@ -837,6 +852,8 @@ struct OffscreenSnapshotHarnessTests {
                              .fresh, .live, .kickoff, .land:
                             workWindow.showCompanion(.brief)
                             visible = stage.brief
+                        case .workBriefRetirementBlocked:
+                            visible = try #require(workWindow.store.projection.workspace(workWindow.canvas)?.value.retirement?.sentence)
                         case .clean: workWindow.showCompanion(.changes); visible = "No changes"
                         case .palette, .paletteAbandon:
                             workWindow.showCompanion(.brief)
@@ -1922,7 +1939,7 @@ final class WorkWindowSnapshotFixture {
             try seedWorkCache(snapshot, in: directory)
             let lineage = try #require(snapshot.work?.works.prefix(4))
             let workWindow = try await open(transport, places: [.portfolio] + lineage.dropFirst().map { .work($0.id) }, failure: nil)
-            try #require(WorkHealthSummary(machines: workWindow.store.machines).machineCount == 0)
+            try #require(workWindow.store.projection.health.machineCount == 0)
             page = workWindow
             _ = workWindow.deck.panes(for: workWindow.canvas, sessions: workWindow.store.projection.chatSessions(for: workWindow.canvas))
             return

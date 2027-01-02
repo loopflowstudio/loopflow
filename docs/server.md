@@ -16,8 +16,8 @@ running build (`executable_sha256`) and [Work readiness](#server-readiness-and-s
 Older servers that answer only the legacy probe report `unknown`.
 
 Update Loopflow Desktop, Loopflow Mobile, the CLI, and all connected Machine
-servers together. Protocol revision 81 requires an exact match
-(`x-revision: 81`, `x-min-revision: 81`). Older clients receive `incompatible`.
+servers together. Protocol revision 82 requires an exact match
+(`x-revision: 82`, `x-min-revision: 82`). Older clients receive `incompatible`.
 
 Run `lf server describe --json` to see the request and response schemas.
 Each operation lists its permitted callers (`x-callers`), visibility
@@ -292,7 +292,7 @@ before touching storage:
 | `work.review.pr` | Takes `{ work_id, machine }` and returns `LandedPr` (`{ title, merge_commit, merged_at, body }`), taking `merged_at` from the synced PR when known, checking local `pull_requests` first, and falling back on demand to cached `gh api` reads for `github.com` PR URLs. [`body.state`](../tests/fixtures/dto/contract_work_review_pr.json) is `available` with `body.text`, `empty`, or `unavailable` with `body.reason`. |
 | `work.create` | Takes `creation_id` and `follows` in the body. Send `null` for ordinary Work or `{ work_id, kind }` to link the new Work to landed Work in the same repository (synced across Machines through the hub). The kind is `follow_up` or `revert`. Returns `task`, `graph`, `session_id`, `milestone`, `session`, `parent`, `worktree`, `branch`, and `launch_error`. Every field on the answer and its Tasks must be present, including nulls. Checks the [checkout](#missing-or-removed-checkout) before filing. See [creation recovery](#recover-a-submitted-creation). |
 | `work.completion` | [Preview open children](#previewing-and-settling-open-children) for `{ work_ids, ending }` (`"complete"` or `"abandon"`) once on this Machine. |
-| `work.{update,complete,abandon,reopen,claim,unassign,move}` | ID-only Work planning mutations. `work.complete` and `work.abandon` take [`{ work_id, children }`](#previewing-and-settling-open-children). `work.move` takes `{ work_id, machine }`. |
+| `work.{update,complete,abandon,reopen,claim,unassign,move}` | ID-only Work planning mutations. `work.complete` and `work.abandon` take [`{ work_id, children }`](#previewing-and-settling-open-children). `work.move` takes `{ work_id, machine }`. On [earlier-ID Work](work.md#earlier-tasks-after-rebinding), `work.update` returns `conflict` naming `lf repo --bind <earlier-id>`, while `work.complete`, `work.reopen`, and `work.abandon` succeed without rebinding. |
 | `work.link.{ls,add,rm,sync,resolve}` | Lists, attaches, removes, and syncs external tracker links on a `work_id`, or resolves a `loopflow://` address (`work.link.resolve`) through the same Rust resolver as `lf open --link --json` (including `?path=<file>&line=<n>`). Every [link target](../tests/fixtures/dto/work_links.json) field must be present, including nulls. `repo_id` and `task_id` each hold a `WorkId` or `null`. |
 | `work.proof` | Takes `{ work_id, machine }` and returns up to 64 recent verification receipts across up to 24 Sessions (at most 500 tool items or 16 transcript pages per Session), with `outcome` (`passed`, `failed`, `running`, or `unknown`), `stale_after_edits`, and `truncated`. |
 | `workspace.*` | `workspace.ls` lists Workspaces for `{ work_id, machine }`. `workspace.{commit,sync}` commit and sync branch changes. `workspace.shell.{start,attach,close}` manage shells by `(workspace_id, shell_id)`. |
@@ -304,7 +304,7 @@ before touching storage:
 | `machines.state` | Returns [`FleetState`](#machine-routing). The `status` filter (`waiting`, `working`, `stopped`, `idle`) applies to execution in `machines` and leaves `set_aside` intact. `lf machine state --json` passes `status: null` and `lf ready --json` passes `status: ["waiting"]`. |
 | `machine.{state,ls,doctor}` | `machine.state` returns local `MachineState` with `observed_at`, `read_at` (the `planning` revision read in the snapshot), `works`, `unbound_workspaces`, `unbound_sessions`, `provider_limits`, `disk` (`null` when healthy, or `{ condition: "warning" | "unknown", sentence }`), and `repositories` (each registered checkout's `repository_id`, `path`, `standing` — `current`, `earlier_id`, `not_selected`, `checkout_missing`, or `temporary` — `launchable`, `found_at`, and verbatim `sentence`). See [Session ownership](#session-ownership). A `status` filter retains matching `works`, clears both unbound lists, and passes active provider waits, `disk`, and `repositories` through. `machine.ls` lists registered Machines; `machine.doctor` runs the ledger self-audit. |
 | `machine.file_access` | Returns [file access for a new holder](security.md#macos-file-access-tcc) on this Mac (`{ subject, full_disk, sentence, warning, settings_url }`) or `null` off macOS. |
-| `run.{admit,continue,ls,show,pause,answer}` | `run.continue` (`{ work_id, flow, from, agent, machine }`, what `lf run <ID> --from` does) continues the Work's primary Run or starts one; `run.admit` refuses while a primary Run stands. `run.admit` admits a primary Run (`{ creation_id, work_id, machine, flow, from, agent, approve }`) without client `directory`. Both check [ownership](#task-held-by-a-teammate), the [checkout](#missing-or-removed-checkout), and [agent selection](#missing-default-agent) before admission. `run.ls` lists Runs (for a `work_id`, an explicit `machine`, or this Machine); `run.show` (`{ run_id, work_id, machine }`) returns a Run with `status`, its named or frozen ephemeral Flow, and steps carrying `session_id`, `exit_code`, `error`, and typed `stop` (`checkpoint` or `external_wait`); `run.pause` holds or stops a Work's Run (`work_id`); [`run.answer`](#answering-a-checkpoint) checks for a live checkout and commits a reply to a waiting checkpoint. |
+| `run.{admit,continue,ls,show,pause,answer}` | `run.continue` (`{ work_id, flow, from, agent, machine }`, what `lf run <ID> --from` does) continues the Work's primary Run or starts one; `run.admit` refuses while a primary Run stands. `run.admit` admits a primary Run (`{ creation_id, work_id, machine, flow, from, agent, approve }`) without client `directory`. Both check [ownership](#task-held-by-a-teammate), the [checkout](#missing-or-removed-checkout), [selected plan](work.md#earlier-tasks-after-rebinding) (`conflict` on earlier-ID Work), and [agent selection](#missing-default-agent) before admission. `run.ls` lists Runs (for a `work_id`, an explicit `machine`, or this Machine); `run.show` (`{ run_id, work_id, machine }`) returns a Run with `status`, its named or frozen ephemeral Flow, and steps carrying `session_id`, `exit_code`, `error`, and typed `stop` (`checkpoint` or `external_wait`); `run.pause` holds or stops a Work's Run (`work_id`); [`run.answer`](#answering-a-checkpoint) checks for a live checkout and commits a reply to a waiting checkpoint. |
 | `checkpoint.get` | Read-only check for an exact `(run_step_id, generation)` with `work_id` and pinned `machine`. Returns `waiting`, `answered` (with the winning `CheckpointAnswer`), `stale`, or `not_found`. |
 | `steer.{send,preview,get,retract}` | `steer.send` sends an `immediate` or `after_turn` steer to a Work or Session. Include required-nullable `sender_session_id` (`LfSessionId` or `null`): on a Task steer, a non-null ID omits that Session from delivery, wakes, and receipts; empty or whitespace-only values return `invalid`; non-Task targets ignore it. Set `work_id` to the Session's Work for routing, or `null` for a Work target. A `machine` pin on either `steer.preview` or `steer.send` selects that Machine, including the gateway itself. On the first attempt, an unpinned remote Task can fall back locally if the connection fails to open (`reached: "shared" \| "here"`, `runs_on`). An unreachable pinned Machine returns `unavailable` before dispatch. [Retry a steer after a lost reply](#retry-a-steer-after-a-lost-reply). `steer.get` (`{ steer_id, work_id, machine }`) reads or subscribes to delivery status. `steer.retract` takes the same fields and retracts before any Session claims it. |
 | `session.*` | Every Session-addressed operation carries `{ session_id, work_id, machine }` inline (`work_id` and `machine` required-nullable). Includes `session.ls` (bounded, optional `work_id`, `headless`, `finished`), `session.show` (subscribable), `session.open` (`{ session_id, request, rows, cols, work_id, machine, settings, placement, take_over }`), `session.attach`, `session.restart` (`{ session_id, work_id, machine, agent, fresh_thread, confirm_restart, creation_id }`), `session.{rename,bind}` (typed IDs, no `directory`), and `session.{transcript,transcript.chunk,live_tail,turn_diffs,turn_changes,turn_patch,turn_file,turn_fork,continuity,draft.set,draft.claim,reading.handoff,image.save,steers}`. [Turn reads and forks](#reading-turn-changes-patches-and-files) work after checkout removal. `session.turn_fork` returns `work` as a `WorkId`. |
@@ -764,7 +764,8 @@ A leaf ignores the child choice. If its PR is open or publishing, the Machine
 queues completion and leaves the leaf open. The
 [`TaskCompleted` result](../tests/fixtures/dto/work_completed.json) includes
 the Task fields, `children`, and `pending`. While queued, `children` is empty
-and `pending` holds the waiting sentence for the one-shot receipt and Notice.
+and `pending` holds the `<label>: <sentence>` reply (such as
+`LOO-12: Completes when PR #1979 merges`) for the one-shot receipt and Notice.
 Once completed, `pending` is `null`. The standing queued state on live reads
 lives on [`WorkExecution.completion`](#work-and-agent-fields).
 
@@ -772,7 +773,9 @@ lives on [`WorkExecution.completion`](#work-and-agent-fields).
 for the named Work, excluding descendants. Both keys are required and extra
 keys are rejected. For example, `{ "label": "LOO-18", "retained": null }`
 means [cleanup](work.md#end-work) finished or there was nothing to retire.
-Otherwise `retained` holds the sentence shown by the CLI, Desktop, and Mobile.
+When cleanup is blocked, `retained` holds
+`{label} is canceled. {retirement.sentence}` for a [retained checkout](#workspace-retirement)
+or a generic warning if only branches or PRs remain.
 
 The Machine checks the choice inside the transaction that settles the
 parent and its children. Completion also rechecks the PR. A missing choice
@@ -961,13 +964,14 @@ lf machine state --json | jq '.machines[].reading.value.works[]? | {work_id, sta
 Every `WorkExecution` requires a `completion` key. It holds the Machine’s
 `QueuedCompletion` for open Work, or `null` when no request is pending.
 Rust uses the Work’s path name, tracker identifier, or shortest unique local
-ID as `<label>`, in that order. Only the PR wait sentence starts with
-`<label>` because it also appears as a standalone `lf work complete` reply
-and Notice. A blocking PR takes precedence over an earlier settlement error.
+ID as `<label>`, in that order. A blocking PR takes precedence over an
+earlier settlement error.
 
 | Recorded state | `status` | `word` | `sentence` |
 |---|---|---|---|
-| PR publishing or open | `waiting` | `"Completes on merge"` | `<label> will complete when PR #<n> merges` (or `when its pull request opens and merges`) |
+| PR publishing | `waiting` | `"Completes on merge"` | `Completes when its pull request opens and merges` |
+| PR open, number unknown | `waiting` | `"Completes on merge"` | `Completes when its pull request merges` |
+| PR open, number known | `waiting` | `"Completes on merge"` | `Completes when PR #<n> merges` |
 | PR closed without merging | `failed` | `"Completion failed"` | `PR #<n> was closed without merging; publish again or abandon the Task` |
 | No blocking PR, recorded error | `failed` | `"Completion failed"` | `Could not complete: <error>. Retry: lf work complete <label>` |
 | No blocking PR, no error | `waiting` | `"Completion queued"` | `Completion is queued. Finish now: lf work complete <label>` |
@@ -982,6 +986,38 @@ The same field appears in `lf work show <ID> --json` at `execution.completion`
 and `lf work status <ID> --json` at `runtime.completion` when those objects
 are present. At Run end the queued sentence replaces a paused Task’s
 completion refusal or a finished Task’s prompt to complete.
+
+#### Workspace retirement
+
+Every `Workspace` in `machine.state`, `workspace.ls`, and `work.show` requires
+a `retirement` key. It is `null` unless the Machine has a pending cleanup
+record for that Work ID and checkout path. A dirty canceled checkout has
+this `WorkspaceRetirement` value.
+
+```json
+{
+  "cause": "uncommitted_changes",
+  "needs_person": true,
+  "sentence": "Checkout has uncommitted changes. Discard them: lf work abandon 9c4e12 --force"
+}
+```
+
+| `cause` | `needs_person` | Meaning |
+|---|---|---|
+| `null` | `false` | Scheduled for removal after its grace deadline, or queued for the next cleanup pass. |
+| `viewed` | `false` | Held open by a Task terminal or Workspace shell viewer. |
+| `running` | `false` | Held by a running Session, Flow, or shell job. |
+| `persistent` | `false` | Branch is marked persistent and stays on disk. |
+| `uncommitted_changes` | `true` | Save the edits or discard them with the printed command. |
+| `unsettled_delivery` | `true` | Resolve the PR or review the retained branch before removal. |
+| `unreadable_pr` | `true` | Correct the linked PR’s URL or check GitHub access. |
+| `other` | `true` after 3 consecutive failures | Cleanup retries with backoff. Inspect the checkout before removing it. |
+
+`WorkExecution.sentence` uses `retirement.sentence` when it would otherwise
+show the checkout path. Desktop lists live checkouts with `needs_person: true`
+in Machine health. Reads use the last recorded cause without probing Git.
+Abandonment and the hourly [cleanup pass](workspaces.md#failure-and-worktree-cleanup)
+refresh the cause.
 
 #### Answering a checkpoint
 
@@ -1087,7 +1123,8 @@ the Work's next `generation`. A reply to an interrupted step returns `conflict`.
 A replay of an earlier answer returns `already_answered`. A Workspace or
 Session can still keep the Work in `machine.state` or `machines.state`.
 When `lf work abandon` removes the checkout, it retires the
-Workspace at once.
+Workspace at once. If cleanup is blocked, the Workspace stays in
+`machine.state` with its `retirement` sentence until removed.
 
 ```text
 $ lf machine state
@@ -1425,10 +1462,10 @@ paths in sorted order in `found_at` and includes them in `sentence`.
 To reconnect, send a matching path to `repositories.set` with
 `change.action: "relocate"`. Reading Machine state never moves a registration.
 
-`launchable` reports whether the checkout passes the check used by
-`work.create` and `run.admit`. Read this required boolean directly.
-An unreadable `current` checkout reports `false`. A live checkout can
+`launchable` reports whether `work.create` and `run.admit` can access the
+checkout. An unreadable `current` checkout reports `false`. A live checkout can
 report `true` even with `temporary`, `earlier_id`, or `not_selected` standing.
+Run admission also requires the [selected plan](work.md#earlier-tasks-after-rebinding).
 
 | Checkout | `standing` | `launchable` | `sentence` |
 |---|---|---|---|

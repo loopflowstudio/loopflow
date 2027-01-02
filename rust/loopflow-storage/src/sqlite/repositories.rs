@@ -405,6 +405,18 @@ impl SqliteStore {
         repository_id_in(&conn, repo)
     }
 
+    /// None when this plan isn't registered at this checkout.
+    pub fn plan_selected_at(&self, repo: &str, id: &RepositoryId) -> StoreResult<Option<bool>> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        conn.query_row(
+            "SELECT selected FROM repository_plans WHERE id=?1 AND repo=?2",
+            params![id, repo],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(Into::into)
+    }
+
     /// Let `id`, the name another Machine gives this repository, find the
     /// checkout at `repo` too. The selected identity and every saved row stay.
     /// `false` when `id` already names another checkout on this Machine.

@@ -33,7 +33,48 @@
       },
       "primary_run_id": "run_00000000000000000000000000000001",
       "ended_at": null,
-      "repository": "repo_00000000000000000000000000000002"
+      "repository": "repo_00000000000000000000000000000002",
+      "retirement": null
+    },
+    {
+      "id": "ws_00000000000000000000000000000003",
+      "work_id": "9c4e1200-0000-4000-8000-000000000005",
+      "path": "/checkout/ended-3",
+      "branch": "ended-3",
+      "base_commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "stack_parent_work_id": null,
+      "stack_parent_branch": null,
+      "pull_request": null,
+      "landing": null,
+      "ci_incident": null,
+      "primary_run_id": null,
+      "ended_at": null,
+      "repository": "repo_00000000000000000000000000000002",
+      "retirement": {
+        "cause": "uncommitted_changes",
+        "needs_person": true,
+        "sentence": "Checkout has uncommitted changes. Discard them: lf work abandon 9c4e12 --force"
+      }
+    },
+    {
+      "id": "ws_00000000000000000000000000000004",
+      "work_id": "00000000-0000-4000-8000-000000000006",
+      "path": "/checkout/ended-4",
+      "branch": "ended-4",
+      "base_commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "stack_parent_work_id": null,
+      "stack_parent_branch": null,
+      "pull_request": null,
+      "landing": null,
+      "ci_incident": null,
+      "primary_run_id": null,
+      "ended_at": null,
+      "repository": "repo_00000000000000000000000000000002",
+      "retirement": {
+        "cause": null,
+        "needs_person": false,
+        "sentence": "Checkout is queued for removal on the next cleanup pass."
+      }
     },
     {
       "id": "ws_00000000000000000000000000000002",
@@ -54,7 +95,8 @@
       "ci_incident": null,
       "primary_run_id": null,
       "ended_at": null,
-      "repository": "repo_00000000000000000000000000000002"
+      "repository": "repo_00000000000000000000000000000002",
+      "retirement": null
     }
   ]
 }

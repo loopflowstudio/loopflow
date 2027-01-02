@@ -228,7 +228,7 @@ pub async fn save(
             receipt,
         )
         .await
-        .map_err(super::ownership_error)?;
+        .map_err(super::authority_error)?;
     drop(source._admission);
     Ok(task)
 }

@@ -7,6 +7,8 @@
 //! the Machine it expects, which refuses it if the route reaches another, so
 //! no identity probe runs before each one.
 
+use std::path::Path;
+
 use anyhow::{anyhow, bail, Context, Result};
 
 pub mod packet;
@@ -265,10 +267,10 @@ async fn relay_task(
         }
     }
     if target.is_some() {
-        crate::store::ownership::ingest_ownership_marker(
+        crate::store::ownership::ingest_ownership_log(
             &store.sqlite,
             &task.id,
-            &moved_task.ownership_marker,
+            &moved_task.ownership_log,
         )?;
     }
     let (receipt, continue_stopped) = receive(store, &moved, target.as_ref())
@@ -471,6 +473,7 @@ async fn ready(
         return Ok(());
     }
     let mut args = vec!["session".into(), "receive".into(), "--check".into()];
+    let mut directory = None;
     if let Some((task, repository, from)) = task {
         args.extend([
             "--task".into(),
@@ -482,29 +485,22 @@ async fn ready(
             "--from".into(),
             from.to_string(),
         ]);
-        if let Some(path) = store.sqlite.repository_path(repository)? {
+        directory = store.sqlite.repository_path(repository)?;
+        if let Some(path) = &directory {
             args.extend([
                 "--origin".into(),
-                crate::git::git_stdout(
-                    std::path::Path::new(&path),
-                    &["remote", "get-url", "origin"],
-                )?
-                .trim()
-                .to_string(),
+                crate::git::git_stdout(Path::new(path), &["remote", "get-url", "origin"])?
+                    .trim()
+                    .to_string(),
             ]);
         }
     }
     let mut checked = crate::machine::ssh::request(target, &args, None).await;
-    // A hub without the repository holds none of its plan; the check has just
-    // cloned it there, so the plan can go now and the Task is found.
-    if let (Err(_), Some((_, repository, _))) = (&checked, task) {
-        let hub = crate::ops::plan_hub::hub(&store.sqlite)?;
-        if !hub.is_local() && hub.id == target.id {
-            if let Some(path) = store.sqlite.repository_path(repository)? {
-                if crate::ops::plan_hub::sync(&store.sqlite, std::path::Path::new(&path)).is_ok() {
-                    checked = crate::machine::ssh::request(target, &args, None).await;
-                }
-            }
+    // The check may have just cloned the repository on the hub, or a
+    // sibling spoke may need our latest plan before it can pull the Task.
+    if let (Err(_), Some(path)) = (&checked, directory) {
+        if sync_remote_hub(store, Path::new(&path)).await {
+            checked = crate::machine::ssh::request(target, &args, None).await;
         }
     }
     checked.map(drop).map_err(|error| {
@@ -513,6 +509,16 @@ async fn ready(
             target.name()
         )
     })
+}
+
+async fn sync_remote_hub(store: &SharedStore, directory: &Path) -> bool {
+    let sqlite = store.sqlite.clone();
+    let directory = directory.to_owned();
+    let synced = crate::journal::request::spawn_blocking(move || {
+        crate::ops::plan_hub::sync(&sqlite, &directory)
+    })
+    .await;
+    matches!(synced, Ok(Ok(true)))
 }
 
 /// Receive on `target`, over SSH unless it is this Machine (`None`). Either

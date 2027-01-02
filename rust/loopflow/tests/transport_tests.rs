@@ -2462,7 +2462,7 @@ fn completed_task_cleanup_ends_its_held_shell_and_settles_jobs() {
     let sql = fixture.sql();
     sql.execute("UPDATE tasks SET issue_title='Completed shell',issue_description='',updated_at=1,planning_state='completed',planning_completed_at='2000-01-01T00:00:00Z' WHERE id=?1", [task]).unwrap();
     sql.execute(
-        "UPDATE workspaces SET base_commit='head',slug='task' WHERE work_id=?1",
+        "UPDATE workspaces SET base_commit='head',slug='task',branch='main' WHERE work_id=?1",
         [task],
     )
     .unwrap();
@@ -2535,7 +2535,7 @@ fn completed_task_cleanup_ends_its_held_shell_and_settles_jobs() {
     let cleanup = sweep();
     assert!(!cleanup.status.success(), "a PR-less checkout must remain");
     assert!(
-        String::from_utf8_lossy(&cleanup.stderr).contains("Retained PR-less checkout"),
+        String::from_utf8_lossy(&cleanup.stderr).contains("Work ended without a PR"),
         "{cleanup:?}"
     );
     fixture.held_ends(&owner);

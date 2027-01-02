@@ -51,7 +51,7 @@ actor WorkFixtureTransport: WorkTransport {
         case pause(run: RunId, on: String)
         case complete, abandon, reopen
     }
-    private var retainedAbandons: Set<WorkId> = []
+    private var retainedAbandons: [WorkId: String] = [:]
     private var triageWrite: (@Sendable (TriageAction, WorkId) async throws -> Void)?
     private(set) var triageWrites: [(action: TriageAction, work: WorkId, children: TaskChildChoice?)] = []
     private(set) var sessionFeedOpens: [WorkTreeProjection.SessionAddress: Int] = [:]
@@ -384,8 +384,10 @@ actor WorkFixtureTransport: WorkTransport {
 
     private var prPhases: [WorkId: PrPhase] = [:]
 
-    func setRetainedAbandon(for ids: [WorkId]) {
-        retainedAbandons.formUnion(ids)
+    func setRetainedAbandon(for ids: [WorkId], sentence: String? = nil) {
+        for id in ids {
+            if let node = works[id] { retainedAbandons[id] = sentence ?? "Server retained \(node.displayName)" }
+        }
     }
 
     func setPR(_ phase: PrPhase, for ids: [WorkId]) {
@@ -435,7 +437,7 @@ actor WorkFixtureTransport: WorkTransport {
             }
             triageWrites.append((.complete, work, children))
             let wait = prPhases[work] == .publishing ? "its pull request opens and merges" : "PR #1979 merges"
-            return (workRevisions, TaskCompletionReceipt(pending: "\(node.displayName) will complete when \(wait)", children: []))
+            return (workRevisions, TaskCompletionReceipt(pending: "\(node.displayName): Completes when \(wait)", children: []))
         }
         triageWrites.append((.complete, work, children))
         return (try setWorkEnded(work, reason: .completed), TaskCompletionReceipt(pending: nil, children: open.map { .string($0.id.rawValue) }))
@@ -445,8 +447,7 @@ actor WorkFixtureTransport: WorkTransport {
         -> (revisions: Revisions?, receipt: AbandonOutcome) {
         try await recordTriage(.abandon, work, children: children)
         guard let node = works[work] else { throw FixtureError.missingWork }
-        let retained = retainedAbandons.contains(work) ? "Server retained \(node.displayName)" : nil
-        let receipt = AbandonOutcome(label: node.displayName, retained: retained)
+        let receipt = AbandonOutcome(label: node.displayName, retained: retainedAbandons[work])
         return (try setWorkEnded(work, reason: .abandoned), receipt)
     }
 
@@ -651,11 +652,21 @@ actor WorkFixtureTransport: WorkTransport {
         publishSession(bound, on: machine)
     }
 
-    func reportWorkspace(_ workspace: Workspace, on machine: String, for work: WorkId) throws {
+    @discardableResult
+    func reportWorkspace(_ workspace: Workspace, on machine: String, for work: WorkId) throws -> Workspace {
         let state = try stateForBinding(on: machine, to: work)
         var fields = try Self.fields(workspace)
         fields["work_id"] = work.rawValue
         try publishBinding(state, collection: "workspaces", id: workspace.id.rawValue, bound: fields, work: work, on: machine)
+        return try Self.decode(fields)
+    }
+
+    func reportRetirement(for work: WorkId, on machine: String, needsPerson: Bool) throws -> Workspace {
+        let list = try JSONDecoder().decode(WorkspaceList.self, from: loadFixtureData("contract_workspace.json"))
+        guard let checkout = list.workspaces.first(where: { $0.retirement?.needsPerson == needsPerson }) else {
+            throw FixtureError.invalidFixture
+        }
+        return try reportWorkspace(checkout, on: machine, for: work)
     }
 
     private func stateForBinding(on machine: String, to work: WorkId) throws -> MachineState {

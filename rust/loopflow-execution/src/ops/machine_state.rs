@@ -393,7 +393,10 @@ fn project_execution(
     } else if let Some(sentence) = run_sentence {
         sentence
     } else if let Some(workspace) = workspaces.first() {
-        format!("Checked out at {}.", workspace.path)
+        match &workspace.retirement {
+            Some(retirement) => retirement.sentence.clone(),
+            None => format!("Checked out at {}.", workspace.path),
+        }
     } else if !sessions.is_empty() {
         "A Session is here.".into()
     } else if facts.open {
@@ -1174,8 +1177,7 @@ mod tests {
         let conn = Connection::open(store.path().unwrap()).unwrap();
         let workspace = WorkspaceId::new();
         conn.execute_batch(&format!(
-            "UPDATE tasks SET issue_identifier='LOO-12' WHERE id='{task}';
-             INSERT INTO workspaces(id,work_id,repo_id,path,branch,base_commit)
+            "INSERT INTO workspaces(id,work_id,repo_id,path,branch,base_commit)
              SELECT '{workspace}',id,repository_id,'/work','topic','abc' FROM tasks WHERE id='{task}';
              INSERT INTO pull_requests(id,workspace_id,task_id,sequence,slug,branch,base_commit,
                   github_number,github_url,publication_requested_at,created_at,updated_at)
@@ -1217,7 +1219,6 @@ mod tests {
         assert_eq!(ended.status, WorkExecutionStatus::Idle);
         assert_eq!(ended.status_word, None);
         assert_eq!(ended.completion, queued.completion);
-        assert_eq!(ended.sentence, "LOO-12 will complete when PR #1979 merges");
         assert_eq!(ended.sentence, ended.completion.unwrap().sentence);
 
         set_abandoned_at(Some(3));

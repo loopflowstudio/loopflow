@@ -618,13 +618,14 @@ open or being published, it queues completion, leaves the Task open, and exits 0
 
 ```text
 $ lf work complete LOO-12
-LOO-12 will complete when PR #1979 merges
+LOO-12: Completes when PR #1979 merges
 ```
 
-`lf work show LOO-12` lists the same line under `completion:` and stays offline.
-Loopflow Desktop keeps a [completion label](surfaces.md#changes-show-at-once)
-on the Task after the Notice expires. Hover the sidebar title for the full
-sentence. At Run end, **Brief → Workflow** shows that sentence once.
+`lf work show LOO-12` lists `Completes when PR #1979 merges` under `completion:`
+and stays offline. Loopflow Desktop keeps a
+[completion label](surfaces.md#changes-show-at-once) on the Task after the
+Notice expires. Hover the sidebar title for the full sentence. At Run end,
+**Brief → Workflow** shows that sentence once.
 
 Loopflow completes the Task when it sees the merge through `lf land`, `auto`,
 `lf publish`, `lf submit`, `lf sync` in a stacked child, or the five-minute
@@ -1062,27 +1063,34 @@ On compatible old builds, check each shared repository on every spoke.
 
 #### Earlier Tasks after rebinding
 
-`lf repo --bind <id>` selects the plan to edit and sync with the hub. It leaves
-earlier Tasks under their original repository IDs. The plain `lf work ls`
-listing groups them by ID after the selected plan, including on each page of
-`--closed` results. The `lf open` overview still includes their Workspaces.
+`lf repo --bind <id>` selects the repository plan where new work starts and
+syncs with the hub. Earlier Tasks stay under their original repository IDs,
+grouped after the selected plan in `lf work ls` (including `--closed` pages)
+and still shown in `lf open`.
 
-For example, if `billing` belongs to an earlier plan, you can still read its
-Tasks, Sessions, and notes from this checkout.
+You can still read earlier Work by name or ID. If names overlap, the selected
+plan wins. Use the Work ID to choose an earlier match. For example, if
+`billing` belongs to an earlier plan, `--explain` shows its original ID and
+how to start a Run there.
 
-```bash
-lf work ls --work billing
-lf work show billing
-lf session ls --work billing
-lf memory ls --work billing
+```text
+$ lf run billing --explain
+…
+Repository: repo_0199a2f1000070008000000000000001 (earlier_id)
+…
+Impediment: billing belongs to earlier ID repo_0199a2f1000070008000000000000001. Run `lf repo --bind repo_0199a2f1000070008000000000000001` to work on it here.
 ```
 
-If names overlap, the selected plan wins. Use the full Work ID to choose an
-earlier match or resolve ambiguity between earlier plans.
+Bind that plan before editing Work, adding children or memory, syncing
+tracker links, or starting a Run, Workspace, or Session. Binding also switches
+hub sync. You can resume an existing conversation, steer or pause a live Run,
+and let it finish without rebinding.
 
-To edit earlier Work, run the `lf repo --bind <earlier-id>` command shown in
-the listing or edit error. Binding back also switches hub sync. You can
-complete or reopen an earlier Task by ID without switching plans.
+`lf work complete`, `lf work reopen`, and `lf work abandon` apply locally to
+earlier Work. **Binding back can undo the change.** The first exchange takes
+the hub's copy of any Task both Machines hold and uploads Tasks the hub lacks.
+To close a shared Task on both Machines, bind its plan, sync with the hub,
+then close the Task and sync again.
 
 In `lf work ls --all`, Desktop, and Mobile, an earlier repository stays visible
 while it has active or attended Work. Once idle, it moves to `Set aside` or
@@ -1590,23 +1598,21 @@ branch, or PR skips Git and GitHub and prints the same `<label>: canceled` line.
 **Save commits you want to keep on another branch first.** A clean checkout
 can be removed even if its commits were never pushed.
 
-If cleanup is blocked, cancellation still takes effect. The CLI writes the
-reason to stderr and the warning to stdout. For example, with uncommitted
-changes:
+Cancellation still takes effect if cleanup is blocked. The CLI explains why
+it kept the checkout.
 
 ```text
 $ lf abandon LOO-19
-LOO-19 is canceled; retained checkout/PR: worktree has uncommitted changes; use --force to discard them
-LOO-19 is canceled, but cleanup didn’t finish. Its checkout, branch or PR may remain.
+LOO-19 is canceled. Checkout has uncommitted changes. Discard them: lf work abandon 9c4e12 --force
 ```
 
-Save the changes or retry with `lf abandon LOO-19 --force` to discard them.
-The background sweep also retries cleanup. If `gh` is unavailable or the
-tracker links an unrecorded open PR, resolve that first. If a PR merged
-outside Loopflow, reconcile its Task. `--force` only bypasses the dirty
-checkout check. Running Sessions and held terminals keep the checkout.
-Cleanup waits for you to leave a Task conversation or Workspace shell
-before closing its terminal.
+Save the changes or run the printed command to discard them. `--force`
+only bypasses the dirty checkout check. Running Sessions and held terminals
+still keep the checkout. If only a branch or PR remains, the CLI prints a
+generic warning and writes the cause to stderr.
+
+Use `lf machine state` to [check pending cleanup](workspaces.md#failure-and-worktree-cleanup),
+including checkouts of descendants canceled with `--children abandon`.
 
 ```bash
 lf abandon platform/sync --children rehome --reason "Fold into platform"
@@ -1629,7 +1635,9 @@ click **Abandon…** in the triage bar.
 In Loopflow Mobile, choose **Abandon Work…** in `···`. Both apps always ask
 for confirmation and offer the same choices for open children.
 
-If cleanup fails for one selected Work, both apps show the CLI warning in a Notice.
+If cleanup is blocked for one selected Work, both apps show the CLI warning
+in a Notice. In Desktop, click **Show** to inspect a retained checkout or
+open Machine health after the Notice fades.
 
 ## Memory
 
@@ -1765,7 +1773,8 @@ the next pass and opens the next PR linked to the same issue.
 
 [`lf work complete`](#finish) can queue completion for a leaf or ask how to
 handle open children. Its `--json` result always includes `pending` and `children`.
-While queued, `pending` holds the waiting sentence and `children` is empty.
+While queued, `pending` holds the reply `lf work complete` prints
+(`<label>: <sentence>`) and `children` is empty.
 Once completed, `pending` is `null`. To check a queued request later, read
 `execution.completion` in `lf work show <ID> --json` or `runtime.completion`
 in `lf work status <ID> --json` (also `lf task status`). Each Work execution

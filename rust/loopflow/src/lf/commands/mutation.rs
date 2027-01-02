@@ -171,7 +171,7 @@ fn task(repo: &Path, command: &TaskCommand, io: &mut CommandIo<'_>, json: bool) 
                 return Ok(());
             }
             match completion {
-                TaskCompletion::Waiting { wait, .. } => writeln!(io.output, "{wait}")?,
+                TaskCompletion::Waiting { reply, .. } => writeln!(io.output, "{reply}")?,
                 TaskCompletion::Done { label, settled, .. } => {
                     writeln!(io.output, "{label} done")?;
                     let destination = settled
@@ -195,7 +195,7 @@ fn task(repo: &Path, command: &TaskCommand, io: &mut CommandIo<'_>, json: bool) 
             reason,
             force,
         } => {
-            let work = super::work::lookup_for_edit(repo, issue)?
+            let work = super::work::lookup(repo, issue)?
                 .with_context(|| format!("unknown Work {issue:?}"))?;
             anyhow::ensure!(
                 !work.is_repository(),

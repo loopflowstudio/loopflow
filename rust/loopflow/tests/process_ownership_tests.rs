@@ -50,7 +50,8 @@ fn task_checkout_blockers_name_the_held_session() {
     // Cancellation is the Task's decision; only checkout cleanup is held.
     let abandoned = lf(repo.path(), &["task", "abandon", id]);
     assert!(abandoned.status.success(), "{abandoned:?}");
-    let reason = String::from_utf8_lossy(&abandoned.stderr);
+    assert!(abandoned.stderr.is_empty(), "{abandoned:?}");
+    let reason = String::from_utf8_lossy(&abandoned.stdout);
     assert!(
         reason.contains("Session held has live or unresolved execution"),
         "{reason}"

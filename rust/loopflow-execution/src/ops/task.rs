@@ -265,14 +265,14 @@ fn check_execution_ownership(
     task: &Task,
 ) -> OpsResult<loopflow_storage::sqlite::task_ownership::OwnershipFacts> {
     crate::store::ownership::check_execution_ownership(&store.sqlite, &task.id)
-        .map_err(ownership_error)
+        .map_err(authority_error)
 }
 
-fn ownership_error(error: crate::store::StoreError) -> OpsError {
+fn authority_error(error: crate::store::StoreError) -> OpsError {
+    use crate::store::StoreError;
     match error {
-        crate::store::StoreError::TaskHeld { .. } => {
-            crate::engine::Error::written(&error.into()).into()
-        }
+        StoreError::TaskHeld { .. } => crate::engine::Error::written(&error.into()).into(),
+        StoreError::EarlierPlan { .. } => refused(error.to_string()),
         other => task_error(other),
     }
 }
@@ -1232,7 +1232,7 @@ async fn validate_task_preparation(store: &SharedStore, task: &Task) -> OpsResul
     store
         .sqlite
         .validate_task_planning(task)
-        .map_err(task_error)?;
+        .map_err(authority_error)?;
     Ok(())
 }
 
@@ -1682,7 +1682,7 @@ async fn place_prepared_task(
             acquisition,
         )
         .await
-        .map_err(ownership_error)?;
+        .map_err(authority_error)?;
     if let Some(direction) = options.directive.as_deref().map(str::trim) {
         append_task_comment(store, &task, direction, true)?;
     }
@@ -2409,7 +2409,7 @@ pub enum TaskCompletion {
     },
     Waiting {
         task: Task,
-        wait: String,
+        reply: String,
     },
 }
 
@@ -2470,14 +2470,17 @@ pub fn task_complete(
             return Err(refused(reason));
         }
         if let Some(hold) = pr.as_ref().and_then(TaskPr::completion_hold) {
-            let wait = hold.wait(&label).ok_or_else(|| refused(hold.refusal()))?;
+            let wait = hold.wait().ok_or_else(|| refused(hold.refusal()))?;
             // The write checks for open children even when a choice was supplied.
             store
                 .sqlite
                 .request_task_completion(&task.id, note)
                 .map_err(task_error)?
                 .ok_or_else(|| refused(hold.refusal()))?;
-            return Ok(TaskCompletion::Waiting { task, wait });
+            return Ok(TaskCompletion::Waiting {
+                task,
+                reply: format!("{label}: {wait}"),
+            });
         }
         check_child_choice(&store, &task, WorkEnding::Complete, children)?;
         let settled = store
@@ -2796,13 +2799,10 @@ pub fn sync_plan(repo: &Path) -> OpsResult<String> {
             return Ok("nothing unsent".to_owned());
         };
         let repo = crate::repository::discover(repo).map_err(task_error)?;
-        sync_hub_plan(&store, repo.as_path())?;
+        super::plan_hub::sync(&store.sqlite, repo.as_path())
+            .map_err(|error| task_error(format!("{error:#}")))?;
         carrier_status(&store, &repo.to_string())
     })
-}
-
-fn sync_hub_plan(store: &Store, repo: &Path) -> OpsResult<()> {
-    super::plan_hub::sync(&store.sqlite, repo).map_err(|error| task_error(format!("{error:#}")))
 }
 
 /// What the hub has yet to take of the repository’s plan.
@@ -3011,7 +3011,7 @@ pub fn task_edit(
         let edited = store
             .edit_task(&task.id, task.revision, &update)
             .await
-            .map_err(task_error)?;
+            .map_err(authority_error)?;
         super::planning_sync::sync_after_save(
             &store,
             &repository_for_task(&store, &task)?.to_string_lossy(),

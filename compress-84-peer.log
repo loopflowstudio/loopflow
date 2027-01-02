@@ -1,0 +1,18 @@
+warning: ignoring `registry.global-min-publish-age` without `-Zmin-publish-age`
+   Compiling loopflow-definitions v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/dd771e-distinguish-live-unshared/rust/loopflow-definitions)
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/dd771e-distinguish-live-unshared/rust/loopflow-execution)
+   Compiling loopflow v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/dd771e-distinguish-live-unshared/rust/loopflow)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `loopflow` (bin "lf") generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 26.82s
+     Running tests/integration.rs (target/debug/deps/integration-fb5757f2ac6117a5)
+
+running 1 test
+session_75bd4304d6e043e8b1263af4a241304e · mini: invalid control authority: cannot stop AgentProcess with unknown identity; retry with lf open --machine home_4cad26cff89c492a9a49ab78e190440e --session session_75bd4304d6e043e8b1263af4a241304e
+test machine_commands::remote_pane_waits_for_take_over_and_reports_a_failed_stop ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 724 filtered out; finished in 6.22s
+

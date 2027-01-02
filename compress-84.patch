@@ -1,0 +1,234 @@
+diff --git a/docs/surfaces.md b/docs/surfaces.md
+index e61e4a981d..d1c724ac45 100644
+--- a/docs/surfaces.md
++++ b/docs/surfaces.md
+@@ -2046,15 +2046,13 @@ steering and switching Work preserve the terminal grid on your Machine.
+   **Retry**.
+ - **Use the raw terminal.** For an interactive prompt or provider picker,
+   choose **Use terminal here** in the Chat `···` menu and confirm the grid
+-  takeover. For a saved Session with no running client, tap **Start it**.
+-  If the Session is running in another terminal, Mobile offers **Take over…**
+-  immediately. Tap it to review the warning. Confirm to stop the other client
+-  and discard its unsent text. To leave it running, tap **Cancel** or tap
+-  outside the popover.
+-
+-  If the connection drops during take-over, tap **Reconnect**. Mobile checks
+-  for a shared terminal and asks for fresh confirmation if the other client
+-  is still running.
++  takeover. Mobile joins a shared terminal immediately. For a stopped Session,
++  tap **Start it**. For an unshared client, tap **Take over…** to review the
++  warning. Confirm to stop that client and discard its unsent text. To leave
++  it running, tap **Cancel** or tap outside the popover.
++
++  If the connection drops during take-over, tap **Reconnect**. Mobile asks
++  for fresh confirmation if the unshared client is still running.
+ 
+   For the Workspace shell, choose **Companion → Shell**. If a forwarded attach ticket expires in
+   flight, the phone fetches a fresh ticket and retries attach once without
+diff --git a/release/unreleased/protocol-84-session-attach-take-over.md b/release/unreleased/protocol-84-session-attach-take-over.md
+index f2657d2388..e6db669520 100644
+--- a/release/unreleased/protocol-84-session-attach-take-over.md
++++ b/release/unreleased/protocol-84-session-attach-take-over.md
+@@ -6,11 +6,9 @@ servers together. Protocol revision 84 requires an exact match
+ at handshake. No SQLite migration or manual cleanup is required.
+ 
+ Loopflow Mobile now offers **Take over…** as soon as you open a Session
+-running in another terminal. Reconnecting after an uncertain take-over asks
+-for fresh confirmation if the other client is still running.
+-
+-**Start it again** and **New shell** now work after a terminal ends in Loopflow
+-Mobile; before, tapping them did nothing.
++running in an unshared terminal. After a connection drop, **Reconnect** asks
++for fresh confirmation if that client is still running. **Start it again**
++and **New shell** now work after a terminal ends.
+ 
+ `session.attach` by Session now returns the same `take_over_required` conflict
+ as `session.open` for a live or possibly live unshared client. Older CLIs
+diff --git a/rust/loopflow/src/server/service.rs b/rust/loopflow/src/server/service.rs
+index 192486c723..d8374d6cc5 100644
+--- a/rust/loopflow/src/server/service.rs
++++ b/rust/loopflow/src/server/service.rs
+@@ -43,6 +43,7 @@ use loopflow_execution::machine::client::PeerScope;
+ use loopflow_execution::store::opening::{open_read_only_validated, open_sqlite};
+ use loopflow_execution::transport::registry::Registry;
+ use loopflow_model::durable::{Machine, RepositoryId};
++use loopflow_model::id::{LfSessionId, TerminalId};
+ use loopflow_storage::sqlite::SqliteStore;
+ 
+ /// How long a connection has to send its first message.
+@@ -1428,38 +1429,35 @@ pub(super) async fn session<C: Carrier>(
+                     else {
+                         return;
+                     };
+-                    let message = match place_server_operation(operation, &origin).await {
+-                        Err(refusal) => ServerMessage::error(Some(request_id), refusal),
+-                        Ok(Placement::Peer(peer)) => {
+-                            let answer = match peer.operation {
+-                                ServerOperation::SessionAttach { .. }
+-                                | ServerOperation::WorkspaceShellAttach { .. } => {
+-                                    peer.attach(reservation.clone(), &tickets, &admission).await
+-                                }
+-                                _ => peer.send(reservation.clone(), |_| {}).await,
+-                            };
+-                            answered(request_id, answer)
+-                        }
++                    let answer = match place_server_operation(operation, &origin).await {
++                        Err(refusal) => Err(refusal),
++                        Ok(Placement::Peer(peer)) => match peer.operation {
++                            ServerOperation::SessionAttach { .. }
++                            | ServerOperation::WorkspaceShellAttach { .. } => {
++                                peer.attach(reservation.clone(), &tickets, &admission).await
++                            }
++                            _ => peer.send(reservation.clone(), |_| {}).await,
++                        },
+                         Ok(Placement::Here(ServerOperation::SessionAttach {
+-                            session_id: session,
++                            session_id,
+                             terminal_id,
+                             ..
+                         })) => {
+-                            let answer = attach_here(
+-                                session,
++                            attach_here(
++                                session_id,
+                                 terminal_id,
+                                 terminals.as_deref(),
+                                 &tickets,
+                                 &admission,
+                                 reservation.clone(),
+                             )
+-                            .await;
+-                            answered(request_id, answer)
++                            .await
+                         }
+                         Ok(Placement::Here(shell)) => {
+-                            shell_here(request_id, shell, terminals, &tickets, &admission).await
++                            shell_here(shell, terminals, &tickets, &admission).await
+                         }
+                     };
++                    let message = answered(request_id, answer);
+                     let _ = outgoing.deliver(message, reservation).await;
+                 });
+                 (task, None)
+@@ -1657,16 +1655,14 @@ async fn start_session(
+ 
+ /// The catalog has already routed the shell to its Workspace's Machine.
+ async fn shell_here(
+-    id: String,
+     shell: ServerOperation,
+     terminals: Option<Arc<Registry>>,
+     tickets: &Tickets,
+     admission: &Admission,
+-) -> ServerMessage {
+-    // What the shell here answered; an attach is answered with a ticket.
++) -> Result<Value, Error> {
+     enum Shell {
+-        Started(loopflow_model::id::TerminalId),
+-        Running(loopflow_model::id::TerminalId),
++        Started(TerminalId),
++        Running(TerminalId),
+         Closed,
+     }
+     let answer = tokio::task::spawn_blocking(move || -> Result<Shell, Error> {
+@@ -1712,19 +1708,12 @@ async fn shell_here(
+         })
+     })
+     .await
+-    .map_err(unavailable)
+-    .and_then(|answer| answer);
+-    let result = match answer {
+-        Ok(Shell::Started(terminal_id)) => serde_json::to_value(SessionStarted { terminal_id }),
+-        Ok(Shell::Running(terminal_id)) => serde_json::to_value(SessionAttached {
+-            ticket: tickets.issue(admission.clone(), Purpose::Terminal(terminal_id.clone())),
+-            terminal_id,
+-            expires_in_ms: TICKET_LIFETIME.as_millis() as u64,
+-        }),
+-        Ok(Shell::Closed) => Ok(serde_json::json!({})),
+-        Err(refusal) => return ServerMessage::error(Some(id), refusal),
+-    };
+-    response(id, result.expect("a shell answer serializes"))
++    .map_err(unavailable)??;
++    Ok(match answer {
++        Shell::Started(terminal_id) => serde_json::json!(SessionStarted { terminal_id }),
++        Shell::Running(terminal_id) => terminal_ticket(tickets, admission, terminal_id),
++        Shell::Closed => serde_json::json!({}),
++    })
+ }
+ 
+ fn no_held_terminals() -> Error {
+@@ -1763,46 +1752,50 @@ fn answered(id: String, answer: Result<serde_json::Value, Error>) -> ServerMessa
+ }
+ 
+ async fn attach_here(
+-    session: loopflow_model::id::LfSessionId,
+-    terminal_id: Option<loopflow_model::id::TerminalId>,
++    session: LfSessionId,
++    wanted: Option<TerminalId>,
+     terminals: Option<&Registry>,
+     tickets: &Tickets,
+     admission: &Admission,
+     reservation: Arc<Reservation>,
+ ) -> Result<Value, Error> {
+-    let held = terminals
+-        .and_then(|registry| registry.session_terminal_for(&session, terminal_id.as_ref()));
+-    let pending =
+-        terminals.and_then(|registry| registry.pending_terminal(&session, terminal_id.as_ref()));
+-    let refusal = match (terminal_id, held, pending) {
+-        (wanted, Some(held), _) if wanted.as_ref().is_none_or(|id| *id == held) => {
+-            let ticket = tickets.issue(admission.clone(), Purpose::Terminal(held.clone()));
+-            return Ok(serde_json::to_value(SessionAttached {
+-                ticket,
+-                terminal_id: held,
+-                expires_in_ms: TICKET_LIFETIME.as_millis() as u64,
+-            })
+-            .expect("a ticket serializes"));
++    let current =
++        terminals.and_then(|registry| registry.session_terminal_for(&session, wanted.as_ref()));
++    if wanted.is_none() || wanted == current {
++        if let Some(held) = current {
++            return Ok(terminal_ticket(tickets, admission, held));
+         }
+-        (_, _, Some(pending)) => loopflow_execution::transport::registry::waiting(&pending),
+-        (Some(wanted), current, None) => Error::new(
++    }
++    if let Some(pending) =
++        terminals.and_then(|registry| registry.pending_terminal(&session, wanted.as_ref()))
++    {
++        return Err(loopflow_execution::transport::registry::waiting(&pending));
++    }
++    if let Some(wanted) = wanted {
++        return Err(Error::new(
+             ErrorCode::NotFound,
+             "terminal has ended; nothing was started and no input replayed",
+         )
+         .with(serde_json::json!({
+             "terminal_id": wanted,
+             "current_terminal_id": current
+-        })),
+-        (None, _, None) => {
+-            with_machine_store(reservation, open_read_only_validated, move |store| {
+-                loopflow_execution::ops::session::attach_refusal(store, &session)
+-            })
+-            .await?
+-        }
+-    };
++        })));
++    }
++    let refusal = with_machine_store(reservation, open_read_only_validated, move |store| {
++        loopflow_execution::ops::session::attach_refusal(store, &session)
++    })
++    .await?;
+     Err(refusal)
+ }
+ 
++fn terminal_ticket(tickets: &Tickets, admission: &Admission, terminal_id: TerminalId) -> Value {
++    serde_json::json!(SessionAttached {
++        ticket: tickets.issue(admission.clone(), Purpose::Terminal(terminal_id.clone())),
++        terminal_id,
++        expires_in_ms: TICKET_LIFETIME.as_millis() as u64,
++    })
++}
++
+ /// A ticket here bridges to the terminal on the Machine that issued it.
+ fn wrap_terminal_ticket(
+     tickets: &Tickets,

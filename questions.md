@@ -53,3 +53,10 @@ Assumptions taken headless; each is reversible.
 9. Fixed a bug that `main` also has: after a terminal ends, **Start it again** /
    **New shell** sent nothing. One line in `TerminalLink`; included here because
    it is the screen after a taken-over Session exits.
+
+## Protocol 84 compression
+
+10. Kept peer ticket expiration separate because a bridge must honor the
+    upstream deadline. Local Sessions and Workspace shells share one ticket
+    constructor and the same reply path. A matching held terminal still wins
+    over a pending holder, so attach skips the pending lookup on success.

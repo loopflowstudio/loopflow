@@ -1,5 +1,38 @@
 //! Errors from saved data and atomic storage commands.
 
+use loopflow_model::durable::{OwnershipEntryId, TaskOwner};
+use loopflow_model::id::WorkId;
+
+/// Why a claim does not stand in the ownership log available here.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ClaimRejection {
+    Lost,
+    /// Unsettled until the missing ancestor arrives.
+    MissingAncestry {
+        missing: OwnershipEntryId,
+    },
+}
+
+fn move_refusal(holder: Option<&TaskOwner>, why: Option<&ClaimRejection>) -> String {
+    let name = holder.map_or_else(|| "Nobody".to_owned(), ToString::to_string);
+    match why {
+        Some(ClaimRejection::MissingAncestry { missing }) => format!(
+            ": this Machine has not received ownership entry {missing}, which the move builds on. \
+             {name} holds it now. Nothing changed here. The move can arrive once this Machine's plan has that history."
+        ),
+        Some(ClaimRejection::Lost) => {
+            let first = if holder.is_some() {
+                format!("{name} claimed it first.")
+            } else {
+                "Another Machine claimed it first. Nobody holds it now.".to_owned()
+            };
+            format!(": {first} Nothing changed here. Running the move again cannot arrive.")
+        }
+        None => format!(". {name} holds it now. Nothing changed here."),
+    }
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
     #[error(transparent)]
@@ -39,7 +72,13 @@ pub enum StoreError {
     #[error("{identifier} is held by {holder}; run `lf work claim {identifier}` to take it over")]
     TaskHeld {
         identifier: String,
-        holder: Box<loopflow_model::durable::TaskOwner>,
+        holder: Box<TaskOwner>,
+    },
+    #[error("Task {task}'s move did not arrive{}", move_refusal(.holder.as_deref(), .why.as_ref()))]
+    MoveRefused {
+        task: WorkId,
+        holder: Option<Box<TaskOwner>>,
+        why: Option<ClaimRejection>,
     },
     #[error("invalid control authority: {0}")]
     InvalidAuthority(String),

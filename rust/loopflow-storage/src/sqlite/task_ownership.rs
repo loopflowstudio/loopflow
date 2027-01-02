@@ -13,7 +13,7 @@ use std::collections::{HashMap, HashSet};
 use rusqlite::{params, Connection, TransactionBehavior};
 
 use crate::planning_sync::TrackerKind;
-use crate::{StoreError, StoreResult};
+use crate::{ClaimRejection, StoreError, StoreResult};
 use loopflow_model::comment::{TaskComment, TaskCommentAuthor};
 use loopflow_model::durable::{
     MachineId, OwnershipEntryId, OwnershipKind, RepositoryId, TaskOwner, TaskOwnership,
@@ -75,7 +75,10 @@ pub(super) fn logs_in(
 
 /// The synchronized claim used by planning, independent of this Machine's local hold.
 pub(super) fn planning_owner(log: &[TaskOwnershipEntry]) -> Option<TaskOwner> {
-    standing(log).last().and_then(|entry| holder_after(entry))
+    standing(log)
+        .entries
+        .last()
+        .and_then(|entry| holder_after(entry))
 }
 
 /// Each listed Task's ownership as this Machine reads it, with Machine
@@ -113,26 +116,50 @@ pub struct Reading {
     reassert: bool,
 }
 
-/// The entries in effect, in order. A claim loses to the claim holding the
-/// Task when its writer had not seen that claim; nothing later builds on it.
-fn standing(rows: &[TaskOwnershipEntry]) -> Vec<&TaskOwnershipEntry> {
-    let mut standing = Vec::<&TaskOwnershipEntry>::with_capacity(rows.len());
+struct StandingLog<'a> {
+    entries: Vec<&'a TaskOwnershipEntry>,
+    rejected: HashMap<&'a OwnershipEntryId, ClaimRejection>,
+}
+
+/// Only a claim that saw the holder may displace it. An incomplete chain
+/// stays out of effect until its missing ancestor arrives.
+fn standing(rows: &[TaskOwnershipEntry]) -> StandingLog<'_> {
+    let mut log = StandingLog {
+        entries: Vec::with_capacity(rows.len()),
+        rejected: HashMap::new(),
+    };
     for row in rows {
-        let lost = match (standing.last(), &row.seen) {
-            (Some(held), Some(seen)) => {
-                row.kind == OwnershipKind::Claim && holder_after(held).is_some() && *seen != held.id
+        let seen = match (&row.kind, log.entries.last(), &row.seen) {
+            (OwnershipKind::Claim, Some(held), Some(seen))
+                if held.kind == OwnershipKind::Claim && *seen != held.id =>
+            {
+                seen
             }
-            _ => false,
+            _ => {
+                log.entries.push(row);
+                continue;
+            }
         };
-        if !lost {
-            standing.push(row);
-        }
+        // Parents sort first. A rejected parent passes its reason down the branch.
+        let why = if let Some(parent) = log.rejected.get(seen) {
+            parent.clone()
+        } else if *seen == row.id || log.entries.iter().any(|prior| prior.id == *seen) {
+            ClaimRejection::Lost
+        } else {
+            ClaimRejection::MissingAncestry {
+                missing: seen.clone(),
+            }
+        };
+        log.rejected.insert(&row.id, why);
     }
-    standing
+    log
 }
 
 pub(super) fn read_log(rows: &[TaskOwnershipEntry], local: &MachineId) -> Reading {
-    let rows = standing(rows);
+    read_standing(&standing(rows).entries, local)
+}
+
+fn read_standing(rows: &[&TaskOwnershipEntry], local: &MachineId) -> Reading {
     let global = rows.last().and_then(|row| holder_after(row));
     let written_here = |row: &TaskOwnershipEntry| row.writer_machine_id.as_ref() == Some(local);
     let mut local_claim = None;
@@ -646,6 +673,7 @@ fn append_in(
         (None, None)
     } else {
         let seen = standing(&log_in(conn, task)?)
+            .entries
             .last()
             .map_or_else(|| id.clone(), |held| held.id.clone());
         (Some(next_order_in(conn, task)?), Some(seen))
@@ -897,8 +925,10 @@ fn notify_superseded_in(
     held: bool,
     machine_names: &HashMap<MachineId, String>,
 ) -> StoreResult<()> {
-    let reading = reading_in(conn, task)?;
+    let rows = log_in(conn, task)?;
+    let log = standing(&rows);
     let local = local_machine_in(conn)?;
+    let reading = read_standing(&log.entries, &local);
     let (text, lost) = match (reading.owner, reading.superseded_by) {
         (Some(mut owner), Some(mut later)) => {
             label_owner(&mut owner, machine_names);
@@ -912,6 +942,16 @@ fn notify_superseded_in(
             (text, false)
         }
         (Some(mut first), None) if held && first.machine.id.as_ref() != Some(&local) => {
+            // A marker-only move may stand again as the rest of the plan arrives.
+            let latest = rows.iter().rev().find(|row| {
+                row.kind == OwnershipKind::Claim && row.machine_id.as_ref() == Some(&local)
+            });
+            if matches!(
+                latest.and_then(|row| log.rejected.get(&row.id)),
+                Some(ClaimRejection::MissingAncestry { .. })
+            ) {
+                return Ok(());
+            }
             label_owner(&mut first, machine_names);
             let id = task_label(conn, task)?;
             let text = format!(
@@ -1084,27 +1124,34 @@ pub(super) fn require_arrival_owner_in(
     me: &OwnershipFacts,
 ) -> StoreResult<()> {
     let log = log_in(conn, task)?;
-    let tip = standing(&log).last().copied();
+    let standing = standing(&log);
+    let tip = standing.entries.last().copied();
     let local_claim = |entry: &&TaskOwnershipEntry| {
         entry.task_id == *task
             && entry.kind == OwnershipKind::Claim
             && entry.machine_id.as_ref() == Some(&me.scope.placement.local_machine)
     };
-    if let (Some(sent), Some(current)) = (claim.filter(local_claim), tip.filter(local_claim)) {
+    let claim = claim.filter(local_claim);
+    if let (Some(sent), Some(current)) = (claim, tip.filter(local_claim)) {
         if sent.id == current.id {
             return require_mine_in(conn, task, me, &current.owner());
         }
     }
-    let holder = tip.and_then(holder_after).map_or_else(
-        || "Nobody".to_owned(),
-        |mut owner| {
+    let holder = tip.and_then(holder_after).map(|mut owner| {
+        if owner.machine.id.as_ref() == Some(&me.scope.placement.local_machine) {
+            owner.machine.label = Some(me.local_label.clone());
+        } else {
             label_owner(&mut owner, &me.declared_machines);
-            owner.to_string()
-        },
-    );
-    Err(StoreError::InvalidAuthority(format!(
-        "Task {task}'s move did not arrive. {holder} holds it now. Nothing changed here."
-    )))
+        }
+        Box::new(owner)
+    });
+    Err(StoreError::MoveRefused {
+        task: task.clone(),
+        holder,
+        why: claim
+            .and_then(|sent| standing.rejected.get(&sent.id))
+            .cloned(),
+    })
 }
 
 impl SqliteStore {
@@ -1474,6 +1521,96 @@ mod tests {
             at: 1,
             order: None,
             seen: None,
+        }
+    }
+
+    #[test]
+    fn descendants_inherit_a_loss_or_the_first_missing_entry() {
+        use crate::ClaimRejection::{Lost, MissingAncestry};
+        let peer = MachineId::new();
+        let claim = |parent: Option<&TaskOwnershipEntry>| {
+            let mut entry = row(OwnershipKind::Claim, "Ada", &peer, &peer);
+            entry.seen = Some(parent.unwrap_or(&entry).id.clone());
+            entry
+        };
+        let first = claim(None);
+        let second = claim(Some(&first));
+        let root = claim(None);
+        let sibling = claim(Some(&first));
+        let child = claim(Some(&sibling));
+        let mut release = row(OwnershipKind::Unassign, "Ada", &peer, &peer);
+        release.seen = Some(second.id.clone());
+        let moved = claim(Some(&release));
+        let next = claim(Some(&moved));
+        let tracker = row(OwnershipKind::Claim, "Ada", &peer, &peer);
+        let rows = [first, second, root, sibling, child, moved, next, tracker];
+        let log = super::standing(&rows);
+        assert_eq!(log.entries, [&rows[0], &rows[1], &rows[7]]);
+        for entry in &rows[2..5] {
+            assert_eq!(log.rejected.get(&entry.id), Some(&Lost));
+        }
+        for entry in &rows[5..7] {
+            assert_eq!(
+                log.rejected.get(&entry.id),
+                Some(&MissingAncestry {
+                    missing: release.id.clone()
+                })
+            );
+        }
+        assert_eq!(super::standing(&rows[5..7]).entries.len(), 2);
+        let mut complete = rows.to_vec();
+        complete.insert(5, release);
+        assert_eq!(
+            super::standing(&complete).entries[2..],
+            complete[5..].iter().collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn partial_history_does_not_interrupt_a_move_but_loss_and_take_back_do() {
+        for scenario in ["partial", "race", "take-back"] {
+            let (_home, store, task) = store_with_unowned_task();
+            let local = store.saved_local_machine().unwrap().id;
+            let peer = MachineId::new();
+            let mut moved = row(OwnershipKind::Claim, "Ada", &local, &peer);
+            moved.task_id = task.clone();
+            moved.order = Some(3);
+            let mut first = row(OwnershipKind::Claim, "Ada", &peer, &peer);
+            first.task_id = task.clone();
+            first.order = Some(1);
+            first.seen = Some(first.id.clone());
+            let mut back = first.clone();
+            back.id = OwnershipEntryId::new();
+            back.order = Some(2);
+            moved.seen = Some(back.id.clone());
+            match scenario {
+                "race" => moved.seen = Some(moved.id.clone()),
+                "take-back" => {
+                    first.order = Some(4);
+                    first.seen = Some(moved.id.clone());
+                }
+                _ => {}
+            }
+            let ingest = |entry: &TaskOwnershipEntry| {
+                let me = crate::test_fixture::ownership(&store, store.task_scope(&task).unwrap());
+                store
+                    .ingest_ownership_log_prepared(&task, std::slice::from_ref(entry), &me)
+                    .unwrap()
+                    .unwrap();
+            };
+            ingest(&moved);
+            assert!(store.task_claimed_here(&task).unwrap());
+            ingest(&first);
+            assert!(!store.task_claimed_here(&task).unwrap());
+            if scenario == "partial" {
+                ingest(&back);
+                assert!(store.task_claimed_here(&task).unwrap());
+                assert_eq!(store.latest_interrupt_id(&task).unwrap(), 0);
+                assert!(store.pending_task_steers(&task).unwrap().is_empty());
+            } else {
+                assert!(store.latest_interrupt_id(&task).unwrap() > 0);
+                assert_eq!(store.pending_task_steers(&task).unwrap().len(), 1);
+            }
         }
     }
 

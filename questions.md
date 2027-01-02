@@ -25,3 +25,5 @@
 5. **Preflight resolution and authored references (implementation).** Resolve the selected steps once in `task_graph::reachable_skills` and return `Result<Vec<Skill>, LoadError>`. All three launch sites need that same result and map failures to preflight errors. The alternative duplicates the resolution loop in each caller.
 
 6. **Occurrence construction (compress).** Build occurrences while parsing each authored position and reuse the resulting name and occurrence as the recipe reference. The one-Skill adapter keeps its unaddressed occurrence. XOR routers still have no step settings. This removes the temporary overrides map and the second walk without changing saved JSON.
+
+7. **Settings fixture (CI repair).** Treat the literal in `captured_defaults_keep_fallback_meaning_and_explicit_empty_docs` as a resolved Skill fixture, since it supplies its own defaults and feeds `resolve_layers`. Give it prompt content and keep the existing assertions.

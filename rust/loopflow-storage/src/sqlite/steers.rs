@@ -72,9 +72,9 @@ impl SqliteStore {
         })
     }
 
-    /// The Session's selected native conversation is the one record callbacks
-    /// follow. A provider start in the owned process selects; activation sets
-    /// only a missing selection; every other boundary must match it.
+    /// Starts and turns from the live process select its conversation.
+    /// Request callbacks can also come from subagents, so activation only
+    /// fills a missing selection.
     pub fn with_provider_context<T>(
         &self,
         adapter: &SteerAdapter,
@@ -150,21 +150,16 @@ impl SqliteStore {
             }
             match (boundary, selected.as_deref()) {
                 (_, Some(current)) if current == thread => {}
-                (NativeBoundary::Select { .. }, _) | (NativeBoundary::Activate { .. }, None) => {
-                    tx.execute(
-                        "UPDATE agent_sessions SET provider_thread=?2 WHERE id=?1",
-                        params![adapter.session, thread],
-                    )?;
-                }
-                (_, Some(current)) => {
+                (NativeBoundary::Activate { .. }, Some(current)) => {
                     return Err(StoreError::InvalidAuthority(format!(
                         "Context callback names native conversation {thread}; this Session selects {current}"
                     )));
                 }
-                (NativeBoundary::Turn | NativeBoundary::SavedTurn, None) => {
-                    return Err(StoreError::InvalidAuthority(format!(
-                        "Context callback names native conversation {thread}; this Session selects none yet"
-                    )));
+                _ => {
+                    tx.execute(
+                        "UPDATE agent_sessions SET provider_thread=?2 WHERE id=?1",
+                        params![adapter.session, thread],
+                    )?;
                 }
             }
             let source = match boundary {
@@ -205,8 +200,7 @@ impl SqliteStore {
     }
 
     /// Native hooks report turn boundaries and work that outlives a reply.
-    /// A retained provider capability cannot report for a replacement
-    /// provider or a different native conversation.
+    /// Only the current process can publish its conversation for resume.
     pub fn record_native_turn(
         &self,
         adapter: &SteerAdapter,

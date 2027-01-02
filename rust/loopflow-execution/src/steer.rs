@@ -65,11 +65,10 @@ pub fn claim_work_session_wake(
     adapter: &SteerAdapter,
     thread: &str,
 ) -> crate::store::StoreResult<Option<ClaimedSteers>> {
-    store.with_provider_context(adapter, thread, NativeBoundary::Turn, || {
-        let (steers, remaining, _) = store.claim_wake_steers(adapter, Some(thread), false)?;
-        render_claim(steers, remaining, |steers, remaining| {
-            Ok(render_complete(steers, remaining))
-        })
+    // A wake targets a previously read selection. Only a live hook can move it.
+    let (steers, remaining, _) = store.claim_wake_steers(adapter, Some(thread), false)?;
+    render_claim(steers, remaining, |steers, remaining| {
+        Ok(render_complete(steers, remaining))
     })
 }
 

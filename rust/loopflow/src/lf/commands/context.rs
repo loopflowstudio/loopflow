@@ -451,14 +451,7 @@ fn read_news(
     anyhow::ensure!(path.exists(), "Machine registry is absent");
     let store = loopflow_execution::store::open_sqlite(&path)?;
     let event = input["hook_event_name"].as_str().unwrap_or("SessionStart");
-    let boundary = match event {
-        "UserPromptSubmit" => NativeBoundary::SavedTurn,
-        "SessionStart" => NativeBoundary::Select {
-            source: input["source"].as_str().unwrap_or("startup"),
-        },
-        // Fires for subagents too, so it only fills a missing selection.
-        _ => NativeBoundary::Activate { source: event },
-    };
+    let boundary = NativeBoundary::of_hook(event, input["source"].as_str());
     if unrecorded
         && matches!(
             boundary,

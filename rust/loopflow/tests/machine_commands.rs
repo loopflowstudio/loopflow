@@ -2588,6 +2588,41 @@ esac
         Some(parent)
     );
 
+    // Both ownership transports must reach the rental without adding it locally.
+    for task in [&in_wave, &standalone] {
+        loopflow_execution::store::ownership::move_claim(&hub, task, &rented_id).unwrap();
+    }
+    wait_for("hub claims on the laptop and rental", &|| {
+        [&in_wave, &standalone].into_iter().all(|task| {
+            [&local, &rental_store].into_iter().all(|store| {
+                store
+                    .saved_task_ownership(task)
+                    .unwrap()
+                    .1
+                    .owner
+                    .is_some_and(|owner| owner.machine.id.as_ref() == Some(&rented_id))
+            })
+        })
+    });
+    assert!(local.saved_machine(&rented_id).unwrap().is_none());
+    Connection::open()
+        .unwrap()
+        .request(loopflow::server::wire::Operation::Write(
+            loopflow::lf::commands::write::Write::WorkUnassign {
+                work_id: in_wave.clone(),
+            },
+        ))
+        .unwrap();
+    assert_success(&fixture.run(&["work", "unassign", standalone.as_str()]));
+    for task in [&in_wave, &standalone] {
+        assert!(rental_store
+            .saved_task_ownership(task)
+            .unwrap()
+            .1
+            .owner
+            .is_none());
+    }
+
     fs::write(&pause_plan, "").unwrap();
     drop(rental_server);
     let offline = create("Filed while disconnected from mini", None, None);
@@ -11067,6 +11102,47 @@ fn served_ownership_routes_to_its_writer_and_never_falls_back_locally() {
             .is_some()
     );
     drop(server);
+}
+
+#[test]
+fn served_ownership_is_unavailable_when_the_writer_is_unknown() {
+    use loopflow::lf::commands::write::Write as Mutation;
+    use loopflow::server::wire::Operation;
+    use loopflow_execution::engine::{Error, ErrorCode};
+    use loopflow_execution::machine::client::Connection;
+    use loopflow_execution::store::ownership::task_ownership;
+
+    let fixture = preview_machines();
+    let plan = SharedPlan::new(&fixture);
+    let task = plan.task();
+    let missing = loopflow_execution::durable::MachineId::new();
+    loopflow_execution::store::ownership::move_claim(&plan.remote, &task, &missing).unwrap();
+    plan.exchange();
+    let _mini = served_mini(&fixture);
+    assert_success(&fixture.run(&["machine", "hub", "mini"]));
+    let (_server, socket) = served(&fixture);
+    let local = task_ownership(&plan.local, &task).unwrap();
+    for mutation in [
+        Mutation::WorkClaim {
+            work_id: task.clone(),
+        },
+        Mutation::WorkUnassign {
+            work_id: task.clone(),
+        },
+    ] {
+        let refused = Connection::open_at(Path::new(&socket))
+            .unwrap()
+            .request(Operation::Write(mutation))
+            .unwrap_err()
+            .downcast::<Error>()
+            .unwrap();
+        assert_eq!(refused.code, ErrorCode::Unavailable, "{refused:?}");
+        assert!(
+            refused.to_string().contains(missing.as_str()),
+            "{refused:?}"
+        );
+        assert_eq!(task_ownership(&plan.local, &task).unwrap(), local);
+    }
 }
 
 /// Wait until the Machine whose store `sql` opens records that `terminal` ended.

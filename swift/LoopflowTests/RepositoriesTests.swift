@@ -532,10 +532,9 @@ extension RepositoriesTests {
                 "This repository stays set aside. Files and Work history stay.")
     }
 
-    @MainActor private func mountCheckout(_ store: RepositoriesStore, _ report: CheckoutReport,
-                                          manuallyListed: Bool = false) -> (NSWindow, NSView) {
+    @MainActor private func mountCheckout(_ store: RepositoriesStore, _ report: CheckoutReport) -> (NSWindow, NSView) {
         NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
-        let row = RepositoryCheckout(store: store, title: report.label, report: report, manuallyListed: manuallyListed)
+        let row = RepositoryCheckout(store: store, title: report.label, report: report)
         let host = NSHostingView(rootView: row)
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 280),
                               styleMask: .borderless, backing: .buffered, defer: false)
@@ -543,34 +542,34 @@ extension RepositoriesTests {
         return (window, host)
     }
 
-    @MainActor @Test func finderRequiresALiveLaunchableLocalCheckout() async throws {
+    @MainActor @Test func finderRequiresALiveLaunchableLocalCheckout() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let transport = try WorkFixtureTransport()
         let usage = try PortfolioFixture.usage()
         func check(_ checkout: PortfolioFixture.Checkout, cached: Bool = false,
-                   manuallyListed: Bool = false, finder: Bool) async throws {
+                   manuallyListed: Bool = false, finder: Bool) throws {
             var snapshot = try PortfolioFixture.checkouts(local: checkout, peer: .current)
             if cached { snapshot.machines["desk"]?.stateReach = .cached }
             let work = WorkStore(transport: transport, directory: directory, snapshot: snapshot, localMachineId: "desk")
             let store = RepositoriesStore(work: work)
             let seat = try #require(store.stage(usage).seats.first)
             let report = try #require(seat.registrations.first)
-            let (window, host) = mountCheckout(store, report, manuallyListed: manuallyListed)
-            defer { window.contentView = nil }
-            try await host.waitForAX(report.value.sentence)
+            let row = RepositoryCheckout(store: store, title: report.label, report: report, manuallyListed: manuallyListed)
+            let view = try row.inspect()
+            _ = try view.find(text: report.value.sentence)
             if cached {
                 let at = try #require(report.cachedAt)
-                try await host.waitForAX(MachineReport.asOf(at))
+                _ = try view.find(text: MachineReport.asOf(at))
             }
-            #expect((host.axElement("Show in Finder") != nil) == finder)
-            #expect((host.axElement("Remove from this Mac") != nil) == manuallyListed)
+            #expect(((try? view.find(RexIconButton.self)) != nil) == finder)
+            #expect(((try? view.find(button: "Remove from this Mac")) != nil) == manuallyListed)
         }
-        try await check(.unreadable, manuallyListed: true, finder: false)
-        try await check(.unlisted, finder: true)
-        try await check(.removed, finder: false)
-        try await check(.temporary, finder: true)
-        try await check(.temporary, cached: true, finder: false)
+        try check(.unreadable, manuallyListed: true, finder: false)
+        try check(.unlisted, finder: true)
+        try check(.removed, finder: false)
+        try check(.temporary, finder: true)
+        try check(.temporary, cached: true, finder: false)
     }
 
     @MainActor @Test func peerRecoveryKeepsLocalMembershipAndRefusalsStayWithTheRow() async throws {

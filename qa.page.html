@@ -1,0 +1,55 @@
+<h1>958e9a QA: queued completion names the Work per surface</h1>
+<p>Driven against a private Machine (debug <code>lf</code>, real server, local origin, stand-in <code>gh</code>): the CLI, the served <code>work.complete</code>, the real Desktop <code>WorkWindow</code> over that server (offscreen), and the built iOS app on an iPhone SE Simulator paired over Tailscale.</p>
+
+<h2>Fixed: enlarged text hid the wait sentence on iPhone</h2>
+<p>At accessibility-large, a long-named Work's Notice showed only the name. The old 6-character label had left room for the sentence, so this change caused it. <code>NoticePill</code> now lifts its three-line cap when text is larger than the default. Default-size layout is unchanged.</p>
+<lf-component name="before-after">
+<div slot="before"><img src="screenshots/qa-ios/big.png" alt="Before: name only"></div>
+<div slot="after"><img src="screenshots/qa-ios/big2.png" alt="After: name and full sentence"></div>
+</lf-component>
+
+<h2>Holds</h2>
+<table>
+<tr><th>Scenario</th><th>Seen</th></tr>
+<tr><td>CLI, unnamed, open PR</td><td><code>bf59ec: Completes when PR #100 merges</code>; <code>--json</code> and <code>work show</code> give the bare sentence</td></tr>
+<tr><td>CLI, named</td><td><code>Plot water: Completes when PR #101 merges</code></td></tr>
+<tr><td>CLI, PR still publishing</td><td><code>242dd3: Completes when its pull request opens and merges</code></td></tr>
+<tr><td>CLI, merged</td><td><code>bf59ec done</code>, <code>pending: null</code></td></tr>
+<tr><td>CLI, closed PR / GitHub unreachable</td><td>Refused with an error naming the PR</td></tr>
+<tr><td>Served <code>work.complete</code>, sent twice with one key</td><td>Same bare sentence both times</td></tr>
+<tr><td>Phone Undo on a waiting Notice</td><td>Queued completion cleared; Work still open</td></tr>
+<tr><td>Phone, merged PR</td><td><code>Completed &lt;title&gt;</code>; the row leaves</td></tr>
+</table>
+
+<h2>Desktop, real server (Dark, Light, Terracotta)</h2>
+<h3>named</h3>
+<img src="screenshots/qa-desktop/named-Loopflow-Dark.png" alt="Desktop named Loopflow Dark">
+<img src="screenshots/qa-desktop/named-Loopflow-Light.png" alt="Desktop named Loopflow Light">
+<img src="screenshots/qa-desktop/named-Terracotta.png" alt="Desktop named Terracotta">
+<h3>long</h3>
+<img src="screenshots/qa-desktop/long-Loopflow-Dark.png" alt="Desktop long Loopflow Dark">
+<img src="screenshots/qa-desktop/long-Loopflow-Light.png" alt="Desktop long Loopflow Light">
+<img src="screenshots/qa-desktop/long-Terracotta.png" alt="Desktop long Terracotta">
+<h3>publishing</h3>
+<img src="screenshots/qa-desktop/publishing-Loopflow-Dark.png" alt="Desktop publishing Loopflow Dark">
+<img src="screenshots/qa-desktop/publishing-Loopflow-Light.png" alt="Desktop publishing Loopflow Light">
+<img src="screenshots/qa-desktop/publishing-Terracotta.png" alt="Desktop publishing Terracotta">
+<h3>closed</h3>
+<img src="screenshots/qa-desktop/closed-Loopflow-Dark.png" alt="Desktop closed Loopflow Dark">
+<img src="screenshots/qa-desktop/closed-Loopflow-Light.png" alt="Desktop closed Loopflow Light">
+<img src="screenshots/qa-desktop/closed-Terracotta.png" alt="Desktop closed Terracotta">
+<h2>iPhone app, paired (named, long, publishing, refused)</h2><img src="screenshots/qa-ios/sheet-sim.png" alt="Four Notices on the paired phone">
+<h2>iPhone fixtures after the fix (three themes, long name)</h2>
+<img src="screenshots/qa-ios/notice-leaf-waiting-Loopflow-Dark.png" alt="Loopflow-Dark">
+<img src="screenshots/qa-ios/notice-leaf-waiting-Loopflow-Light.png" alt="Loopflow-Light">
+<img src="screenshots/qa-ios/notice-leaf-waiting-Terracotta.png" alt="Terracotta">
+<img src="screenshots/qa-ios/notice-leaf-waiting-long-title.png" alt="long-title">
+<h2>Still rough (all predate this change)</h2>
+<ol>
+<li>At default size, the phone cuts a long refusal at “publish again or…”. <em>Show</em> is offered.</li>
+<li>Desktop multi-select over several waiting Work posts only one Notice.</li>
+<li>Desktop completing a single merged leaf posts no Notice, so an earlier waiting Notice stays up until it expires. Undo still works.</li>
+<li>Desktop shows a very long title in full on one wide line over the sidebar.</li>
+</ol>
+<h2>Not reached</h2>
+<p>A physical iPhone, and clicking in a signed Desktop bundle (the real window was driven offscreen). The paired phone ran in Loopflow Dark only; Light and Terracotta come from the fixture captures. Checks after the fix: two iOS queued-completion tests and 85 Desktop tests pass.</p>

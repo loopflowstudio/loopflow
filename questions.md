@@ -13,3 +13,5 @@ Kickoff ran headless; reversible choices taken with supporting probes:
 5. **Keep Desktop multi-select waiting-leaf behavior.** Completing multiple waiting leaves posts one Notice for the first in sidebar order (pre-existing, untouched).
 
 6. **Use the initial Desktop fixture cache for Machine IDs.** `withFixture` seeds the store from the transport snapshot before observation starts, so `withLiveFixture` can wait for those same Machines without fetching another snapshot.
+
+7. **QA: lift the Notice's three-line cap above the default text size.** At accessibility-large the phone's waiting Notice showed only the name. Every Notice now wraps in full when text is enlarged, so a long failure can cover more of the screen for its six seconds. Passed over: a tighter name budget per text size, which would leave long refusals cut.

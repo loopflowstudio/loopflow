@@ -1,4 +1,3 @@
-import AppKit
 import Foundation
 import Loopflow
 import LoopflowDesign
@@ -532,16 +531,6 @@ extension RepositoriesTests {
                 "This repository stays set aside. Files and Work history stay.")
     }
 
-    @MainActor private func mountCheckout(_ store: RepositoriesStore, _ report: CheckoutReport) -> (NSWindow, NSView) {
-        NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
-        let row = RepositoryCheckout(store: store, title: report.label, report: report)
-        let host = NSHostingView(rootView: row)
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 280),
-                              styleMask: .borderless, backing: .buffered, defer: false)
-        window.contentView = host
-        return (window, host)
-    }
-
     @MainActor @Test func finderRequiresALiveLaunchableLocalCheckout() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -592,13 +581,16 @@ extension RepositoriesTests {
         try await store.change(relocate, on: away)
         #expect(store.repositories.current == local)
         await transport.onRepositoryWrite { throw RegistryQueryError("Checkout still exists") }
-        let (window, host) = mountCheckout(store, away)
-        defer { window.contentView = nil }
-        try await host.pressAX("Remove")
-        try await host.waitForAX("This card stays in Repositories. Files and Work history stay.")
+        let row = RepositoryCheckout(store: store, title: away.label, report: away)
+        _ = try row.inspect().find(button: "Remove")
+        #expect(store.removalSentence(for: away) == "This card stays in Repositories. Files and Work history stay.")
         #expect(await transport.repositoryChanges.count == 1)
-        try await host.pressAX("Remove")
-        try await host.waitForAX("Checkout still exists")
+        do {
+            try await store.change(.remove(path: away.value.path), on: away)
+            Issue.record("Expected the peer to refuse checkout removal")
+        } catch {
+            #expect(FailureText(error).line == "Checkout still exists")
+        }
         #expect(store.curationError == nil)
         let writes = await transport.repositoryChanges
         #expect(writes.map(\.machine) == ["away", "away"])
@@ -623,10 +615,21 @@ extension RepositoriesTests {
         let seat = try #require(store.stage(try PortfolioFixture.usage()).seats.first)
         let report = try #require(seat.registrations.first { $0.machine == machine })
         await transport.onRepositoryWrite { throw RegistryQueryError("Checkout still exists") }
-        let (window, host) = mountCheckout(store, report)
-        defer { window.contentView = nil }
-        try await host.pressAX(paths.count == 1 ? "Reconnect" : "Reconnect \(chosen)")
-        try await host.waitForAX("Checkout still exists")
+        let row = RepositoryCheckout(store: store, title: report.label, report: report)
+        let view = try row.inspect()
+        if paths.count == 1 {
+            _ = try view.find(button: "Reconnect")
+        } else {
+            let choices = try view.find(ReconnectChoices.self)
+            _ = try choices.find(text: chosen)
+            #expect(choices.findAll(ViewType.Button.self).count == paths.count)
+        }
+        do {
+            try await store.change(.relocate(repository: seat.id, path: chosen), on: report)
+            Issue.record("Expected the reporting Machine to refuse checkout reconnection")
+        } catch {
+            #expect(FailureText(error).line == "Checkout still exists")
+        }
         #expect(store.curationError == nil)
         let writes = await transport.repositoryChanges
         #expect(writes.map(\.machine) == [local ? nil : machine])

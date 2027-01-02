@@ -1218,124 +1218,158 @@ button.lf-mark-number {
 <body>
 <main class="lf-page">
 <h1>Concept review: vanished checkouts and retirement</h1>
-<p>Area: what Loopflow writes into a Task checkout, and how retirement decides a checkout is gone — on one laptop whose store holds four ended Tasks that failed 537–556 hourly sweeps. Plan review; no code exists yet. <code>.lf/scratch/plan.md</code> is rewritten to match the recommendations below.</p>
+<p>Area: what Loopflow writes into a Task checkout, and how retirement decides a checkout is gone — on one laptop whose store holds four ended Tasks that failed 537–556 hourly sweeps. Built review of <code>7a7c034895</code> and <code>2dccd08675</code>. Decision: <strong>advance</strong>. All four review targets hold; nothing found blocks the outcome.</p>
 
 <h2>Domain vs code concepts</h2>
 <table>
-<thead><tr><th>Domain concept</th><th>Code today</th><th>First-draft plan</th><th>Verdict</th></tr></thead>
+<thead><tr><th>Domain concept</th><th>Code at HEAD</th><th>Verdict</th></tr></thead>
 <tbody>
-<tr><td>A steer is a store row a Session reads</td><td><code>steer::render</code> also copies each steer to <code>.lf/prompts/*-steer.md</code>, creating the checkout if absent</td><td>Keep the copy; add a second home for it under <code>LF_HOME/context-deliveries</code></td><td><strong>Mismatch.</strong> Delete the copy.</td></tr>
-<tr><td>A Task's checkout is a Git worktree</td><td>Identity is the path string: any directory at that path is "the checkout"</td><td>Same identity; hold for a person until they delete it</td><td><strong>Mismatch.</strong> No <code>.git</code> entry means the checkout is gone.</td></tr>
-<tr><td>Retirement deletes what Loopflow owns</td><td>Never deletes a plain directory (it fails before reaching deletion)</td><td>Never deletes a plain directory</td><td>Aligned.</td></tr>
-<tr><td>A failed removal needs a person</td><td>Loops as <code>other</code> with <code>fatal: not a git repository</code></td><td><code>UnsettledDelivery</code>, zero failures, plain wording</td><td>Aligned; kept for the dangling-<code>.git</code> case only.</td></tr>
+<tr><td>A steer is a store row a Session reads</td><td><code>steer::render(session, steers, remaining)</code> takes no path and cites <code>lf session steers &lt;session&gt; --source &lt;id&gt;</code></td><td>Aligned. The file copy is gone from every claim path.</td></tr>
+<tr><td>A Task's checkout is a Git worktree</td><td><code>wt::checkout_gone</code>: no <code>.git</code> entry at the recorded path means no checkout</td><td>Aligned, and now matches how <code>ops/task.rs</code> and <code>ops/workspace.rs</code> already decide a checkout is present.</td></tr>
+<tr><td>Retirement deletes only what Git owns</td><td>A gone checkout marks the row <code>retired</code> and returns before any Git command or lock</td><td>Aligned. The test keeps a log file and asserts no lock file appears in an unrelated ancestor repository.</td></tr>
+<tr><td>A failed removal needs a person once</td><td>Dangling <code>gitdir:</code> pointer → <code>UnsettledDelivery</code>, zero failures, no retry clock</td><td>Aligned. Shells still close before the hold is reported.</td></tr>
+<tr><td>Loopflow never recreates a checkout it removed</td><td><code>prompt::prompts_dir</code> refuses a missing root and creates one level at a time</td><td>Aligned for <code>write_prompt_log</code>, the context manifest and Antigravity's launch folder.</td></tr>
 </tbody>
 </table>
 
-<h2>Biggest mismatch: the steer copy</h2>
-<p>The one directory Loopflow itself resurrected (<code>etude.fdba33-hosted-view-a</code>) was created by a steer writing its own JSON into a checkout that was already deleted. The draft plan keeps that write and teaches it a fallback location. The steer already lives in the store, and <code>lf session steers &lt;id&gt; --source &lt;steer&gt;</code> already reads it whole. The rendered block even ends by naming <code>lf session steers</code>.</p>
+<h2>Review targets</h2>
+<table>
+<thead><tr><th>Target</th><th>Status</th><th>Evidence</th></tr></thead>
+<tbody>
+<tr><td>Steer rendering takes no checkout path and performs no filesystem write</td><td>Met</td><td><code>steer.rs</code> no longer imports <code>Path</code>; <code>claim</code>, <code>claim_chat_wake</code>, <code>claim_launch</code> and <code>render_terminal_claim</code> lost their path argument. The test runs each against a live then a deleted checkout and asserts <code>.lf</code> never appears.</td></tr>
+<tr><td>One predicate answers "is the checkout gone", used by retirement and abandon</td><td>Met</td><td><code>checkout_gone</code> has exactly two callers: <code>retire_missing_checkout</code> and <code>BranchDeletion::require_checkout</code>.</td></tr>
+<tr><td>No guard added to <code>git::scratch::ensure</code></td><td>Met</td><td><code>git/scratch.rs</code> is not in the branch diff.</td></tr>
+<tr><td>No plain directory deleted or modified by retirement</td><td>Met</td><td><code>sweep_releases_recreated_directories_without_touching_their_contents</code> covers merged, PR-less and abandoned Tasks, each starting from a 537-failure streak in backoff.</td></tr>
+</tbody>
+</table>
+<p>Recorded runs in <code>.lf/scratch/retirement-test.log</code> (26 passed) and <code>.lf/scratch/steer-test.log</code> (7 passed). Not re-run in this pass.</p>
+
+<h2>Biggest mismatch, now closed: a precondition dropped instead of guarded</h2>
+<p>Before, retirement asked "is there a directory?" and then asked Git about it, so any directory at the old path looked like a checkout Git could not read. The fix moved the question rather than adding a case for the answer.</p>
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-<p>Today: every delivered steer writes a file under the Session's cwd.</p>
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/steer.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/steer.rs</span><span class="lf-codeblock-range">:185-199</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="185"><td class="lf-ln lf-ln-single">185</td><td>fn render(</td></tr>
-<tr class="lf-code-row" data-line="186"><td class="lf-ln lf-ln-single">186</td><td>    repo: &amp;Path,</td></tr>
-<tr class="lf-code-row" data-line="187"><td class="lf-ln lf-ln-single">187</td><td>    session: &amp;str,</td></tr>
-<tr class="lf-code-row" data-line="188"><td class="lf-ln lf-ln-single">188</td><td>    steers: &amp;[Steer],</td></tr>
-<tr class="lf-code-row" data-line="189"><td class="lf-ln lf-ln-single">189</td><td>    remaining: usize,</td></tr>
-<tr class="lf-code-row" data-line="190"><td class="lf-ln lf-ln-single">190</td><td>) -&gt; anyhow::Result&lt;String&gt; {</td></tr>
-<tr class="lf-code-row" data-line="191"><td class="lf-ln lf-ln-single">191</td><td>    let mut text = String::from(&quot;&lt;lf:steers&gt;\n&quot;);</td></tr>
-<tr class="lf-code-row" data-line="192"><td class="lf-ln lf-ln-single">192</td><td>    for steer in steers {</td></tr>
-<tr class="lf-code-row" data-line="193"><td class="lf-ln lf-ln-single">193</td><td>        let path = crate::prompt::write_prompt_log(</td></tr>
-<tr class="lf-code-row" data-line="194"><td class="lf-ln lf-ln-single">194</td><td>            repo,</td></tr>
-<tr class="lf-code-row" data-line="195"><td class="lf-ln lf-ln-single">195</td><td>            &amp;serde_json::to_string_pretty(steer)?,</td></tr>
-<tr class="lf-code-row" data-line="196"><td class="lf-ln lf-ln-single">196</td><td>            &quot;steer&quot;,</td></tr>
-<tr class="lf-code-row" data-line="197"><td class="lf-ln lf-ln-single">197</td><td>            None,</td></tr>
-<tr class="lf-code-row" data-line="198"><td class="lf-ln lf-ln-single">198</td><td>        )?;</td></tr>
-<tr class="lf-code-row" data-line="199"><td class="lf-ln lf-ln-single">199</td><td>        let path = path.strip_prefix(repo).unwrap_or(&amp;path);</td></tr>
+<p>A directory of LaunchAgent logs reaches <code>git rev-parse</code> and fails hourly as <code>other</code>.</p>
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/task/retirement.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/task/retirement.rs</span><span class="lf-codeblock-range">:84-95 at base</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="84"><td class="lf-ln lf-ln-single">84</td><td>pub(super) fn retire_missing_checkout(</td></tr>
+<tr class="lf-code-row" data-old-line="85"><td class="lf-ln lf-ln-single">85</td><td>    store: &amp;SqliteStore,</td></tr>
+<tr class="lf-code-row" data-old-line="86"><td class="lf-ln lf-ln-single">86</td><td>    intent: &amp;TaskRetirement,</td></tr>
+<tr class="lf-code-row" data-old-line="87"><td class="lf-ln lf-ln-single">87</td><td>) -&gt; OpsResult&lt;bool&gt; {</td></tr>
+<tr class="lf-code-row" data-old-line="88"><td class="lf-ln lf-ln-single">88</td><td>    if Path::new(&amp;intent.checkout).try_exists()? {</td></tr>
+<tr class="lf-code-row" data-old-line="89"><td class="lf-ln lf-ln-single">89</td><td>        return Ok(false);</td></tr>
+<tr class="lf-code-row" data-old-line="90"><td class="lf-ln lf-ln-single">90</td><td>    }</td></tr>
+<tr class="lf-code-row" data-old-line="91"><td class="lf-ln lf-ln-single">91</td><td>    store</td></tr>
+<tr class="lf-code-row" data-old-line="92"><td class="lf-ln lf-ln-single">92</td><td>        .retirement_progress(intent, &quot;retired&quot;, None)</td></tr>
+<tr class="lf-code-row" data-old-line="93"><td class="lf-ln lf-ln-single">93</td><td>        .map_err(task_error)?;</td></tr>
+<tr class="lf-code-row" data-old-line="94"><td class="lf-ln lf-ln-single">94</td><td>    Ok(true)</td></tr>
+<tr class="lf-code-row" data-old-line="95"><td class="lf-ln lf-ln-single">95</td><td>}</td></tr>
 </tbody></table></div></div>
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/prompt/mod.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/prompt/mod.rs</span><span class="lf-codeblock-range">:1662-1664</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="1662"><td class="lf-ln lf-ln-single">1662</td><td>    let prompts_dir = repo_root.join(&quot;.lf/prompts&quot;);</td></tr>
-<tr class="lf-code-row" data-line="1663"><td class="lf-ln lf-ln-single">1663</td><td>    fs::create_dir_all(&amp;prompts_dir)?;</td></tr>
-<tr class="lf-code-row" data-line="1664"><td class="lf-ln lf-ln-single">1664</td><td>    crate::git::exclude(repo_root, PROMPTS_EXCLUDE_ENTRY)?;</td></tr>
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/task/retirement.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/task/retirement.rs</span><span class="lf-codeblock-range">:288-293 at base</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="288"><td class="lf-ln lf-ln-single">288</td><td>    }</td></tr>
+<tr class="lf-code-row" data-old-line="289"><td class="lf-ln lf-ln-single">289</td><td>    let checkout = Path::new(&amp;intent.checkout);</td></tr>
+<tr class="lf-code-row" data-old-line="290"><td class="lf-ln lf-ln-single">290</td><td>    let _mutation = checkout</td></tr>
+<tr class="lf-code-row" data-old-line="291"><td class="lf-ln lf-ln-single">291</td><td>        .is_dir()</td></tr>
+<tr class="lf-code-row" data-old-line="292"><td class="lf-ln lf-ln-single">292</td><td>        .then(|| super::lock_task_pr_mutation(checkout))</td></tr>
+<tr class="lf-code-row" data-old-line="293"><td class="lf-ln lf-ln-single">293</td><td>        .transpose()?;</td></tr>
 </tbody></table></div></div>
 
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-<p>Proposed: no path, no write, no fallback.</p>
-<pre><code>fn render(session: &amp;str, steers: &amp;[Steer], remaining: usize)
-    -&gt; anyhow::Result&lt;String&gt;
-{
-    ...
-    let mut item = format!(
-        "{attribution} Complete source: \
-         lf session steers {session} --source {}\n",
-        steer.id,
-    );</code></pre>
-<p>What a Session sees: the same attribution and excerpt, with a command in place of a relative file path. What disappears: <code>*-steer.md</code> files accumulating in every checkout, the <code>store</code> parameter the draft added to <code>render</code>, and steer JSON in <code>context-deliveries</code>.</p>
+<p>The same directory retires on the next sweep and keeps its files. Only a <code>.git</code> entry Git no longer honours reaches the lock, and that one failure is named.</p>
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/wt.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/wt.rs</span><span class="lf-codeblock-range">:41-56</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -37,7 +38,33 @@ fn removal_advice(detail: &amp;str, argv: &amp;[&amp;str]) -&gt; OpsError {</td></tr>
+<tr class="lf-add lf-code-row" data-line="41"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">41</td><td class="lf-sign">+</td><td>/// A later writer may have recreated the directory. Git discovery would</td></tr>
+<tr class="lf-add lf-code-row" data-line="42"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">42</td><td class="lf-sign">+</td><td>/// mistake it for a checkout if an ancestor happens to be a repository.</td></tr>
+<tr class="lf-add lf-code-row" data-line="43"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">43</td><td class="lf-sign">+</td><td>pub(super) fn checkout_gone(checkout: &amp;Path) -&gt; std::io::Result&lt;bool&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="44"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">44</td><td class="lf-sign">+</td><td>    checkout.join(&quot;.git&quot;).try_exists().map(|exists| !exists)</td></tr>
+<tr class="lf-add lf-code-row" data-line="45"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">45</td><td class="lf-sign">+</td><td>}</td></tr>
+<tr class="lf-add lf-code-row" data-line="46"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">46</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="47"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">47</td><td class="lf-sign">+</td><td>pub(super) fn not_a_repository(error: &amp;GitError) -&gt; bool {</td></tr>
+<tr class="lf-add lf-code-row" data-line="48"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">48</td><td class="lf-sign">+</td><td>    matches!(error, GitError::CommandFailed { stderr, .. } if stderr.contains(&quot;not a git repository&quot;))</td></tr>
+<tr class="lf-add lf-code-row" data-line="49"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">49</td><td class="lf-sign">+</td><td>}</td></tr>
+<tr class="lf-add lf-code-row" data-line="50"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">50</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="51"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">51</td><td class="lf-sign">+</td><td>pub(super) fn non_git_checkout(checkout: &amp;Path) -&gt; OpsError {</td></tr>
+<tr class="lf-add lf-code-row" data-line="52"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">52</td><td class="lf-sign">+</td><td>    OpsError::retained(</td></tr>
+<tr class="lf-add lf-code-row" data-line="53"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">53</td><td class="lf-sign">+</td><td>        RetirementCause::UnsettledDelivery,</td></tr>
+<tr class="lf-add lf-code-row" data-line="54"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">54</td><td class="lf-sign">+</td><td>        format!(&quot;Checkout removal did not finish. Inspect {}, save anything needed, then delete the directory.&quot;, checkout.display()),</td></tr>
+<tr class="lf-add lf-code-row" data-line="55"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">55</td><td class="lf-sign">+</td><td>    )</td></tr>
+<tr class="lf-add lf-code-row" data-line="56"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">56</td><td class="lf-sign">+</td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="41" data-line="68"><td class="lf-ln lf-ln-old">41</td><td class="lf-ln lf-ln-new">68</td><td class="lf-sign"> </td><td>    let path = checkout.to_string_lossy();</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="42" data-line="69"><td class="lf-ln lf-ln-old">42</td><td class="lf-ln lf-ln-new">69</td><td class="lf-sign"> </td><td>    removal_advice(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="43" data-line="70"><td class="lf-ln lf-ln-old">43</td><td class="lf-ln lf-ln-new">70</td><td class="lf-sign"> </td><td>        &quot;Checkout no longer matches its branch. Save any work first.&quot;,</td></tr>
+</tbody></table></div></div>
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/task/retirement.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/task/retirement.rs</span><span class="lf-codeblock-range">:288-297</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -287,10 +287,13 @@ async fn advance(store: &amp;SharedStore, task: &amp;Task) -&gt; OpsResult&lt;()&gt; {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="288" data-line="288"><td class="lf-ln lf-ln-old">288</td><td class="lf-ln lf-ln-new">288</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="289" data-line="289"><td class="lf-ln lf-ln-old">289</td><td class="lf-ln lf-ln-new">289</td><td class="lf-sign"> </td><td>    let checkout = Path::new(&amp;intent.checkout);</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="290"><td class="lf-ln lf-ln-old">290</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    let _mutation = checkout</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="291"><td class="lf-ln lf-ln-old">291</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        .is_dir()</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="292"><td class="lf-ln lf-ln-old">292</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        .then(|| super::lock_task_pr_mutation(checkout))</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="293"><td class="lf-ln lf-ln-old">293</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        .transpose()?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="290"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">290</td><td class="lf-sign">+</td><td>    // A failed worktree removal can leave a gitdir pointer with no target.</td></tr>
+<tr class="lf-add lf-code-row" data-line="291"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">291</td><td class="lf-sign">+</td><td>    // There is then nothing to lock, but the Task&#39;s shells still need closing.</td></tr>
+<tr class="lf-add lf-code-row" data-line="292"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">292</td><td class="lf-sign">+</td><td>    let mutation = match super::lock_task_pr_mutation(checkout) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="293"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">293</td><td class="lf-sign">+</td><td>        Ok(guard) =&gt; Some(guard),</td></tr>
+<tr class="lf-add lf-code-row" data-line="294"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">294</td><td class="lf-sign">+</td><td>        Err(OpsError::Git(error)) if wt::not_a_repository(&amp;error) =&gt; None,</td></tr>
+<tr class="lf-add lf-code-row" data-line="295"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">295</td><td class="lf-sign">+</td><td>        Err(error) =&gt; return Err(error),</td></tr>
+<tr class="lf-add lf-code-row" data-line="296"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">296</td><td class="lf-sign">+</td><td>    };</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="294" data-line="297"><td class="lf-ln lf-ln-old">294</td><td class="lf-ln lf-ln-new">297</td><td class="lf-sign"> </td><td>    if let Some(reason) = unsettled_work(&amp;store.sqlite, &amp;task.id, Some(checkout))? {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="295" data-line="298"><td class="lf-ln lf-ln-old">295</td><td class="lf-ln lf-ln-new">298</td><td class="lf-sign"> </td><td>        store</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="296" data-line="299"><td class="lf-ln lf-ln-old">296</td><td class="lf-ln lf-ln-new">299</td><td class="lf-sign"> </td><td>            .sqlite</td></tr>
+</tbody></table></div></div>
 
   </div>
 </div>
 
-
-<h2>Second mismatch: what "gone" means</h2>
-<p>Three of the four stuck directories hold only LaunchAgent logs written after the worktree was removed; one is still being appended to. Under the draft, each becomes a person-held blocker on a Task merged months ago, cleared only by deleting a directory another program keeps writing. Retirement's subject is the worktree, and it is already gone.</p>
-<div class="lf-before-after">
-  <div class="lf-before-after-pane">
-    <div class="lf-before-after-label">Before</div>
-    
-<p>Today: only an absent path retires.</p>
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/task/retirement.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/task/retirement.rs</span><span class="lf-codeblock-range">:84-95</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="84"><td class="lf-ln lf-ln-single">84</td><td>pub(super) fn retire_missing_checkout(</td></tr>
-<tr class="lf-code-row" data-line="85"><td class="lf-ln lf-ln-single">85</td><td>    store: &amp;SqliteStore,</td></tr>
-<tr class="lf-code-row" data-line="86"><td class="lf-ln lf-ln-single">86</td><td>    intent: &amp;TaskRetirement,</td></tr>
-<tr class="lf-code-row" data-line="87"><td class="lf-ln lf-ln-single">87</td><td>) -&gt; OpsResult&lt;bool&gt; {</td></tr>
-<tr class="lf-code-row" data-line="88"><td class="lf-ln lf-ln-single">88</td><td>    if Path::new(&amp;intent.checkout).try_exists()? {</td></tr>
-<tr class="lf-code-row" data-line="89"><td class="lf-ln lf-ln-single">89</td><td>        return Ok(false);</td></tr>
-<tr class="lf-code-row" data-line="90"><td class="lf-ln lf-ln-single">90</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="91"><td class="lf-ln lf-ln-single">91</td><td>    store</td></tr>
-<tr class="lf-code-row" data-line="92"><td class="lf-ln lf-ln-single">92</td><td>        .retirement_progress(intent, &quot;retired&quot;, None)</td></tr>
-<tr class="lf-code-row" data-line="93"><td class="lf-ln lf-ln-single">93</td><td>        .map_err(task_error)?;</td></tr>
-<tr class="lf-code-row" data-line="94"><td class="lf-ln lf-ln-single">94</td><td>    Ok(true)</td></tr>
-<tr class="lf-code-row" data-line="95"><td class="lf-ln lf-ln-single">95</td><td>}</td></tr>
+<p>The steer half is the same move: the write that resurrected <code>etude.fdba33-hosted-view-a</code> was deleted, not redirected.</p>
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/steer.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/steer.rs</span><span class="lf-codeblock-range">:177-196</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -180,23 +174,10 @@ impl SteerKind {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="180" data-line="174"><td class="lf-ln lf-ln-old">180</td><td class="lf-ln lf-ln-new">174</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="181" data-line="175"><td class="lf-ln lf-ln-old">181</td><td class="lf-ln lf-ln-new">175</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="182" data-line="176"><td class="lf-ln lf-ln-old">182</td><td class="lf-ln lf-ln-new">176</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-del lf-code-row" data-old-line="183"><td class="lf-ln lf-ln-old">183</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>/// Each steer&#39;s attribution, a pointer to its complete source saved under the</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="184"><td class="lf-ln lf-ln-old">184</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>/// checkout, and a bounded excerpt of its text.</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="185"><td class="lf-ln lf-ln-old">185</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>fn render(</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="186"><td class="lf-ln lf-ln-old">186</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    repo: &amp;Path,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="187"><td class="lf-ln lf-ln-old">187</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    session: &amp;str,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="188"><td class="lf-ln lf-ln-old">188</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    steers: &amp;[Steer],</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="189"><td class="lf-ln lf-ln-old">189</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    remaining: usize,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="190"><td class="lf-ln lf-ln-old">190</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>) -&gt; anyhow::Result&lt;String&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="177"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">177</td><td class="lf-sign">+</td><td>/// Cite the complete steer in the store alongside its bounded excerpt.</td></tr>
+<tr class="lf-add lf-code-row" data-line="178"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">178</td><td class="lf-sign">+</td><td>fn render(session: &amp;str, steers: &amp;[Steer], remaining: usize) -&gt; anyhow::Result&lt;String&gt; {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="191" data-line="179"><td class="lf-ln lf-ln-old">191</td><td class="lf-ln lf-ln-new">179</td><td class="lf-sign"> </td><td>    let mut text = String::from(&quot;&lt;lf:steers&gt;\n&quot;);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="192" data-line="180"><td class="lf-ln lf-ln-old">192</td><td class="lf-ln lf-ln-new">180</td><td class="lf-sign"> </td><td>    for steer in steers {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="193"><td class="lf-ln lf-ln-old">193</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        let path = crate::prompt::write_prompt_log(</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="194"><td class="lf-ln lf-ln-old">194</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            repo,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="195"><td class="lf-ln lf-ln-old">195</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            &amp;serde_json::to_string_pretty(steer)?,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="196"><td class="lf-ln lf-ln-old">196</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            &quot;steer&quot;,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="200" data-line="181"><td class="lf-ln lf-ln-old">200</td><td class="lf-ln lf-ln-new">181</td><td class="lf-sign"> </td><td>        let kind = SteerKind::of(steer);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="201" data-line="182"><td class="lf-ln lf-ln-old">201</td><td class="lf-ln lf-ln-new">182</td><td class="lf-sign"> </td><td>        let attribution = match kind {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="202" data-line="183"><td class="lf-ln lf-ln-old">202</td><td class="lf-ln lf-ln-new">183</td><td class="lf-sign"> </td><td>            SteerKind::Direction =&gt; format!(</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -209,8 +190,8 @@ fn render(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="209" data-line="190"><td class="lf-ln lf-ln-old">209</td><td class="lf-ln lf-ln-new">190</td><td class="lf-sign"> </td><td>            _ =&gt; kind.header(steer),</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="210" data-line="191"><td class="lf-ln lf-ln-old">210</td><td class="lf-ln lf-ln-new">191</td><td class="lf-sign"> </td><td>        };</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="211" data-line="192"><td class="lf-ln lf-ln-old">211</td><td class="lf-ln lf-ln-new">192</td><td class="lf-sign"> </td><td>        let mut item = format!(</td></tr>
+<tr class="lf-add lf-code-row" data-line="193"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">193</td><td class="lf-sign">+</td><td>            &quot;{attribution} Complete source: lf session steers {session} --source {}\n&quot;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="194"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">194</td><td class="lf-sign">+</td><td>            steer.id</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="214" data-line="195"><td class="lf-ln lf-ln-old">214</td><td class="lf-ln lf-ln-new">195</td><td class="lf-sign"> </td><td>        );</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="215" data-line="196"><td class="lf-ln lf-ln-old">215</td><td class="lf-ln lf-ln-new">196</td><td class="lf-sign"> </td><td>        let mut body = excerpt(</td></tr>
 </tbody></table></div></div>
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/task/retirement.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/task/retirement.rs</span><span class="lf-codeblock-range">:288-293</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="288"><td class="lf-ln lf-ln-single">288</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="289"><td class="lf-ln lf-ln-single">289</td><td>    let checkout = Path::new(&amp;intent.checkout);</td></tr>
-<tr class="lf-code-row" data-line="290"><td class="lf-ln lf-ln-single">290</td><td>    let _mutation = checkout</td></tr>
-<tr class="lf-code-row" data-line="291"><td class="lf-ln lf-ln-single">291</td><td>        .is_dir()</td></tr>
-<tr class="lf-code-row" data-line="292"><td class="lf-ln lf-ln-single">292</td><td>        .then(|| super::lock_task_pr_mutation(checkout))</td></tr>
-<tr class="lf-code-row" data-line="293"><td class="lf-ln lf-ln-single">293</td><td>        .transpose()?;</td></tr>
-</tbody></table></div></div>
-
-  </div>
-  <div class="lf-before-after-pane">
-    <div class="lf-before-after-label">After</div>
-    
-<p>Proposed: one predicate, shared with <code>BranchDeletion::require_checkout</code>.</p>
-<pre><code>// ops/wt.rs
-pub(super) fn checkout_gone(path: &amp;Path) -&gt; io::Result&lt;bool&gt; {
-    Ok(!path.try_exists()? || !path.join(".git").try_exists()?)
-}</code></pre>
-<p>On this Machine: all four rows retire on the first sweep after upgrade. The directories stay exactly as they are. A directory that still has a <code>.git</code> pointer Git no longer honours (a failed <code>git worktree remove</code>) is Loopflow's own remnant and keeps the draft's single clear hold.</p>
-
-  </div>
-</div>
-
 
 <h2>Findings</h2>
+<p>None meet the bar for another pass. All are recorded under <code>## Deferred findings</code> in <code>.lf/scratch/plan.md</code> for ship review.</p>
 <div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">1. Delete the steer file copy</span>
+    <span class="lf-decision-title">1. docs/agent-api.md says the source is cited only when truncated</span>
     <span class="lf-decision-rec">Recommended: Fix here</span>
   </div>
   <div class="lf-decision-body">
-<p><em>This work.</em> Applied to the plan as Pass 1. Smaller than the draft: removes a parameter and a write instead of adding a fallback. Reversible. Challenges the draft's reuse of <code>context-deliveries</code>.</p>
+<p><em>This work, one sentence.</em> <code>render</code> puts <code>Complete source: lf session steers … --source …</code> on every steer; only the <code>[excerpt; full source above]</code> marker depends on truncation. <code>docs/sessions.md</code> words it correctly. Ship review can fix the sentence; it does not change behavior.</p>
 </div>
-  <div data-choice="f1" data-label="1. Delete the steer file copy">
+  <div data-choice="f1" data-label="1. docs/agent-api.md says the source is cited only when truncated">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1344,13 +1378,13 @@ pub(super) fn checkout_gone(path: &amp;Path) -&gt; io::Result&lt;bool&gt; {
 
 <div class="lf-decision" data-decision-id="f2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">2. No .git entry means the checkout is gone</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">2. &quot;Has a .git entry&quot; is spelled in six other places</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p><em>This work.</em> Applied to the plan as Pass 2. Nothing is deleted, so no data is at risk; what is given up is a notice that stray files sit at an old path. Reversible; recorded in <code>.lf/scratch/questions.md</code>.</p>
+<p><em>Note.</em> <code>ops/task.rs:663</code>, <code>ops/task.rs:1128</code>, <code>ops/workspace.rs:314–514</code> and <code>ops/task/remote.rs:80</code> each test <code>path.join(".git")</code> inline. They agree with <code>checkout_gone</code>, which is the evidence the new definition is the existing one. Folding them onto the predicate is a separate outcome with no observed failure behind it.</p>
 </div>
-  <div data-choice="f2" data-label="2. No .git entry means the checkout is gone">
+  <div data-choice="f2" data-label="2. &quot;Has a .git entry&quot; is spelled in six other places">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1359,13 +1393,13 @@ pub(super) fn checkout_gone(path: &amp;Path) -&gt; io::Result&lt;bool&gt; {
 
 <div class="lf-decision" data-decision-id="f3">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">3. Drop the guard on git::scratch::ensure</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">3. The dangling-pointer hold is recognized by Git&#39;s English message</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p><em>This work.</em> Every caller runs right after <code>git worktree add</code> or after proving the worktree holds the Task branch; <code>harness/common.rs</code> reaches it only through <code>git::worktree_root</code>. No caller can pass a vanished root. Removed from the plan.</p>
+<p><em>Note, unobserved.</em> <code>wt::not_a_repository</code> matches <code>not a git repository</code> in stderr, as <code>repo.rs:30</code> already does. Under a translated Git the hold would fall back to <code>other</code> with backoff: the pre-change behavior, not a new failure.</p>
 </div>
-  <div data-choice="f3" data-label="3. Drop the guard on git::scratch::ensure">
+  <div data-choice="f3" data-label="3. The dangling-pointer hold is recognized by Git&#39;s English message">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1374,22 +1408,13 @@ pub(super) fn checkout_gone(path: &amp;Path) -&gt; io::Result&lt;bool&gt; {
 
 <div class="lf-decision" data-decision-id="f4">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">4. Markdown saved as .json in context-deliveries</span>
-    <span class="lf-decision-rec">Recommended: File Task</span>
+    <span class="lf-decision-title">4. A regular file at the checkout path</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p><em>Separate outcome, small.</em> <code>context_block::write_context_file</code> names Markdown manifests <code>.json</code> so the pruner's extension filter removes them. Predates this Task.</p>
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/context_block.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/context_block.rs</span><span class="lf-codeblock-range">:493-499</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="493"><td class="lf-ln lf-ln-single">493</td><td>    // Never recreate a vanished checkout to hold its context manifest.</td></tr>
-<tr class="lf-code-row" data-line="494"><td class="lf-ln lf-ln-single">494</td><td>    let in_checkout = delivery.repo.is_dir();</td></tr>
-<tr class="lf-code-row" data-line="495"><td class="lf-ln lf-ln-single">495</td><td>    let (prompts, extension) = if in_checkout {</td></tr>
-<tr class="lf-code-row" data-line="496"><td class="lf-ln lf-ln-single">496</td><td>        (delivery.repo.join(&quot;.lf/prompts&quot;), &quot;md&quot;)</td></tr>
-<tr class="lf-code-row" data-line="497"><td class="lf-ln lf-ln-single">497</td><td>    } else {</td></tr>
-<tr class="lf-code-row" data-line="498"><td class="lf-ln lf-ln-single">498</td><td>        (delivery.home.join(&quot;context-deliveries&quot;), &quot;json&quot;)</td></tr>
-<tr class="lf-code-row" data-line="499"><td class="lf-ln lf-ln-single">499</td><td>    };</td></tr>
-</tbody></table></div></div>
+<p><em>Note, unobserved.</em> <code>checkout.join(".git").try_exists()</code> returns an error rather than <code>false</code> when the path is a file, so that row would retry as <code>other</code>. No writer found that creates one.</p>
 </div>
-  <div data-choice="f4" data-label="4. Markdown saved as .json in context-deliveries">
+  <div data-choice="f4" data-label="4. A regular file at the checkout path">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1398,13 +1423,28 @@ pub(super) fn checkout_gone(path: &amp;Path) -&gt; io::Result&lt;bool&gt; {
 
 <div class="lf-decision" data-decision-id="f5">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">5. Resume into a vanished cwd now fails with NotFound</span>
+    <span class="lf-decision-title">5. Markdown saved as .json in context-deliveries</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
+  </div>
+  <div class="lf-decision-body">
+<p><em>Separate outcome, small.</em> Carried from plan review; predates this Task.</p>
+</div>
+  <div data-choice="f5" data-label="5. Markdown saved as .json in context-deliveries">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+<div class="lf-decision" data-decision-id="f6">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">6. Launch into a vanished cwd reports Missing checkout</span>
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p><em>Note, unobserved.</em> <code>agent/mod.rs:461</code> and <code>harness/context.rs:171</code> write prompt logs at launch. With the guard they error instead of creating an empty directory to launch in. Worth one look at the message a person sees; deferred to ship review.</p>
+<p><em>Note.</em> <code>agent/mod.rs:461</code> and <code>harness/context.rs:171</code> now surface <code>Missing checkout at &lt;path&gt;</code> instead of creating an empty directory to launch in. Interactive resume was not observed.</p>
 </div>
-  <div data-choice="f5" data-label="5. Resume into a vanished cwd now fails with NotFound">
+  <div data-choice="f6" data-label="6. Launch into a vanished cwd reports Missing checkout">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1413,9 +1453,9 @@ pub(super) fn checkout_gone(path: &amp;Path) -&gt; io::Result&lt;bool&gt; {
 
 
 <h2>Open questions</h2>
-<p>None block. Both concept changes are reversible and recorded with how to undo them. The live Machine's LaunchAgents and four directories remain its owner's to clean up, and no longer hold any Task open.</p>
+<p>None. Both concept changes remain reversible as recorded in <code>.lf/scratch/questions.md</code>. The live Machine's stale LaunchAgents and four directories stay with their owner and no longer hold any Task open.</p>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"aec216"},"steer":{"kind":"work","work_id":"aec216de-b405-87d0-b403-2f5c6c667700"},"operations":[],"images":[],"base":"538b3ae1938f07994d79012ee315f0ad71883b8e","head":"538b3ae193","path":".lf/scratch/concept-review.html","build_id":"ee2674bcb08d4a96","controls":[{"kind":"choice","id":"f1","label":"1. Delete the steer file copy","reference":"`.lf/scratch/concept-review.html` § 1. Delete the steer file copy: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"2. No .git entry means the checkout is gone","reference":"`.lf/scratch/concept-review.html` § 2. No .git entry means the checkout is gone: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"3. Drop the guard on git::scratch::ensure","reference":"`.lf/scratch/concept-review.html` § 3. Drop the guard on git::scratch::ensure: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"4. Markdown saved as .json in context-deliveries","reference":"`.lf/scratch/concept-review.html` § 4. Markdown saved as .json in context-deliveries: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f5","label":"5. Resume into a vanished cwd now fails with NotFound","reference":"`.lf/scratch/concept-review.html` § 5. Resume into a vanished cwd now fails with NotFound: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":83,"min_revision":82}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"aec216"},"steer":{"kind":"work","work_id":"aec216de-b405-87d0-b403-2f5c6c667700"},"operations":[],"images":[],"base":"538b3ae1938f07994d79012ee315f0ad71883b8e","head":"2dccd08675","path":".lf/scratch/concept-review.html","build_id":"feb338e4c596d466","controls":[{"kind":"choice","id":"f1","label":"1. docs/agent-api.md says the source is cited only when truncated","reference":"`.lf/scratch/concept-review.html` § 1. docs/agent-api.md says the source is cited only when truncated: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"2. \"Has a .git entry\" is spelled in six other places","reference":"`.lf/scratch/concept-review.html` § 2. \"Has a .git entry\" is spelled in six other places: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"3. The dangling-pointer hold is recognized by Git's English message","reference":"`.lf/scratch/concept-review.html` § 3. The dangling-pointer hold is recognized by Git's English message: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"4. A regular file at the checkout path","reference":"`.lf/scratch/concept-review.html` § 4. A regular file at the checkout path: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f5","label":"5. Markdown saved as .json in context-deliveries","reference":"`.lf/scratch/concept-review.html` § 5. Markdown saved as .json in context-deliveries: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f6","label":"6. Launch into a vanished cwd reports Missing checkout","reference":"`.lf/scratch/concept-review.html` § 6. Launch into a vanished cwd reports Missing checkout: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":83,"min_revision":82}}</script>
 <script>
 (function () {
   "use strict";

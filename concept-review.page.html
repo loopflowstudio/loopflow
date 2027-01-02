@@ -1,75 +1,67 @@
 <h1>Concept review: vanished checkouts and retirement</h1>
-<p>Area: what Loopflow writes into a Task checkout, and how retirement decides a checkout is gone — on one laptop whose store holds four ended Tasks that failed 537–556 hourly sweeps. Plan review; no code exists yet. <code>.lf/scratch/plan.md</code> is rewritten to match the recommendations below.</p>
+<p>Area: what Loopflow writes into a Task checkout, and how retirement decides a checkout is gone — on one laptop whose store holds four ended Tasks that failed 537–556 hourly sweeps. Built review of <code>7a7c034895</code> and <code>2dccd08675</code>. Decision: <strong>advance</strong>. All four review targets hold; nothing found blocks the outcome.</p>
 
 <h2>Domain vs code concepts</h2>
 <table>
-<thead><tr><th>Domain concept</th><th>Code today</th><th>First-draft plan</th><th>Verdict</th></tr></thead>
+<thead><tr><th>Domain concept</th><th>Code at HEAD</th><th>Verdict</th></tr></thead>
 <tbody>
-<tr><td>A steer is a store row a Session reads</td><td><code>steer::render</code> also copies each steer to <code>.lf/prompts/*-steer.md</code>, creating the checkout if absent</td><td>Keep the copy; add a second home for it under <code>LF_HOME/context-deliveries</code></td><td><strong>Mismatch.</strong> Delete the copy.</td></tr>
-<tr><td>A Task's checkout is a Git worktree</td><td>Identity is the path string: any directory at that path is "the checkout"</td><td>Same identity; hold for a person until they delete it</td><td><strong>Mismatch.</strong> No <code>.git</code> entry means the checkout is gone.</td></tr>
-<tr><td>Retirement deletes what Loopflow owns</td><td>Never deletes a plain directory (it fails before reaching deletion)</td><td>Never deletes a plain directory</td><td>Aligned.</td></tr>
-<tr><td>A failed removal needs a person</td><td>Loops as <code>other</code> with <code>fatal: not a git repository</code></td><td><code>UnsettledDelivery</code>, zero failures, plain wording</td><td>Aligned; kept for the dangling-<code>.git</code> case only.</td></tr>
+<tr><td>A steer is a store row a Session reads</td><td><code>steer::render(session, steers, remaining)</code> takes no path and cites <code>lf session steers &lt;session&gt; --source &lt;id&gt;</code></td><td>Aligned. The file copy is gone from every claim path.</td></tr>
+<tr><td>A Task's checkout is a Git worktree</td><td><code>wt::checkout_gone</code>: no <code>.git</code> entry at the recorded path means no checkout</td><td>Aligned, and now matches how <code>ops/task.rs</code> and <code>ops/workspace.rs</code> already decide a checkout is present.</td></tr>
+<tr><td>Retirement deletes only what Git owns</td><td>A gone checkout marks the row <code>retired</code> and returns before any Git command or lock</td><td>Aligned. The test keeps a log file and asserts no lock file appears in an unrelated ancestor repository.</td></tr>
+<tr><td>A failed removal needs a person once</td><td>Dangling <code>gitdir:</code> pointer → <code>UnsettledDelivery</code>, zero failures, no retry clock</td><td>Aligned. Shells still close before the hold is reported.</td></tr>
+<tr><td>Loopflow never recreates a checkout it removed</td><td><code>prompt::prompts_dir</code> refuses a missing root and creates one level at a time</td><td>Aligned for <code>write_prompt_log</code>, the context manifest and Antigravity's launch folder.</td></tr>
 </tbody>
 </table>
 
-<h2>Biggest mismatch: the steer copy</h2>
-<p>The one directory Loopflow itself resurrected (<code>etude.fdba33-hosted-view-a</code>) was created by a steer writing its own JSON into a checkout that was already deleted. The draft plan keeps that write and teaches it a fallback location. The steer already lives in the store, and <code>lf session steers &lt;id&gt; --source &lt;steer&gt;</code> already reads it whole. The rendered block even ends by naming <code>lf session steers</code>.</p>
-<lf-component name="before-after">
-<div slot="before">
-<p>Today: every delivered steer writes a file under the Session's cwd.</p>
-<lf-file path="rust/loopflow-execution/src/steer.rs" lines="185-199"></lf-file>
-<lf-file path="rust/loopflow-execution/src/prompt/mod.rs" lines="1662-1664"></lf-file>
-</div>
-<div slot="after">
-<p>Proposed: no path, no write, no fallback.</p>
-<pre><code>fn render(session: &amp;str, steers: &amp;[Steer], remaining: usize)
-    -&gt; anyhow::Result&lt;String&gt;
-{
-    ...
-    let mut item = format!(
-        "{attribution} Complete source: \
-         lf session steers {session} --source {}\n",
-        steer.id,
-    );</code></pre>
-<p>What a Session sees: the same attribution and excerpt, with a command in place of a relative file path. What disappears: <code>*-steer.md</code> files accumulating in every checkout, the <code>store</code> parameter the draft added to <code>render</code>, and steer JSON in <code>context-deliveries</code>.</p>
-</div>
-</lf-component>
+<h2>Review targets</h2>
+<table>
+<thead><tr><th>Target</th><th>Status</th><th>Evidence</th></tr></thead>
+<tbody>
+<tr><td>Steer rendering takes no checkout path and performs no filesystem write</td><td>Met</td><td><code>steer.rs</code> no longer imports <code>Path</code>; <code>claim</code>, <code>claim_chat_wake</code>, <code>claim_launch</code> and <code>render_terminal_claim</code> lost their path argument. The test runs each against a live then a deleted checkout and asserts <code>.lf</code> never appears.</td></tr>
+<tr><td>One predicate answers "is the checkout gone", used by retirement and abandon</td><td>Met</td><td><code>checkout_gone</code> has exactly two callers: <code>retire_missing_checkout</code> and <code>BranchDeletion::require_checkout</code>.</td></tr>
+<tr><td>No guard added to <code>git::scratch::ensure</code></td><td>Met</td><td><code>git/scratch.rs</code> is not in the branch diff.</td></tr>
+<tr><td>No plain directory deleted or modified by retirement</td><td>Met</td><td><code>sweep_releases_recreated_directories_without_touching_their_contents</code> covers merged, PR-less and abandoned Tasks, each starting from a 537-failure streak in backoff.</td></tr>
+</tbody>
+</table>
+<p>Recorded runs in <code>.lf/scratch/retirement-test.log</code> (26 passed) and <code>.lf/scratch/steer-test.log</code> (7 passed). Not re-run in this pass.</p>
 
-<h2>Second mismatch: what "gone" means</h2>
-<p>Three of the four stuck directories hold only LaunchAgent logs written after the worktree was removed; one is still being appended to. Under the draft, each becomes a person-held blocker on a Task merged months ago, cleared only by deleting a directory another program keeps writing. Retirement's subject is the worktree, and it is already gone.</p>
+<h2>Biggest mismatch, now closed: a precondition dropped instead of guarded</h2>
+<p>Before, retirement asked "is there a directory?" and then asked Git about it, so any directory at the old path looked like a checkout Git could not read. The fix moved the question rather than adding a case for the answer.</p>
 <lf-component name="before-after">
 <div slot="before">
-<p>Today: only an absent path retires.</p>
-<lf-file path="rust/loopflow-execution/src/ops/task/retirement.rs" lines="84-95"></lf-file>
-<lf-file path="rust/loopflow-execution/src/ops/task/retirement.rs" lines="288-293"></lf-file>
+<p>A directory of LaunchAgent logs reaches <code>git rev-parse</code> and fails hourly as <code>other</code>.</p>
+<lf-file path="rust/loopflow-execution/src/ops/task/retirement.rs" lines="84-95" rev="base"></lf-file>
+<lf-file path="rust/loopflow-execution/src/ops/task/retirement.rs" lines="288-293" rev="base"></lf-file>
 </div>
 <div slot="after">
-<p>Proposed: one predicate, shared with <code>BranchDeletion::require_checkout</code>.</p>
-<pre><code>// ops/wt.rs
-pub(super) fn checkout_gone(path: &amp;Path) -&gt; io::Result&lt;bool&gt; {
-    Ok(!path.try_exists()? || !path.join(".git").try_exists()?)
-}</code></pre>
-<p>On this Machine: all four rows retire on the first sweep after upgrade. The directories stay exactly as they are. A directory that still has a <code>.git</code> pointer Git no longer honours (a failed <code>git worktree remove</code>) is Loopflow's own remnant and keeps the draft's single clear hold.</p>
+<p>The same directory retires on the next sweep and keeps its files. Only a <code>.git</code> entry Git no longer honours reaches the lock, and that one failure is named.</p>
+<lf-diff path="rust/loopflow-execution/src/ops/wt.rs" lines="41-56"></lf-diff>
+<lf-diff path="rust/loopflow-execution/src/ops/task/retirement.rs" lines="288-297"></lf-diff>
 </div>
 </lf-component>
+<p>The steer half is the same move: the write that resurrected <code>etude.fdba33-hosted-view-a</code> was deleted, not redirected.</p>
+<lf-diff path="rust/loopflow-execution/src/steer.rs" lines="177-196"></lf-diff>
 
 <h2>Findings</h2>
-<lf-component name="decision" id="f1" title="1. Delete the steer file copy" recommendation="Fix here">
-<p><em>This work.</em> Applied to the plan as Pass 1. Smaller than the draft: removes a parameter and a write instead of adding a fallback. Reversible. Challenges the draft's reuse of <code>context-deliveries</code>.</p>
+<p>None meet the bar for another pass. All are recorded under <code>## Deferred findings</code> in <code>.lf/scratch/plan.md</code> for ship review.</p>
+<lf-component name="decision" id="f1" title="1. docs/agent-api.md says the source is cited only when truncated" recommendation="Fix here">
+<p><em>This work, one sentence.</em> <code>render</code> puts <code>Complete source: lf session steers … --source …</code> on every steer; only the <code>[excerpt; full source above]</code> marker depends on truncation. <code>docs/sessions.md</code> words it correctly. Ship review can fix the sentence; it does not change behavior.</p>
 </lf-component>
-<lf-component name="decision" id="f2" title="2. No .git entry means the checkout is gone" recommendation="Fix here">
-<p><em>This work.</em> Applied to the plan as Pass 2. Nothing is deleted, so no data is at risk; what is given up is a notice that stray files sit at an old path. Reversible; recorded in <code>.lf/scratch/questions.md</code>.</p>
+<lf-component name="decision" id="f2" title="2. &quot;Has a .git entry&quot; is spelled in six other places" recommendation="Drop">
+<p><em>Note.</em> <code>ops/task.rs:663</code>, <code>ops/task.rs:1128</code>, <code>ops/workspace.rs:314–514</code> and <code>ops/task/remote.rs:80</code> each test <code>path.join(".git")</code> inline. They agree with <code>checkout_gone</code>, which is the evidence the new definition is the existing one. Folding them onto the predicate is a separate outcome with no observed failure behind it.</p>
 </lf-component>
-<lf-component name="decision" id="f3" title="3. Drop the guard on git::scratch::ensure" recommendation="Fix here">
-<p><em>This work.</em> Every caller runs right after <code>git worktree add</code> or after proving the worktree holds the Task branch; <code>harness/common.rs</code> reaches it only through <code>git::worktree_root</code>. No caller can pass a vanished root. Removed from the plan.</p>
+<lf-component name="decision" id="f3" title="3. The dangling-pointer hold is recognized by Git's English message" recommendation="Drop">
+<p><em>Note, unobserved.</em> <code>wt::not_a_repository</code> matches <code>not a git repository</code> in stderr, as <code>repo.rs:30</code> already does. Under a translated Git the hold would fall back to <code>other</code> with backoff: the pre-change behavior, not a new failure.</p>
 </lf-component>
-<lf-component name="decision" id="f4" title="4. Markdown saved as .json in context-deliveries" recommendation="File Task">
-<p><em>Separate outcome, small.</em> <code>context_block::write_context_file</code> names Markdown manifests <code>.json</code> so the pruner's extension filter removes them. Predates this Task.</p>
-<lf-file path="rust/loopflow-execution/src/context_block.rs" lines="493-499"></lf-file>
+<lf-component name="decision" id="f4" title="4. A regular file at the checkout path" recommendation="Drop">
+<p><em>Note, unobserved.</em> <code>checkout.join(".git").try_exists()</code> returns an error rather than <code>false</code> when the path is a file, so that row would retry as <code>other</code>. No writer found that creates one.</p>
 </lf-component>
-<lf-component name="decision" id="f5" title="5. Resume into a vanished cwd now fails with NotFound" recommendation="Drop">
-<p><em>Note, unobserved.</em> <code>agent/mod.rs:461</code> and <code>harness/context.rs:171</code> write prompt logs at launch. With the guard they error instead of creating an empty directory to launch in. Worth one look at the message a person sees; deferred to ship review.</p>
+<lf-component name="decision" id="f5" title="5. Markdown saved as .json in context-deliveries" recommendation="File Task">
+<p><em>Separate outcome, small.</em> Carried from plan review; predates this Task.</p>
+</lf-component>
+<lf-component name="decision" id="f6" title="6. Launch into a vanished cwd reports Missing checkout" recommendation="Drop">
+<p><em>Note.</em> <code>agent/mod.rs:461</code> and <code>harness/context.rs:171</code> now surface <code>Missing checkout at &lt;path&gt;</code> instead of creating an empty directory to launch in. Interactive resume was not observed.</p>
 </lf-component>
 
 <h2>Open questions</h2>
-<p>None block. Both concept changes are reversible and recorded with how to undo them. The live Machine's LaunchAgents and four directories remain its owner's to clean up, and no longer hold any Task open.</p>
+<p>None. Both concept changes remain reversible as recorded in <code>.lf/scratch/questions.md</code>. The live Machine's stale LaunchAgents and four directories stay with their owner and no longer hold any Task open.</p>

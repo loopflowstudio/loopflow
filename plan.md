@@ -44,12 +44,14 @@ Proving:
 
 ## Review targets
 
-- Steer rendering takes no checkout path and performs no filesystem write.
-- One predicate in `ops/wt.rs` answers "is the Task's checkout gone" (absent path, or no `.git`
-  entry) and both `retirement::retire_missing_checkout` and `BranchDeletion::require_checkout` use
-  it; no second spelling of the check.
-- No guard is added to `git::scratch::ensure`.
-- No plain directory is deleted or modified by retirement.
+All four met at `2dccd08675` (built concept review, `.lf/scratch/concept-review.page.html`); none open.
+
+- Steer rendering takes no checkout path and performs no filesystem write — met: `steer::render(session, steers, remaining)`.
+- One predicate checks for a local Git entry — met: `wt::has_git_entry`, called only by
+  `retirement::retire_missing_checkout` and `BranchDeletion::require_checkout`.
+- No guard is added to `git::scratch::ensure` — met: file untouched.
+- No plain directory is deleted or modified by retirement — met:
+  `sweep_releases_recreated_directories_without_touching_their_contents`.
 
 ## Noun inventory
 
@@ -63,7 +65,7 @@ No new schema tables, columns, wire types, `RetirementCause` variants, CLI flags
 | `prompt::prompts_dir` | survives (internal helper) | One `.lf/prompts` + `git::exclude` setup for `write_prompt_log` and `antigravity::launch_folder`. |
 | `git::scratch::ensure` guard | deleted (never built) | Every caller runs after `git worktree add` or after proving the worktree holds the Task branch (`ops/workspace.rs`, `git/worktrees.rs`, `harness/common.rs` via `git::worktree_root`). No caller can pass a vanished root. |
 | `retirement::retire_missing_checkout` | survives, widened | "Gone" is an absent path or a path with no `.git` entry. Already documented as "a path already gone needs no permission to delete". |
-| `wt::checkout_gone` | new internal predicate | Single owner of that definition, shared with `BranchDeletion::require_checkout` so abandon treats a plain directory as no checkout. |
+| `wt::has_git_entry` | new internal predicate | Shared with `BranchDeletion::require_checkout` so abandon treats a plain directory as no checkout. |
 | `wt::non_git_checkout` | survives, narrowed | Only for a dangling `.git` pointer: the remnant of Loopflow's own failed removal. |
 | `RetirementCause::UnsettledDelivery` | reused | Existing person-held cause; no enum, migration, Swift, or protocol change. |
 | `task_retirements` / `WorkspaceRetirement` | unchanged | |
@@ -98,6 +100,12 @@ No new schema tables, columns, wire types, `RetirementCause` variants, CLI flags
 - Pass 2 built in `2dccd08675`. Retirement releases directories without a local `.git` entry and holds broken gitdir pointers for inspection. All 26 focused retirement, branch deletion, manifest and Antigravity tests passed. A read-only checkout reproduced Git exit 255 and a dangling pointer in a temporary repository.
 
 ## Deferred findings
+
+- `path.join(".git")` presence is spelled inline in `ops/task.rs:663,1128`, `ops/workspace.rs:314-514`
+  and `ops/task/remote.rs:80`. They agree with `wt::has_git_entry`. Note; folding is a separate outcome.
+- `wt::not_a_repository` matches Git's English stderr (as `repo.rs:30` does). A translated Git would
+  fall back to `other` with backoff. Note, unobserved.
+- A regular file at the checkout path makes `has_git_entry` error instead of answering. Note, unobserved.
 
 - `context_block::write_context_file` writes Markdown manifests into
   `LF_HOME/context-deliveries/*.json` for a vanished checkout. The suffix exists to satisfy

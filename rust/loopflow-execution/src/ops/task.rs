@@ -2796,13 +2796,10 @@ pub fn sync_plan(repo: &Path) -> OpsResult<String> {
             return Ok("nothing unsent".to_owned());
         };
         let repo = crate::repository::discover(repo).map_err(task_error)?;
-        sync_hub_plan(&store, repo.as_path())?;
+        super::plan_hub::sync(&store.sqlite, repo.as_path())
+            .map_err(|error| task_error(format!("{error:#}")))?;
         carrier_status(&store, &repo.to_string())
     })
-}
-
-fn sync_hub_plan(store: &Store, repo: &Path) -> OpsResult<()> {
-    super::plan_hub::sync(&store.sqlite, repo).map_err(|error| task_error(format!("{error:#}")))
 }
 
 /// What the hub has yet to take of the repository’s plan.

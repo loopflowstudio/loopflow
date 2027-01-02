@@ -34,22 +34,7 @@ impl Machines {
         fs::create_dir_all(remote.join(".local/bin")).unwrap();
         fs::create_dir_all(remote.join("project's checkout")).unwrap();
         fs::create_dir_all(root.path().join("bin")).unwrap();
-        // Put transport doubles on the incoming PATH. The remote preamble
-        // appends .local/bin to find lf, after the system tools.
-        executable(
-            &root.path().join("bin/ssh"),
-            &format!(
-                r#"#!/bin/sh
-[ -e "$0.offline" ] && exit 255
-for arg in "$@"; do remote_command="$arg"; done
-cd '{remote}' || exit 1
-# Keep the host's Homebrew and local executables out of the simulated remote PATH.
-remote_command=$(printf '%s' "$remote_command" | /usr/bin/sed -E '/^export PATH=/s@:(/opt/homebrew|/usr/local)/s?bin@@g')
-exec env -i HOME='{remote}' PATH='{remote}/bin:/usr/bin:/bin' bash -c "$remote_command"
-"#,
-                remote = remote.display(),
-            ),
-        );
+        ssh_to_home(&root.path().join("bin/ssh"), &remote);
         // Credential side effects stay inside the fixture even on macOS.
         for program in ["gh", "security", "doppler"] {
             executable(
@@ -182,6 +167,25 @@ esac
         assert_success(&output);
         serde_json::from_slice(&output.stdout).unwrap()
     }
+}
+
+fn ssh_to_home(path: &Path, remote: &Path) {
+    // Put transport doubles on the incoming PATH. The remote preamble
+    // appends .local/bin to find lf, after the system tools.
+    executable(
+        path,
+        &format!(
+            r#"#!/bin/sh
+[ -e "$0.offline" ] && exit 255
+for arg in "$@"; do remote_command="$arg"; done
+cd '{remote}' || exit 1
+# Keep the host's Homebrew and local executables out of the simulated remote PATH.
+remote_command=$(printf '%s' "$remote_command" | /usr/bin/sed -E '/^export PATH=/s@:(/opt/homebrew|/usr/local)/s?bin@@g')
+exec env -i HOME='{remote}' PATH='{remote}/bin:/usr/bin:/bin' bash -c "$remote_command"
+"#,
+            remote = remote.display(),
+        ),
+    );
 }
 
 fn executable(path: &Path, content: &str) {
@@ -5641,6 +5645,158 @@ fn task_move_hands_the_task_back_when_its_checkpoint_cannot_be_pushed() {
         .task(&task)
         .unwrap()
         .is_none_or(|task| task.worktree.is_none()));
+}
+
+/// Run the command on mini itself, with a return SSH route to the laptop.
+fn move_from_mini(
+    fixture: &Machines,
+    plan: &SharedPlan,
+    task: &loopflow_model::id::WorkId,
+) -> Output {
+    mini_command(fixture, &["work", "move", task.as_str(), "--to", "laptop"])
+        .env(
+            "PATH",
+            format!(
+                "{}:/usr/bin:/bin",
+                fixture.root.path().join("remote/bin").display()
+            ),
+        )
+        .current_dir(&plan.remote_path)
+        .output()
+        .unwrap()
+}
+
+fn paired_machines() -> (Machines, SharedPlan) {
+    use loopflow_execution::store::machines;
+    let fixture = preview_machines();
+    let plan = SharedPlan::cloned(&fixture);
+    let laptop = machines::local_machine(&plan.local).unwrap();
+    machines::add_machine(&plan.remote, &laptop.id, "laptop", "laptop").unwrap();
+    let root = fixture.root.path();
+    let home = root.join("local");
+    fs::create_dir_all(home.join("bin")).unwrap();
+    let lf = env!("CARGO_BIN_EXE_lf");
+    executable(
+        &home.join("bin/lf"),
+        &format!(
+            r#"#!/bin/sh
+if [ -e "$0.refuse" ]; then
+    case "$*" in *--check*) ;; *'session receive'*) exit 1;; esac
+fi
+export LF_HOME='{}' LF_BIN='{lf}'
+exec '{lf}' "$@"
+"#,
+            home.display()
+        ),
+    );
+    ssh_to_home(&root.join("remote/bin/ssh"), &home);
+    (fixture, plan)
+}
+
+fn refuse_push_on_mini(fixture: &Machines, plan: &SharedPlan, task: &loopflow_model::id::WorkId) {
+    let hook = plan.remote_path.join(".git/hooks/pre-push");
+    executable(&hook, "#!/bin/sh\necho 'push refused' >&2\nexit 1\n");
+    let failed = move_from_mini(fixture, plan, task);
+    let stderr = String::from_utf8_lossy(&failed.stderr);
+    assert!(
+        !failed.status.success() && stderr.contains("push refused"),
+        "{stderr}"
+    );
+    fs::remove_file(hook).unwrap();
+}
+
+fn assert_retry_arrives(
+    fixture: &Machines,
+    plan: &SharedPlan,
+    task: &loopflow_model::id::WorkId,
+    notes: &str,
+) {
+    assert_success(&move_from_mini(fixture, plan, task));
+    assert!(plan.remote.task_move_in_flight(task).unwrap().is_none());
+    assert!(plan.local.task_claimed_here(task).unwrap());
+    assert_eq!(plan.local.latest_interrupt_id(task).unwrap(), 0);
+    assert!(plan.local.pending_task_steers(task).unwrap().is_empty());
+    assert_success(
+        &fixture
+            .command(&["work", "checkout", task.as_str()])
+            .current_dir(&plan.local_path)
+            .output()
+            .unwrap(),
+    );
+    let here = plan.local.task(task).unwrap().unwrap().worktree.unwrap();
+    assert_eq!(fs::read_to_string(here.join("notes.txt")).unwrap(), notes);
+}
+
+#[test]
+fn a_move_from_peer_after_hand_back_arrives_without_hub_sync() {
+    let (fixture, plan) = paired_machines();
+    let (task, here) = placed_task(&plan, "bounce");
+    fs::write(here.join("notes.txt"), "before bounce\n").unwrap();
+    assert_success(
+        &fixture
+            .command(&["work", "move", task.as_str(), "--to", "mini"])
+            .current_dir(&plan.local_path)
+            .output()
+            .unwrap(),
+    );
+
+    // A different commit would require an explicit sync of the existing checkout.
+    refuse_push_on_mini(&fixture, &plan, &task);
+    assert_retry_arrives(&fixture, &plan, &task, "before bounce\n");
+}
+
+#[test]
+fn a_move_from_peer_resends_the_full_log_after_upgrade() {
+    let (fixture, plan) = paired_machines();
+    let task = plan.task();
+    assert_success(
+        &mini_command(&fixture, &["work", "checkout", task.as_str()])
+            .current_dir(&plan.remote_path)
+            .output()
+            .unwrap(),
+    );
+    plan.exchange();
+    let checkout = plan.remote.task(&task).unwrap().unwrap().worktree.unwrap();
+    fs::write(checkout.join("notes.txt"), "from mini\n").unwrap();
+    refuse_push_on_mini(&fixture, &plan, &task);
+
+    // Leave the retry in sent with the marker-only packet a released sender saved.
+    let root = fixture.root.path();
+    let refuse = root.join("local/bin/lf.refuse");
+    fs::write(&refuse, "").unwrap();
+    assert!(!move_from_mini(&fixture, &plan, &task).status.success());
+    fs::remove_file(refuse).unwrap();
+    let db = rusqlite::Connection::open(root.join("remote/store/loopflow.db")).unwrap();
+    let changed = db.execute(
+        "UPDATE work_moves SET packet_json=json_remove(packet_json,'$.task.ownership_log')
+         WHERE work_id=?1 AND state='sent' AND json_array_length(packet_json,'$.task.ownership_log') > 1",
+        [task.as_str()],
+    ).unwrap();
+    assert_eq!(changed, 1);
+    assert_retry_arrives(&fixture, &plan, &task, "from mini\n");
+}
+
+#[test]
+fn a_move_from_peer_pulls_a_new_task_on_the_destination() {
+    use loopflow_test_support::MachineServer;
+    let (fixture, plan) = paired_machines();
+    let root = fixture.root.path();
+    let lf = env!("CARGO_BIN_EXE_lf");
+    let _mini = MachineServer::start(lf, &root.join("remote/store"));
+    let _laptop = MachineServer::start_with_path(
+        lf,
+        &root.join("local"),
+        &format!("{}:/usr/bin:/bin", root.join("bin").display()),
+    );
+    // Configure the hub without waking the background poller. The first
+    // explicit exchange should come from the destination's receive check.
+    let mini = plan.remote.saved_local_machine().unwrap();
+    loopflow_execution::ops::plan_hub::set_hub(&plan.local, Some(&mini.id)).unwrap();
+    let task = plan.task();
+    assert!(plan.local.task(&task).unwrap().is_none());
+    assert_success(&move_from_mini(&fixture, &plan, &task));
+    assert!(plan.local.task(&task).unwrap().is_some());
+    assert!(plan.remote.task_move_in_flight(&task).unwrap().is_none());
 }
 
 /// A laptop whose plan is on mini, its hub, the same person on both

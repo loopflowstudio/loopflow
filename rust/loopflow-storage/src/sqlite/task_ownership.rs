@@ -608,7 +608,7 @@ fn describe(entry: &TaskOwnershipEntry) -> String {
     }
 }
 
-/// The marked text an entry travels in; `ingest_ownership_marker` reads it.
+/// The marked text an entry travels in; `parse_marker` reads it.
 pub fn marker(entry: &TaskOwnershipEntry) -> StoreResult<String> {
     // Escape angle brackets so a person name cannot close the HTML comment.
     let json = serde_json::to_string(entry)?
@@ -633,7 +633,16 @@ fn append_in(
     }
     // With a tracker its comment order decides, and no claim loses.
     let id = OwnershipEntryId::new();
+    // Unstamped tracker entries sort by time, then insertion order. A
+    // peer's faster clock must not put its earlier claim after this one.
+    let mut at = crate::rows::now_unix();
     let (order, seen) = if planning_connected {
+        let latest: Option<i64> = conn.query_row(
+            "SELECT MAX(at) FROM task_ownership WHERE task_id=?1",
+            [task.as_str()],
+            |row| row.get(0),
+        )?;
+        at = at.max(latest.unwrap_or(at));
         (None, None)
     } else {
         let seen = standing(&log_in(conn, task)?)
@@ -656,7 +665,7 @@ fn append_in(
             None
         },
         writer_machine_id: Some(local.clone()),
-        at: time::OffsetDateTime::now_utc().unix_timestamp(),
+        at,
         order,
         seen,
     };
@@ -797,31 +806,51 @@ pub(super) fn ingest_marker_in(
     body: &str,
     ordered_at: Option<i64>,
     machine_names: &HashMap<MachineId, String>,
-) -> StoreResult<bool> {
-    let Some(entry) = parse_marker(body) else {
-        return Ok(false);
-    };
-    ingest_entry_in(conn, task, entry, ordered_at, machine_names)
+) -> StoreResult<()> {
+    if let Some(entry) = parse_marker(body) {
+        ingest_entries_in(conn, task, [&entry], ordered_at, machine_names)?;
+    }
+    Ok(())
 }
 
-fn parse_marker(body: &str) -> Option<TaskOwnershipEntry> {
+fn ingest_entries_in<'a>(
+    conn: &Connection,
+    task: &WorkId,
+    entries: impl IntoIterator<Item = &'a TaskOwnershipEntry>,
+    ordered_at: Option<i64>,
+    machine_names: &HashMap<MachineId, String>,
+) -> StoreResult<()> {
+    let held = claimed_here_in(conn, task)?;
+    let mut last_claim = None;
+    for entry in entries {
+        if insert_entry_row_in(conn, task, entry, ordered_at)? && entry.kind == OwnershipKind::Claim
+        {
+            last_claim = Some(entry);
+        }
+    }
+    // Intermediate claims (including a failed transfer) are history.
+    if let Some(claim) = last_claim {
+        notify_superseded_in(conn, task, claim, held, machine_names)?;
+    }
+    Ok(())
+}
+
+pub fn parse_marker(body: &str) -> Option<TaskOwnershipEntry> {
     let (_, rest) = body.split_once(MARKER)?;
     let (entry, _) = rest.split_once("-->")?;
     serde_json::from_str(entry.trim()).ok()
 }
 
-fn ingest_entry_in(
+fn insert_entry_row_in(
     conn: &Connection,
     task: &WorkId,
-    entry: TaskOwnershipEntry,
+    entry: &TaskOwnershipEntry,
     ordered_at: Option<i64>,
-    machine_names: &HashMap<MachineId, String>,
 ) -> StoreResult<bool> {
     if entry.machine_id.is_none() || entry.order.is_none() != entry.seen.is_none() {
         return Ok(false);
     }
     let ordered_at = entry.order.or(ordered_at);
-    let held = claimed_here_in(conn, task)?;
     let inserted = conn.execute(
         "INSERT OR IGNORE INTO task_ownership(id,task_id,kind,person,person_key,machine_id,
              machine_label,at,ordered_at,writer_machine_id,written_here,person_id,seen)
@@ -851,9 +880,6 @@ fn ingest_entry_in(
                 params![entry.id.as_str(), ordered_at, task.as_str()],
             )?;
         }
-    }
-    if inserted && entry.kind == OwnershipKind::Claim {
-        notify_superseded_in(conn, task, &entry, held, machine_names)?;
     }
     Ok(inserted)
 }
@@ -1036,21 +1062,49 @@ pub(super) fn hand_back_in(
     Ok(Some(tasks))
 }
 
-pub(super) fn ingest_task_marker_in(
+pub(super) fn ingest_task_entries_in(
     conn: &Connection,
     task: &WorkId,
-    marker: &str,
+    entries: &[TaskOwnershipEntry],
     me: &OwnershipFacts,
-) -> StoreResult<bool> {
+) -> StoreResult<()> {
     let mut names = me.declared_machines.clone();
     names.insert(
         me.scope.placement.local_machine.clone(),
         me.local_label.clone(),
     );
-    let Some(entry) = parse_marker(marker).filter(|entry| entry.task_id == *task) else {
-        return Ok(false);
+    let entries = entries.iter().filter(|entry| entry.task_id == *task);
+    ingest_entries_in(conn, task, entries, None, &names)
+}
+
+pub(super) fn require_arrival_owner_in(
+    conn: &Connection,
+    task: &WorkId,
+    claim: Option<&TaskOwnershipEntry>,
+    me: &OwnershipFacts,
+) -> StoreResult<()> {
+    let log = log_in(conn, task)?;
+    let tip = standing(&log).last().copied();
+    let local_claim = |entry: &&TaskOwnershipEntry| {
+        entry.task_id == *task
+            && entry.kind == OwnershipKind::Claim
+            && entry.machine_id.as_ref() == Some(&me.scope.placement.local_machine)
     };
-    ingest_entry_in(conn, task, entry, None, &names)
+    if let (Some(sent), Some(current)) = (claim.filter(local_claim), tip.filter(local_claim)) {
+        if sent.id == current.id {
+            return require_mine_in(conn, task, me, &current.owner());
+        }
+    }
+    let holder = tip.and_then(holder_after).map_or_else(
+        || "Nobody".to_owned(),
+        |mut owner| {
+            label_owner(&mut owner, &me.declared_machines);
+            owner.to_string()
+        },
+    );
+    Err(StoreError::InvalidAuthority(format!(
+        "Task {task}'s move did not arrive. {holder} holds it now. Nothing changed here."
+    )))
 }
 
 impl SqliteStore {
@@ -1231,23 +1285,21 @@ impl SqliteStore {
         Ok(Some(entry))
     }
 
-    /// Take in an entry another Machine wrote, before planning delivers its
-    /// comment. Without a tracker it carries its own order, which its writer
-    /// gave it after every entry it held for the Task.
-    pub fn ingest_ownership_marker_prepared(
+    /// Take in a moved Task’s ownership history before planning delivers it.
+    pub fn ingest_ownership_log_prepared(
         &self,
         task: &WorkId,
-        marker: &str,
+        entries: &[TaskOwnershipEntry],
         me: &OwnershipFacts,
-    ) -> StoreResult<Option<bool>> {
+    ) -> StoreResult<Option<()>> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         if !me.matches_task_in(&tx, task)? {
             return Ok(None);
         }
-        let inserted = ingest_task_marker_in(&tx, task, marker, me)?;
+        ingest_task_entries_in(&tx, task, entries, me)?;
         tx.commit()?;
-        Ok(Some(inserted))
+        Ok(Some(()))
     }
 
     /// Fence existing watches before pushing. The release transaction also
@@ -1386,6 +1438,22 @@ mod tests {
         MachineId, MachineRef, OwnershipEntryId, OwnershipKind, TaskOwner, TaskOwnershipEntry,
     };
     use loopflow_model::id::WorkId;
+
+    #[test]
+    fn unstamped_move_follows_a_claim_from_a_faster_clock() {
+        let (_home, store, task) = store_with_unowned_task();
+        let me = crate::test_fixture::ownership(&store, store.task_scope(&task).unwrap());
+        let here = store.saved_local_machine().unwrap().id;
+        let peer = MachineId::new();
+        let mut first = row(OwnershipKind::Claim, "Jack", &here, &peer);
+        first.task_id = task.clone();
+        first.at = crate::rows::now_unix() + 600;
+        let conn = store.conn.lock().unwrap();
+        super::insert_entry_row_in(&conn, &task, &first, None).unwrap();
+        let moved =
+            super::append_in(&conn, &task, OwnershipKind::Claim, me.person, &peer, true).unwrap();
+        assert_eq!(log_in(&conn, &task).unwrap(), [first, moved]);
+    }
 
     fn row(
         kind: OwnershipKind,

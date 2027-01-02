@@ -28,7 +28,23 @@
     "task_id": "task_00000000000040008000000000000001",
     "move_id": "move_00000000000040008000000000000003",
     "identifier": "LOO-12",
-    "ownership_marker": "Jack handed this off to home_00000000000040008000000000000002\n\n<!-- loopflow-ownership:{} -->",
+    "ownership_log": [
+      {
+        "id": "own_00000000000040008000000000000001",
+        "task_id": "task_00000000000040008000000000000001",
+        "kind": "claim",
+        "person": "Jack",
+        "person_key": null,
+        "person_id": null,
+        "machine_id": "home_00000000000040008000000000000002",
+        "machine_label": null,
+        "writer_machine_id": "home_00000000000040008000000000000001",
+        "at": 1767225600,
+        "order": null,
+        "seen": null
+      }
+    ],
+    "ownership_marker": "<!-- loopflow-ownership:{\"id\":\"own_00000000000040008000000000000001\",\"task_id\":\"task_00000000000040008000000000000001\",\"kind\":\"claim\",\"person\":\"Jack\",\"person_key\":null,\"person_id\":null,\"machine_id\":\"home_00000000000040008000000000000002\",\"machine_label\":null,\"writer_machine_id\":\"home_00000000000040008000000000000001\",\"at\":1767225600,\"order\":null,\"seen\":null} -->",
     "graph": {
       "graph": { "name": "code", "steps": [] },
       "step": "explore",

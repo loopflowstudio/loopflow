@@ -72,10 +72,10 @@ pub fn set_hub(store: &SqliteStore, hub: Option<&MachineId>) -> Result<()> {
 }
 
 /// Ask the installed Machine server for one exchange. The local socket is the
-/// only connection opened here. The local hub already has this plan.
-pub fn sync(store: &SqliteStore, directory: &Path) -> Result<()> {
+/// only connection opened here. Returns false when this Machine is the hub.
+pub fn sync(store: &SqliteStore, directory: &Path) -> Result<bool> {
     if hub(store)?.is_local() {
-        return Ok(());
+        return Ok(false);
     }
     let socket = crate::machine::socket_path()?;
     Connection::open_at(&socket)
@@ -83,7 +83,7 @@ pub fn sync(store: &SqliteStore, directory: &Path) -> Result<()> {
         .request(ServerOperation::PlanSync {
             directory: Some(directory.to_owned()),
         })?;
-    Ok(())
+    Ok(true)
 }
 
 /// Best effort: the periodic read also picks up changes to the configured hub.

@@ -967,7 +967,7 @@ mod tests {
                     "{answer:?}"
                 );
             }
-            // A Session without a held terminal is refused without starting a provider.
+            // An absent store cannot tell the phone whether a client is running.
             client
                 .send(text(&ClientMessage::Request {
                     id: "terminal".into(),
@@ -983,7 +983,9 @@ mod tests {
                 .unwrap();
             assert!(matches!(
                 receive(&mut client).await.unwrap(),
-                ServerMessage::Error { id: Some(id), .. } if id == "terminal"
+                ServerMessage::Error {
+                    id: Some(id), code: loopflow_execution::engine::ErrorCode::Unavailable, ..
+                } if id == "terminal"
             ));
             // Binary frames belong to a bridged terminal, never to the control connection.
             client

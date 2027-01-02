@@ -16,6 +16,6 @@ at handshake. No SQLite migration or manual cleanup is required.
   terminal.` with **Take over…** when you choose **Use terminal here** (or
   reconnect after an unconfirmed take-over), without passing through
   **Start it**.
-- The CLI (`lf resume --take-over`, `lf open`) falls through to `session.open`
-  on the attach conflict so older CLIs cannot lose `--take-over` against a
-  newer server.
+- The CLI passes the take-over choice to `session.open` after an attach
+  conflict. Older CLIs would stop at the conflict even with `--take-over`,
+  which is why the protocol revisions must match.

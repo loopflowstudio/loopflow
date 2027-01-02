@@ -12,7 +12,9 @@ use super::{
 };
 use crate::lf::commands::server::missing_resource;
 use loopflow_execution::machine::client::{self, Connection};
-use loopflow_execution::ops::session::{existing_connection, select_connection, SessionTarget};
+use loopflow_execution::ops::session::{
+    existing_connection, is_take_over_required, select_connection, SessionTarget,
+};
 use loopflow_model::durable::MachineId;
 use loopflow_model::id::{LfSessionId, TerminalId, WorkId};
 
@@ -344,7 +346,10 @@ fn routed_terminal(
         (open(&mut client)?, true)
     } else {
         match client.session_ticket(&session, None, work.as_ref(), machine) {
-            Err(error) if missing_resource(&error, "session", session.as_str()).is_some() => {
+            Err(error)
+                if missing_resource(&error, "session", session.as_str()).is_some()
+                    || is_take_over_required(&error) =>
+            {
                 (open(&mut client)?, true)
             }
             answer => (answer?, false),

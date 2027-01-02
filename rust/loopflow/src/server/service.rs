@@ -1444,14 +1444,18 @@ pub(super) async fn session<C: Carrier>(
                             session_id: session,
                             terminal_id,
                             ..
-                        })) => attach_here(
-                            request_id,
-                            session,
-                            terminal_id,
-                            terminals.as_deref(),
-                            &tickets,
-                            &admission,
-                        ),
+                        })) => {
+                            attach_here(
+                                request_id,
+                                session,
+                                terminal_id,
+                                terminals.as_deref(),
+                                &tickets,
+                                &admission,
+                                reservation.clone(),
+                            )
+                            .await
+                        }
                         Ok(Placement::Here(shell)) => {
                             shell_here(request_id, shell, terminals, &tickets, &admission).await
                         }
@@ -1758,13 +1762,14 @@ fn answered(id: String, answer: Result<serde_json::Value, Error>) -> ServerMessa
     }
 }
 
-fn attach_here(
+async fn attach_here(
     id: String,
     session: loopflow_model::id::LfSessionId,
     terminal_id: Option<loopflow_model::id::TerminalId>,
     terminals: Option<&Registry>,
     tickets: &Tickets,
     admission: &Admission,
+    reservation: Arc<Reservation>,
 ) -> ServerMessage {
     let held = terminals
         .and_then(|terminals| terminals.session_terminal_for(&session, terminal_id.as_ref()));
@@ -1789,17 +1794,22 @@ fn attach_here(
             Some(id),
             loopflow_execution::transport::registry::waiting(&pending),
         ),
-        (None, None, None) => ServerMessage::error(
-            Some(id),
-            Error::new(
-                ErrorCode::NotFound,
-                format!(
-                    "Session {} has no running terminal; nothing was started",
-                    session.as_str()
-                ),
-            )
-            .with(serde_json::json!({ "session": session })),
-        ),
+        (None, None, None) => {
+            let target = session.clone();
+            let client = with_machine_store(reservation, open_read_only_validated, move |store| {
+                loopflow_execution::ops::session::unshared_client_refusal(store, &target)
+            })
+            .await;
+            let refusal = match client {
+                Ok(Some(error)) | Err(error) => error,
+                Ok(None) => Error::new(
+                    ErrorCode::NotFound,
+                    format!("Session {session} has no running terminal; nothing was started"),
+                )
+                .with(serde_json::json!({ "session": session })),
+            };
+            ServerMessage::error(Some(id), refusal)
+        }
         (wanted, current, None) => ServerMessage::error(
             Some(id),
             Error::new(

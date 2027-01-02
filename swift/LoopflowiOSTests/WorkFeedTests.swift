@@ -91,7 +91,13 @@ actor HeldServer: ServerCarrier {
     private(set) var patchReads: [JSONValue] = []
     private var terminalTicket: Bool
     private(set) var sessionOpens: [JSONValue] = []
+    private var attachErrors: [String] = []
     private var openErrors: [String] = []
+
+    func refuseSessionAttaches(_ errors: [String]) {
+        terminalTicket = false
+        attachErrors = errors
+    }
 
     func refuseSessionOpens(_ errors: [String]) {
         terminalTicket = false
@@ -489,6 +495,16 @@ actor HeldServer: ServerCarrier {
         let id = json["id"] as? String
         let operation = json["operation"] as? [String: Any]
         let kind = operation?["kind"] as? String ?? ""
+        func refuseSession(_ fixture: String) throws {
+            var error = try fixtureMessage(fixture)
+            error["id"] = id
+            if var data = error["data"] as? [String: Any] {
+                data["session_id"] = operation?["session_id"]
+                error["data"] = data
+            }
+            deliver(error)
+        }
+
         if ["session.attach", "session.open", "workspace.shell.start", "workspace.shell.attach"].contains(kind) {
             terminalOperations.append(kind)
         }
@@ -623,14 +639,10 @@ actor HeldServer: ServerCarrier {
                 terminalTicket = true
                 answer(id, result: ["terminal_id": "fixture-terminal"])
             } else {
-                var error = try fixtureMessage(openErrors.removeFirst())
-                error["id"] = id
-                if var data = error["data"] as? [String: Any] {
-                    data["session_id"] = operation?["session_id"]
-                    error["data"] = data
-                }
-                deliver(error)
+                try refuseSession(openErrors.removeFirst())
             }
+        case "request" where kind == "session.attach" && !attachErrors.isEmpty:
+            try refuseSession(attachErrors.removeFirst())
         case "request" where terminalTicket && ["session.attach", "workspace.shell.attach"].contains(kind):
             answer(id, result: ["ticket": "fixture-attachment", "expires_in_ms": 60_000])
         case "request" where kind == "work.link.resolve":

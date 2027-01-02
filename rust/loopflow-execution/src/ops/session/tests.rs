@@ -128,8 +128,10 @@ fn resume_refuses_a_run_and_leaves_its_provider_running() {
             )?;
             let opened = super::open(&store, home, &session.id, None, None, super::ResumeMode::Resume, true, Default::default()).await;
             let forked = super::open(&store, home, &session.id, None, None, super::ResumeMode::Fork, true, Default::default()).await;
+            let attach = super::unshared_client_refusal(&store.sqlite, &session.id)?;
             let running = provider.try_wait()?.is_none();
             provider.kill().await?;
+            assert_eq!(attach, None, "a headless batch cannot be taken over");
             assert!(running, "resume stopped the batch's provider");
             for refused in [opened, forked] {
                 let message = refused.unwrap_err().to_string();
@@ -1367,6 +1369,25 @@ fn take_over_required_matches_the_shared_refusal() {
     assert_eq!(serde_json::to_value(decoded).unwrap(), expected);
 }
 
+#[allow(clippy::await_holding_lock)]
+#[tokio::test]
+async fn attach_reads_the_unshared_client_without_settling_its_exit() {
+    let _lock = crate::journal::test_env_lock();
+    let fixture = LiveSessionFixture::new().await;
+    let store = &fixture.store.sqlite;
+    let id = "unshared";
+    let attach = || super::unshared_client_refusal(store, id).unwrap();
+    assert_eq!(attach(), None, "unknown Session");
+    let session = fixture.codex_session(id, None);
+    assert_eq!(attach(), None, "saved Session");
+    let provider = fixture.run(&session);
+    let holder = store.session_attachment(id).unwrap().unwrap();
+    assert_eq!(attach(), Some(super::take_over_required(id)));
+    drop(provider);
+    assert_eq!(attach(), None, "dead client with no recorded exit");
+    assert_eq!(store.session_attachment(id).unwrap(), Some(holder));
+}
+
 #[test]
 fn opening_an_admitted_holder_of_unknown_liveness_requires_take_over() {
     let _lock = crate::journal::test_env_lock();
@@ -1430,6 +1451,10 @@ fn opening_an_admitted_holder_of_unknown_liveness_requires_take_over() {
             .downcast::<crate::engine::Error>()
             .unwrap();
         assert_eq!(error, super::take_over_required(&session.id));
+        assert_eq!(
+            super::unshared_client_refusal(&store.sqlite, &session.id).unwrap(),
+            Some(error)
+        );
         let rollover = super::prepare_held_input(
             &store,
             session.clone(),
@@ -2179,6 +2204,10 @@ async fn a_held_task_conversation_without_a_view_offers_attach() {
         .unwrap();
     let row = rows.iter().find(|row| row.id == session.id).unwrap();
     assert_eq!(row.state, super::SessionState::Detached);
+    assert_eq!(
+        super::unshared_client_refusal(&logins.store.sqlite, &session.id).unwrap(),
+        None
+    );
     assert_eq!(row.work_path.as_deref(), Some(created.identifier.as_str()));
     let action = row.action.as_ref().unwrap();
     assert_eq!(action.label, "Reconnect");

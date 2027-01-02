@@ -4573,6 +4573,13 @@ fn confirm_unshared_pty(desktop: bool) {
     assert!(bound.status.success(), "{bound:?}");
     let id = session.as_str().into();
     let mut client = service.connect();
+    let attach = client
+        .session_ticket(&id, None, Some(&task), None)
+        .unwrap_err()
+        .downcast::<loopflow_execution::engine::Error>()
+        .unwrap();
+    assert_eq!(attachment(), before);
+    assert!(alive(pid));
     client.send(held_session_open(&id, "implicit")).unwrap();
     let reply = client.receive().unwrap().unwrap();
     let ServerMessage::Error {
@@ -4584,6 +4591,8 @@ fn confirm_unshared_pty(desktop: bool) {
         panic!("expected refusal, got {reply:?}");
     };
     assert_eq!(code, loopflow_execution::engine::ErrorCode::Conflict);
+    assert_eq!(attach.code, code);
+    assert_eq!(attach.data.as_ref(), Some(&data));
     assert_eq!(
         data,
         json!({

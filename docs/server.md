@@ -727,10 +727,9 @@ Send `take_over: true` once per explicit confirmation. Desktop sends a
 confirmation. The CLI requires `lf resume <session> --take-over`. Recovery and
 wake always use `false`.
 
-After `outcome_unknown`, check for a held terminal with `session.attach` before
-trying again; if the unshared client is still running, `session.attach` returns
-`take_over_required` again, and any retry of `session.open` starts with
-`take_over: false`.
+After `outcome_unknown`, check for a held terminal with `session.attach`.
+If it returns `take_over_required` again, ask for fresh confirmation before
+sending `take_over: true`. If no client is running, start with `take_over: false`.
 
 ### Previewing and settling open children
 

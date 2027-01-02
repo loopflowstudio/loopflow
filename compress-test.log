@@ -1,0 +1,43 @@
+   Compiling loopflow v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/5de1b3-isolate-shared-state/rust/loopflow)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 18.37s
+     Running unittests src/lib.rs (target/debug/deps/loopflow-55aca114f41a1e97)
+
+running 35 tests
+test server::plan_sync::tests::explicit_sync_expires_even_when_the_worker_queue_is_full ... ok
+test server::plan_sync::tests::a_later_page_cannot_hide_a_malformed_record_from_the_spoke ... ok
+test server::plan_sync::tests::a_running_watch_refuses_instead_of_reusing_a_pre_upgrade_sequence ... ok
+test server::plan_sync::tests::bind_back_preserves_local_closes_and_lost_reply_newer_edit ... ok
+test server::plan_sync::tests::a_rental_replays_its_frozen_page_when_the_receipt_does_not_arrive ... ok
+test server::plan_sync::tests::a_running_watch_follows_a_replacement_then_reports_its_reader_floor ... ok
+test server::plan_sync::tests::linked_upload::a_moved_claim_restores_the_missing_assignee_through_the_spokes_next_exchange ... ok
+test server::plan_sync::tests::linked_upload::clearing_a_saved_tracker_restores_the_checkout_selection ... ok
+test server::plan_sync::tests::linked_upload::authority_read_failure_differs_from_another_machine_carrying_the_tracker ... ok
+test server::plan_sync::tests::linked_upload::invalid_selection_is_not_an_absent_tracker ... ok
+test server::plan_sync::tests::linked_upload::malformed_global_tracker_then_lost_replies ... ok
+test server::plan_sync::tests::linked_upload::malformed_private_tracker_cannot_fall_back_to_asana ... ok
+test server::plan_sync::tests::mismatch_names_the_machine_to_upgrade_before_looking_up_the_repository ... ok
+test server::plan_sync::tests::personal_settings_exchange_without_a_checkout ... ok
+test server::plan_sync::tests::rebinding_drops_the_previous_cursor_even_if_its_pull_is_in_flight ... ok
+test server::plan_sync::tests::reconcile_repository::apply_reads_tracker_settings_from_the_hub_home ... ok
+test server::plan_sync::tests::linked_upload::malformed_private_tracker_then_lost_replies ... ok
+test server::plan_sync::tests::linked_upload::malformed_yaml_then_lost_hub_reply ... ok
+test server::plan_sync::tests::linked_upload::no_tracker_still_accepts_titles ... ok
+test server::plan_sync::tests::reconcile_repository::idle_sibling_keeps_its_history_and_link_after_an_unrelated_hub_edit ... ok
+test server::plan_sync::tests::reconcile_repository::canonical_child_keeps_its_wave_and_end_behind_a_frozen_upload ... ok
+test server::plan_sync::tests::reconcile_repository::lost_reply_preserves_a_refusal_until_the_next_upload ... ok
+test server::plan_sync::tests::linked_upload::only_the_effective_tracker_must_be_valid ... ok
+test server::plan_sync::tests::refused_routes_leave_the_cursor_rows_and_receipt_untouched ... ok
+test server::plan_sync::tests::reconcile_repository::lost_reply_preserves_an_accepted_page_and_concurrent_edits ... ok
+test server::plan_sync::tests::the_first_exchange_reads_the_hub ... ok
+test server::plan_sync::tests::linked_upload::replay_leaves_a_newer_spoke_title_for_its_own_page ... ok
+test server::plan_sync::tests::reconcile_repository::rebinding_alone_refuses_shared_work_and_repair_converges_incrementally ... ok
+test server::plan_sync::tests::reconcile_repository::spoke_queues_moved_work_behind_a_frozen_canonical_page ... ok
+test server::plan_sync::tests::linked_upload::replay_preserves_a_newer_hub_title ... ok
+test server::plan_sync::tests::usage_rollups_follow_personal_exchange_and_rental_closeout_without_a_checkout ... ok
+test server::plan_sync::tests::reconcile_repository::retained_alias_keeps_ends_on_moved_work_and_the_frozen_upload ... ok
+test server::plan_sync::tests::linked_upload::unreadable_file_then_lost_hub_and_tracker_replies ... ok
+test server::plan_sync::tests::work_shadow_spoke_restarts_the_pull_and_holds_uploads_until_a_clean_final_page ... ok
+test server::plan_sync::tests::work_shadow_replica_resumes_after_an_intermediate_page_but_cannot_stage ... ok
+
+test result: ok. 35 passed; 0 failed; 0 ignored; 0 measured; 783 filtered out; finished in 46.94s
+

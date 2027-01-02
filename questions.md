@@ -6,3 +6,4 @@
 - **No `request::isolate` inside plan-sync handlers.** Assumed the unreproduced `LF_SETTINGS` race does not justify a second isolation owner or a change to `lf rental` drain on the CLI. To reverse: see Deferred finding 2.
 - **`configured_tracker` and `load_planning_transport` gain a `home` parameter instead of `_at` twins.** Naming only.
 - Tracing transport and queued reads found stores at every caller, including planning status and refresh. Passed the store through these helpers. Only the fresh-home CLI paths need ambient tracker settings.
+- Compress assumes the bind-back fixture can keep synthetic paths because neither hub.db nor spoke.db triggers the loopflow.db checkout walk. Exercise isolation by breaking and restoring hub config without changing LF_HOME.

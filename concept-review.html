@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Concept review: which Machine does a store-bound tracker read belong to?</title>
+<title>Concept review: tracker settings and the store&#39;s home</title>
 <style>
 /* Written by scripts/theme_catalogue.py from Loopflow Light and Loopflow Dark. Do not edit.
  * Override individual properties in .lf/theme.css. */
@@ -1217,247 +1217,224 @@ button.lf-mark-number {
 </head>
 <body>
 <main class="lf-page">
-<h1>Concept review: which Machine does a store-bound tracker read belong to?</h1>
-
-<p>
-  Area: tracker-settings resolution behind plan sync (<code>server::plan_sync</code>,
-  <code>ops::tracker</code>, <code>config::settings</code>), for the setup it serves: one hub Machine
-  taking uploads from spokes and rentals, each Machine being one home directory with its
-  <code>loopflow.db</code> and <code>config.yaml</code>. Plan review; no code exists yet on this branch.
-</p>
+<h1>Concept review: tracker settings and the store's home</h1>
+<p>Area: how a plan exchange decides which tracker a repository uses, on one laptop (spoke) talking to one always-on Machine (hub). Built review of <code>f8692ab5b</code>, pass 1.</p>
 
 <h2>Verdict</h2>
-<p>
-  The plan's diagnosis is right and its core fix is the right concept. Two things it added on top are
-  not this Task: wrapping the handlers in <code>request::isolate</code>, and pruning the SQLite pool.
-  Both are removed from the passes in <code>plan.md</code> and kept under Deferred findings. The three
-  <code>_at</code> twins shrink to one new name.
-</p>
+<p><strong>Advance.</strong> A tracker lookup now asks the store it was handed where its Machine's settings live. The parallel failure is gone: <code>cargo test -p loopflow --lib server::plan_sync::</code> passed 35 of 35 in three default parallel runs and one <code>--test-threads=1</code> run during this review (descriptor limit raised to 4096).</p>
 
 <h2>Domain vs code</h2>
 <table>
-  <thead><tr><th>Domain concept</th><th>Code</th><th>Match</th></tr></thead>
-  <tbody>
-    <tr>
-      <td>A Machine is one home: its store and its Global settings sit side by side.</td>
-      <td><code>store.home_dir()</code> in <code>plan_hub</code>, <code>store::machines</code>,
-        <code>store::ownership</code>, <code>store::rentals</code>, all through
-        <code>placement::global_settings_at</code>.</td>
-      <td>Matches.</td>
-    </tr>
-    <tr>
-      <td>"This repository's tracker, on the Machine this store belongs to."</td>
-      <td><code>configured_tracker(repo)</code> → <code>settings::outside()</code> →
-        <code>lf_home_dir()</code>. The store in hand is ignored.</td>
-      <td><strong>Mismatch.</strong> Two spellings of "this Machine" inside one function.</td>
-    </tr>
-    <tr>
-      <td>A served request reads no ambient CLI environment.</td>
-      <td><code>request::run</code> and the plan-sync thread install <code>isolate</code> once.</td>
-      <td>Matches. The plan would have added a second owner inside each handler.</td>
-    </tr>
-    <tr>
-      <td>A process that holds many descriptors raises its own limit.</td>
-      <td><code>server::raise_descriptor_limit</code> asks for 10240; the pool's 48 idle connections
-        assume it.</td>
-      <td>Matches in the server. Test binaries never raise theirs.</td>
-    </tr>
-  </tbody>
+<tr><th>Domain</th><th>Code at HEAD</th><th>Aligned</th></tr>
+<tr><td>A Machine's settings belong to its home; a store is that Machine's record.</td><td><code>settings::outside_at(home)</code> builds the inputs; <code>global_settings_at</code> and <code>load_planning_transport</code> both use it.</td><td>Yes</td></tr>
+<tr><td>"Which tracker does this repository sync to" has one answer per Machine.</td><td><code>configured_tracker(repo, home)</code> is the one function. <code>queued_tracker</code>, <code>connected</code>, <code>transport</code>, <code>repository_scope</code>, <code>delta_scope</code> take the store and pass its home.</td><td>Yes</td></tr>
+<tr><td>A CLI on a fresh home has no store yet.</td><td>Two callers name <code>lf_home_dir()</code> outright: <code>fresh_home_error</code> and <code>lf tracker status</code> with no store.</td><td>Yes, and visibly so</td></tr>
+<tr><td>Work-declared settings come from the Machine's record.</td><td><code>WorkContextWalk</code> still opens <code>home/loopflow.db</code> by file name instead of using the store in hand.</td><td>No (deferred 3)</td></tr>
 </table>
 
-<h2>Biggest mismatch</h2>
-<p>
-  <code>local_tracker</code> asks the store's Machine whether it carries the tracker, then asks the
-  process's Machine which tracker that is. In a running server the two are the same directory, so
-  nothing shows. Any process holding two stores (every hub-and-spoke test, and rental drain fixtures)
-  gets an answer stitched from two Machines. That is the shared state the seven
-  <code>reconcile_repository</code> tests trip over: another test's <code>LF_HOME</code> gains a
-  <code>loopflow.db</code>, the walk wakes up, and <code>/repo</code> does not exist.
-</p>
+<h2>Review targets</h2>
+<ul>
+<li><strong>Met.</strong> Every <code>configured_tracker</code> / <code>load_planning_transport</code> call carries a home; it is the store's wherever a store is in scope. The two <code>lf_home_dir()</code> callers have none.</li>
+<li><strong>Met.</strong> No <code>_at</code> twin; <code>outside_at</code> is the only new name.</li>
+<li><strong>Met.</strong> The only <code>request::isolate</code> in <code>plan_sync.rs</code> is the plan-sync thread in <code>start</code>.</li>
+<li><strong>Met.</strong> <code>rust/loopflow-storage/src/pool.rs</code> is untouched.</li>
+<li><strong>Met.</strong> The 8 <code>reconcile_repository::*</code> tests and <code>bind_back_*</code> pass in parallel without <code>test_env_lock()</code>. The new <code>apply_reads_tracker_settings_from_the_hub_home</code> takes the lock only to plant a malformed ambient home.</li>
+</ul>
 
+<h2>Biggest mismatch, now closed</h2>
+<p>The hub was handed its store and still asked the process which Machine it was.</p>
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-    <div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/tracker.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/tracker.rs</span><span class="lf-codeblock-range">:403-412</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="403"><td class="lf-ln lf-ln-single">403</td><td>/// The checkout&#39;s tracker, when this Machine carries its plan.</td></tr>
-<tr class="lf-code-row" data-line="404"><td class="lf-ln lf-ln-single">404</td><td>pub fn local_tracker(</td></tr>
-<tr class="lf-code-row" data-line="405"><td class="lf-ln lf-ln-single">405</td><td>    store: &amp;loopflow_storage::sqlite::SqliteStore,</td></tr>
-<tr class="lf-code-row" data-line="406"><td class="lf-ln lf-ln-single">406</td><td>    repo: &amp;Path,</td></tr>
-<tr class="lf-code-row" data-line="407"><td class="lf-ln lf-ln-single">407</td><td>) -&gt; Option&lt;TrackerKind&gt; {</td></tr>
-<tr class="lf-code-row" data-line="408"><td class="lf-ln lf-ln-single">408</td><td>    if !super::plan_hub::carries_tracker(store, &amp;repo.to_string_lossy()).ok()? {</td></tr>
-<tr class="lf-code-row" data-line="409"><td class="lf-ln lf-ln-single">409</td><td>        return None;</td></tr>
-<tr class="lf-code-row" data-line="410"><td class="lf-ln lf-ln-single">410</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="411"><td class="lf-ln lf-ln-single">411</td><td>    queued_tracker(repo)</td></tr>
-<tr class="lf-code-row" data-line="412"><td class="lf-ln lf-ln-single">412</td><td>}</td></tr>
-</tbody></table></div></div>
-    <div class="lf-codeblock" data-path="rust/loopflow/src/server/plan_sync.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/server/plan_sync.rs</span><span class="lf-codeblock-range">:1039-1046</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="1039"><td class="lf-ln lf-ln-single">1039</td><td>    let Some(tracker) = tracker::configured_tracker(Path::new(repo))</td></tr>
-<tr class="lf-code-row" data-line="1040"><td class="lf-ln lf-ln-single">1040</td><td>        .map_err(|_| unavailable(&quot;read tracker settings&quot;))?</td></tr>
-<tr class="lf-code-row" data-line="1041"><td class="lf-ln lf-ln-single">1041</td><td>    else {</td></tr>
-<tr class="lf-code-row" data-line="1042"><td class="lf-ln lf-ln-single">1042</td><td>        return Ok(None);</td></tr>
-<tr class="lf-code-row" data-line="1043"><td class="lf-ln lf-ln-single">1043</td><td>    };</td></tr>
-<tr class="lf-code-row" data-line="1044"><td class="lf-ln lf-ln-single">1044</td><td>    let local = plan_hub::carries_tracker(store, repo)</td></tr>
-<tr class="lf-code-row" data-line="1045"><td class="lf-ln lf-ln-single">1045</td><td>        .map_err(|_| unavailable(&quot;determine which Machine handles the tracker&quot;))?;</td></tr>
-<tr class="lf-code-row" data-line="1046"><td class="lf-ln lf-ln-single">1046</td><td>    Ok(local.then_some(tracker))</td></tr>
+    <div class="lf-codeblock" data-path="rust/loopflow/src/server/plan_sync.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/server/plan_sync.rs</span><span class="lf-codeblock-range">:1016-1047 at base</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="1016"><td class="lf-ln lf-ln-single">1016</td><td>fn replica_tracker(repo: &amp;str) -&gt; Option&lt;TrackerKind&gt; {</td></tr>
+<tr class="lf-code-row" data-old-line="1017"><td class="lf-ln lf-ln-single">1017</td><td>    if repo == PERSONAL_CHANNEL {</td></tr>
+<tr class="lf-code-row" data-old-line="1018"><td class="lf-ln lf-ln-single">1018</td><td>        return None;</td></tr>
+<tr class="lf-code-row" data-old-line="1019"><td class="lf-ln lf-ln-single">1019</td><td>    }</td></tr>
+<tr class="lf-code-row" data-old-line="1020"><td class="lf-ln lf-ln-single">1020</td><td>    tracker::configured_tracker(Path::new(repo)).ok().flatten()</td></tr>
+<tr class="lf-code-row" data-old-line="1021"><td class="lf-ln lf-ln-single">1021</td><td>}</td></tr>
+<tr class="lf-code-row" data-old-line="1022"><td class="lf-ln lf-ln-single">1022</td><td></td></tr>
+<tr class="lf-code-row" data-old-line="1023"><td class="lf-ln lf-ln-single">1023</td><td>/// A receipt is final, so distinguish an absent tracker from a failed lookup.</td></tr>
+<tr class="lf-code-row" data-old-line="1024"><td class="lf-ln lf-ln-single">1024</td><td>/// Keep paths and configuration contents out of the response to the spoke.</td></tr>
+<tr class="lf-code-row" data-old-line="1025"><td class="lf-ln lf-ln-single">1025</td><td>fn upload_tracker(</td></tr>
+<tr class="lf-code-row" data-old-line="1026"><td class="lf-ln lf-ln-single">1026</td><td>    store: &amp;SqliteStore,</td></tr>
+<tr class="lf-code-row" data-old-line="1027"><td class="lf-ln lf-ln-single">1027</td><td>    repo: &amp;str,</td></tr>
+<tr class="lf-code-row" data-old-line="1028"><td class="lf-ln lf-ln-single">1028</td><td>    scope: &amp;SyncScope,</td></tr>
+<tr class="lf-code-row" data-old-line="1029"><td class="lf-ln lf-ln-single">1029</td><td>) -&gt; Result&lt;Option&lt;TrackerKind&gt;, Error&gt; {</td></tr>
+<tr class="lf-code-row" data-old-line="1030"><td class="lf-ln lf-ln-single">1030</td><td>    let Some(repository) = scope.repository_id() else {</td></tr>
+<tr class="lf-code-row" data-old-line="1031"><td class="lf-ln lf-ln-single">1031</td><td>        return Ok(None);</td></tr>
+<tr class="lf-code-row" data-old-line="1032"><td class="lf-ln lf-ln-single">1032</td><td>    };</td></tr>
+<tr class="lf-code-row" data-old-line="1033"><td class="lf-ln lf-ln-single">1033</td><td>    let unavailable = |operation: &amp;str| {</td></tr>
+<tr class="lf-code-row" data-old-line="1034"><td class="lf-ln lf-ln-single">1034</td><td>        Error::new(</td></tr>
+<tr class="lf-code-row" data-old-line="1035"><td class="lf-ln lf-ln-single">1035</td><td>            ErrorCode::Unavailable,</td></tr>
+<tr class="lf-code-row" data-old-line="1036"><td class="lf-ln lf-ln-single">1036</td><td>            format!(&quot;the hub could not {operation} for repository {repository}&quot;),</td></tr>
+<tr class="lf-code-row" data-old-line="1037"><td class="lf-ln lf-ln-single">1037</td><td>        )</td></tr>
+<tr class="lf-code-row" data-old-line="1038"><td class="lf-ln lf-ln-single">1038</td><td>    };</td></tr>
+<tr class="lf-code-row" data-old-line="1039"><td class="lf-ln lf-ln-single">1039</td><td>    let Some(tracker) = tracker::configured_tracker(Path::new(repo))</td></tr>
+<tr class="lf-code-row" data-old-line="1040"><td class="lf-ln lf-ln-single">1040</td><td>        .map_err(|_| unavailable(&quot;read tracker settings&quot;))?</td></tr>
+<tr class="lf-code-row" data-old-line="1041"><td class="lf-ln lf-ln-single">1041</td><td>    else {</td></tr>
+<tr class="lf-code-row" data-old-line="1042"><td class="lf-ln lf-ln-single">1042</td><td>        return Ok(None);</td></tr>
+<tr class="lf-code-row" data-old-line="1043"><td class="lf-ln lf-ln-single">1043</td><td>    };</td></tr>
+<tr class="lf-code-row" data-old-line="1044"><td class="lf-ln lf-ln-single">1044</td><td>    let local = plan_hub::carries_tracker(store, repo)</td></tr>
+<tr class="lf-code-row" data-old-line="1045"><td class="lf-ln lf-ln-single">1045</td><td>        .map_err(|_| unavailable(&quot;determine which Machine handles the tracker&quot;))?;</td></tr>
+<tr class="lf-code-row" data-old-line="1046"><td class="lf-ln lf-ln-single">1046</td><td>    Ok(local.then_some(tracker))</td></tr>
+<tr class="lf-code-row" data-old-line="1047"><td class="lf-ln lf-ln-single">1047</td><td>}</td></tr>
 </tbody></table></div></div>
   
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-    <p><em>Proposed, not written yet.</em></p>
-    <pre><code>pub fn local_tracker(store: &amp;SqliteStore, repo: &amp;Path) -&gt; Option&lt;TrackerKind&gt; {
-    if !super::plan_hub::carries_tracker(store, &amp;repo.to_string_lossy()).ok()? {
-        return None;
-    }
-    configured_tracker(repo, &amp;store.home_dir().ok()?).ok().flatten()
-}
-
-// upload_tracker
-let home = store.home_dir().map_err(|_| unavailable("read tracker settings"))?;
-let Some(tracker) = tracker::configured_tracker(Path::new(repo), &amp;home)
-    .map_err(|_| unavailable("read tracker settings"))?</code></pre>
+    <div class="lf-codeblock" data-path="rust/loopflow/src/server/plan_sync.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/server/plan_sync.rs</span><span class="lf-codeblock-range">:1016-1050</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="1016"><td class="lf-ln lf-ln-single">1016</td><td>fn replica_tracker(store: &amp;SqliteStore, repo: &amp;str) -&gt; Option&lt;TrackerKind&gt; {</td></tr>
+<tr class="lf-code-row" data-line="1017"><td class="lf-ln lf-ln-single">1017</td><td>    if repo == PERSONAL_CHANNEL {</td></tr>
+<tr class="lf-code-row" data-line="1018"><td class="lf-ln lf-ln-single">1018</td><td>        return None;</td></tr>
+<tr class="lf-code-row" data-line="1019"><td class="lf-ln lf-ln-single">1019</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="1020"><td class="lf-ln lf-ln-single">1020</td><td>    tracker::queued_tracker(store, Path::new(repo))</td></tr>
+<tr class="lf-code-row" data-line="1021"><td class="lf-ln lf-ln-single">1021</td><td>}</td></tr>
+<tr class="lf-code-row" data-line="1022"><td class="lf-ln lf-ln-single">1022</td><td></td></tr>
+<tr class="lf-code-row" data-line="1023"><td class="lf-ln lf-ln-single">1023</td><td>/// A receipt is final, so distinguish an absent tracker from a failed lookup.</td></tr>
+<tr class="lf-code-row" data-line="1024"><td class="lf-ln lf-ln-single">1024</td><td>/// Keep paths and configuration contents out of the response to the spoke.</td></tr>
+<tr class="lf-code-row" data-line="1025"><td class="lf-ln lf-ln-single">1025</td><td>fn upload_tracker(</td></tr>
+<tr class="lf-code-row" data-line="1026"><td class="lf-ln lf-ln-single">1026</td><td>    store: &amp;SqliteStore,</td></tr>
+<tr class="lf-code-row" data-line="1027"><td class="lf-ln lf-ln-single">1027</td><td>    repo: &amp;str,</td></tr>
+<tr class="lf-code-row" data-line="1028"><td class="lf-ln lf-ln-single">1028</td><td>    scope: &amp;SyncScope,</td></tr>
+<tr class="lf-code-row" data-line="1029"><td class="lf-ln lf-ln-single">1029</td><td>) -&gt; Result&lt;Option&lt;TrackerKind&gt;, Error&gt; {</td></tr>
+<tr class="lf-code-row" data-line="1030"><td class="lf-ln lf-ln-single">1030</td><td>    let Some(repository) = scope.repository_id() else {</td></tr>
+<tr class="lf-code-row" data-line="1031"><td class="lf-ln lf-ln-single">1031</td><td>        return Ok(None);</td></tr>
+<tr class="lf-code-row" data-line="1032"><td class="lf-ln lf-ln-single">1032</td><td>    };</td></tr>
+<tr class="lf-code-row" data-line="1033"><td class="lf-ln lf-ln-single">1033</td><td>    let unavailable = |operation: &amp;str| {</td></tr>
+<tr class="lf-code-row" data-line="1034"><td class="lf-ln lf-ln-single">1034</td><td>        Error::new(</td></tr>
+<tr class="lf-code-row" data-line="1035"><td class="lf-ln lf-ln-single">1035</td><td>            ErrorCode::Unavailable,</td></tr>
+<tr class="lf-code-row" data-line="1036"><td class="lf-ln lf-ln-single">1036</td><td>            format!(&quot;the hub could not {operation} for repository {repository}&quot;),</td></tr>
+<tr class="lf-code-row" data-line="1037"><td class="lf-ln lf-ln-single">1037</td><td>        )</td></tr>
+<tr class="lf-code-row" data-line="1038"><td class="lf-ln lf-ln-single">1038</td><td>    };</td></tr>
+<tr class="lf-code-row" data-line="1039"><td class="lf-ln lf-ln-single">1039</td><td>    let home = store</td></tr>
+<tr class="lf-code-row" data-line="1040"><td class="lf-ln lf-ln-single">1040</td><td>        .home_dir()</td></tr>
+<tr class="lf-code-row" data-line="1041"><td class="lf-ln lf-ln-single">1041</td><td>        .map_err(|_| unavailable(&quot;read tracker settings&quot;))?;</td></tr>
+<tr class="lf-code-row" data-line="1042"><td class="lf-ln lf-ln-single">1042</td><td>    let Some(tracker) = tracker::configured_tracker(Path::new(repo), &amp;home)</td></tr>
+<tr class="lf-code-row" data-line="1043"><td class="lf-ln lf-ln-single">1043</td><td>        .map_err(|_| unavailable(&quot;read tracker settings&quot;))?</td></tr>
+<tr class="lf-code-row" data-line="1044"><td class="lf-ln lf-ln-single">1044</td><td>    else {</td></tr>
+<tr class="lf-code-row" data-line="1045"><td class="lf-ln lf-ln-single">1045</td><td>        return Ok(None);</td></tr>
+<tr class="lf-code-row" data-line="1046"><td class="lf-ln lf-ln-single">1046</td><td>    };</td></tr>
+<tr class="lf-code-row" data-line="1047"><td class="lf-ln lf-ln-single">1047</td><td>    let local = plan_hub::carries_tracker(store, repo)</td></tr>
+<tr class="lf-code-row" data-line="1048"><td class="lf-ln lf-ln-single">1048</td><td>        .map_err(|_| unavailable(&quot;determine which Machine handles the tracker&quot;))?;</td></tr>
+<tr class="lf-code-row" data-line="1049"><td class="lf-ln lf-ln-single">1049</td><td>    Ok(local.then_some(tracker))</td></tr>
+<tr class="lf-code-row" data-line="1050"><td class="lf-ln lf-ln-single">1050</td><td>}</td></tr>
+</tbody></table></div></div>
   
   </div>
 </div>
 
-
-<p>The one place the ambient home enters settings resolution:</p>
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/config/settings.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/config/settings.rs</span><span class="lf-codeblock-range">:1037-1045</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="1037"><td class="lf-ln lf-ln-single">1037</td><td>pub fn outside() -&gt; Result&lt;Outside, LoadError&gt; {</td></tr>
-<tr class="lf-code-row" data-line="1038"><td class="lf-ln lf-ln-single">1038</td><td>    Ok(Outside {</td></tr>
-<tr class="lf-code-row" data-line="1039"><td class="lf-ln lf-ln-single">1039</td><td>        environment: environment()?,</td></tr>
-<tr class="lf-code-row" data-line="1040"><td class="lf-ln lf-ln-single">1040</td><td>        invocation: invocation_values(),</td></tr>
-<tr class="lf-code-row" data-line="1041"><td class="lf-ln lf-ln-single">1041</td><td>        sole_harness: super::default_agent(),</td></tr>
-<tr class="lf-code-row" data-line="1042"><td class="lf-ln lf-ln-single">1042</td><td>        home: crate::store::lf_home_dir(),</td></tr>
-<tr class="lf-code-row" data-line="1043"><td class="lf-ln lf-ln-single">1043</td><td>        remote: super::remote::incoming_text(),</td></tr>
-<tr class="lf-code-row" data-line="1044"><td class="lf-ln lf-ln-single">1044</td><td>    })</td></tr>
-<tr class="lf-code-row" data-line="1045"><td class="lf-ln lf-ln-single">1045</td><td>}</td></tr>
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/tracker.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/tracker.rs</span><span class="lf-codeblock-range">:236-266</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -235,25 +236,32 @@ impl From&lt;crate::linear::LinearError&gt; for TrackerError {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="235" data-line="236"><td class="lf-ln lf-ln-old">235</td><td class="lf-ln lf-ln-new">236</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="236" data-line="237"><td class="lf-ln lf-ln-old">236</td><td class="lf-ln lf-ln-new">237</td><td class="lf-sign"> </td><td>/// The repository&#39;s planning selection. Unreadable configuration selects none:</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="237" data-line="238"><td class="lf-ln lf-ln-old">237</td><td class="lf-ln lf-ln-new">238</td><td class="lf-sign"> </td><td>/// routing is configuration, never availability.</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="238"><td class="lf-ln lf-ln-old">238</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>fn transport(repo: &amp;Path) -&gt; Option&lt;TrackerConfig&gt; {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="239"><td class="lf-ln lf-ln-old">239</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    crate::config::load_planning_transport(repo).ok().flatten()</td></tr>
+<tr class="lf-add lf-code-row" data-line="239"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">239</td><td class="lf-sign">+</td><td>fn transport(store: &amp;Store, repo: &amp;Path) -&gt; Option&lt;TrackerConfig&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="240"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">240</td><td class="lf-sign">+</td><td>    crate::config::load_planning_transport(repo, &amp;store.sqlite.home_dir().ok()?)</td></tr>
+<tr class="lf-add lf-code-row" data-line="241"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">241</td><td class="lf-sign">+</td><td>        .ok()</td></tr>
+<tr class="lf-add lf-code-row" data-line="242"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">242</td><td class="lf-sign">+</td><td>        .flatten()</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="240" data-line="243"><td class="lf-ln lf-ln-old">240</td><td class="lf-ln lf-ln-new">243</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="241" data-line="244"><td class="lf-ln lf-ln-old">241</td><td class="lf-ln lf-ln-new">244</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="242" data-line="245"><td class="lf-ln lf-ln-old">242</td><td class="lf-ln lf-ln-new">245</td><td class="lf-sign"> </td><td>/// The tracker configured to receive this repository&#39;s queued changes.</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="243"><td class="lf-ln lf-ln-old">243</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>pub fn configured_tracker(repo: &amp;Path) -&gt; Result&lt;Option&lt;TrackerKind&gt;, crate::error::LoadError&gt; {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="244"><td class="lf-ln lf-ln-old">244</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    Ok(match crate::config::load_planning_transport(repo)? {</td></tr>
+<tr class="lf-add lf-code-row" data-line="246"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">246</td><td class="lf-sign">+</td><td>pub fn configured_tracker(</td></tr>
+<tr class="lf-add lf-code-row" data-line="247"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">247</td><td class="lf-sign">+</td><td>    repo: &amp;Path,</td></tr>
+<tr class="lf-add lf-code-row" data-line="248"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">248</td><td class="lf-sign">+</td><td>    home: &amp;Path,</td></tr>
+<tr class="lf-add lf-code-row" data-line="249"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">249</td><td class="lf-sign">+</td><td>) -&gt; Result&lt;Option&lt;TrackerKind&gt;, crate::error::LoadError&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="250"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">250</td><td class="lf-sign">+</td><td>    Ok(match crate::config::load_planning_transport(repo, home)? {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="245" data-line="251"><td class="lf-ln lf-ln-old">245</td><td class="lf-ln lf-ln-new">251</td><td class="lf-sign"> </td><td>        Some(TrackerConfig::Linear { .. }) =&gt; Some(TrackerKind::Linear),</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="246" data-line="252"><td class="lf-ln lf-ln-old">246</td><td class="lf-ln lf-ln-new">252</td><td class="lf-sign"> </td><td>        Some(TrackerConfig::Asana { .. }) =&gt; Some(TrackerKind::Asana),</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="247" data-line="253"><td class="lf-ln lf-ln-old">247</td><td class="lf-ln lf-ln-new">253</td><td class="lf-sign"> </td><td>        _ =&gt; None,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="248" data-line="254"><td class="lf-ln lf-ln-old">248</td><td class="lf-ln lf-ln-new">254</td><td class="lf-sign"> </td><td>    })</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="249" data-line="255"><td class="lf-ln lf-ln-old">249</td><td class="lf-ln lf-ln-new">255</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="250" data-line="256"><td class="lf-ln lf-ln-old">250</td><td class="lf-ln lf-ln-new">256</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-del lf-code-row" data-old-line="251"><td class="lf-ln lf-ln-old">251</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>pub fn queued_tracker(repo: &amp;Path) -&gt; Option&lt;TrackerKind&gt; {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="252"><td class="lf-ln lf-ln-old">252</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    configured_tracker(repo).ok().flatten()</td></tr>
+<tr class="lf-add lf-code-row" data-line="257"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">257</td><td class="lf-sign">+</td><td>pub fn queued_tracker(store: &amp;SqliteStore, repo: &amp;Path) -&gt; Option&lt;TrackerKind&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="258"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">258</td><td class="lf-sign">+</td><td>    configured_tracker(repo, &amp;store.home_dir().ok()?)</td></tr>
+<tr class="lf-add lf-code-row" data-line="259"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">259</td><td class="lf-sign">+</td><td>        .ok()</td></tr>
+<tr class="lf-add lf-code-row" data-line="260"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">260</td><td class="lf-sign">+</td><td>        .flatten()</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="253" data-line="261"><td class="lf-ln lf-ln-old">253</td><td class="lf-ln lf-ln-new">261</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="254" data-line="262"><td class="lf-ln lf-ln-old">254</td><td class="lf-ln lf-ln-new">262</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-del lf-code-row" data-old-line="255"><td class="lf-ln lf-ln-old">255</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>pub fn connected(repo: &amp;str) -&gt; bool {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="256"><td class="lf-ln lf-ln-old">256</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    queued_tracker(Path::new(repo)).is_some()</td></tr>
+<tr class="lf-add lf-code-row" data-line="263"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">263</td><td class="lf-sign">+</td><td>pub fn connected(store: &amp;SqliteStore, repo: &amp;str) -&gt; bool {</td></tr>
+<tr class="lf-add lf-code-row" data-line="264"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">264</td><td class="lf-sign">+</td><td>    queued_tracker(store, Path::new(repo)).is_some()</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="257" data-line="265"><td class="lf-ln lf-ln-old">257</td><td class="lf-ln lf-ln-new">265</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="258" data-line="266"><td class="lf-ln lf-ln-old">258</td><td class="lf-ln lf-ln-new">266</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="259" data-line="267"><td class="lf-ln lf-ln-old">259</td><td class="lf-ln lf-ln-new">267</td><td class="lf-sign"> </td><td>pub fn request_sync(directory: &amp;Path, target: TrackerSyncTarget) -&gt; anyhow::Result&lt;Option&lt;String&gt;&gt; {</td></tr>
 </tbody></table></div></div>
-<p>And the one caller that already works around it by mutating the result:</p>
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/config/placement.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/config/placement.rs</span><span class="lf-codeblock-range">:150-153</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="150"><td class="lf-ln lf-ln-single">150</td><td>pub(crate) fn global_settings_at(home: &amp;Path) -&gt; Result&lt;super::Config&gt; {</td></tr>
-<tr class="lf-code-row" data-line="151"><td class="lf-ln lf-ln-single">151</td><td>    // A store&#39;s home is the one read, whatever `LF_HOME` says.</td></tr>
-<tr class="lf-code-row" data-line="152"><td class="lf-ln lf-ln-single">152</td><td>    let mut outside = super::settings::outside()?;</td></tr>
-<tr class="lf-code-row" data-line="153"><td class="lf-ln lf-ln-single">153</td><td>    outside.home = home.to_owned();</td></tr>
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/config/settings.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/config/settings.rs</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -1035,11 +1035,15 @@ impl Outside {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1035" data-line="1035"><td class="lf-ln lf-ln-old">1035</td><td class="lf-ln lf-ln-new">1035</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1036" data-line="1036"><td class="lf-ln lf-ln-old">1036</td><td class="lf-ln lf-ln-new">1036</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1037" data-line="1037"><td class="lf-ln lf-ln-old">1037</td><td class="lf-ln lf-ln-new">1037</td><td class="lf-sign"> </td><td>pub fn outside() -&gt; Result&lt;Outside, LoadError&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1038"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1038</td><td class="lf-sign">+</td><td>    outside_at(crate::store::lf_home_dir())</td></tr>
+<tr class="lf-add lf-code-row" data-line="1039"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1039</td><td class="lf-sign">+</td><td>}</td></tr>
+<tr class="lf-add lf-code-row" data-line="1040"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1040</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="1041"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1041</td><td class="lf-sign">+</td><td>pub(super) fn outside_at(home: PathBuf) -&gt; Result&lt;Outside, LoadError&gt; {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1038" data-line="1042"><td class="lf-ln lf-ln-old">1038</td><td class="lf-ln lf-ln-new">1042</td><td class="lf-sign"> </td><td>    Ok(Outside {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1039" data-line="1043"><td class="lf-ln lf-ln-old">1039</td><td class="lf-ln lf-ln-new">1043</td><td class="lf-sign"> </td><td>        environment: environment()?,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1040" data-line="1044"><td class="lf-ln lf-ln-old">1040</td><td class="lf-ln lf-ln-new">1044</td><td class="lf-sign"> </td><td>        invocation: invocation_values(),</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1041" data-line="1045"><td class="lf-ln lf-ln-old">1041</td><td class="lf-ln lf-ln-new">1045</td><td class="lf-sign"> </td><td>        sole_harness: super::default_agent(),</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1042"><td class="lf-ln lf-ln-old">1042</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        home: crate::store::lf_home_dir(),</td></tr>
+<tr class="lf-add lf-code-row" data-line="1046"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1046</td><td class="lf-sign">+</td><td>        home,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1043" data-line="1047"><td class="lf-ln lf-ln-old">1043</td><td class="lf-ln lf-ln-new">1047</td><td class="lf-sign"> </td><td>        remote: super::remote::incoming_text(),</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1044" data-line="1048"><td class="lf-ln lf-ln-old">1044</td><td class="lf-ln lf-ln-new">1048</td><td class="lf-sign"> </td><td>    })</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1045" data-line="1049"><td class="lf-ln lf-ln-old">1045</td><td class="lf-ln lf-ln-new">1049</td><td class="lf-sign"> </td><td>}</td></tr>
 </tbody></table></div></div>
 
 <h2>Findings</h2>
-
 <div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">1. One tracker lookup that takes a home, not three _at twins</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-  <p><em>This work.</em> The plan added <code>outside_at</code>, <code>load_planning_transport_at</code>
-    and <code>configured_tracker_at</code>, and kept all three originals as delegators it called
-    "collapsed". That is six names for one read.</p>
-  <p>Applied to <code>plan.md</code>: <code>configured_tracker(repo, home)</code> and
-    <code>load_planning_transport(repo, home)</code> each stay one function with the home explicit.
-    <code>queued_tracker(repo)</code> remains the single ambient shorthand for callers with no store
-    (about fifteen sites in <code>ops/</code>), so the only place a bare lookup names
-    <code>lf_home_dir()</code> is there and in <code>transport(repo)</code>. Net new names: one,
-    <code>settings::outside_at</code>.</p>
-</div>
-  <div data-choice="f1" data-label="1. One tracker lookup that takes a home, not three _at twins">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f2">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">2. Do not wrap the handlers in request::isolate</span>
+    <span class="lf-decision-title">1. The build went wider than the plan, in the right direction</span>
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-  <p><em>Removed from this work.</em> The plan wrapped <code>apply_here</code>,
-    <code>replica_here</code>, <code>tracker_here</code> and <code>replica_tracker</code> so that direct
-    callers behave like the service. Isolation already has an owner:</p>
-  <div class="lf-codeblock" data-path="rust/loopflow-execution/src/journal/request.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/journal/request.rs</span><span class="lf-codeblock-range">:88-92</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="88"><td class="lf-ln lf-ln-single">88</td><td>/// Give a client operation its own settings and caller scope, including reads.</td></tr>
-<tr class="lf-code-row" data-line="89"><td class="lf-ln lf-ln-single">89</td><td>pub fn isolate&lt;T&gt;(run: impl FnOnce() -&gt; T) -&gt; T {</td></tr>
-<tr class="lf-code-row" data-line="90"><td class="lf-ln lf-ln-single">90</td><td>    let _settings = crate::config::settings::replace_invocation(serde_yaml_ng::Value::Null);</td></tr>
-<tr class="lf-code-row" data-line="91"><td class="lf-ln lf-ln-single">91</td><td>    scope(true, DIAGNOSTICS.with(|sink| sink.borrow().clone()), run)</td></tr>
-<tr class="lf-code-row" data-line="92"><td class="lf-ln lf-ln-single">92</td><td>}</td></tr>
-</tbody></table></div></div>
-  <div class="lf-codeblock" data-path="rust/loopflow/src/server/plan_sync.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/server/plan_sync.rs</span><span class="lf-codeblock-range">:125-131</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="125"><td class="lf-ln lf-ln-single">125</td><td>    };</td></tr>
-<tr class="lf-code-row" data-line="126"><td class="lf-ln lf-ln-single">126</td><td>    std::thread::Builder::new()</td></tr>
-<tr class="lf-code-row" data-line="127"><td class="lf-ln lf-ln-single">127</td><td>        .name(&quot;plan-sync&quot;.into())</td></tr>
-<tr class="lf-code-row" data-line="128"><td class="lf-ln lf-ln-single">128</td><td>        .spawn(move || {</td></tr>
-<tr class="lf-code-row" data-line="129"><td class="lf-ln lf-ln-single">129</td><td>            loopflow_execution::journal::request::isolate(|| {</td></tr>
-<tr class="lf-code-row" data-line="130"><td class="lf-ln lf-ln-single">130</td><td>                watch(path, changes, incoming, reload, sequence, worker)</td></tr>
-<tr class="lf-code-row" data-line="131"><td class="lf-ln lf-ln-single">131</td><td>            });</td></tr>
-</tbody></table></div></div>
-  <p>Three reasons to leave it there. The race it guards (<code>LF_SETTINGS</code> /
-    <code>LF_USER_NAME</code> from <code>launch_policy_tests</code>) was argued in the plan, not
-    reproduced; those tests set valid YAML for <code>agent</code>, which cannot change a tracker answer.
-    The wrap would change <code>lf rental</code> drain on the CLI, where <code>drain_rental</code>
-    runs outside a request and <code>--setting</code> is the caller's. And a handler that installs its
-    own isolation is a guard on a precondition the boundary already holds.</p>
-  <p>If an environment race is ever observed in these tests, the place is the test's stand-in for the
-    service (<code>TestHub</code>'s <code>PlanCarrierClient</code> impl), not the handlers.</p>
+  <p><em>This work, no action.</em> The plan kept <code>queued_tracker(repo)</code> and <code>transport(repo)</code> as ambient shorthands. Every caller turned out to hold a store, so both now take it and the shorthand disappeared. One concept, one path. The noun inventory in <code>plan.md</code> is updated to match.</p>
 </div>
-  <div data-choice="f2" data-label="2. Do not wrap the handlers in request::isolate">
+  <div data-choice="f1" data-label="1. The build went wider than the plan, in the right direction">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
   </div>
 </div>
 
+<div class="lf-decision" data-decision-id="f2">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">2. A store with no path now selects no tracker</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
+  </div>
+  <div class="lf-decision-body">
+  <p><em>Note.</em> <code>transport</code> and <code>queued_tracker</code> return <code>None</code> when <code>home_dir()</code> fails, where the ambient read used to answer. Only an in-memory store has no path, and no served path opens one. Gate runs the <code>loopflow-execution</code> suites that would show a fixture relying on it.</p>
+</div>
+  <div data-choice="f2" data-label="2. A store with no path now selects no tracker">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
 
 <div class="lf-decision" data-decision-id="f3">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">3. Pool pruning of deleted databases is a different outcome</span>
+    <span class="lf-decision-title">3. Idle pooled connections to deleted databases</span>
     <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-  <p><em>Separate outcome; about one pass in <code>loopflow-storage/src/pool.rs</code> plus a test.</em>
-    The Task asks for the shared state behind "the hub could not read tracker settings". Descriptor
-    exhaustion at <code>ulimit -n 256</code> is a second failure with a second cause, and the plan's
-    own numbers say it is not specific to this area: 48 idle connections at five or six descriptors
-    each is above 256 for any test binary that opens enough temp stores.</p>
-  <div class="lf-codeblock" data-path="rust/loopflow/src/server/mod.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/server/mod.rs</span><span class="lf-codeblock-range">:42-60</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="42"><td class="lf-ln lf-ln-single">42</td><td>/// Each terminal bridge holds two descriptors, and a supervisor&#39;s default soft</td></tr>
-<tr class="lf-code-row" data-line="43"><td class="lf-ln lf-ln-single">43</td><td>/// limit is low. macOS refuses a soft limit above `OPEN_MAX` even when the hard</td></tr>
-<tr class="lf-code-row" data-line="44"><td class="lf-ln lf-ln-single">44</td><td>/// limit is unlimited.</td></tr>
-<tr class="lf-code-row" data-line="45"><td class="lf-ln lf-ln-single">45</td><td>fn raise_descriptor_limit() {</td></tr>
-<tr class="lf-code-row" data-line="46"><td class="lf-ln lf-ln-single">46</td><td>    const WANTED: libc::rlim_t = 10240;</td></tr>
-<tr class="lf-code-row" data-line="47"><td class="lf-ln lf-ln-single">47</td><td>    let mut limit = libc::rlimit {</td></tr>
-<tr class="lf-code-row" data-line="48"><td class="lf-ln lf-ln-single">48</td><td>        rlim_cur: 0,</td></tr>
-<tr class="lf-code-row" data-line="49"><td class="lf-ln lf-ln-single">49</td><td>        rlim_max: 0,</td></tr>
-<tr class="lf-code-row" data-line="50"><td class="lf-ln lf-ln-single">50</td><td>    };</td></tr>
-<tr class="lf-code-row" data-line="51"><td class="lf-ln lf-ln-single">51</td><td>    // SAFETY: both calls read or write only the rlimit passed by reference.</td></tr>
-<tr class="lf-code-row" data-line="52"><td class="lf-ln lf-ln-single">52</td><td>    unsafe {</td></tr>
-<tr class="lf-code-row" data-line="53"><td class="lf-ln lf-ln-single">53</td><td>        if libc::getrlimit(libc::RLIMIT_NOFILE, &amp;mut limit) == 0 &amp;&amp; limit.rlim_cur &lt; WANTED {</td></tr>
-<tr class="lf-code-row" data-line="54"><td class="lf-ln lf-ln-single">54</td><td>            limit.rlim_cur = WANTED.min(limit.rlim_max);</td></tr>
-<tr class="lf-code-row" data-line="55"><td class="lf-ln lf-ln-single">55</td><td>            if libc::setrlimit(libc::RLIMIT_NOFILE, &amp;limit) != 0 {</td></tr>
-<tr class="lf-code-row" data-line="56"><td class="lf-ln lf-ln-single">56</td><td>                tracing::warn!(&quot;Server could not raise its descriptor limit&quot;);</td></tr>
-<tr class="lf-code-row" data-line="57"><td class="lf-ln lf-ln-single">57</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="58"><td class="lf-ln lf-ln-single">58</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="59"><td class="lf-ln lf-ln-single">59</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="60"><td class="lf-ln lf-ln-single">60</td><td>}</td></tr>
-</tbody></table></div></div>
-  <p>The server raises its limit; <code>lf</code>-launched shells here report
-    <code>ulimit -n</code> = 1048576, so the failure shows only in a bare macOS terminal. The fix the
-    plan chose puts a <code>stat</code> on the pool's checkout path in production for a condition
-    production does not meet. The alternative worth weighing in that Task is the test binaries'
-    <code>isolate_from_the_developers_machine()</code> raising the limit the way the server does.
-    Neither belongs in a change whose title is about tracker settings.</p>
-  <p>Acceptance in <code>plan.md</code> no longer demands a pass at 256.</p>
+  <p><em>Separate outcome, about one pass.</em> At <code>ulimit -n 256</code> the suite runs out of descriptors even serially. Unrelated to tracker settings; reaches any test binary.</p>
 </div>
-  <div data-choice="f3" data-label="3. Pool pruning of deleted databases is a different outcome">
+  <div data-choice="f3" data-label="3. Idle pooled connections to deleted databases">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
   </div>
 </div>
-
 
 <div class="lf-decision" data-decision-id="f4">
   <div class="lf-decision-head">
@@ -1465,7 +1442,7 @@ let Some(tracker) = tracker::configured_tracker(Path::new(repo), &amp;home)
     <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-  <p><em>Note, separate outcome; large (settings resolution would take a store, not a home).</em></p>
+  <p><em>Separate outcome, large.</em> This is why <code>Pair</code> needs a real checkout directory while the <code>work_shadow</code> fixtures (<code>hub.db</code>, <code>peer.db</code>) keep <code>"/repo"</code>.</p>
   <div class="lf-codeblock" data-path="rust/loopflow-execution/src/work_context.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/work_context.rs</span><span class="lf-codeblock-range">:43-61</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-code-row" data-line="43"><td class="lf-ln lf-ln-single">43</td><td>        repository: Option&lt;&amp;Path&gt;,</td></tr>
 <tr class="lf-code-row" data-line="44"><td class="lf-ln lf-ln-single">44</td><td>        selectors: &amp;[&amp;str],</td></tr>
@@ -1487,13 +1464,6 @@ let Some(tracker) = tracker::configured_tracker(Path::new(repo), &amp;home)
 <tr class="lf-code-row" data-line="60"><td class="lf-ln lf-ln-single">60</td><td>        })</td></tr>
 <tr class="lf-code-row" data-line="61"><td class="lf-ln lf-ln-single">61</td><td>    }</td></tr>
 </tbody></table></div></div>
-  <p>Given a home, the walk opens <code>home/loopflow.db</code> by convention. A caller that already
-    holds the store gets a second read-only connection to it, and a store under any other file name
-    silently resolves without Work-declared settings. After this Task that is why
-    <code>reconcile_repository::Pair</code> (<code>hub/loopflow.db</code>) needs a real checkout
-    directory while the <code>work_shadow</code> fixtures (<code>hub.db</code>, <code>peer.db</code>)
-    keep <code>/repo</code>: the second group passes because the walk never runs. Harmless here, and
-    worth knowing before anyone reads those fixtures as coverage of Work settings.</p>
 </div>
   <div data-choice="f4" data-label="4. Settings find the store by file name">
     <button type="button" data-value="Fix here">Fix here</button>
@@ -1503,26 +1473,10 @@ let Some(tracker) = tracker::configured_tracker(Path::new(repo), &amp;home)
 </div>
 
 
-<h2>What the next pass builds</h2>
-<ol>
-  <li><code>settings::outside_at(home)</code>; <code>outside()</code> delegates;
-    <code>global_settings_at</code> stops mutating <code>outside.home</code>.</li>
-  <li><code>load_planning_transport(repo, home)</code> and <code>configured_tracker(repo, home)</code>
-    take the home. Store-bound callers pass <code>store.home_dir()</code>:
-    <code>upload_tracker</code>, <code>replica_tracker</code> (gains the store),
-    <code>local_tracker</code>, <code>require_project_tracker</code>,
-    <code>local_tracker_reading</code>, <code>saved_tracker_reading</code>.</li>
-  <li><code>reconcile_repository::Pair</code> and the <code>bind_back</code> test register a real
-    directory under their <code>TempDir</code>.</li>
-  <li>One regression test: <code>apply_here</code> succeeds against a hub store while
-    <code>LF_HOME</code> points at a home with a malformed <code>config.yaml</code>.</li>
-</ol>
-
 <h2>Open questions</h2>
-<p>None that cannot be undone. No schema, wire or CLI change. The scope cuts in findings 2 and 3 are
-  recorded in <code>.lf/scratch/questions.md</code> as assumptions.</p>
+<p>None. Nothing here is irreversible: no schema, wire or CLI change.</p>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"5de1b3"},"steer":{"kind":"work","work_id":"5de1b365-0bad-8f6b-945c-62756c667700"},"operations":[],"images":[],"base":"538b3ae1938f07994d79012ee315f0ad71883b8e","head":"538b3ae19","path":".lf/scratch/concept-review.html","build_id":"e51be851dff61aec","controls":[{"kind":"choice","id":"f1","label":"1. One tracker lookup that takes a home, not three _at twins","reference":"`.lf/scratch/concept-review.html` § 1. One tracker lookup that takes a home, not three _at twins: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"2. Do not wrap the handlers in request::isolate","reference":"`.lf/scratch/concept-review.html` § 2. Do not wrap the handlers in request::isolate: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"3. Pool pruning of deleted databases is a different outcome","reference":"`.lf/scratch/concept-review.html` § 3. Pool pruning of deleted databases is a different outcome: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"4. Settings find the store by file name","reference":"`.lf/scratch/concept-review.html` § 4. Settings find the store by file name: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":83,"min_revision":82}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"5de1b3"},"steer":{"kind":"work","work_id":"5de1b365-0bad-8f6b-945c-62756c667700"},"operations":[],"images":[],"base":"538b3ae1938f07994d79012ee315f0ad71883b8e","head":"f8692ab5b","path":".lf/scratch/concept-review.html","build_id":"a07727e4991d5cba","controls":[{"kind":"choice","id":"f1","label":"1. The build went wider than the plan, in the right direction","reference":"`.lf/scratch/concept-review.html` § 1. The build went wider than the plan, in the right direction: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"2. A store with no path now selects no tracker","reference":"`.lf/scratch/concept-review.html` § 2. A store with no path now selects no tracker: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"3. Idle pooled connections to deleted databases","reference":"`.lf/scratch/concept-review.html` § 3. Idle pooled connections to deleted databases: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"4. Settings find the store by file name","reference":"`.lf/scratch/concept-review.html` § 4. Settings find the store by file name: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":83,"min_revision":82}}</script>
 <script>
 (function () {
   "use strict";

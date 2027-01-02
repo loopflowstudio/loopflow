@@ -33,7 +33,7 @@ All `server::plan_sync::` tests (including all 7 `reconcile_repository::*` tests
 | `placement::global_settings_at(home)` | survives | Uses `outside_at(home.to_owned())`; the `outside.home = ...` mutation goes. |
 | `config::load_planning_transport(repo, home)` | survives, gains `home` | One function. Two callers, both in `ops/tracker.rs`. No `_at` twin. |
 | `tracker::configured_tracker(repo, home)` | survives, gains `home` | One function. Store-bound callers pass `store.home_dir()`. No `_at` twin. |
-| `tracker::queued_tracker(repo)` / `transport(repo)` | survive | The ambient shorthands for callers with no store; the only places a bare lookup names `lf_home_dir()`. |
+| `tracker::queued_tracker(store, repo)` / `connected` / `transport` / `repository_scope` / `delta_scope` | survive, gain the store | Every caller held a store, so the ambient shorthand is gone. Only `fresh_home_error` and store-less `lf tracker status` name `lf_home_dir()`. |
 | `reconcile_repository::Pair` | survives | Owns a real temp checkout directory (`dir/repo`) instead of borrowing nonexistent `work_shadow::REPO`. |
 | `request::isolate` inside plan-sync handlers | rejected | Isolation stays owned by `request::run` and the plan-sync thread. |
 | `pool::PoolState` stale-DB pruning | deferred | A separate outcome; see Deferred findings. |
@@ -48,7 +48,7 @@ No schema migrations, no wire DTO changes, no new CLI flags or config keys.
   - `rust/loopflow-execution/src/config/settings.rs` (`outside_at`, `outside`)
   - `rust/loopflow-execution/src/config/placement.rs` (`global_settings_at`)
   - `rust/loopflow-execution/src/config.rs` (`load_planning_transport` takes `home`)
-  - `rust/loopflow-execution/src/ops/tracker.rs` (`configured_tracker` takes `home`; `transport`, `queued_tracker`, `fresh_home_error` pass `lf_home_dir()`; `local_tracker`, `require_project_tracker` pass the store's home)
+  - `rust/loopflow-execution/src/ops/tracker.rs` (`configured_tracker` takes `home`; `fresh_home_error` passes `lf_home_dir()`; `transport`, `queued_tracker`, `local_tracker`, `require_project_tracker` pass the store's home)
   - `rust/loopflow/src/lf/commands/tracker.rs` (`local_tracker_reading`, `saved_tracker_reading`, and the `configured_tracker` call near line 269)
   - `rust/loopflow/src/server/plan_sync.rs` (`upload_tracker`; `replica_tracker` gains `store`; `bind_back_preserves_local_closes_and_lost_reply_newer_edit`)
   - `rust/loopflow/src/server/plan_sync/tests/linked_upload.rs` (three `configured_tracker(repo)` assertions pass the fixture's home)
@@ -76,11 +76,7 @@ Pass 1 completed in f8692ab5b. The new apply test reproduced the hub error befor
 
 ## Review targets
 
-- No tracker lookup that receives a `SqliteStore` (or `Store`) reaches `lf_home_dir()`: `grep -n "configured_tracker\|load_planning_transport" rust` shows a home argument at every call, and it is the store's wherever a store is in scope.
-- No `_at` twin of `configured_tracker` or `load_planning_transport` exists; `outside_at` is the only new name.
-- `apply_here`, `replica_here`, `tracker_here` contain no `request::isolate` call.
-- `rust/loopflow-storage/src/pool.rs` is untouched.
-- The 7 `reconcile_repository::*` tests and `bind_back_*` pass in a default parallel run of `server::plan_sync::` without taking `test_env_lock()`.
+All met at f8692ab5b (concept review pass 1): every tracker lookup carries a home, the store's wherever one is in scope; no `_at` twin; no `request::isolate` in the handlers; `pool.rs` untouched; `server::plan_sync::` passed 35/35 in three parallel runs and one serial run.
 
 ## Deferred findings
 
@@ -89,3 +85,4 @@ For `ship-review`. Detail and code excerpts: `.lf/scratch/concept-review.html`.
 1. **Idle pooled connections to deleted databases (separate outcome, about one pass).** `loopflow-storage/src/pool.rs` keeps up to `MAX_TOTAL_IDLE = 48` idle connections at 5–6 descriptors each. A test that drops its `SqliteStore` before its `TempDir` leaves the connection pooled after the files are unlinked. Probe from kickoff: under `ulimit -n 256`, the 34 `server::plan_sync::` tests fail around test #27 with `Too many open files (os error 24)` / SQLite `CannotOpen (14)` even with `--test-threads=1`; they pass at 4096. Not specific to this area: any test binary opening enough temp stores crosses 256. Two candidate fixes to weigh there: prune idle entries whose `(path, dev, ino)` no longer matches disk when `checkout`/`put` sees another `DbId` (stat and drop outside the `POOL` lock), or have test binaries raise their descriptor limit in `isolate_from_the_developers_machine()` as `server::raise_descriptor_limit` does. `lf`-launched shells report `ulimit -n` 1048576, so gate does not see it.
 2. **`request::isolate` in handlers (rejected, recorded in case it returns).** The `LF_SETTINGS` / `LF_USER_NAME` race with `launch_policy_tests` was argued, not reproduced, and those values cannot change a tracker answer. If one is observed, isolate in the test's stand-in for the service (`TestHub`'s `PlanCarrierClient` impl), not in `apply_here` / `replica_here` / `tracker_here`.
 3. **Settings find the store by file name (note, large separate outcome).** `WorkContextWalk::read` opens `home/loopflow.db` by convention even when the caller holds the store, and a store under another file name resolves without Work-declared settings. That is why the `work_shadow` fixtures (`hub.db`, `peer.db`) keep `"/repo"` while `Pair` needs a real directory.
+4. **A store with no path selects no tracker (note).** `transport` / `queued_tracker` return `None` when `home_dir()` fails, where the ambient read used to answer. Only in-memory stores lack a path and no served path opens one; gate's `loopflow-execution` suites would show a fixture relying on it.

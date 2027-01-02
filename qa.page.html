@@ -1,0 +1,25 @@
+<h1>fe1943 QA: captured Skill bindings</h1>
+<p>Passed. No defects found and no source changes. Driven with the branch <code>lf</code> (0c45a7673) and the installed <code>lf</code> (4938e91f3, this branch's base) on a private Machine with a stand-in <code>claude</code> that records each prompt. No <code>swift/</code> changes, so no screenshots.</p>
+
+<h2>Worth knowing (worst first)</h2>
+<ul>
+<li><strong>Accepted in the plan, seen live:</strong> the installed build stores a builtin step's <code>action_style</code> beside <code>name</code>; this branch ignores it there. A Run admitted by that build and still in flight uses the Skill's own style for the remaining steps. The style only shapes the suggested-actions hint, and the graph itself is not rewritten.</li>
+<li><strong>One-time change:</strong> <code>lf flow show &lt;flow&gt; --json</code> reports a different <code>composition.revision</code> for Flows that set step-level <code>action_style</code>. It is stable across reads and still changes when the style changes.</li>
+<li><strong>Same as the base build:</strong> one unreadable <code>runs.graph</code> row fails <code>lf work ls</code> and <code>lf run ls</code> for the whole repository. I only produced such rows by editing the private database.</li>
+</ul>
+
+<h2>Scenarios</h2>
+<table>
+<tr><th>What was done</th><th>What happened</th></tr>
+<tr><td><code>lf help</code>, <code>flow show</code>, <code>skill show</code>, <code>config show --graph</code> across 17 Flows and 57 Skills, old against new</td><td>182 cases; 4 differ, all on the two test Flows with step styles: <code>occurrence.values.action_style</code> now appears, and the revision above.</td></tr>
+<tr><td><code>lf -b audit</code>, <code>lf -b compress</code>, <code>lf -b flow run demo</code></td><td>Builtin prompts arrive with their bodies; the repository Skill goes out as <code>/audit:audit &lt;message&gt;</code>.</td></tr>
+<tr><td>Installed build admits a Flow and parks at a checkpoint; branch build answers it</td><td><code>Reached the end of mixed.</code> All 5 steps succeeded; stored graph byte-identical.</td></tr>
+<tr><td>Branch build admits; builtin extension, repository Skill and step styles edited while parked</td><td>Captured builtins are <code>{name, occurrence}</code>, the extension adds <code>source.body</code>; the later <code>qa</code> step got the captured addendum and not the edit.</td></tr>
+<tr><td>Builtin removed after admission (stored name changed), then answered</td><td><code>Error: skill not found: retired-builtin</code>; nothing launched and the checkpoint is still waiting. The base build prints <code>Answered continue.</code> first.</td></tr>
+<tr><td>Extension row with its body deleted</td><td>Refused with <code>missing field `body`</code>; nothing launched.</td></tr>
+<tr><td><code>action_style: [x]</code>; unknown Skill name, mapped and bare</td><td>Refused at parse or launch with the offending type or name.</td></tr>
+<tr><td><code>lf self sync-skills --repo</code>, then each exported <code>lf __step --skill-input</code> with a message, on both builds</td><td>Recipes select the Skill in the checkout, include the extension, and pass the message through on both.</td></tr>
+</table>
+
+<h2>Not reached</h2>
+<p>A real provider, a person's live store, stores on other Machines, and the rendered suggested-actions hint in Desktop.</p>

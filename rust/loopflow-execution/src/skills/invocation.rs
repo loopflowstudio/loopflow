@@ -4,7 +4,7 @@ use std::sync::LazyLock;
 
 use serde::{Deserialize, Serialize};
 
-use crate::graph::Skill;
+use crate::graph::{Skill, SkillReference};
 use crate::skills::catalog::SkillDialect;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -13,21 +13,12 @@ pub struct SkillInvocation {
     pub arguments: String,
 }
 
-// A recipe may name a repository Skill. Its definition is selected at launch.
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(super) struct RecipeSkill {
-    pub name: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub occurrence: Option<Box<crate::config::settings::OccurrenceSettings>>,
-}
-
 #[derive(Serialize, Deserialize)]
 #[serde(untagged)]
 pub(super) enum StoredSkillInvocation {
     Resolved(SkillInvocation),
     Recipe {
-        skill: RecipeSkill,
+        skill: SkillReference,
         arguments: String,
     },
 }

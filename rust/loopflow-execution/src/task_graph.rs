@@ -6,7 +6,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::LoadError;
 use crate::graph::runner::{ExecutionCursor, NestedCursor};
-use crate::graph::{compile_graph, load_authored_graph, occurrences, return_target, ConcreteStep};
+use crate::graph::{
+    captured_skills, compile_graph, load_authored_graph, occurrences, return_target, ConcreteStep,
+};
 use loopflow_storage::sqlite::task_work::PauseStage;
 use loopflow_storage::sqlite::{Auto, AutoState};
 
@@ -52,12 +54,8 @@ pub fn reachable_skills(
                 from = from.min(target);
             }
         }
-        for step in occurrences(&body[from..]) {
-            match step {
-                ConcreteStep::Skill(step) => skills.push(step.skill.resolved()?),
-                ConcreteStep::Xor(branch) => skills.push(branch.router.resolved()?),
-                ConcreteStep::Command(_) | ConcreteStep::Breakpoint(_) => {}
-            }
+        for skill in captured_skills(&body[from..]) {
+            skills.push(skill.resolved()?);
         }
         let Some(((xor, _), parent)) = path.split_last() else {
             return Ok(skills);
@@ -204,7 +202,7 @@ impl CapturedGraph {
             }
             let source = match skill {
                 CapturedSkill::Builtin { .. } => None,
-                CapturedSkill::BuiltinExtension { source, .. } => Some(source),
+                CapturedSkill::BuiltinExtension { source, .. } => Some(&mut source.origin),
                 CapturedSkill::Frozen(skill) => skill.source.as_mut(),
             };
             if let Some(source) = source {

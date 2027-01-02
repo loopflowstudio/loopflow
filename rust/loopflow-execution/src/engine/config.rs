@@ -877,42 +877,19 @@ pub fn inspect(
 }
 
 fn graph_steps(repo: &Path, graph: &str, step: Option<&str>) -> Result<Vec<Skill>> {
-    use crate::graph::ConcreteStep;
-
-    fn collect(
-        steps: &[ConcreteStep],
-        target: Option<(&str, &str)>,
-        out: &mut Vec<Skill>,
-    ) -> Result<()> {
-        for step in steps {
-            let skill = match step {
-                ConcreteStep::Skill(skill) => &skill.skill,
-                ConcreteStep::Xor(branch) => &branch.router,
-                ConcreteStep::Breakpoint(_) | ConcreteStep::Command(_) => continue,
-            };
-            if target.is_none_or(|(graph, id)| {
-                skill.occurrence().is_some_and(|occ| {
-                    occ.graph == graph
-                        && (occ.id.as_deref() == Some(id) || occ.address().as_deref() == Some(id))
-                })
-            }) {
-                out.push(skill.resolved()?);
-            }
-            if let ConcreteStep::Xor(branch) = step {
-                for path in branch.paths.values() {
-                    collect(&path.steps, target, out)?;
-                }
-            }
-        }
-        Ok(())
-    }
-    let mut selections = Vec::new();
     let definition = crate::graph::load_authored_graph(graph, repo)?;
-    collect(
-        &crate::graph::compile_graph(&definition, repo)?,
-        step.map(|id| (definition.name.as_str(), id)),
-        &mut selections,
-    )?;
+    let steps = crate::graph::compile_graph(&definition, repo)?;
+    let mut selections = Vec::new();
+    for skill in crate::graph::captured_skills(&steps) {
+        if step.is_none_or(|id| {
+            skill.occurrence().is_some_and(|occ| {
+                occ.graph == definition.name
+                    && (occ.id.as_deref() == Some(id) || occ.address().as_deref() == Some(id))
+            })
+        }) {
+            selections.push(skill.resolved()?);
+        }
+    }
     anyhow::ensure!(!selections.is_empty(), "no matching agent steps in {graph}");
     Ok(selections)
 }

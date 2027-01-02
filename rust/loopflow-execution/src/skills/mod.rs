@@ -360,7 +360,7 @@ fn render_graph_export(
     let mut inputs = BTreeMap::new();
     let recipe = render_graph_instructions(graph, steps, &mut |skill| {
         let invocation = invocation::StoredSkillInvocation::Recipe {
-            skill: invocation::RecipeSkill {
+            skill: crate::graph::SkillReference {
                 occurrence: skill.occurrence.clone(),
                 name: skill.name.clone(),
             },

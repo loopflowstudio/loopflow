@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_yaml_ng::Value;
 
 use crate::error::LoadError;
-use crate::graph::{CapturedSkill, Skill};
+use crate::graph::{CapturedSkill, Skill, SkillAddendum};
 use loopflow_definitions::builtins;
 use loopflow_definitions::name::resolve_name;
 use loopflow_definitions::text::split_frontmatter;
@@ -63,8 +63,7 @@ impl CapturedSkill {
             }
             Self::BuiltinExtension {
                 name,
-                source: origin,
-                body,
+                source: SkillAddendum { origin, body },
                 occurrence,
             } => {
                 let mut meta: serde_yaml_ng::Mapping =
@@ -253,7 +252,6 @@ fn merge_extension(
 
 #[derive(Debug)]
 pub struct SkillCatalog {
-    pub repo: Option<PathBuf>,
     sources: BTreeMap<String, SkillSource>,
 }
 
@@ -299,7 +297,6 @@ impl SkillCatalog {
         codex: Option<&Path>,
     ) -> Result<Self, LoadError> {
         let mut catalog = Self {
-            repo: repo.map(Path::to_path_buf),
             sources: BTreeMap::new(),
         };
         for base in repo.into_iter().chain(home) {
@@ -347,7 +344,14 @@ impl SkillCatalog {
         let text = self.read_source_with(source, &mut Vec::new(), Some(&mut extension))?;
         // Validate the merged definition even when only the addendum is stored.
         let skill = source.parse_skill(&text)?;
-        Ok(extension.unwrap_or_else(|| CapturedSkill::Frozen(Box::new(skill))))
+        Ok(match extension {
+            Some(source) => CapturedSkill::BuiltinExtension {
+                name: skill.name,
+                source,
+                occurrence: None,
+            },
+            None => CapturedSkill::Frozen(Box::new(skill)),
+        })
     }
 
     /// The skill's resolved text. A Loopflow file with `extends:` inherits its
@@ -366,7 +370,7 @@ impl SkillCatalog {
         &'a self,
         source: &'a SkillSource,
         visiting: &mut Vec<&'a str>,
-        capture: Option<&mut Option<CapturedSkill>>,
+        capture: Option<&mut Option<SkillAddendum>>,
     ) -> Result<String, LoadError> {
         let Some(path) = &source.path else {
             return Ok(builtins::get_builtin_skill(&source.name)
@@ -404,10 +408,8 @@ impl SkillCatalog {
             let meta = serde_yaml_ng::to_string(&child_meta)
                 .map_err(|error| LoadError::InvalidSkill(error.to_string()))?;
             child_meta.remove("extends");
-            *capture = Some(CapturedSkill::BuiltinExtension {
-                name: source.name.clone(),
-                occurrence: None,
-                source: source
+            *capture = Some(SkillAddendum {
+                origin: source
                     .origin(Some(meta))
                     .expect("extension has a file path"),
                 body: addition.to_string(),
@@ -615,7 +617,6 @@ impl SkillCatalog {
         files: bool,
     ) -> Result<(), LoadError> {
         let mut scope = Self {
-            repo: None,
             sources: BTreeMap::new(),
         };
         scope.collect(root, root, dialect, files, &mut HashSet::new())?;

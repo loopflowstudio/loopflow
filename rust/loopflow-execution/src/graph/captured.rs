@@ -1,20 +1,30 @@
 //! The three shapes persisted in a Run's Graph. Only frozen definitions store
 //! the full prompt. The other two follow the installed builtin at launch.
-use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use serde::{Deserialize, Deserializer, Serialize};
 
 use super::{OccurrenceSettings, Skill, SkillOrigin};
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+// The addendum lives under source.body in existing Run and Task Graph JSON.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SkillAddendum {
+    #[serde(flatten)]
+    pub origin: SkillOrigin,
+    pub body: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(untagged)]
 pub enum CapturedSkill {
     Builtin {
         name: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
         occurrence: Option<Box<OccurrenceSettings>>,
     },
     BuiltinExtension {
         name: String,
+        source: SkillAddendum,
+        #[serde(skip_serializing_if = "Option::is_none")]
         occurrence: Option<Box<OccurrenceSettings>>,
-        source: SkillOrigin,
-        body: String,
     },
     Frozen(Box<Skill>),
 }
@@ -53,32 +63,6 @@ impl CapturedSkill {
     }
 }
 
-// The addendum lives under source.body in existing Run and Task Graph JSON.
-#[derive(Serialize, Deserialize)]
-struct Extension<S, B> {
-    #[serde(flatten)]
-    source: S,
-    body: B,
-}
-
-impl Serialize for CapturedSkill {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        use serde::ser::SerializeMap;
-        if let Self::Frozen(skill) = self {
-            return skill.serialize(serializer);
-        }
-        let mut map = serializer.serialize_map(None)?;
-        map.serialize_entry("name", self.name())?;
-        if let Self::BuiltinExtension { source, body, .. } = self {
-            map.serialize_entry("source", &Extension { source, body })?;
-        }
-        if let Some(occurrence) = self.occurrence() {
-            map.serialize_entry("occurrence", occurrence)?;
-        }
-        map.end()
-    }
-}
-
 impl<'de> Deserialize<'de> for CapturedSkill {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         use serde::de::Error;
@@ -86,9 +70,10 @@ impl<'de> Deserialize<'de> for CapturedSkill {
         struct Binding {
             name: String,
             occurrence: Option<Box<OccurrenceSettings>>,
-            source: Option<Extension<SkillOrigin, String>>,
+            source: Option<SkillAddendum>,
         }
 
+        // A malformed frozen Skill or addendum must never fall back to a bare builtin.
         let value = serde_json::Value::deserialize(deserializer)?;
         if value.get("content").is_some() {
             return serde_json::from_value(value)
@@ -101,11 +86,10 @@ impl<'de> Deserialize<'de> for CapturedSkill {
             source,
         } = serde_json::from_value(value).map_err(D::Error::custom)?;
         Ok(match source {
-            Some(Extension { source, body }) => Self::BuiltinExtension {
+            Some(source) => Self::BuiltinExtension {
                 name,
                 occurrence,
                 source,
-                body,
             },
             None => Self::Builtin { name, occurrence },
         })

@@ -69,22 +69,6 @@ impl OccurrenceSettings {
     pub fn action_style(&self) -> Option<&str> {
         self.values.get("action_style").and_then(Value::as_str)
     }
-
-    pub(crate) fn from_values(
-        graph: &str,
-        id: Option<&str>,
-        source: ConfigSource,
-        values: Value,
-    ) -> Self {
-        Self {
-            graph: graph.into(),
-            id: id.map(str::to_owned),
-            source,
-            path: None,
-            address: None,
-            values,
-        }
-    }
 }
 
 /// Position in the Work tree is independent of who authored a declaration.

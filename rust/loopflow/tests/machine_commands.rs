@@ -10746,13 +10746,22 @@ esac
     plan.remote.task_checkout(task).unwrap().unwrap().worktree
 }
 
-#[test]
-fn served_abandon_runs_on_the_holder_and_never_falls_back_locally() {
+fn send_abandon(socket: &str, task: &loopflow_model::id::WorkId) -> anyhow::Result<Value> {
     use loopflow::lf::commands::write::Write;
     use loopflow::server::wire::Operation;
-    use loopflow_execution::engine::{Error, ErrorCode};
     use loopflow_execution::machine::client::Connection;
-    use loopflow_model::id::WorkId;
+
+    let mut client = Connection::open_at(Path::new(socket))?;
+    let answer = client.request(Operation::Write(Write::WorkAbandon {
+        work_id: task.clone(),
+        children: None,
+    }))?;
+    Ok(answer.result)
+}
+
+#[test]
+fn served_abandon_runs_on_the_holder_and_never_falls_back_locally() {
+    use loopflow_execution::engine::{Error, ErrorCode};
     use loopflow_storage::{execution::TaskState, process::Starter};
 
     let fixture = preview_machines();
@@ -10762,19 +10771,11 @@ fn served_abandon_runs_on_the_holder_and_never_falls_back_locally() {
     let label = plan.remote.work_label(&task).unwrap();
     let _mini = served_mini(&fixture);
     let (_server, socket) = served(&fixture);
-    let send = |id: &WorkId| {
-        Connection::open_at(Path::new(&socket))
-            .unwrap()
-            .request(Operation::Write(Write::WorkAbandon {
-                work_id: id.clone(),
-                children: None,
-            }))
-    };
 
     plan.remote
         .begin_task_pause(&task, &Starter::Person { name: None }, vec![])
         .unwrap();
-    let refused = send(&task).unwrap_err();
+    let refused = send_abandon(&socket, &task).unwrap_err();
     assert!(
         refused.to_string().contains("still stopping"),
         "{refused:#}"
@@ -10786,7 +10787,10 @@ fn served_abandon_runs_on_the_holder_and_never_falls_back_locally() {
 
     let down = fixture.root.path().join("bin/ssh.offline");
     fs::write(&down, "").unwrap();
-    let offline = send(&task).unwrap_err().downcast::<Error>().unwrap();
+    let offline = send_abandon(&socket, &task)
+        .unwrap_err()
+        .downcast::<Error>()
+        .unwrap();
     assert_eq!(offline.code, ErrorCode::Unavailable, "{offline:?}");
     assert!(offline.to_string().contains("mini"), "{offline:?}");
     assert_eq!(plan.local.task_state(&task).unwrap(), TaskState::Unstarted);
@@ -10794,7 +10798,7 @@ fn served_abandon_runs_on_the_holder_and_never_falls_back_locally() {
     assert!(checkout.exists());
 
     fs::remove_file(down).unwrap();
-    let answer = send(&task).unwrap().result;
+    let answer = send_abandon(&socket, &task).unwrap();
     assert_eq!(answer, serde_json::json!({"label":label, "retained":null}));
     assert_eq!(plan.remote.task_state(&task).unwrap(), TaskState::Abandoned);
     assert!(!checkout.exists());
@@ -10810,7 +10814,7 @@ fn served_abandon_runs_on_the_holder_and_never_falls_back_locally() {
     let (dirty_plan, dirty) = task_on_mini(&fixture);
     let retained = checkout_on_mini(&fixture, &dirty_plan, &dirty);
     fs::write(retained.join("notes"), "keep me").unwrap();
-    let answer = send(&dirty).unwrap().result;
+    let answer = send_abandon(&socket, &dirty).unwrap();
     let label = dirty_plan.remote.work_label(&dirty).unwrap();
     assert_eq!(answer["retained"], format!("{label} is canceled. Checkout has uncommitted changes. Discard them: lf work abandon {label} --force"));
     assert!(retained.join("notes").exists());
@@ -10818,9 +10822,6 @@ fn served_abandon_runs_on_the_holder_and_never_falls_back_locally() {
 
 #[test]
 fn served_abandon_stays_here_for_a_default_or_a_teammates_claim() {
-    use loopflow::lf::commands::write::Write;
-    use loopflow::server::wire::Operation;
-    use loopflow_execution::machine::client::Connection;
     use loopflow_execution::store::ownership::task_execution_route;
     use loopflow_storage::execution::TaskState;
 
@@ -10849,19 +10850,13 @@ fn served_abandon_stays_here_for_a_default_or_a_teammates_claim() {
     );
     fs::write(fixture.root.path().join("bin/ssh.offline"), "").unwrap();
     let (_server, socket) = served(&fixture);
-    let mut client = Connection::open_at(Path::new(&socket)).unwrap();
     for task in [unclaimed, claimed] {
         let route = task_execution_route(&plan.local, &task).unwrap();
         assert_eq!(
             route.machine_id,
             plan.remote.saved_local_machine().unwrap().id
         );
-        client
-            .request(Operation::Write(Write::WorkAbandon {
-                work_id: task.clone(),
-                children: None,
-            }))
-            .unwrap();
+        send_abandon(&socket, &task).unwrap();
         assert_eq!(plan.local.task_state(&task).unwrap(), TaskState::Abandoned);
         assert_eq!(plan.remote.task_state(&task).unwrap(), TaskState::Unstarted);
     }
@@ -10869,43 +10864,26 @@ fn served_abandon_stays_here_for_a_default_or_a_teammates_claim() {
 
 /// A command with no input must finish while stdin is still open at the terminal.
 fn output_with_open_stdin(command: &mut Command) -> Vec<u8> {
-    use std::io::Read;
     use std::time::{Duration, Instant};
 
-    let mut cli = Child(
-        command
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap(),
-    );
+    let mut cli = command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
     let deadline = Instant::now() + Duration::from_secs(20);
-    loop {
-        if let Some(status) = cli.0.try_wait().unwrap() {
-            let mut error = String::new();
-            cli.0
-                .stderr
-                .take()
-                .unwrap()
-                .read_to_string(&mut error)
-                .unwrap();
-            assert!(status.success(), "{error}");
-            let mut output = Vec::new();
-            cli.0
-                .stdout
-                .take()
-                .unwrap()
-                .read_to_end(&mut output)
-                .unwrap();
-            return output;
+    while cli.try_wait().unwrap().is_none() {
+        if Instant::now() >= deadline {
+            let _ = cli.kill();
+            let _ = cli.wait();
+            panic!("remote command waited for stdin EOF");
         }
-        assert!(
-            Instant::now() < deadline,
-            "remote command waited for stdin EOF"
-        );
         std::thread::sleep(Duration::from_millis(20));
     }
+    let output = cli.wait_with_output().unwrap();
+    assert_success(&output);
+    output.stdout
 }
 
 #[test]

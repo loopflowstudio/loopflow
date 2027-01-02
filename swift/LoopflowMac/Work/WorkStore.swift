@@ -305,9 +305,7 @@ final class WorkStore {
         let remaining = pendingEnded.releasing { id, phase in
             switch phase {
             case .answered(let answer): return list.revisions.covers(answer)
-            case .unconfirmed:
-                guard let work = reading.work(id) else { return true }
-                return work.ended != nil
+            case .unconfirmed: return reading.work(id)?.isOpen != true
             case .sending: return false
             }
         }

@@ -571,10 +571,9 @@ workflow alongside it.
     Desktop posts a Notice.
   - **Complete** needs only this Mac online, even for Work claimed by a
     teammate or merged on a rental you’ve released.
-  - **Abandon…** runs on the Machine holding your claim, or on this Mac when
-    none does (unclaimed Work, released rentals, Areas, or Work claimed by a
-    teammate). It stays disabled while that Machine is offline, and the tooltip
-    names it (for example, `Mini is offline.`).
+  - **Abandon…** runs on the [Machine holding your claim](work.md#end-work)
+    or on this Mac if none does. While that Machine is offline, Desktop
+    disables the action and names the Machine in the tooltip (`Mini is offline.`).
 
   To abandon one open Work inside a repository, right-click its sidebar or
   table row and choose **Abandon Work…**. This targets only that row, even

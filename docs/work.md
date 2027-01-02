@@ -1588,28 +1588,25 @@ branches, local `refs/lf/pruned-scratch/<branch>`, and
 cleanup retires the Workspace immediately. Unstarted Work with no checkout,
 branch, or PR skips Git and GitHub and prints the same `<label>: canceled` line.
 
-When you hold a claim on the Work on another Machine, `lf abandon` forwards to
-that Machine so it enforces stopping-session and live-descendant refusals before
-canceling and retires its checkout immediately:
+**Save commits you want to keep on another branch first.** A clean checkout
+can be removed even if its commits were never pushed.
+
+`lf abandon` runs on the Machine holding your claim. It checks for stopping
+Sessions and live work on descendants before canceling the Work and starting
+cleanup. Abandon runs locally for unclaimed Work, Areas, Work returned from
+a rental, and Work claimed by a teammate, even if `machine.tasks` names a
+remote hub. A teammate’s Machine learns of the cancellation on sync.
+
+If the holding Machine is unreachable, neither Machine writes anything.
 
 ```text
-laptop$ lf abandon LOO-18
-LOO-18: canceled
-
-laptop$ lf abandon LOO-20    # claimed on mini while mini is unreachable
+$ lf abandon LOO-20
 Error: machine "mini": unreachable: run ssh -o ControlPath=none -- 'mini' to check the address, network and SSH service…
 ```
 
-If the holding Machine is unreachable, `lf abandon` refuses without writing
-anything on either Machine. Bring that Machine back online and retry, or if a
-personal Machine is gone for good, run `lf machine rm <machine>` to forget it
-so its claims abandon locally. Unclaimed Work (even when `machine.tasks` names
-a remote hub), released rentals, Areas, and Work claimed by a teammate abandon
-locally without contacting another Machine (a teammate's Machine converges on
-sync).
-
-**Save commits you want to keep on another branch first.** A clean checkout
-can be removed even if its commits were never pushed.
+Bring the Machine online and retry. If a personal Machine is gone for good,
+run `lf machine rm <machine>` and retry locally. This won’t bypass a claim
+that the hub assigned to that Machine.
 
 Cancellation still takes effect if cleanup is blocked. The CLI explains why
 it kept the checkout.

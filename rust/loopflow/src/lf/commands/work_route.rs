@@ -767,7 +767,7 @@ pub fn forward(cli: &Cli, args: &[String], directory: &Path) -> Result<Option<Fo
             args
         }
         Some(TaskCommand::Claim { .. } | TaskCommand::Unassign { .. }) => {
-            // A move from here that has not arrived leaves the next entry here.
+            // Leave in-flight moves to Write::run so only one path checks for arrival.
             if store.task_move_in_flight(&route.task_id)?.is_some() {
                 return Ok(None);
             }

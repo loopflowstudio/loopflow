@@ -1143,11 +1143,7 @@ impl Write {
         } else {
             None
         };
-        let machine = if spec.runs == Runs::OnHolder {
-            super::work_route::owner_machine(&route.machine_id)?
-        } else {
-            find_machine(route.machine_id.as_str())?
-        };
+        let machine = super::work_route::owner_machine(&route.machine_id)?;
         Remote::new(
             machine,
             route.repository_id,
@@ -1825,12 +1821,6 @@ fn origin_sender(repository: RepositoryId) -> anyhow::Result<Sender> {
         selection: Selection::origin_only()?,
         secrets: Secrets::default(),
     })
-}
-
-pub(crate) fn find_machine(selector: &str) -> anyhow::Result<Machine> {
-    loopflow_execution::runtime::block_on(
-        loopflow_execution::machine::connection::find_registered_machine(selector),
-    )
 }
 
 #[cfg(test)]

@@ -50,10 +50,7 @@ pub fn attributed_context(
                 source_path: source_path.clone(),
                 included_by: included_by.to_string(),
                 content: content.to_string(),
-                match_all_occurrences: !matches!(
-                    included_by,
-                    "message" | "steers" | "vendor_skill"
-                ),
+                match_all_occurrences: !matches!(included_by, "message" | "steers"),
             });
         }
     };

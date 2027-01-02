@@ -34,7 +34,7 @@ nc -U ~/.lf/machine.sock
 ## Operation catalog & authority
 
 `catalog.rs` has one row per operation kind. `lf server describe --json`
-publishes revision 81 and each row's `x-effect`, `x-subscribable`, `x-callers`,
+publishes revision 82 and each row's `x-effect`, `x-subscribable`, `x-callers`,
 `x-audience`, `x-replay`, and `x-runs`. Schema tests check the routing fields
 against each wire type.
 
@@ -172,7 +172,7 @@ or `{"kind":"inline","yaml":"..."}`.
 {
   "creation_id": "req-1",
   "work_id": "00000000-0000-4000-8000-000000000004",
-  "workspace": {"id": "ws_…", "work_id": "00000000-0000-4000-8000-000000000004", "repository": "00000000-0000-4000-8000-000000000001", "path": "/repo.record-run", "branch": "record-run", "base_commit": "bbbb…", "stack_parent_work_id": null, "stack_parent_branch": null, "pull_request": null, "landing": null, "ci_incident": null, "primary_run_id": "run_…", "ended_at": null},
+  "workspace": {"id": "ws_…", "work_id": "00000000-0000-4000-8000-000000000004", "repository": "00000000-0000-4000-8000-000000000001", "path": "/repo.record-run", "branch": "record-run", "base_commit": "bbbb…", "stack_parent_work_id": null, "stack_parent_branch": null, "pull_request": null, "landing": null, "ci_incident": null, "primary_run_id": "run_…", "ended_at": null, "retirement": null},
   "run_id": "run_…",
   "state": "running",
   "sentence": "Running implement on code."

@@ -47,7 +47,8 @@
         ]
       },
       "primary_run_id": "run_00000000000000000000000000000001",
-      "ended_at": null
+      "ended_at": null,
+      "retirement": null
     },
     "run_id": "run_00000000000000000000000000000001",
     "state": "waiting",

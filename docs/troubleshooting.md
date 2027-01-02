@@ -557,8 +557,8 @@ to see why each checkout stays.
   checks both the selected and production Homes, re-checks under the worktree
   lease right before deleting, and keeps the checkout if a store cannot be
   read.
-- If a finished Task says **Retained by an open Task terminal viewer**, check
-  for attached Session and Workspace shell views, including hidden panes.
+- If a finished Task says **Checkout stays while a terminal for this Work is open.**,
+  check for attached Session and Workspace shell views, including hidden panes.
   Detach to let cleanup proceed. Closing a shell or running `lf work unassign`
   ends the affected terminal immediately.
 - Any other OS process using the checkout as its working directory or holding

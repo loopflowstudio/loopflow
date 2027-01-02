@@ -393,7 +393,10 @@ fn project_execution(
     } else if let Some(sentence) = run_sentence {
         sentence
     } else if let Some(workspace) = workspaces.first() {
-        format!("Checked out at {}.", workspace.path)
+        match &workspace.retirement {
+            Some(retirement) => retirement.sentence.clone(),
+            None => format!("Checked out at {}.", workspace.path),
+        }
     } else if !sessions.is_empty() {
         "A Session is here.".into()
     } else if facts.open {

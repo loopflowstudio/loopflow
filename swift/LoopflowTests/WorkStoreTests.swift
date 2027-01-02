@@ -489,7 +489,7 @@ struct WorkStoreTests {
         let review = await store.review(work, after: nil, checkpoints: [])
         let banner = ReviewUnavailableCallout(review.unavailable, machineName: store.machineName) {}
         #expect(banner.sentence == "Review unavailable on another Machine")
-        #expect(WorkHealthSummary(machines: store.machines).rows.map(\.machineName) == ["another Machine"])
+        #expect(store.projection.health.rows.map(\.title) == ["another Machine"])
     }
 
     @Test func snapshotNormalizesNamesAndDiscardsLegacyMachineLabels() throws {

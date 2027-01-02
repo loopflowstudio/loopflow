@@ -50,7 +50,7 @@ to one. `uv run python scripts/due_removals.py` prints when each may drop.
 - `task_moves` — **leaving → LOO-1274, single_writer_run_session_steer_move**: id, task_id, from_machine_id, to_machine_id, state, at, claim_id, stopped, payload
 - `task_pauses` — **leaving → LOO-1274, single_writer_run_session_steer_move**: task_id, paused_at, paused_by, stopping_sessions
 - `task_primary_sessions`: task_id, session_id
-- `task_retirements`: task_id, completion, checkout, branch, due_at, phase, reason, retry_at, failures
+- `task_retirements`: task_id, completion, checkout, branch, due_at, phase, reason, retry_at, failures, cause
 - `task_ship_events` — **leaving → LOO-971, task_auto**: id, task_id, kind, at, lf_process_id, person, pid, os_started_at, ended_at, exit_code, error, caller_session_id
 - `task_state_deliveries`: seq, id, task_id, target, base_revision, base_state, attempted, settled, error, conflict_json
 - `task_summaries`: task_id, ended, ended_at, graph, loop_passes, ~~ship_events~~ (leaving → LOO-971, task_auto), wall_seconds, reflect, auto

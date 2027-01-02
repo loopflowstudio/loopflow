@@ -19,9 +19,9 @@ pub use loopflow_storage::sqlite::Revisions;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// Revision 81 requires default Attend routes on Work lists.
-pub const REVISION: u32 = 81;
-pub const MIN_REVISION: u32 = 81;
+/// Revision 82 requires retirement on every Workspace.
+pub const REVISION: u32 = 82;
+pub const MIN_REVISION: u32 = 82;
 
 pub fn compatible_revision(revision: u32, min_revision: u32) -> Option<u32> {
     let selected = REVISION.min(revision);

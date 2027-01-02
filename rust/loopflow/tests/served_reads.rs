@@ -5641,9 +5641,15 @@ fn work_completion_previews_abandon_despite_an_open_pr_and_rechecks_the_answer()
         policy: ChildPolicy::Rehome,
         seen: Some(refreshed.descendants),
     })));
-    assert_eq!(
-        outcome,
-        serde_json::json!({"label":label,"retained":format!("{label} is canceled, but cleanup didn’t finish. Its checkout, branch or PR may remain.")})
+    assert_eq!(outcome["label"], label);
+    let retained = outcome["retained"].as_str().unwrap();
+    assert!(
+        retained.starts_with(&format!("{label} is canceled. Cleanup failed: ")),
+        "{retained}"
+    );
+    assert!(
+        retained.contains("cannot delete the primary checkout"),
+        "{retained}"
     );
     assert_eq!(store.task_state(&parent.id).unwrap(), TaskState::Abandoned);
     assert_eq!(store.open_task_child_count(&parent.id).unwrap(), 0);

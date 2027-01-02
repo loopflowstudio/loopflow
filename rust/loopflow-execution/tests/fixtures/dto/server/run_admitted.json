@@ -37,7 +37,8 @@
       },
       "primary_run_id": "run_00000000000000000000000000000001",
       "ended_at": null,
-      "repository": "repo_00000000000000000000000000000002"
+      "repository": "repo_00000000000000000000000000000002",
+      "retirement": null
     },
     "run_id": "run_00000000000000000000000000000001",
     "state": "waiting",

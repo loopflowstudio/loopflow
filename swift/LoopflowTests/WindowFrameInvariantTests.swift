@@ -72,7 +72,7 @@ struct WindowFrameInvariantTests {
         for failure in [nil, "Stream closed."] {
             try await WorkWindowSnapshotFixture.use(lowDisk: lowDisk, workListFailure: failure) { fixture in
                 let workWindow = try #require(fixture.page)
-                let health = WorkHealthSummary(machines: workWindow.store.machines)
+                let health = workWindow.store.projection.health
                 #expect(health.machineCount == (lowDisk ? 2 : 0))
                 switch WorkTopBarView(window: workWindow).location {
                 case .runningHead(let crumbs, _):

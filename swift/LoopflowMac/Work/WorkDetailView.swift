@@ -277,6 +277,7 @@ struct WorkDetailView: View {
 
     private func workspaceFacet(_ report: WorkTreeProjection.Report<Workspace>) -> some View {
         let workspace = report.value
+        let secondary = palette.textSecondary
         let place = ViewAddress.Place.workspace(machineId: report.machine, id: workspace.id)
         return WorkFacet("Workspace") {
             if case .work = selection { Text(workEvidence(report)).metadataStyle(palette) }
@@ -306,9 +307,15 @@ struct WorkDetailView: View {
             if let landing = workspace.landing { Text(landing.sentence) }
             if let ci = workspace.ciIncident, !ci.failingChecks.isEmpty {
                 Text("Failing checks · \(ci.failingChecks.joined(separator: ", "))")
-                    .foregroundStyle(palette.textSecondary)
+                    .foregroundStyle(secondary)
             }
-            WorkspaceActionsView(window: window, selection: place)
+            if let retirement = workspace.retirement {
+                Text(verbatim: retirement.sentence)
+                    .foregroundStyle(retirement.needsPerson ? WorkTone.warning.ink(in: palette) : secondary)
+                    .textSelection(.enabled)
+            } else {
+                WorkspaceActionsView(window: window, selection: place)
+            }
         }
     }
 

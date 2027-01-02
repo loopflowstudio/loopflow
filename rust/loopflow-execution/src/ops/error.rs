@@ -1,3 +1,4 @@
+use loopflow_model::contract::RetirementCause;
 use thiserror::Error;
 
 use crate::error::{CoreError, GitError, LoadError};
@@ -33,6 +34,11 @@ pub enum OpsError {
     TaskNotFound(String),
     #[error("{0}")]
     Message(String),
+    #[error("{detail}")]
+    Retained {
+        cause: RetirementCause,
+        detail: String,
+    },
     #[error("{0}")]
     DeliveryHeld(String),
     /// The commit landed in the checkout; only its push failed.
@@ -55,6 +61,13 @@ pub enum OpsError {
 }
 
 impl OpsError {
+    pub(super) fn retained(cause: RetirementCause, detail: impl Into<String>) -> Self {
+        Self::Retained {
+            cause,
+            detail: detail.into(),
+        }
+    }
+
     pub(super) fn message(message: impl std::fmt::Display) -> Self {
         Self::Message(message.to_string())
     }

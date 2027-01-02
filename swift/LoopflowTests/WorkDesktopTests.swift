@@ -145,10 +145,59 @@ struct WorkDesktopTests {
 
     @Test func machineHealthDistinguishesCachedFromUnreachable() {
         var report = MachineReport(name: "Mini", state: nil)
-        #expect(WorkHealthSummary(machines: ["mini": report]).tone == nil)
+        #expect(WorkTreeProjection(list: nil, machines: ["mini": report]).health.tone == nil)
 
         report.stateReach = .unreachable(lastSeenAt: nil, reason: "offline")
-        #expect(WorkHealthSummary(machines: ["mini": report]).tone == .warning)
+        #expect(WorkTreeProjection(list: nil, machines: ["mini": report]).health.tone == .warning)
+    }
+
+    @Test func machineHealthOpensOnlyActionableLiveCheckoutsOutsideOpenWork() async throws {
+        try await withLiveFixture(WorkFixtureTransport(lowDisk: false)) { window, fixture in
+            let store = window.store
+            let machine = await fixture.localMachine()
+            let original = try #require(store.machines[machine]?.state)
+            let task = try #require(store.projection.catalog.first { $0.work.shortName == "fixture-5" }?.work)
+            let queued = try await fixture.reportRetirement(for: task.id, on: machine, needsPerson: false)
+            let queuedPlace = ViewAddress.Place.workspace(machineId: machine, id: queued.id)
+            try await awaitWorkChange { store.projection.workspace(queuedPlace) != nil }
+            #expect(store.projection.health.machineCount == 0)
+
+            let checkout = try await fixture.reportRetirement(for: task.id, on: machine, needsPerson: true)
+            let place = ViewAddress.Place.workspace(machineId: machine, id: checkout.id)
+            try await awaitWorkChange { store.projection.workspace(place) != nil }
+            #expect(store.projection.health.rows.map(\.title) == [task.title])
+            try await fixture.setWorkEnded(task.id, reason: .completed)
+            try await awaitWorkChange { store.projection.work(task.id) == nil }
+
+            let health = store.projection.health
+            #expect(health.machineCount == 1)
+            #expect(health.tone == .warning)
+            let row = try #require(health.rows.first)
+            #expect(row.title == checkout.branch)
+            #expect(row.sentence == checkout.retirement?.sentence)
+            #expect(row.evidence == store.machineName(machine))
+            #expect(row.destination == place)
+            var closed = false
+            let popover = MachineHealthContent(window: window) { closed = true }
+            #expect(throws: (any Error).self) { try popover.inspect().find(button: "Retry") }
+            try popover.inspect().find(text: row.sentence).find(ViewType.Button.self, relation: .parent).tap()
+            #expect(closed)
+            #expect(window.canvas == place)
+            #expect(window.companion(for: place).target == .brief)
+
+            let state = try #require(store.machines[machine]?.state)
+            await fixture.publishState(.cached(at: state.observedAt, value: state), to: machine)
+            try await awaitWorkChange { store.machines[machine]?.stateReach == .cached }
+            #expect(store.projection.health.rows.map(\.id.kind) == [.cached])
+            #expect(store.projection.health.tone == nil)
+            _ = try popover.inspect().find(button: "Retry")
+            await fixture.disconnect(machine)
+            try await awaitWorkChange { store.projection.health.rows.map(\.id.kind) == [.unreachable] }
+            await fixture.publishState(.live(value: original), to: machine)
+            try await awaitWorkChange { store.isLive(machine) && store.projection.workspace(place) == nil }
+            #expect(store.projection.health.machineCount == 0)
+            #expect(store.projection.health.tone == nil)
+        }
     }
 
     @Test(.timeLimit(.minutes(1)))
@@ -168,12 +217,12 @@ struct WorkDesktopTests {
             #expect(swiftUILabels.contains { $0.contains("Laptop · as of") && $0.contains("Studio Mac · as of") })
             #expect(!swiftUILabels.contains("—"))
             #expect(!tableLabels.contains("—"))
-            let health = WorkHealthSummary(machines: workWindow.store.machines)
+            let health = workWindow.store.projection.health
             let disks = health.rows.filter { $0.id.kind == .diskLow }
             #expect(health.machineCount == 2)
             #expect(health.rows.filter { $0.id.kind == .cached }.count == 2)
             #expect(health.tone == .warning)
-            #expect(Set(disks.map(\.machineName)) == ["Studio Mac", "Laptop"])
+            #expect(Set(disks.map(\.title)) == ["Studio Mac", "Laptop"])
             #expect(disks.map(\.sentence) == ["Disk is low: 1.7 GB free.", "Disk is low: 1.7 GB free."])
             #expect(disks.allSatisfy { $0.evidence?.hasPrefix("as of ") == true })
             _ = try WorkTopBarView(window: workWindow).inspect().find(text: "2")
@@ -198,9 +247,9 @@ struct WorkDesktopTests {
                     if case .unreachable = workWindow.store.machines[studio]?.stateReach { return true }
                     return false
                 }
-                let studioHealth = WorkHealthSummary(machines: workWindow.store.machines)
+                let studioHealth = workWindow.store.projection.health
                 let offline = try #require(studioHealth.rows.first { $0.id.kind == .unreachable })
-                #expect(offline.machineName == "Studio Mac")
+                #expect(offline.title == "Studio Mac")
                 #expect(offline.sentence == workWindow.store.machineFreshness(studio))
                 #expect(studioHealth.machineCount == 2)
                 let laptopState = try #require(workWindow.store.machines[laptop]?.state)
@@ -209,7 +258,7 @@ struct WorkDesktopTests {
                     if case .cached = workWindow.store.machines[laptop]?.stateReach { return true }
                     return false
                 }
-                let combined = WorkHealthSummary(machines: workWindow.store.machines)
+                let combined = workWindow.store.projection.health
                 #expect(combined.machineCount == 2)
                 #expect(Set(combined.rows.map(\.id.kind)) == [.diskLow, .cached, .unreachable])
                 await fixture.disconnect(laptop)

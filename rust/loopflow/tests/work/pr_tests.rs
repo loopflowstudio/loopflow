@@ -1134,6 +1134,16 @@ fn task_complete_refreshes_a_parent_pr_before_asking_about_children() {
     assert_eq!(refreshed.descendants, [child]);
 }
 
+fn complete_task_cli(repo: &TestRepo) -> serde_json::Value {
+    let output = Command::new(loopflow_test_support::lf_binary())
+        .current_dir(repo.path())
+        .args(["work", "complete", "INF-123", "--json"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
 #[test]
 fn task_complete_observes_a_manual_merge_despite_a_warm_open_pr_cache() {
     let home = tempfile::TempDir::new().expect("temp home");
@@ -1159,13 +1169,7 @@ fn task_complete_observes_a_manual_merge_despite_a_warm_open_pr_cache() {
         PrPhase::Open
     );
 
-    let output = Command::new(loopflow_test_support::lf_binary())
-        .current_dir(repo.path())
-        .args(["work", "complete", "INF-123", "--json"])
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{output:?}");
-    let receipt: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let receipt = complete_task_cli(&repo);
     assert_eq!(receipt.get("pending"), Some(&serde_json::Value::Null));
     assert_eq!(store.task_state(&task.task.id).unwrap(), TaskState::Done);
     let prs = store.task_prs(&task.task.id).expect("read completing PR");
@@ -1199,12 +1203,7 @@ fn task_complete_completes_a_closed_pr_that_reopened_and_merged() {
     repo.stage_all();
     repo.commit("Revise the reopened PR");
 
-    let output = Command::new(loopflow_test_support::lf_binary())
-        .current_dir(repo.path())
-        .args(["work", "complete", "INF-123", "--json"])
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{output:?}");
+    complete_task_cli(&repo);
     let store = &task.store.sqlite;
     let id = &task.task.id;
     assert_eq!(store.task_state(id).unwrap(), TaskState::Done);
@@ -1217,21 +1216,7 @@ fn task_complete_completes_a_closed_pr_that_reopened_and_merged() {
     let (number, _, detail) = store.landed_pr(None, None, id.as_str()).unwrap().unwrap();
     assert_eq!(number, 912);
     assert!(detail.merged_at.is_some());
-    let events = store.task_events_after(id, 0).unwrap();
-    assert_eq!(
-        events
-            .iter()
-            .filter(|e| matches!(e.kind, TaskEventKind::PrMerged { .. }))
-            .count(),
-        1
-    );
-    assert_eq!(
-        events
-            .iter()
-            .filter(|e| matches!(e.kind, TaskEventKind::Completed { .. }))
-            .count(),
-        1
-    );
+    assert_merge_completed_once(&task);
 }
 
 #[test]
@@ -1299,7 +1284,7 @@ fn task_complete_settles_a_queued_manual_merge_once() {
     let _env = EnvGuard::with_lf_home(&[("gh", gh_merged_pr_script())], home.path());
     let repo = TestRepo::new();
     let task = queued_open_pr(home.path(), &repo);
-    assert_queued_completion_once(&repo, &task);
+    complete_queued_task(&repo, &task);
 }
 
 #[test]
@@ -1309,21 +1294,34 @@ fn task_complete_settles_a_queued_reopened_merge_once() {
     let repo = TestRepo::new();
     let mut task = queued_open_pr(home.path(), &repo);
     close_pr(&mut task);
-    assert_queued_completion_once(&repo, &task);
+    complete_queued_task(&repo, &task);
 }
 
-fn assert_queued_completion_once(repo: &TestRepo, task: &support::RegisteredTask) {
-    let store = &task.store.sqlite;
-    let id = &task.task.id;
-
+fn complete_queued_task(repo: &TestRepo, task: &support::RegisteredTask) {
     let receipt = task_complete(repo.path(), "INF-123", None, None).unwrap();
     assert!(matches!(receipt, TaskCompletion::Done { .. }));
-    let events = store.task_events_after(id, 0).unwrap();
-    let completed = events
-        .iter()
-        .filter(|event| matches!(event.kind, TaskEventKind::Completed { .. }));
-    assert_eq!(completed.count(), 1);
+    assert_merge_completed_once(task);
+}
+
+fn assert_merge_completed_once(task: &support::RegisteredTask) {
+    let store = &task.store.sqlite;
+    let id = &task.task.id;
     assert_eq!(store.task_completion_pending(id).unwrap(), None);
+    let events = store.task_events_after(id, 0).unwrap();
+    assert_eq!(
+        events
+            .iter()
+            .filter(|e| matches!(e.kind, TaskEventKind::PrMerged { .. }))
+            .count(),
+        1
+    );
+    assert_eq!(
+        events
+            .iter()
+            .filter(|e| matches!(e.kind, TaskEventKind::Completed { .. }))
+            .count(),
+        1
+    );
 }
 
 #[test]

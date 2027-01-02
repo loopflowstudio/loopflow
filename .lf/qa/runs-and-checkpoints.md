@@ -31,3 +31,11 @@ $QA/lf run show <run_id>
 - `lf run RUN_ID@N` works with the server stopped; a reply launches the next step, so never answer a checkpoint on a copy of the live store.
 - The live-store copy ([server.md](server.md)) is where `machine.state` volume shows: ~1,150 Works on an 860 MB store. Read it, never write it.
 - A blocking command step needs no provider: `- cmd: work wait <work> --until submitted`. `kill -9` the `lf run` Graph process and that step, then read `lf run show`; start the private server to watch recovery end the attempt and resume. `sqlite3 -readonly` on `run_attempts` shows the one row per process.
+
+For a returning-user check across builds, copy the installed `lf` and the branch
+`lf` into separate directories, each still named `lf` (a step refuses another
+name), each first on its wrapper's `PATH`. Admit without `-b` on the old one so
+the Run parks, then answer it with the new one. A `claude` stand-in on `PATH` that
+records stdin, prints `system/init` and `result` lines and drains stdin shows the
+exact Skill prompt each step received. The old binary starts its own server; stop
+it by PID.

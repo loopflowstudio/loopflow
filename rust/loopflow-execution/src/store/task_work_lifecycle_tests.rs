@@ -57,7 +57,7 @@ fn defer_holds_the_lifecycle_and_a_run_is_moving_whatever_its_auto_setting() {
         name: "proof".into(),
         steps: vec![crate::graph::ConcreteStep::Skill(
             crate::graph::ConcreteSkill {
-                skill: crate::graph::Skill::named("pursue"),
+                skill: crate::graph::CapturedSkill::builtin("pursue"),
                 id: None,
                 returns: None,
                 sources: Vec::new(),

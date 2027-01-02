@@ -85,8 +85,10 @@ fn gather_context_with_skill() {
     })
     .unwrap();
 
-    assert!(components.skill.is_some());
-    assert!(components.skill.as_ref().unwrap().content.is_some());
+    assert_eq!(
+        components.skill.unwrap().content.trim(),
+        "Build the feature described above."
+    );
 }
 
 #[test]

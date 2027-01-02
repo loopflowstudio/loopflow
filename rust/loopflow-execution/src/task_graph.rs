@@ -6,7 +6,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::LoadError;
 use crate::graph::runner::{ExecutionCursor, NestedCursor};
-use crate::graph::{compile_graph, load_authored_graph, occurrences, return_target, ConcreteStep};
+use crate::graph::{
+    captured_skills, compile_graph, load_authored_graph, occurrences, return_target, ConcreteStep,
+};
 use loopflow_storage::sqlite::task_work::PauseStage;
 use loopflow_storage::sqlite::{Auto, AutoState};
 
@@ -36,10 +38,10 @@ pub struct Place {
 
 /// Skills a run can reach, including loops and undecided XOR alternatives.
 /// Inside a selected path, resume its parent after the router.
-pub fn reachable_skills<'a>(
-    steps: &'a [ConcreteStep],
+pub fn reachable_skills(
+    steps: &[ConcreteStep],
     start: &Place,
-) -> Vec<&'a crate::graph::Skill> {
+) -> Result<Vec<crate::graph::Skill>, LoadError> {
     let mut skills = Vec::new();
     let mut path = start.path.as_slice();
     let mut from = start.index;
@@ -52,13 +54,11 @@ pub fn reachable_skills<'a>(
                 from = from.min(target);
             }
         }
-        skills.extend(occurrences(&body[from..]).filter_map(|step| match step {
-            ConcreteStep::Skill(step) => Some(&step.skill),
-            ConcreteStep::Xor(branch) => Some(&branch.router),
-            ConcreteStep::Command(_) | ConcreteStep::Breakpoint(_) => None,
-        }));
+        for skill in captured_skills(&body[from..]) {
+            skills.push(skill.resolved()?);
+        }
         let Some(((xor, _), parent)) = path.split_last() else {
-            return skills;
+            return Ok(skills);
         };
         path = parent;
         from = xor + 1;
@@ -96,10 +96,10 @@ fn body<'a>(steps: &'a [ConcreteStep], path: &[(usize, String)]) -> &'a [Concret
 
 fn navigation_name(step: &ConcreteStep) -> &str {
     match step {
-        ConcreteStep::Skill(skill) => skill.id.as_deref().unwrap_or(&skill.skill.name),
+        ConcreteStep::Skill(skill) => skill.id.as_deref().unwrap_or(skill.skill.name()),
         ConcreteStep::Breakpoint(stop) => &stop.name,
         ConcreteStep::Command(command) => &command.item.command,
-        ConcreteStep::Xor(branch) => &branch.router.name,
+        ConcreteStep::Xor(branch) => branch.router.name(),
     }
 }
 
@@ -186,16 +186,27 @@ impl CapturedGraph {
 
     /// Persist checkout paths, never the temporary revision view's paths.
     pub(crate) fn rebase_sources(&mut self, root: &Path, checkout: &Path) {
-        fn rebase_skill(skill: &mut crate::graph::Skill, root: &Path, checkout: &Path) {
-            let source = skill.source.as_mut().map(|source| &mut source.path);
-            let occurrence = skill
-                .occurrence
-                .as_mut()
-                .and_then(|occurrence| occurrence.path.as_mut());
-            for path in source.into_iter().chain(occurrence) {
+        fn rebase_skill(skill: &mut crate::graph::CapturedSkill, root: &Path, checkout: &Path) {
+            use crate::graph::CapturedSkill;
+            let rebase = |path: &mut std::path::PathBuf| {
                 if let Ok(relative) = path.strip_prefix(root) {
                     *path = checkout.join(relative);
                 }
+            };
+            if let Some(path) = skill
+                .occurrence_mut()
+                .as_mut()
+                .and_then(|occ| occ.path.as_mut())
+            {
+                rebase(path);
+            }
+            let source = match skill {
+                CapturedSkill::Builtin { .. } => None,
+                CapturedSkill::BuiltinExtension { source, .. } => Some(&mut source.origin),
+                CapturedSkill::Frozen(skill) => skill.source.as_mut(),
+            };
+            if let Some(source) = source {
+                rebase(&mut source.path);
             }
         }
 
@@ -225,7 +236,7 @@ impl CapturedGraph {
         find_place(&self.steps, &mut |step| {
             navigation_name(step) == name
                 || step.sources().get(1).is_some_and(|source| source == name)
-                || matches!(step, ConcreteStep::Skill(skill) if skill.skill.name == name)
+                || matches!(step, ConcreteStep::Skill(skill) if skill.skill.name() == name)
                 || matches!(step, ConcreteStep::Command(command) if command.item.display_name() == name)
         })
     }
@@ -624,7 +635,7 @@ impl WorkflowOutline {
         let delivery = occurrences(steps)
             .filter_map(|step| match step {
                 ConcreteStep::Command(command) => command_delivery(&command.item.argv()),
-                ConcreteStep::Skill(skill) if skill.skill.name == "review-and-publish" => {
+                ConcreteStep::Skill(skill) if skill.skill.name() == "review-and-publish" => {
                     Some(GraphDelivery::Publish)
                 }
                 _ => None,
@@ -1488,8 +1499,9 @@ pub(crate) mod tests {
         .unwrap();
         let names = |from: &str| {
             super::reachable_skills(&graph.steps, &graph.find(from).unwrap())
+                .unwrap()
                 .into_iter()
-                .map(|skill| skill.name.as_str())
+                .map(|skill| skill.name)
                 .collect::<Vec<_>>()
         };
         assert_eq!(
@@ -1498,7 +1510,9 @@ pub(crate) mod tests {
         );
         assert_eq!(names("implement"), ["implement", "qa"]);
         let after_qa = graph.after(&graph.find("qa").unwrap()).unwrap();
-        assert!(super::reachable_skills(&graph.steps, &after_qa).is_empty());
+        assert!(super::reachable_skills(&graph.steps, &after_qa)
+            .unwrap()
+            .is_empty());
         let graph = CapturedGraph::compile_inline(
             "- loop:\n    - implement\n    - interactive: demo\n",
             repo.path(),
@@ -1506,7 +1520,7 @@ pub(crate) mod tests {
         .unwrap();
         let stop = graph.find("after-demo").unwrap();
         assert_eq!(
-            super::reachable_skills(&graph.steps, &stop)[0].name,
+            super::reachable_skills(&graph.steps, &stop).unwrap()[0].name,
             "implement"
         );
     }

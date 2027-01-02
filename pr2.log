@@ -1,0 +1,83 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.54s
+     Running unittests src/lib.rs (target/debug/deps/loopflow-55aca114f41a1e97)
+
+running 37 tests
+test pr_tests::current_pr_surfaces_gh_list_errors ... ok
+test pr_tests::checkout_observes_a_manual_merge_and_settles_queued_completion ... ok
+test pr_tests::default_branch_refuses_pr_before_committing_or_pushing ... ok
+test pr_tests::existing_draft_without_local_publication_retains_identity_when_promotion_fails ... ok
+test pr_tests::failed_draft_promotion_stays_draft_and_can_retry ... ok
+To /var/folders/9y/l3mpfvy16wg4yfxlrv7l72000000gp/T/.tmp1f1yhl
+ * [new branch]      already-landed -> already-landed
+branch 'already-landed' set up to track 'origin/already-landed'.
+test pr_tests::empty_non_task_range_refuses_before_copy_or_github_mutation ... ok
+test pr_tests::configured_feature_generation_adds_task_intent_and_lifecycle_to_pr_copy ... ok
+test pr_tests::changed_head_revokes_auto_merge_and_clears_the_stale_request ... ok
+test pr_tests::github_failure_leaves_publication_intent_observable ... ok
+To /var/folders/9y/l3mpfvy16wg4yfxlrv7l72000000gp/T/.tmpiif0L8
+ * [new branch]      jack/task-pr-proof -> jack/task-pr-proof
+branch 'jack/task-pr-proof' set up to track 'origin/jack/task-pr-proof'.
+test pr_tests::manual_merge_observation_preserves_the_task_and_sole_pr ... ok
+test pr_tests::observed_auto_merge_waits_for_an_explicit_completion_request ... ok
+test pr_tests::persistent_publication_pushes_committed_docs_and_preserves_local_files ... ok
+To /var/folders/9y/l3mpfvy16wg4yfxlrv7l72000000gp/T/.tmpTi2DmU
+ * [new branch]      feature -> feature
+branch 'feature' set up to track 'origin/feature'.
+test pr_tests::pr_auto_generates_title_from_labeled_codex_output ... ok
+To /var/folders/9y/l3mpfvy16wg4yfxlrv7l72000000gp/T/.tmpFudnP7
+ * [new branch]      feature -> feature
+branch 'feature' set up to track 'origin/feature'.
+test pr_tests::pr_auto_generates_title_when_missing ... ok
+To /var/folders/9y/l3mpfvy16wg4yfxlrv7l72000000gp/T/.tmpyNILRP
+ * [new branch]      feature -> feature
+branch 'feature' set up to track 'origin/feature'.
+test pr_tests::pr_copy_moves_to_the_next_agent_when_codex_is_out_of_quota ... ok
+To /var/folders/9y/l3mpfvy16wg4yfxlrv7l72000000gp/T/.tmpbA1D1t
+ * [new branch]      feature -> feature
+branch 'feature' set up to track 'origin/feature'.
+test pr_tests::pr_copy_starts_on_the_pr_message_skills_own_agent ... ok
+To /var/folders/9y/l3mpfvy16wg4yfxlrv7l72000000gp/T/.tmp8JTMEl
+ * [new branch]      feature -> feature
+branch 'feature' set up to track 'origin/feature'.
+test pr_tests::pr_create_calls_gh ... ok
+To /var/folders/9y/l3mpfvy16wg4yfxlrv7l72000000gp/T/.tmpxX8eTK
+ * [new branch]      feature -> feature
+branch 'feature' set up to track 'origin/feature'.
+test pr_tests::pr_create_uses_default_base_when_upstream_matches_head ... ok
+To /var/folders/9y/l3mpfvy16wg4yfxlrv7l72000000gp/T/.tmpqte71o
+ * [new branch]      feature -> feature
+branch 'feature' set up to track 'origin/feature'.
+test pr_tests::pr_update_refreshes_body ... ok
+To /var/folders/9y/l3mpfvy16wg4yfxlrv7l72000000gp/T/.tmpAWmRBm
+ * [new branch]      feature -> feature
+branch 'feature' set up to track 'origin/feature'.
+test pr_tests::publication_refuses_if_copy_generation_changes_the_pushed_head ... ok
+To /var/folders/9y/l3mpfvy16wg4yfxlrv7l72000000gp/T/.tmptY239B
+ * [new branch]      feature -> feature
+branch 'feature' set up to track 'origin/feature'.
+test pr_tests::publish_makes_no_presentation_attempt ... ok
+To /var/folders/9y/l3mpfvy16wg4yfxlrv7l72000000gp/T/.tmpEtRNcQ
+ * [new branch]      jack/task-commit-push -> jack/task-commit-push
+branch 'jack/task-commit-push' set up to track 'origin/jack/task-commit-push'.
+test pr_tests::pushed_task_commit_revokes_auto_before_exposing_the_new_head ... ok
+test pr_tests::repeated_status_of_merged_task_never_completes_work ... ok
+test pr_tests::stacked_parent_observation_retries_a_failed_completion_on_the_saved_merge ... ok
+test pr_tests::task_complete_completes_a_closed_pr_that_reopened_and_merged ... ok
+test pr_tests::task_complete_keeps_parent_and_children_open_when_github_is_unavailable ... ok
+test pr_tests::task_complete_observes_a_manual_merge_despite_a_warm_open_pr_cache ... ok
+test pr_tests::task_complete_queues_an_open_leaf_and_reports_it_on_show ... ok
+test pr_tests::task_complete_refreshes_a_parent_pr_before_asking_about_children ... ok
+test pr_tests::task_complete_refreshes_a_still_closed_pr_without_changing_the_closure_time ... ok
+test pr_tests::task_complete_reports_the_open_pr_before_asking_about_children ... ok
+test pr_tests::task_complete_settles_a_queued_manual_merge_once ... ok
+test pr_tests::task_complete_settles_a_queued_reopened_merge_once ... ok
+test pr_tests::task_delivery_works_on_an_ordinary_branch_without_registration ... ok
+test pr_tests::task_pr_generation_does_not_require_a_controller ... ok
+To /var/folders/9y/l3mpfvy16wg4yfxlrv7l72000000gp/T/.tmpYH3ctL
+ * [new branch]      jack/task-pr-proof -> jack/task-pr-proof
+branch 'jack/task-pr-proof' set up to track 'origin/jack/task-pr-proof'.
+test pr_tests::task_pr_missing_cached_linear_url_refuses_before_remote_mutation ... ok
+test pr_tests::task_snapshot_reads_its_current_parent_project ... ok
+
+test result: ok. 37 passed; 0 failed; 0 ignored; 0 measured; 780 filtered out; finished in 113.42s
+

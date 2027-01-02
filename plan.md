@@ -76,21 +76,7 @@ No schema migrations or migration-only pieces are needed.
 
 ## Passes
 
-### Pass 1 — Enforce merge-is-final in `update_task_pr`, collapse `settle_task_pr`, and collapse `is_settled()` into `is_active()`
-
-1. Remove `PrPhase::is_settled` and `TaskPr::is_settled`.
-2. Move the `current.phase() == PrPhase::Merged` guard from `settle_task_pr_on` into `update_task_pr(conn, pr)` in `rust/loopflow-storage/src/sqlite/workspaces.rs`, delete `SqliteStore::settle_task_pr`, `settle_task_pr_on`, `validate_task_pr_settlement`, and `SharedStore::settle_task_pr`, and require `settled.phase() == PrPhase::Merged` in `settle_task_pr_merged` (with `.optional()?.ok_or(StoreError::NotFound)?` on the initial lookup).
-3. Update all production and test callers of `settle_task_pr` -> `update_task_pr` and `is_settled()` -> `!is_active()` (and `!is_settled()` -> `is_active()`).
-4. Expand `rust/loopflow-storage/src/sqlite/workspaces.rs` unit tests to cover:
-   - `update_task_pr` allows `Abandoned -> Open`, `Abandoned -> Merged`, and idempotent repeat of the same merged PR.
-   - `update_task_pr` rejects mutating a merged PR back to `Open`, to `Abandoned`, or to a different `merge_commit` or `publication` (e.g., arming a merge request), leaving the stored row intact.
-   - `settle_task_pr_merged` rejects an `Open` or `Abandoned` PR with `StoreError::InvalidData` and a missing PR with `StoreError::NotFound`.
-5. Rename `CurrentPr::settled` to `CurrentPr::active`, inverting column 6 of `WORKSPACE_PR` to `merge_commit IS NULL AND abandoned_at IS NULL`, and update its two readers in `rust/loopflow-execution/src/ops/workspace.rs` and the assertion in `owned_workspace_records_publication_and_releases_the_settled_reservation`.
-6. Verify with focused `cargo test` commands above and `cargo fmt --check`. The edited integration targets are not in those suites, so also compile them (one Cargo command):
-   ```bash
-   env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow --test machine_commands --test task_pr_range_tests --no-run < /dev/null
-   ```
-   `update_task_pr` is called from about fifteen test files; any fixture that moves a row again after setting `merge_commit` now fails with "already merged". Fix the fixture order, never the guard.
+Pass 1 complete in b555578f3. Merge finality uses the existing indexed publication lookup. Storage passed 8 tests, execution passed 45 plus the corrected snapshot test on rerun, and CLI passed 37 with ulimit -Sn 8192 and LOOPFLOW_TEST_LF set to the built binary. machine_commands.rs belongs to --test integration, which compiled alongside --test task_pr_range_tests. Formatting passed.
 
 ## Deferred findings
 

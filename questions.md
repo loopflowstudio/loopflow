@@ -19,3 +19,5 @@
    - **Assumption taken:** Keep the existing `settle_task_pr_on` rule (return `Ok` without writing) inside `update_task_pr`.
    - **Passed over:** Letting the matching write fall through to the `UPDATE` so observation fields land.
    - **Why:** No production caller writes observations to a merged row today; the no-op keeps repeat-merge behavior byte-identical. Listed under `## Deferred findings`.
+
+5. Read merge_commit IS NOT NULL alongside publication_changed and fetch the full row only for merged writes. Both reads are in the same immediate transaction. This preserves the planned behavior without decoding CI and GitHub observations on every ordinary update.

@@ -1,0 +1,6 @@
+   Compiling loopflow-definitions v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/d1130e-enforce-merge-is/rust/loopflow-definitions)
+   Compiling loopflow v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/d1130e-enforce-merge-is/rust/loopflow)
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/d1130e-enforce-merge-is/rust/loopflow-execution)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 57.22s
+  Executable tests/integration.rs (target/debug/deps/integration-e87bec2b40970d4a)
+  Executable tests/task_pr_range_tests.rs (target/debug/deps/task_pr_range_tests-e81c95905857a6e4)

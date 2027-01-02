@@ -1,0 +1,244 @@
+   Compiling syn v3.0.3
+   Compiling stable_deref_trait v1.2.1
+   Compiling yoke v0.8.1
+   Compiling siphasher v1.0.4
+   Compiling phf_shared v0.14.0
+   Compiling zerovec v0.11.5
+   Compiling serde_derive v1.0.229
+   Compiling fastrand v2.3.0
+   Compiling phf_generator v0.14.0
+   Compiling futures-macro v0.3.34
+   Compiling futures-util v0.3.34
+   Compiling tinystr v0.8.2
+   Compiling ref-cast-impl v1.0.27
+   Compiling icu_locale_core v2.1.1
+   Compiling serde v1.0.229
+   Compiling ref-cast v1.0.27
+   Compiling zerotrie v0.2.3
+   Compiling potential_utf v0.1.4
+   Compiling icu_collections v2.1.1
+   Compiling icu_provider v2.1.1
+   Compiling thiserror-impl v2.0.21
+   Compiling tokio-util v0.7.19
+   Compiling phf_macros v0.14.0
+   Compiling thiserror v2.0.21
+   Compiling serde_derive_internals v0.30.0
+   Compiling rustls v0.23.37
+   Compiling new_debug_unreachable v1.0.6
+   Compiling h2 v0.4.13
+   Compiling schemars_derive v1.2.2
+   Compiling phf v0.14.0
+   Compiling icu_normalizer v2.1.1
+   Compiling icu_properties v2.1.2
+   Compiling phf_codegen v0.14.0
+   Compiling string_cache_codegen v0.11.2
+   Compiling precomputed-hash v0.1.1
+   Compiling hyper v1.8.1
+   Compiling loopflow-storage v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/d1130e-enforce-merge-is/rust/loopflow-storage)
+   Compiling schemars v1.2.2
+   Compiling web_atoms v0.3.0
+   Compiling idna_adapter v1.2.1
+   Compiling idna v1.1.0
+   Compiling hyper-util v0.1.20
+   Compiling loopflow-model v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/d1130e-enforce-merge-is/rust/loopflow-model)
+   Compiling tower v0.5.3
+   Compiling string_cache v0.11.0
+   Compiling dtoa v1.0.11
+   Compiling dtoa-short v0.3.5
+   Compiling ahash v0.8.12
+   Compiling tokio-rustls v0.26.4
+   Compiling url v2.5.8
+   Compiling tendril v0.5.1
+   Compiling clap_derive v4.6.7
+   Compiling cssparser-macros v0.7.1
+   Compiling derive_more-impl v2.1.1
+   Compiling fluent-uri v0.4.1
+   Compiling derive_more v2.1.1
+   Compiling serde_yaml_ng v0.10.0
+   Compiling cssparser v0.38.0
+   Compiling clap v4.6.7
+   Compiling markup5ever v0.40.0
+   Compiling tower-http v0.6.11
+   Compiling hyper-rustls v0.27.7
+   Compiling tungstenite v0.30.0
+   Compiling rustls-platform-verifier v0.6.2
+   Compiling serde_urlencoded v0.7.1
+   Compiling servo_arc v0.5.0
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/d1130e-enforce-merge-is/rust/loopflow-execution)
+   Compiling axum v0.8.9
+   Compiling jsonschema-value v0.60.2
+   Compiling referencing v0.60.2
+   Compiling tokio-tungstenite v0.30.0
+   Compiling selectors v0.41.0
+   Compiling chrono v0.4.45
+   Compiling loopflow-harness v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/d1130e-enforce-merge-is/rust/loopflow-harness)
+   Compiling reqwest v0.13.5
+   Compiling loopflow-definitions v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/d1130e-enforce-merge-is/rust/loopflow-definitions)
+   Compiling html5ever v0.40.1
+   Compiling loopflow-terminal v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/d1130e-enforce-merge-is/rust/loopflow-terminal)
+   Compiling loopflow-test-support v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/d1130e-enforce-merge-is/rust/loopflow-test-support)
+   Compiling email_address v0.2.9
+   Compiling secrecy v0.8.0
+   Compiling async-trait v0.1.92
+   Compiling ego-tree v0.11.1
+   Compiling loopflow v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/d1130e-enforce-merge-is/rust/loopflow)
+   Compiling scraper v0.29.0
+   Compiling jsonschema v0.60.2
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5m 35s
+     Running unittests src/lib.rs (target/debug/deps/loopflow-55aca114f41a1e97)
+
+running 37 tests
+test pr_tests::changed_head_revokes_auto_merge_and_clears_the_stale_request has been running for over 60 seconds
+test pr_tests::checkout_observes_a_manual_merge_and_settles_queued_completion has been running for over 60 seconds
+test pr_tests::configured_feature_generation_adds_task_intent_and_lifecycle_to_pr_copy has been running for over 60 seconds
+test pr_tests::current_pr_surfaces_gh_list_errors has been running for over 60 seconds
+test pr_tests::default_branch_refuses_pr_before_committing_or_pushing has been running for over 60 seconds
+test pr_tests::empty_non_task_range_refuses_before_copy_or_github_mutation has been running for over 60 seconds
+test pr_tests::existing_draft_without_local_publication_retains_identity_when_promotion_fails has been running for over 60 seconds
+test pr_tests::failed_draft_promotion_stays_draft_and_can_retry has been running for over 60 seconds
+test pr_tests::current_pr_surfaces_gh_list_errors ... ok
+test pr_tests::default_branch_refuses_pr_before_committing_or_pushing ... ok
+test pr_tests::checkout_observes_a_manual_merge_and_settles_queued_completion ... ok
+test pr_tests::existing_draft_without_local_publication_retains_identity_when_promotion_fails ... ok
+test pr_tests::failed_draft_promotion_stays_draft_and_can_retry ... ok
+To /var/folders/9y/l3mpfvy16wg4yfxlrv7l72000000gp/T/.tmpq24IzM
+ * [new branch]      already-landed -> already-landed
+branch 'already-landed' set up to track 'origin/already-landed'.
+test pr_tests::empty_non_task_range_refuses_before_copy_or_github_mutation ... ok
+test pr_tests::configured_feature_generation_adds_task_intent_and_lifecycle_to_pr_copy ... ok
+test pr_tests::changed_head_revokes_auto_merge_and_clears_the_stale_request ... ok
+test pr_tests::github_failure_leaves_publication_intent_observable ... ok
+To /var/folders/9y/l3mpfvy16wg4yfxlrv7l72000000gp/T/.tmpLViu6o
+ * [new branch]      jack/task-pr-proof -> jack/task-pr-proof
+branch 'jack/task-pr-proof' set up to track 'origin/jack/task-pr-proof'.
+test pr_tests::manual_merge_observation_preserves_the_task_and_sole_pr ... ok
+test pr_tests::observed_auto_merge_waits_for_an_explicit_completion_request ... ok
+test pr_tests::persistent_publication_pushes_committed_docs_and_preserves_local_files ... ok
+To /var/folders/9y/l3mpfvy16wg4yfxlrv7l72000000gp/T/.tmp2IK9po
+ * [new branch]      feature -> feature
+branch 'feature' set up to track 'origin/feature'.
+test pr_tests::pr_auto_generates_title_from_labeled_codex_output ... ok
+To /var/folders/9y/l3mpfvy16wg4yfxlrv7l72000000gp/T/.tmpiz6z5m
+ * [new branch]      feature -> feature
+branch 'feature' set up to track 'origin/feature'.
+test pr_tests::pr_auto_generates_title_when_missing ... ok
+To /var/folders/9y/l3mpfvy16wg4yfxlrv7l72000000gp/T/.tmpKFXEee
+ * [new branch]      feature -> feature
+branch 'feature' set up to track 'origin/feature'.
+test pr_tests::pr_copy_moves_to_the_next_agent_when_codex_is_out_of_quota ... ok
+To /var/folders/9y/l3mpfvy16wg4yfxlrv7l72000000gp/T/.tmpI3tj4R
+ * [new branch]      feature -> feature
+branch 'feature' set up to track 'origin/feature'.
+test pr_tests::pr_copy_starts_on_the_pr_message_skills_own_agent ... ok
+To /var/folders/9y/l3mpfvy16wg4yfxlrv7l72000000gp/T/.tmpiBrWpK
+ * [new branch]      feature -> feature
+branch 'feature' set up to track 'origin/feature'.
+test pr_tests::pr_create_calls_gh ... ok
+To /var/folders/9y/l3mpfvy16wg4yfxlrv7l72000000gp/T/.tmp76l6LT
+ * [new branch]      feature -> feature
+branch 'feature' set up to track 'origin/feature'.
+test pr_tests::pr_create_uses_default_base_when_upstream_matches_head ... ok
+To /var/folders/9y/l3mpfvy16wg4yfxlrv7l72000000gp/T/.tmpp0SUux
+ * [new branch]      feature -> feature
+branch 'feature' set up to track 'origin/feature'.
+test pr_tests::pr_update_refreshes_body ... ok
+To /var/folders/9y/l3mpfvy16wg4yfxlrv7l72000000gp/T/.tmpNGBJpb
+ * [new branch]      feature -> feature
+branch 'feature' set up to track 'origin/feature'.
+test pr_tests::publication_refuses_if_copy_generation_changes_the_pushed_head ... ok
+To /var/folders/9y/l3mpfvy16wg4yfxlrv7l72000000gp/T/.tmpo0JIkc
+ * [new branch]      feature -> feature
+branch 'feature' set up to track 'origin/feature'.
+test pr_tests::publish_makes_no_presentation_attempt ... ok
+To /var/folders/9y/l3mpfvy16wg4yfxlrv7l72000000gp/T/.tmprazy5C
+ * [new branch]      jack/task-commit-push -> jack/task-commit-push
+branch 'jack/task-commit-push' set up to track 'origin/jack/task-commit-push'.
+test pr_tests::pushed_task_commit_revokes_auto_before_exposing_the_new_head ... ok
+test pr_tests::repeated_status_of_merged_task_never_completes_work ... ok
+test pr_tests::stacked_parent_observation_retries_a_failed_completion_on_the_saved_merge ... ok
+test pr_tests::task_complete_completes_a_closed_pr_that_reopened_and_merged ... ok
+test pr_tests::task_complete_keeps_parent_and_children_open_when_github_is_unavailable ... ok
+test pr_tests::task_complete_observes_a_manual_merge_despite_a_warm_open_pr_cache ... FAILED
+test pr_tests::task_complete_queues_an_open_leaf_and_reports_it_on_show ... FAILED
+test pr_tests::task_complete_refreshes_a_parent_pr_before_asking_about_children ... FAILED
+test pr_tests::task_complete_refreshes_a_still_closed_pr_without_changing_the_closure_time ... FAILED
+test pr_tests::task_complete_reports_the_open_pr_before_asking_about_children ... FAILED
+test pr_tests::task_complete_settles_a_queued_manual_merge_once ... FAILED
+test pr_tests::task_complete_settles_a_queued_reopened_merge_once ... FAILED
+test pr_tests::task_delivery_works_on_an_ordinary_branch_without_registration ... ok
+test pr_tests::task_pr_generation_does_not_require_a_controller ... FAILED
+To /var/folders/9y/l3mpfvy16wg4yfxlrv7l72000000gp/T/.tmpkEQg5T
+ * [new branch]      jack/task-pr-proof -> jack/task-pr-proof
+branch 'jack/task-pr-proof' set up to track 'origin/jack/task-pr-proof'.
+test pr_tests::task_pr_missing_cached_linear_url_refuses_before_remote_mutation ... FAILED
+test pr_tests::task_snapshot_reads_its_current_parent_project ... FAILED
+
+failures:
+
+---- pr_tests::task_complete_observes_a_manual_merge_despite_a_warm_open_pr_cache stdout ----
+
+thread 'pr_tests::task_complete_observes_a_manual_merge_despite_a_warm_open_pr_cache' (187986845) panicked at rust/loopflow-execution/src/../tests/support/mod.rs:709:14:
+create test Task: InvalidData("claiming needs your Git user.email, which identifies you to teammates; run `git config --global user.email you@example.com`")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- pr_tests::task_complete_queues_an_open_leaf_and_reports_it_on_show stdout ----
+
+thread 'pr_tests::task_complete_queues_an_open_leaf_and_reports_it_on_show' (187987697) panicked at rust/loopflow-execution/src/../tests/support/mod.rs:709:14:
+create test Task: InvalidData("checkout admission unavailable for /private/var/folders/9y/l3mpfvy16wg4yfxlrv7l72000000gp/T: Too many open files (os error 24)")
+
+---- pr_tests::task_complete_refreshes_a_parent_pr_before_asking_about_children stdout ----
+
+thread 'pr_tests::task_complete_refreshes_a_parent_pr_before_asking_about_children' (187988194) panicked at rust/loopflow-execution/src/../tests/support/mod.rs:709:14:
+create test Task: InvalidData("Read /private/var/folders/9y/l3mpfvy16wg4yfxlrv7l72000000gp/T/.tmpRpl6l3/config.yaml")
+
+---- pr_tests::task_complete_refreshes_a_still_closed_pr_without_changing_the_closure_time stdout ----
+
+thread 'pr_tests::task_complete_refreshes_a_still_closed_pr_without_changing_the_closure_time' (187988543) panicked at rust/loopflow-execution/src/../tests/support/mod.rs:709:14:
+create test Task: InvalidData("checkout admission unavailable for /private/var/folders/9y/l3mpfvy16wg4yfxlrv7l72000000gp: Too many open files (os error 24)")
+
+---- pr_tests::task_complete_reports_the_open_pr_before_asking_about_children stdout ----
+
+thread 'pr_tests::task_complete_reports_the_open_pr_before_asking_about_children' (187988702) panicked at rust/loopflow-execution/src/../tests/support/mod.rs:645:10:
+called `Result::unwrap()` on an `Err` value: InvalidData("read repository locator")
+
+---- pr_tests::task_complete_settles_a_queued_manual_merge_once stdout ----
+
+thread 'pr_tests::task_complete_settles_a_queued_manual_merge_once' (187988893) panicked at rust/loopflow-execution/src/../tests/support/mod.rs:642:70:
+called `Result::unwrap()` on an `Err` value: InvalidData("open migration lock: Too many open files (os error 24)")
+
+---- pr_tests::task_complete_settles_a_queued_reopened_merge_once stdout ----
+
+thread 'pr_tests::task_complete_settles_a_queued_reopened_merge_once' (187989146) panicked at rust/loopflow-execution/src/../tests/support/mod.rs:642:70:
+called `Result::unwrap()` on an `Err` value: InvalidData("open migration lock: Too many open files (os error 24)")
+
+---- pr_tests::task_pr_generation_does_not_require_a_controller stdout ----
+
+thread 'pr_tests::task_pr_generation_does_not_require_a_controller' (187989462) panicked at rust/loopflow-execution/src/../tests/support/mod.rs:642:70:
+called `Result::unwrap()` on an `Err` value: InvalidData("open migration lock: Too many open files (os error 24)")
+
+---- pr_tests::task_pr_missing_cached_linear_url_refuses_before_remote_mutation stdout ----
+
+thread 'pr_tests::task_pr_missing_cached_linear_url_refuses_before_remote_mutation' (187989652) panicked at rust/loopflow-execution/src/../tests/support/mod.rs:642:70:
+called `Result::unwrap()` on an `Err` value: InvalidData("open migration lock: Too many open files (os error 24)")
+
+---- pr_tests::task_snapshot_reads_its_current_parent_project stdout ----
+
+thread 'pr_tests::task_snapshot_reads_its_current_parent_project' (187989775) panicked at rust/loopflow-execution/src/../tests/support/mod.rs:642:70:
+called `Result::unwrap()` on an `Err` value: InvalidData("open migration lock: Too many open files (os error 24)")
+
+
+failures:
+    pr_tests::task_complete_observes_a_manual_merge_despite_a_warm_open_pr_cache
+    pr_tests::task_complete_queues_an_open_leaf_and_reports_it_on_show
+    pr_tests::task_complete_refreshes_a_parent_pr_before_asking_about_children
+    pr_tests::task_complete_refreshes_a_still_closed_pr_without_changing_the_closure_time
+    pr_tests::task_complete_reports_the_open_pr_before_asking_about_children
+    pr_tests::task_complete_settles_a_queued_manual_merge_once
+    pr_tests::task_complete_settles_a_queued_reopened_merge_once
+    pr_tests::task_pr_generation_does_not_require_a_controller
+    pr_tests::task_pr_missing_cached_linear_url_refuses_before_remote_mutation
+    pr_tests::task_snapshot_reads_its_current_parent_project
+
+test result: FAILED. 27 passed; 10 failed; 0 ignored; 0 measured; 780 filtered out; finished in 311.34s
+
+error: test failed, to rerun pass `-p loopflow --lib`

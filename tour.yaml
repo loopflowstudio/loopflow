@@ -1,11 +1,23 @@
-at: def3990c5c5e249863098d1eebd8e05d5542dd9a
+at: 88afb50b0d7e108382dbea16221a53b41f2aa33a
 first:
-  - path: release/unreleased/
-    why: the behavior change in one note
+  - path: release/unreleased/route-work-abandon.md
+    why: the behavior change and protocol 83 compatibility
+  - path: docs/work.md
+    why: CLI routing and dead-Machine recovery rules
   - path: rust/loopflow/src/server/catalog.rs
-    why: Runs::OnHolder routing rule
+    why: Runs::OnHolder routing rule on work.abandon
   - path: rust/loopflow-execution/src/machine/task.rs
     why: remote_holder, the one holder definition
+  - path: rust/loopflow/src/lf/commands/write.rs
+    why: server OnHolder dispatch and rental lookup
+  - path: rust/loopflow/src/lf/commands/work_route.rs
+    why: CLI forwarding with exact Work ID and flags
+  - path: swift/LoopflowMac/Work/WorkStore.swift
+    why: Desktop holder gate and unconfirmed abandon hold
+  - path: rust/loopflow/tests/machine_commands.rs
+    why: two-Machine served and CLI abandon integration tests
 hide:
   - path: tests/fixtures/dto/server_schema.json
-    why: regenerated x-runs value only
+    why: regenerated x-runs and x-revision 83 only
+  - path: rust/loopflow-execution/tests/fixtures/dto/server/
+    why: regenerated protocol revision 83 greeting fixtures

@@ -1,0 +1,334 @@
+<h1>Ship review: Abandon runs on the Machine holding your claim</h1>
+
+<p>
+  <a href="https://github.com/loopflowstudio/loopflow/pull/2563">PR #2563</a>
+  routes <code>work.abandon</code>, <code>lf abandon</code>, and
+  <code>lf work abandon</code> to the Machine holding your claim (or runs
+  locally when none does), replaces Desktop's cached-report heuristic with a
+  holder gate and a cross-Machine-safe hold, and bumps the server protocol to
+  revision <code>83</code> while staying compatible with revision
+  <code>82</code> clients and peers.
+</p>
+
+<section data-region="person-impact">
+  <h2>What changes for the person</h2>
+
+  <ul>
+    <li>
+      <strong>Holding peer online:</strong> Abandon runs on that Machine,
+      enforces its own stopping-Session and live-descendant refusals before
+      writing anything, retires its checkout/branch/PR immediately, and returns
+      its exact <code>AbandonOutcome</code> sentence:
+      <pre><code>$ lf abandon cac72c
+cac72c is canceled. Checkout has uncommitted changes. Discard them: lf work abandon cac72c --force</code></pre>
+      Running that recovery command on the laptop forwards <code>--force</code>
+      to the holding Machine and clears the checkout there.
+    </li>
+    <li>
+      <strong>Holding peer offline:</strong> Neither Machine writes anything.
+      <code>work.abandon</code> returns <code>unavailable</code> and the CLI
+      names the unreachable Machine:
+      <pre><code>$ lf abandon LOO-20
+Error: machine "mini": unreachable: run ssh -o ControlPath=none -- 'mini' to check the address, network and SSH service…</code></pre>
+      Desktop disables <strong>Abandon…</strong> / <strong>Abandon Work…</strong>
+      and names the holder in the tooltip (<code>Mini is offline.</code>), while
+      <strong>Complete</strong> continues to require only this Mac. The dead
+      <code>No live Machine reports this Work.</code> tooltip is removed.
+    </li>
+    <li>
+      <strong>No personal claim on another Machine:</strong> Unclaimed Work
+      (even on a spoke with a remote <code>machine.tasks</code> hub), Areas,
+      released rentals, and Work claimed by a teammate abandon locally without
+      needing the hub or peer online. A teammate's Machine converges on sync.
+    </li>
+  </ul>
+
+  <p>Run the two-Machine integration suite locally:</p>
+  <pre><code>env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow --test integration machine_commands::served_abandon &lt; /dev/null</code></pre>
+</section>
+
+<section data-region="architecture">
+  <h2>How it works</h2>
+
+  <div class="lf-split">
+    <div class="lf-sticky">
+      <lf-map group="node">
+        <lf-node key="desktop" title="Desktop WorkStore" kicker="Swift" diff="changed">Gates Abandon on holder; holds .unconfirmed until work.ls drops/ends row.</lf-node>
+        <lf-node key="cli" title="CLI work_route" kicker="Rust CLI" diff="changed">Forwards lf abandon / lf work abandon with exact Work ID and flags.</lf-node>
+        <lf-node key="server" title="Server Runs::OnHolder" kicker="Protocol 83" diff="changed">Catalog x-runs: on_holder, fresh SSH pipe, rental-aware owner_machine.</lf-node>
+        <lf-node key="holder" title="remote_holder" kicker="Execution" diff="added">Single definition of "your claim on another Machine".</lf-node>
+        <lf-tier label="Clients">desktop cli</lf-tier>
+        <lf-tier label="Server">server</lf-tier>
+        <lf-tier label="Claim rule">holder</lf-tier>
+        <lf-edge from="desktop" to="server" diff="changed"/>
+        <lf-edge from="server" to="holder" diff="added"/>
+        <lf-edge from="cli" to="holder" diff="changed"/>
+      </lf-map>
+    </div>
+
+    <div>
+      <section data-panel="node:desktop">
+        <h3>Desktop gate &amp; cross-Machine hold</h3>
+        <p>
+          <code>WorkStore.abandonMachine(for:)</code> checks
+          <code>owner == projection.list?.routes[id]</code> to mirror Rust's
+          claim rule for UI enablement only (the server resolves the claim again
+          at write time). Every Abandon now holds as
+          <code>pendingEnded</code> <code>.unconfirmed</code> until this Mac's
+          <code>work.ls</code> drops or ends the row, so Desktop never compares
+          a peer's <code>planning</code> revision counter against this Mac's
+          list counter.
+        </p>
+        <lf-diff path="swift/LoopflowMac/Work/WorkStore.swift" lines="287-350">
+          <lf-note line="290">One hold rule for local and peer abandons: waits until this Mac's projection shows the row closed or gone.</lf-note>
+          <lf-note line="325">UI hint only: unclaimed Work (owner == nil) and teammate claims (owner != routes[id]) stay on localMachineId.</lf-note>
+          <lf-note old-line="338">Deleted dead cached-report fallback and its "No live Machine reports this Work." tooltip.</lf-note>
+        </lf-diff>
+      </section>
+
+      <section data-panel="node:cli">
+        <h3>CLI forwarding</h3>
+        <p>
+          <code>work_route::resolve_task</code> routes
+          <code>TaskCommand::Abandon</code> through <code>remote_holder</code>,
+          rebuilds argv from the parsed command using the resolved
+          <code>WorkId</code> (so local aliases/prefixes and
+          <code>--reason</code> text never confuse the destination), and
+          <code>ssh.rs</code> marks <code>Abandon</code> as a resident
+          operation so forwarding skips launch and secret preparation.
+        </p>
+        <lf-file path="rust/loopflow/src/lf/commands/work_route.rs" lines="742-780" changes="inline">
+          <lf-note line="757">Reconstructs argv from parsed flags using route.task_id so reason strings containing selector text arrive verbatim.</lf-note>
+        </lf-file>
+      </section>
+
+      <section data-panel="node:server">
+        <h3>Server catalog, dispatch &amp; protocol 83</h3>
+        <p>
+          <code>work.abandon</code> moves from <code>Runs::Here</code> to
+          <code>Runs::OnHolder</code> with <code>PeerPipe::Fresh</code>
+          (<code>x-runs: "on_holder"</code> in
+          <code>tests/fixtures/dto/server_schema.json</code>).
+          <code>Write::run_with</code> resolves <code>remote_holder</code> and
+          looks up the peer via <code>owner_machine</code> so hub-delegated
+          rentals are reachable. Request and response wire shapes
+          (<code>{ work_id, children }</code> → <code>AbandonOutcome</code>) are
+          unchanged; protocol <code>REVISION</code> bumps to <code>83</code>
+          with <code>MIN_REVISION</code> kept at <code>82</code>.
+        </p>
+        <lf-diff path="rust/loopflow/src/server/catalog.rs">
+          <lf-note line="287">Fresh peer pipe refuses with unavailable immediately when the holder is offline; zero writes on either side.</lf-note>
+        </lf-diff>
+        <lf-file path="rust/loopflow/src/lf/commands/write.rs" lines="1122-1156" changes="inline">
+          <lf-note line="1147">owner_machine checks both the local registry and hub rental routes; find_machine only checks registered Machines.</lf-note>
+        </lf-file>
+      </section>
+
+      <section data-panel="node:holder">
+        <h3>Single claim rule: <code>remote_holder</code></h3>
+        <p>
+          <code>remote_holder(store, work)</code> wraps
+          <code>remote_ownership_writer</code> (which respects
+          <code>move_awaiting_arrival</code>) and keeps only
+          <code>TaskExecutionSource::Owner</code>. Both the server and CLI call
+          this one function; neither duplicates the move or ownership check.
+        </p>
+        <lf-diff path="rust/loopflow-execution/src/machine/task.rs">
+          <lf-note line="192">Filters out OwningMachine defaults so unclaimed spoke Work and teammates' claims stay local.</lf-note>
+        </lf-diff>
+      </section>
+    </div>
+  </div>
+</section>
+
+<section data-region="desktop-renders">
+  <h2>Rendered Desktop surfaces</h2>
+  <p>
+    Inspected all nine rendered PNGs from <code>.lf/scratch/screenshots/</code>
+    across <strong>Loopflow Dark</strong>, <strong>Loopflow Light</strong>, and
+    <strong>Terracotta</strong> (non-default bundled theme). Verified pane
+    alignment, <code>LoopflowDesign</code> control styling, visual hierarchy,
+    zero new chrome, and no leaked internal IDs or raw filesystem paths (the
+    short Work ID <code>9c4e12</code> in the retained-checkout notice appears
+    only inside the copyable <code>lf work abandon 9c4e12 --force</code>
+    recovery command).
+  </p>
+
+  <h3>Sidebar triage</h3>
+  <img src="screenshots/desktop-sidebar-triage-window-loopflow-dark.png" alt="Sidebar triage window in Loopflow Dark">
+  <img src="screenshots/desktop-sidebar-triage-window-loopflow-light.png" alt="Sidebar triage window in Loopflow Light">
+  <img src="screenshots/desktop-sidebar-triage-window-terracotta.png" alt="Sidebar triage window in Terracotta">
+
+  <h3>Abandon confirmation sheet</h3>
+  <img src="screenshots/desktop-end-work-abandon-sheet-loopflow-dark.png" alt="Abandon confirmation sheet in Loopflow Dark">
+  <img src="screenshots/desktop-end-work-abandon-sheet-loopflow-light.png" alt="Abandon confirmation sheet in Loopflow Light">
+  <img src="screenshots/desktop-end-work-abandon-sheet-terracotta.png" alt="Abandon confirmation sheet in Terracotta">
+
+  <h3>Retained-checkout notice</h3>
+  <img src="screenshots/desktop-work-notice-abandon-retained-narrow-loopflow-dark.png" alt="Retained-checkout abandon notice in Loopflow Dark">
+  <img src="screenshots/desktop-work-notice-abandon-retained-narrow-loopflow-light.png" alt="Retained-checkout abandon notice in Loopflow Light">
+  <img src="screenshots/desktop-work-notice-abandon-retained-narrow-terracotta.png" alt="Retained-checkout abandon notice in Terracotta">
+</section>
+
+<section data-region="tradeoffs">
+  <h2>Trade-offs &amp; security</h2>
+  <ul>
+    <li>
+      <strong>Refuse over silent fallback (intentional behavior change):</strong>
+      Previously <code>lf abandon</code> canceled the plan locally when the
+      holding Machine was offline, leaving checkouts, branches, and PRs
+      orphaned. Now it returns <code>unavailable</code> with zero writes on
+      either Machine. Recovery for a personal Machine gone for good is
+      documented in <code>docs/work.md</code> and
+      <code>release/unreleased/route-work-abandon.md</code> (run
+      <code>lf machine rm &lt;machine&gt;</code> on the hub, or
+      <code>lf machine hub --clear</code> first when the dead Machine was the
+      hub).
+    </li>
+    <li>
+      <strong><code>work.complete</code> stays <code>Runs::Here</code>:</strong>
+      Completion remains offline-tolerant by design (#2554).
+    </li>
+    <li>
+      <strong>One <code>.unconfirmed</code> hold rule on Desktop:</strong>
+      Passed over guessing which Machine answered to pick between revision
+      fencing and list-confirmation; every Abandon waits for this Mac's
+      <code>work.ls</code> to drop or end the row. Cost accepted: a reopen from
+      another client inside that sync window keeps the row shown ended until
+      reload.
+    </li>
+    <li>
+      <strong>Protocol <code>83</code> stays compatible with <code>82</code>:</strong>
+      Bumped <code>REVISION</code> for the <code>x-runs: "on_holder"</code>
+      schema contract without raising <code>MIN_REVISION</code>, since the
+      request and <code>AbandonOutcome</code> payloads are unchanged.
+    </li>
+    <li>
+      <strong>Security &amp; deeper review:</strong>
+      <code>lf security-review</code> is not needed — no auth, credential
+      forwarding (<code>launching = false</code>,
+      <code>resident_operation = true</code>), outbound data, or release
+      publishing changes. If we revisit the <code>work.ls</code> claim contract
+      or unify <code>OnHub</code>/<code>OnHolder</code> peer lookup, run
+      <code>lf tech-review</code> on those seams.
+    </li>
+  </ul>
+</section>
+
+<section data-region="fixed">
+  <h2>Fixed here</h2>
+  <ul>
+    <li>
+      Synced with <code>origin/main</code> (<code>0d040c7a08</code>) and
+      resolved the <code>docs/server.md</code> table conflict with #2560,
+      preserving the earlier-ID Work note on both <code>work.abandon</code> and
+      <code>work.{update,complete,reopen,claim,unassign,move}</code>; unblocked
+      GitHub CI on PR #2563.
+    </li>
+    <li>
+      Raised server protocol <code>REVISION</code> to <code>83</code> (keeping
+      <code>MIN_REVISION</code> at <code>82</code>) in Rust
+      (<code>wire.rs</code>), Swift (<code>ServerProtocol.swift</code>), the
+      four server greeting fixtures,
+      <code>tests/fixtures/dto/server_schema.json</code>, and
+      <code>release/unreleased/route-work-abandon.md</code>
+      (<code>88afb50b0d</code>), fixing the
+      <code>scripts/check_repo_rules.py</code> failure on the changed
+      <code>x-runs</code> contract.
+    </li>
+  </ul>
+</section>
+
+<section data-region="outside">
+  <h2>Outside findings</h2>
+
+  <lf-component name="decision" id="f1" title="1. Carry “your claim” on work.ls instead of deriving owner == routes[id] in Swift" recommendation="File Task">
+    <p>
+      <code>WorkStore.abandonMachine(for:)</code> spells
+      <code>owner == projection.list?.routes[id]</code> as a Swift copy of
+      Rust's claim rule. Two edge cases mis-state enablement (the server still
+      decides on click): an outgoing move awaiting arrival, and a teammate's
+      claim on a Machine that is also your <code>machine.tasks</code> default.
+      Carrying the claim on <code>work.ls</code> beside <code>routes</code>
+      gives Pause, Attend, and Abandon one predicate (~half a day, wire change
+      with Rust and Swift fixtures).
+    </p>
+    <p>
+      <button data-lf='{"kind":"work.create","title":"Carry personal claim holder on work.ls so Desktop stops deriving it from owner == routes"}'>File Task</button>
+    </p>
+  </lf-component>
+
+  <lf-component name="decision" id="f2" title="2. Align OnHub (work.claim / work.unassign) routing with OnHolder: rental lookup and in-flight moves" recommendation="File Task">
+    <p>
+      Bundles two small pre-existing Rust routing discrepancies surfaced next
+      to <code>OnHolder</code>: (a) <code>Write::run_with</code> uses
+      <code>owner_machine</code> (registry + hub rental route) for
+      <code>OnHolder</code> but <code>find_machine</code> (registered only) for
+      <code>OnHub</code>; if Claim/Unassign on a rental should also reach the
+      rental, every Work-routed write can use <code>owner_machine</code> and
+      drop the second branch; (b) CLI <code>work_route::forward</code> checks
+      <code>task_move_in_flight</code> for Claim/Unassign while the server uses
+      <code>move_awaiting_arrival</code>.
+    </p>
+    <p>
+      <button data-lf='{"kind":"work.create","title":"Align OnHub claim/unassign routing with OnHolder for rentals and in-flight moves"}'>File Task</button>
+    </p>
+  </lf-component>
+
+  <lf-component name="decision" id="f3" title="3. Escape hatch for a permanently dead hub-delegated rental or asleep holder" recommendation="Drop">
+    <p>
+      With a hub selected, <code>lf machine rm</code> on a spoke leaves the
+      removed Machine's address in <code>connections</code> so a hub-recorded
+      claim still refuses as unreachable until removed on the hub (documented in
+      <code>docs/work.md</code>), and a dead hub-delegated rental with no
+      release still refuses. Keep the documented recovery and no-silent-fallback
+      rule unless dead-rental claims become a real operational problem.
+    </p>
+  </lf-component>
+
+  <h3>Dropped (no Task)</h3>
+  <ul>
+    <li>
+      <code>work_route::resolve_task</code> returning <code>None</code> for both
+      "run here" and "unknown Task" on Abandon — both callers treat them
+      identically today; revisit only if a fourth command joins.
+    </li>
+    <li>
+      Reopen from another client inside Desktop's <code>.unconfirmed</code>
+      abandon hold window — shows the row ended until reload; no real case
+      found.
+    </li>
+    <li>
+      Descendants held on a third Machine during <code>--children abandon</code>
+      — settled in the parent's transaction and cleaned up by sync.
+    </li>
+    <li>
+      Mobile <code>PendingChanges.answerMachine</code> returning
+      <code>nil</code> for unpinned forwarded writes (<code>work.claim</code>,
+      <code>work.unassign</code>, <code>work.abandon</code>) — pre-existing
+      across forwarded writes and outside this PR.
+    </li>
+  </ul>
+
+  <h3>Open questions</h3>
+  <ol>
+    <li>
+      <strong><code>work.ls</code> personal claim field:</strong>
+      <strong>1a</strong> File the follow-up Task to carry the claim on
+      <code>work.ls</code> (recommended); <strong>1b</strong> Drop and keep the
+      Swift <code>owner == routes[id]</code> hint.
+    </li>
+    <li>
+      <strong><code>OnHub</code> rental &amp; in-flight move alignment:</strong>
+      <strong>2a</strong> File one bundled Task to unify
+      <code>owner_machine</code> and <code>move_awaiting_arrival</code> for
+      Claim/Unassign (recommended); <strong>2b</strong> Drop.
+    </li>
+    <li>
+      <strong>Dead hub-delegated rental / offline-holder escape hatch:</strong>
+      <strong>3a</strong> Keep documented recovery and drop (recommended);
+      <strong>3b</strong> File a Task for a local-override or hub-release
+      recovery path.
+    </li>
+  </ol>
+</section>

@@ -1352,12 +1352,12 @@ func withLiveFixture(
     _ test: @MainActor (WorkWindow, WorkFixtureTransport) async throws -> Void
 ) async throws {
     try await withFixture(fixture, query: query) { workWindow, fixture in
+        let machines = workWindow.store.machines.keys
         try await withThrowingTaskGroup(of: Void.self) { group in
             group.addTask { await workWindow.store.observe() }
             defer { group.cancelAll() }
             try await awaitWorkChange {
-                workWindow.store.localMachineId != nil && workWindow.store.machines.count == 2
-                    && workWindow.store.machines.keys.allSatisfy(workWindow.store.isLive)
+                workWindow.store.localMachineId != nil && machines.allSatisfy(workWindow.store.isLive)
             }
             try await test(workWindow, fixture)
         }

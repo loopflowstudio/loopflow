@@ -177,6 +177,7 @@ struct NoticePill: View {
     let center: NoticeCenter
     let palette: LoopflowPalette
     var widthLimit: CGFloat?
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         NoticeLayout(widthLimit: widthLimit) { content }
@@ -187,7 +188,8 @@ struct NoticePill: View {
         return VStack(alignment: .leading, spacing: Spacing.xs) {
             HStack(spacing: Spacing.md) {
                 Text(notice.text)
-                    .lineLimit(3)
+                    // Three lines of enlarged text can end before the sentence says what happened.
+                    .lineLimit(textSize > .large ? nil : 3)
                     .accessibilityIdentifier("notice")
                 if let action = notice.action {
                     Button(action.title) {

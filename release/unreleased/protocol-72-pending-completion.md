@@ -8,8 +8,8 @@ at handshake. No SQLite migration or manual cleanup is required.
 - `lf work complete` now exits 0 when it queues a leaf with an open or
   publishing PR. Scripts that need the Task to end can use `lf work wait <ID>`.
 - `work.complete` adds a required `pending` field to `TaskCompleted`. It holds
-  `<label>: <sentence>` while queued and `null` once completed. If GitHub is
-  unreachable or the PR closed without merging, the Machine returns `conflict`
-  and queues nothing.
-- Desktop and Mobile show `pending` in a Notice. Desktop keeps
-  the leaf open and selected. Mobile keeps **Undo** to cancel the request.
+  the wait sentence while queued (matching `WorkExecution.completion.sentence`)
+  and `null` once completed. If GitHub is unreachable or the PR closed without
+  merging, the Machine returns `conflict` and queues nothing.
+- Desktop and Mobile add the Work’s name to `pending` in the Notice. Desktop
+  keeps the leaf open and selected. Mobile keeps **Undo** to cancel the request.

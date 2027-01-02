@@ -1809,8 +1809,9 @@ the next pass and opens the next PR linked to the same issue.
 
 [`lf work complete`](#finish) can queue completion for a leaf or ask how to
 handle open children. Its `--json` result always includes `pending` and `children`.
-While queued, `pending` holds the reply `lf work complete` prints
-(`<label>: <sentence>`) and `children` is empty.
+While queued, the CLI prints `<label>: <sentence>` in plain text. In JSON,
+`children` is empty and `pending` holds only the sentence from
+`execution.completion.sentence`.
 Once completed, `pending` is `null`. To check a queued request later, read
 `execution.completion` in `lf work show <ID> --json` or `runtime.completion`
 in `lf work status <ID> --json` (also `lf task status`). Each Work execution

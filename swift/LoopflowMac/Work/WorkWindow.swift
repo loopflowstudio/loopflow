@@ -190,8 +190,8 @@ final class WorkWindow {
                 case .end(.complete):
                     guard let work else { throw Self.triageUnavailable }
                     let (revisions, receipt) = try await store.transport.completeWork(id, children: children)
-                    if let pending = receipt.pending {
-                        waiting = Notice(pending, key: "complete-\(id.rawValue)")
+                    if let text = receipt.waitingMessage(for: work.displayName) {
+                        waiting = Notice(text, key: "complete-\(id.rawValue)")
                         continue
                     }
                     store.confirm(id, ended: true, at: revisions)

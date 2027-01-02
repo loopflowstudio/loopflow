@@ -235,8 +235,9 @@ final class WorkFeed {
                    show: question.show, received: { [weak self] result in
                 guard let self, !undone else { return }
                 do {
-                    if let pending = try result.decode(TaskCompletionReceipt.self).pending {
-                        notices.post(Notice(pending, key: key, action: action))
+                    let receipt = try result.decode(TaskCompletionReceipt.self)
+                    if let text = receipt.waitingMessage(for: row.waitingNoticeName) {
+                        notices.post(Notice(text, key: key, action: action))
                     }
                 } catch {
                     notices.post(Notice("Couldn’t read the completion result", failure: FailureText(error), key: key))
@@ -384,6 +385,14 @@ final class WorkFeed {
 
 extension MobileWorkRow {
     var noticeName: String { shortName ?? identifier ?? title }
+
+    // Leave room for the merge sentence beside Undo in the three-line Notice.
+    fileprivate var waitingNoticeName: String {
+        let name = noticeName
+        let prefix = name.prefix(40)
+        guard prefix.endIndex < name.endIndex else { return name }
+        return prefix.trimmingCharacters(in: .whitespacesAndNewlines) + "…"
+    }
 }
 
 struct MachineMenu {

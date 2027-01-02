@@ -29,7 +29,7 @@ struct WorkPortfolioTests {
             let tree = window.store.projection
             let parent = WorkId("release")
             window.setScope(parent)
-            window.notices.post(Notice("LOO-12: Completes when PR #1979 merges"))
+            window.notices.post(Notice("Docs: Completes when PR #1979 merges"))
             window.notices.expire(window.notices.posted)
             #expect(window.notices.current == nil)
             let waiting = try #require(window.sidebarEntries.first { $0.title == "Docs" })

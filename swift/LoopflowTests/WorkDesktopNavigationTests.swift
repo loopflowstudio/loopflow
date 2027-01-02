@@ -1047,6 +1047,16 @@ struct WorkDesktopNavigationTests {
         }
     }
 
+    @Test(arguments: ["Retain queued drafts", "Resume after sleep"])
+    func queuedLeafWithoutAShortNameUsesItsTitle(title: String) async throws {
+        try await withLiveFixture(WorkFixtureTransport(stage: .kickoff)) { window, fixture in
+            let leaf = try #require(window.store.projection.catalog.first { $0.work.title == title }?.id)
+            await fixture.setPR(.open, for: [leaf])
+            await window.triage(.complete, works: [leaf])
+            #expect(window.notices.current?.text == "\(title): Completes when PR #1979 merges")
+        }
+    }
+
     @Test(arguments: [false, true])
     func queuedLeafStaysOpenAndSelectedAlongsideAParent(blocked: Bool) async throws {
         try await withLiveFixture(WorkFixtureTransport(workCount: 9, branchSize: 1)) { window, fixture in

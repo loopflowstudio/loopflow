@@ -1536,8 +1536,8 @@ fi
         String::from_utf8(output.stdout).unwrap()
     };
     let sentence = "Completes when PR #912 merges";
-    let reply = format!("INF-123: {sentence}");
-    assert_eq!(work(&["complete", "INF-123"]).trim(), reply);
+    let plain = work(&["complete", "INF-123"]);
+    assert_eq!(plain.trim(), format!("INF-123: {sentence}"));
     let store = &task.store.sqlite;
     let pending = store
         .task_completion_pending(&task.task.id)
@@ -1547,7 +1547,7 @@ fi
 
     let json = work(&["complete", "INF-123", "--json"]);
     let receipt: serde_json::Value = serde_json::from_str(&json).unwrap();
-    assert_eq!(receipt["pending"], reply);
+    assert_eq!(receipt["pending"], sentence);
     assert_eq!(receipt["children"], serde_json::json!([]));
     assert!(receipt["completed_at"].is_null());
     assert_eq!(

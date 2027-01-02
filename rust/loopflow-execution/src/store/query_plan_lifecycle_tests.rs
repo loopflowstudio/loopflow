@@ -54,7 +54,7 @@ fn a_hook_reading_its_steers_and_task_updates_plans_by_index() {
         .with_provider_context(
             &adapter,
             "thread",
-            crate::steer::NativeBoundary::Activate { source: "startup" },
+            crate::steer::NativeBoundary::Select { source: "startup" },
             || Ok(()),
         )
         .unwrap();

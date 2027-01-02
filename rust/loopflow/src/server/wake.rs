@@ -675,7 +675,7 @@ mod tests {
             .with_provider_context(
                 &adapter,
                 "native",
-                NativeBoundary::Activate { source: "startup" },
+                NativeBoundary::Select { source: "startup" },
                 || Ok(()),
             )
             .unwrap();

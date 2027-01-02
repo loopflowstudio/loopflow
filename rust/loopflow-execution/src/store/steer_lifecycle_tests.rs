@@ -4,7 +4,7 @@ use crate::store::StoreError;
 use loopflow_storage::sqlite::sessions::TerminalRetention::LiveTurn;
 use loopflow_storage::steer::NativeBoundary;
 use loopflow_storage::test_fixture::{hold, native_steer as native_fixture, steer as fixture};
-const ACTIVATE: NativeBoundary<'static> = NativeBoundary::Activate { source: "startup" };
+const STARTUP: NativeBoundary<'static> = NativeBoundary::Select { source: "startup" };
 const CLEAR: NativeBoundary<'static> = NativeBoundary::Select { source: "clear" };
 #[test]
 fn pending_requests_hold_the_terminal_until_the_current_agent_settles_them() {
@@ -132,7 +132,7 @@ fn silent_native_turns_hold_the_terminal_until_their_agent_is_replaced() {
         .reserve_steer_adapter("session", &replacement)
         .unwrap();
     store
-        .with_provider_context(&current, "native", ACTIVATE, || Ok(()))
+        .with_provider_context(&current, "native", STARTUP, || Ok(()))
         .unwrap();
     store
         .record_native_turn(&current, "native", true, Some(1))

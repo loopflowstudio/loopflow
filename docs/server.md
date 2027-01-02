@@ -765,10 +765,14 @@ A leaf ignores the child choice. If its PR is open or publishing, the Machine
 queues completion and leaves the leaf open. The
 [`TaskCompleted` result](../tests/fixtures/dto/work_completed.json) includes
 the Task fields, `children`, and `pending`. While queued, `children` is empty
-and `pending` holds the `<label>: <sentence>` reply (such as
-`LOO-12: Completes when PR #1979 merges`) for the one-shot receipt and Notice.
-Once completed, `pending` is `null`. The standing queued state on live reads
-lives on [`WorkExecution.completion`](#work-and-agent-fields).
+and `pending` holds the wait sentence alone (such as
+`Completes when PR #1979 merges`), matching
+[`WorkExecution.completion`](#work-and-agent-fields) (`sentence`). Each
+surface prepends its own Work label when showing the receipt or Notice:
+`lf work complete` prints `<label>: <sentence>`, Desktop prepends the Work’s
+short name or title, and Mobile prepends the short name, tracker identifier,
+or title. Once completed, `pending` is `null`. The standing queued state on
+live reads lives on `WorkExecution.completion`.
 
 If the Machine holding your claim is unreachable, `work.abandon` returns
 `unavailable` without writing on either Machine. The executing Machine checks

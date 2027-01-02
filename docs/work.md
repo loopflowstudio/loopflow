@@ -1808,9 +1808,11 @@ once a PR merges on a Task that stays open (conducting children, or after
 the next pass and opens the next PR linked to the same issue.
 
 [`lf work complete`](#finish) can queue completion for a leaf or ask how to
-handle open children. Its `--json` result always includes `pending` and `children`.
-While queued, `pending` holds the reply `lf work complete` prints
-(`<label>: <sentence>`) and `children` is empty.
+handle open children. Plain output prints `<label>: <sentence>` while queued.
+Its `--json` result always includes `pending` and `children`.
+While queued, `pending` holds the wait sentence alone (such as
+`"Completes when PR #1979 merges"`), matching `execution.completion.sentence`,
+and `children` is empty.
 Once completed, `pending` is `null`. To check a queued request later, read
 `execution.completion` in `lf work show <ID> --json` or `runtime.completion`
 in `lf work status <ID> --json` (also `lf task status`). Each Work execution

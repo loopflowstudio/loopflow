@@ -1416,8 +1416,9 @@ again. It shows any remaining choices or reports the refusal without retrying.
 Earlier successes stand. Failed rows stay selected.
 
 A leaf with an open or publishing PR stays open and selected. Desktop shows
-a Notice such as `LOO-12: Completes when PR #1979 merges`. A failed write
-in the same batch takes priority over the waiting Notice.
+a Notice pairing the Work’s short name or title with the wait sentence, such as
+`Resume after sleep: Completes when PR #1979 merges`. A failed write in the
+same batch takes priority over the waiting Notice.
 
 After the six-second Notice expires, the sidebar row, the **State** column in
 **All Work**, and the children list in the parent’s **Brief** keep showing
@@ -1463,8 +1464,11 @@ offers **Reopen**. If the check fails, Mobile posts a Notice and writes nothing.
 
 Completing a leaf skips the check and keeps offline queueing and **Undo**.
 If the PR is open or publishing, Mobile replaces the completion Notice with
-the Machine’s reply, such as `LOO-12: Completes when PR #1979 merges`.
-**Undo** cancels the request. The row returns open when the feed catches up.
+the Work’s short name, tracker identifier, or title and the Machine’s wait
+sentence, such as `LOO-12: Completes when PR #1979 merges` (or
+`Update the guide: Completes when PR #912 merges` when the Work has no short
+name or tracker identifier). **Undo** cancels the request. The row returns
+open when the feed catches up.
 
 If a new child blocks either action, Mobile clears any completion Notice and
 asks again with the updated list. If no children remain, Mobile shows the

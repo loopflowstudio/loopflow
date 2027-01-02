@@ -1218,14 +1218,30 @@ button.lf-mark-number {
 <body>
 <main class="lf-page">
 <h1>dd771e · Take over on first open</h1>
-<p><b>Passes.</b> Against a real private server (protocol 83) and a real <code>lf -i</code> Claude conversation, Loopflow Mobile's screen opened straight on the offer. One older bug turned up and is fixed.</p>
+<p><b>Passes at <code>24107421e</code> (protocol 84).</b> A real private server, a real <code>lf -i</code> client (stand-in <code>claude</code>) and the phone's own client and terminal screen in a Simulator. First screen is the offer; no bug found in this pass.</p>
 <h2>Still open</h2>
 <ul>
-<li><b>Phone transport not exercised.</b> The Mac firewall held the ad-hoc branch server, so pairing, TLS and the WebSocket were skipped: the real client, <code>TerminalLink</code> and <code>TerminalView</code> ran in a Simulator over the server's Unix socket. The physical-phone demo in the plan is still yours.</li>
-<li><b>A taken-over Claude conversation can reopen on a directory trust prompt</b> (<code>Adding a new directory…</code>). The provider asks it; it is visible and answerable on the phone.</li>
-<li><b>Refused Start it after a client appears</b> was not reproduced live: <code>lf -i resume</code> of a saved conversation comes back shared. The fixture test covers that branch.</li>
+<li><b>Old clients are turned away.</b> Protocol 84 requires an exact match, where <code>main</code> accepts 82 and up. A revision 83 hello got <code>incompatible … update the client</code>. The upgrade note says so; update everything together.</li>
+<li><b>Phone transport not exercised.</b> The Simulator used the server's Unix socket, so pairing, TLS and the WebSocket were skipped. The physical-phone demo in the plan is still yours.</li>
+<li><b>Forwarding to a second Machine</b> was covered by its integration test, not a second live Machine.</li>
+<li><b>Real Claude</b> was not rerun. An earlier pass saw a taken-over conversation reopen on a directory trust prompt, visible and answerable on the phone.</li>
 </ul>
-<h2>Fixed: Start it again did nothing</h2>
+<h2>Walked at HEAD</h2>
+<table>
+<tr><th>Scenario</th><th>Seen</th></tr>
+<tr><td>Phone first open, then reconnect</td><td>Offer both times; only <code>session.attach</code> sent</td></tr>
+<tr><td>Confirm a stale offer, then the fresh one</td><td>Stale sends nothing; fresh sends one <code>session.open</code> with take_over, Mac client exits, phone live, reply echoes</td></tr>
+<tr><td>Quit, Start it again, quit, open afresh</td><td>ended → live → ended → "saved, but not running" / Start it</td></tr>
+<tr><td>Attach: live unshared (also 8 at once)</td><td><code>conflict take_over_required</code>, client left running</td></tr>
+<tr><td>Attach: unknown, empty or 5000-character ID; client killed with <code>-9</code></td><td><code>not_found</code></td></tr>
+<tr><td>Attach: shared terminal; right, wrong and ended terminal ID</td><td>ticket; ticket; <code>not_found</code>; <code>not_found</code></td></tr>
+<tr><td>Workspace shell: start twice, attach, close, attach, close again</td><td>one terminal; ticket; <code>{}</code>; "Shell ended"; <code>{}</code></td></tr>
+<tr><td><code>lf resume</code> on an unshared client / on a shared terminal</td><td>Refusal, exit 1 / joins and replies</td></tr>
+<tr><td>Tests</td><td>27 iOS terminal tests, 2 real-PTY take-over tests, 1 remote-pane test pass</td></tr>
+</table>
+<h2>Real server: offer, taken over, reply, ended, saved</h2>
+<img width="1982" height="844" data-lf-src="screenshots/live/head.png"  alt="Five phone screens against the real server">
+<h2>Fixed in the earlier pass: Start it again did nothing</h2>
 <p>When a terminal ended, the link discarded its grid, so <b>Start it again</b> and <b>New shell</b> sent nothing. <code>main</code> does the same. The new test failed before the fix; all 27 terminal tests pass after it, and the real server accepted two restarts in a row.</p>
 <div class="lf-codeblock" data-path="swift/LoopflowMobile/TerminalLink.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMobile/TerminalLink.swift</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-hunk"><td colspan="4">@@ -164,6 +164,9 @@ public final class TerminalLink {</td></tr>
@@ -1277,22 +1293,6 @@ button.lf-mark-number {
 <tr class="lf-ctx lf-code-row" data-old-line="289" data-line="297"><td class="lf-ln lf-ln-old">289</td><td class="lf-ln lf-ln-new">297</td><td class="lf-sign"> </td><td>        case .disconnected(let reason): fail(.sentence(reason))</td></tr>
 <tr class="lf-ctx lf-code-row" data-old-line="290" data-line="298"><td class="lf-ln lf-ln-old">290</td><td class="lf-ln lf-ln-new">298</td><td class="lf-sign"> </td><td>        case .geometry, .programStatus: break</td></tr>
 </tbody></table></div></div>
-<h2>Walked</h2>
-<table>
-<tr><th>Scenario</th><th>Seen</th></tr>
-<tr><td>Socket <code>session.attach</code>: live unshared / unknown Session</td><td><code>conflict take_over_required</code> / <code>not_found</code></td></tr>
-<tr><td><code>lf resume &lt;session&gt;</code> without <code>--take-over</code></td><td>Refusal, exit 1, client left running</td></tr>
-<tr><td>Phone first open, then dismiss and reconnect</td><td>Offer both times, no <code>session.open</code> sent, client alive</td></tr>
-<tr><td>Confirm take over</td><td>Mac client exited 0, phone live, reply answered after a return from the Mac</td></tr>
-<tr><td>Mac resumes while phone is live</td><td>"Open on another device", Continue here</td></tr>
-<tr><td>Saved Session</td><td>"saved, but not running" / Start it → live</td></tr>
-<tr><td><code>/exit</code>, then Start it again</td><td>Live (after the fix)</td></tr>
-</table>
-<h2>Real server: offer, confirm, live, elsewhere, ended</h2>
-<p>Captured before the fix.</p>
-<img width="1590" height="1698" data-lf-src="screenshots/live/take-over.png"  alt="Eight states of the phone screen against the real server">
-<h2>Real server: saved, ended, restarted (after the fix)</h2>
-<img width="1200" height="844" data-lf-src="screenshots/live/saved-ended.png"  alt="Saved, ended, and restarted terminal">
 <h2>Take over in Dark, Light, Terracotta</h2>
 <img width="1170" height="2532" data-lf-src="screenshots/ios/terminal-take-over-Loopflow-Dark.png"  alt="take-over Loopflow-Dark">
 <img width="1170" height="2532" data-lf-src="screenshots/ios/terminal-take-over-Loopflow-Light.png"  alt="take-over Loopflow-Light">
@@ -1301,7 +1301,7 @@ button.lf-mark-number {
 <img width="1170" height="2532" data-lf-src="screenshots/ios/terminal-confirm-take-over-Loopflow-Light.png"  alt="confirm-take-over Loopflow-Light">
 <img width="1170" height="2532" data-lf-src="screenshots/ios/terminal-confirm-take-over-Terracotta.png"  alt="confirm-take-over Terracotta">
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"dd771e"},"steer":{"kind":"work","work_id":"dd771ee3-aa15-8bd3-8465-38ae6c667700"},"operations":[],"images":[{"src":"screenshots/ios/terminal-confirm-take-over-Loopflow-Dark.png","path":".lf/scratch/screenshots/ios/terminal-confirm-take-over-Loopflow-Dark.png","sha256":"4016a6cf187e64dc612bb7bc53e0c74c2c5da4f9a5b32c8707740aeda42f6e41","width":1170,"height":2532,"mime":"image/png"},{"src":"screenshots/ios/terminal-confirm-take-over-Loopflow-Light.png","path":".lf/scratch/screenshots/ios/terminal-confirm-take-over-Loopflow-Light.png","sha256":"d09c665ad861028362e75e3a948b86fd74e5b3c239b669cc6b6cbfef46522e39","width":1170,"height":2532,"mime":"image/png"},{"src":"screenshots/ios/terminal-confirm-take-over-Terracotta.png","path":".lf/scratch/screenshots/ios/terminal-confirm-take-over-Terracotta.png","sha256":"4d8e3abb63cd99d41502987e6b411df20a37f1ddf298357b272b8fc5447902d1","width":1170,"height":2532,"mime":"image/png"},{"src":"screenshots/ios/terminal-take-over-Loopflow-Dark.png","path":".lf/scratch/screenshots/ios/terminal-take-over-Loopflow-Dark.png","sha256":"b999fb9fc032c50659b16ef18483af9f898c87297b191b5178e63632e414bba9","width":1170,"height":2532,"mime":"image/png"},{"src":"screenshots/ios/terminal-take-over-Loopflow-Light.png","path":".lf/scratch/screenshots/ios/terminal-take-over-Loopflow-Light.png","sha256":"7b1626b499f7084bf1b2fac764e67689d6c08670e489d9d35a2091cd4ff9b28b","width":1170,"height":2532,"mime":"image/png"},{"src":"screenshots/ios/terminal-take-over-Terracotta.png","path":".lf/scratch/screenshots/ios/terminal-take-over-Terracotta.png","sha256":"7a2577d5a471838bb38f423257c9c860cc984d97f5d13d115b99bb4085cdab4d","width":1170,"height":2532,"mime":"image/png"},{"src":"screenshots/live/saved-ended.png","path":".lf/scratch/screenshots/live/saved-ended.png","sha256":"943c42249ef0185f0e131c123fa969a742ff4635a9c3188bc3ae15b642b0ec6c","width":1200,"height":844,"mime":"image/png"},{"src":"screenshots/live/take-over.png","path":".lf/scratch/screenshots/live/take-over.png","sha256":"293a07925f763e91243623aa534eb13e25536ee889ca8c215bfaaceb38c13d1f","width":1590,"height":1698,"mime":"image/png"}],"base":"89fa15ce1c14b326549597c4e6bc1e50f1449692","head":"d3d1fcf8ad","path":".lf/scratch/qa.html","build_id":"20afbe7a199a78f0","controls":[],"protocol":{"revision":82,"min_revision":82}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"dd771e"},"steer":{"kind":"work","work_id":"dd771ee3-aa15-8bd3-8465-38ae6c667700"},"operations":[],"images":[{"src":"screenshots/ios/terminal-confirm-take-over-Loopflow-Dark.png","path":".lf/scratch/screenshots/ios/terminal-confirm-take-over-Loopflow-Dark.png","sha256":"4016a6cf187e64dc612bb7bc53e0c74c2c5da4f9a5b32c8707740aeda42f6e41","width":1170,"height":2532,"mime":"image/png"},{"src":"screenshots/ios/terminal-confirm-take-over-Loopflow-Light.png","path":".lf/scratch/screenshots/ios/terminal-confirm-take-over-Loopflow-Light.png","sha256":"d09c665ad861028362e75e3a948b86fd74e5b3c239b669cc6b6cbfef46522e39","width":1170,"height":2532,"mime":"image/png"},{"src":"screenshots/ios/terminal-confirm-take-over-Terracotta.png","path":".lf/scratch/screenshots/ios/terminal-confirm-take-over-Terracotta.png","sha256":"4d8e3abb63cd99d41502987e6b411df20a37f1ddf298357b272b8fc5447902d1","width":1170,"height":2532,"mime":"image/png"},{"src":"screenshots/ios/terminal-take-over-Loopflow-Dark.png","path":".lf/scratch/screenshots/ios/terminal-take-over-Loopflow-Dark.png","sha256":"b999fb9fc032c50659b16ef18483af9f898c87297b191b5178e63632e414bba9","width":1170,"height":2532,"mime":"image/png"},{"src":"screenshots/ios/terminal-take-over-Loopflow-Light.png","path":".lf/scratch/screenshots/ios/terminal-take-over-Loopflow-Light.png","sha256":"7b1626b499f7084bf1b2fac764e67689d6c08670e489d9d35a2091cd4ff9b28b","width":1170,"height":2532,"mime":"image/png"},{"src":"screenshots/ios/terminal-take-over-Terracotta.png","path":".lf/scratch/screenshots/ios/terminal-take-over-Terracotta.png","sha256":"7a2577d5a471838bb38f423257c9c860cc984d97f5d13d115b99bb4085cdab4d","width":1170,"height":2532,"mime":"image/png"},{"src":"screenshots/live/head.png","path":".lf/scratch/screenshots/live/head.png","sha256":"0b25987838c55809c1809f886c37941910a2fbe40fe8a776f5cd1401d6d25695","width":1982,"height":844,"mime":"image/png"}],"base":"538b3ae1938f07994d79012ee315f0ad71883b8e","head":"24107421ef","path":".lf/scratch/qa.html","build_id":"9a3ef03d723d79f5","controls":[],"protocol":{"revision":83,"min_revision":82}}</script>
 <script>
 (function () {
   "use strict";

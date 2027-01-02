@@ -1,0 +1,28 @@
+at: 41a77d18988add4c52a958f3f166ba33b83c64d7
+first:
+  - path: docs/server.md
+    why: the new sentences and where the label stays
+  - path: docs/work.md
+    why: reply versus `work show` line
+  - path: docs/surfaces.md
+  - path: release/unreleased/
+    why: protocol note wording only
+  - path: rust/loopflow-model/src/delivery.rs
+    why: bare wait sentences, one source
+  - path: rust/loopflow-execution/src/ops/task.rs
+    why: the one place the label is prefixed
+  - path: rust/loopflow/src/lf/commands/
+    why: field rename, `wait` to `reply`
+  - path: rust/loopflow/tests/work/pr_tests.rs
+    why: CLI proof of reply versus sentence
+  - path: rust/
+    why: updated pins
+  - path: swift/
+    why: test pins only, no production Swift
+  - path: .lf/qa/
+    why: QA runbook notes
+  - path: tests/fixtures/dto/
+    why: pinned wire strings
+hide:
+  - path: tests/fixtures/dto/server_schema.json
+    why: regenerated description of one field

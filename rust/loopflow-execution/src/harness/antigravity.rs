@@ -185,14 +185,14 @@ fn launch_folder(
     if instructions.is_none() && context.is_none() {
         return Ok(None);
     }
-    let prompts = cwd.join(".lf/prompts");
-    std::fs::create_dir_all(&prompts)?;
-    crate::git::exclude(cwd, crate::prompt::PROMPTS_EXCLUDE_ENTRY)?;
+    let prompts = crate::prompt::prompts_dir(cwd)?;
     // The server remembers every --add-dir on a conversation. Resuming
     // must replace the hooks there, or it will run both generations.
     let interactive = kind.mode() == super::Mode::Interactive;
     let folder = if interactive {
-        prompts.join(format!("session-{}-agy", owner.session))
+        let folder = prompts.join(format!("session-{}-agy", owner.session));
+        crate::prompt::ensure_prompt_dir(&folder)?;
+        folder
     } else {
         let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
         tempfile::Builder::new()
@@ -202,7 +202,7 @@ fn launch_folder(
             .keep()
     };
     let agents = folder.join(".agents");
-    std::fs::create_dir_all(&agents)?;
+    crate::prompt::ensure_prompt_dir(&agents)?;
     let replace = |path: &Path, bytes: Option<&[u8]>| -> Result<()> {
         if let Some(bytes) = bytes {
             let mut file = tempfile::NamedTempFile::new_in(path.parent().expect("launch folder"))?;
@@ -579,7 +579,7 @@ impl super::Launcher for loopflow_harness::Antigravity {
                         .store
                         .reserve_steer_adapter(&recording.session, &recording.attachment)?;
                     Ok::<_, anyhow::Error>(
-                        crate::steer::claim_launch(&recording.store, cwd, &adapter, false)?
+                        crate::steer::claim_launch(&recording.store, &adapter, false)?
                             .map(|(steers, _)| steers),
                     )
                 };
@@ -733,7 +733,6 @@ impl ChatWake {
         &mut self,
         owner: &Recording,
         adapter: &crate::steer::SteerAdapter,
-        cwd: &Path,
         child: u32,
     ) -> Result<()> {
         if let Some(request) = &mut self.pending {
@@ -753,7 +752,6 @@ impl ChatWake {
                 let thread = owner.store.session_thread(&owner.session)?;
                 let Some(steers) = crate::steer::claim_chat_wake(
                     &owner.store,
-                    cwd,
                     adapter,
                     thread.as_ref().map(AgentSessionId::as_str),
                 )?
@@ -825,6 +823,24 @@ mod tests {
     use super::{mpsc, AgentConfig, ContextMoment, Driver, StreamDriver};
     use loopflow_harness::HarnessKind;
     use loopflow_model::chat::types::Lifecycle;
+
+    #[test]
+    fn launch_folder_leaves_a_missing_checkout_absent() {
+        let ledger = crate::journal::TestLedgerGuard::new();
+        let recording = super::super::admit_for_test(ledger.home());
+        let missing = ledger.home().join("retired");
+        let config = AgentConfig {
+            system_prompt: "Answer in French.".into(),
+            ..AgentConfig::default()
+        };
+        let error = super::launch_folder(&config, &missing, super::LaunchKind::Chat, &recording)
+            .unwrap_err();
+        assert_eq!(
+            error.downcast_ref::<std::io::Error>().unwrap().kind(),
+            std::io::ErrorKind::NotFound
+        );
+        assert!(!missing.exists());
+    }
 
     /// Put the stand-in `agy` first on PATH; it keeps what it was sent in `home`.
     fn stand_in(home: &std::path::Path) -> crate::test_ambient::EnvGuard {

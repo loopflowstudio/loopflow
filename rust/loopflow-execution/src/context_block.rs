@@ -501,9 +501,10 @@ fn write_context_file(
     if path.exists() {
         return Ok(path);
     }
-    fs::create_dir_all(&prompts)?;
     if in_checkout {
-        crate::git::exclude(&delivery.repo, crate::prompt::PROMPTS_EXCLUDE_ENTRY)?;
+        crate::prompt::prompts_dir(&delivery.repo)?;
+    } else {
+        fs::create_dir_all(&prompts)?;
     }
     let mut file = tempfile::NamedTempFile::new_in(&prompts)?;
     std::io::Write::write_all(&mut file, content.as_bytes())?;

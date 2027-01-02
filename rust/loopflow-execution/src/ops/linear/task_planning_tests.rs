@@ -1590,7 +1590,7 @@ fn owned_tracker_checks_deliver_a_late_comment_to_worker_and_primary_once() {
             );
             assert_eq!(state.lock().await.sent("TeamChanges"), 1);
             assert!(marker.is_file());
-            let news = claim(db, repo, &worker, "native-worker", NativeBoundary::Turn)
+            let news = claim(db, &worker, "native-worker", NativeBoundary::Turn)
                 .unwrap()
                 .unwrap();
             assert!(
@@ -1611,11 +1611,9 @@ fn owned_tracker_checks_deliver_a_late_comment_to_worker_and_primary_once() {
             previous_check();
             check_owned_work(store, Some(&task.id)).await.unwrap();
             assert_eq!(state.lock().await.sent("TeamChanges"), 2);
-            assert!(
-                claim(db, repo, &worker, "native-worker", NativeBoundary::Turn)
-                    .unwrap()
-                    .is_none()
-            );
+            assert!(claim(db, &worker, "native-worker", NativeBoundary::Turn)
+                .unwrap()
+                .is_none());
             assert!(crate::steer::sessions_to_start(db).unwrap().is_empty());
         });
     });

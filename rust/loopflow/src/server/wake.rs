@@ -313,7 +313,6 @@ fn wake(
         adapter,
         thread,
         reach,
-        cwd,
         held_terminal,
         chat,
         ..
@@ -372,7 +371,7 @@ fn wake(
         (_, None) => return Ok(()),
     };
     let steers = if *chat {
-        steer::claim_chat_wake(store, cwd, adapter, Some(thread))?
+        steer::claim_chat_wake(store, adapter, Some(thread))?
     } else {
         steer::claim_work_session_wake(store, adapter, thread)?
     };
@@ -1451,13 +1450,12 @@ mod tests {
                 let listener = UnixListener::bind(&socket).unwrap();
                 let adapter = fixture.adapter.clone();
                 let parent = store.clone();
-                let cwd = fixture.home.path().join("repo");
                 let wake = std::thread::spawn(move || {
                     let (mut stream, _) = listener.accept().unwrap();
                     let mut request = String::new();
                     stream.read_to_string(&mut request).unwrap();
                     assert!(request.is_empty(), "the parent reads its own steer");
-                    let claim = steer::claim_chat_wake(&parent, &cwd, &adapter, Some(thread))
+                    let claim = steer::claim_chat_wake(&parent, &adapter, Some(thread))
                         .unwrap()
                         .unwrap();
                     std::io::Write::write_all(&mut stream, b"started\n").unwrap();
@@ -1841,7 +1839,6 @@ mod tests {
         );
         let overflow = steer::claim(
             store,
-            fixture.home.path(),
             &fixture.adapter,
             "native",
             steer::NativeBoundary::Turn,
@@ -1970,7 +1967,6 @@ mod tests {
         );
         let update = steer::claim(
             store,
-            fixture.home.path(),
             &fixture.adapter,
             "native",
             steer::NativeBoundary::Turn,
@@ -2435,7 +2431,6 @@ mod tests {
         assert!(!text.contains("pr/1"), "{text}");
         let update = loopflow_execution::steer::claim(
             &fixture.store,
-            fixture.home.path(),
             &fixture.adapter,
             "native",
             loopflow_execution::steer::NativeBoundary::Turn,
@@ -2933,15 +2928,9 @@ mod tests {
         );
         assert!(store.session_steers("held-review", 0, 10).unwrap().pending > 0);
 
-        let review = steer::claim(
-            store,
-            held.home.path(),
-            &held.adapter,
-            "native",
-            steer::NativeBoundary::Turn,
-        )
-        .unwrap()
-        .unwrap();
+        let review = steer::claim(store, &held.adapter, "native", steer::NativeBoundary::Turn)
+            .unwrap()
+            .unwrap();
         assert!(review.text.contains("Read scratch/explore.html"));
         steer::delivered(store, "held-review", &review);
         assert!(store.is_task_held(&held.task).unwrap());
@@ -3060,7 +3049,6 @@ mod tests {
         );
         let claimed = loopflow_execution::steer::claim(
             &agy.store,
-            agy.home.path(),
             &agy.adapter,
             "native",
             loopflow_execution::steer::NativeBoundary::Turn,

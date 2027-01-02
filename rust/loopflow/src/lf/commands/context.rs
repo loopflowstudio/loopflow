@@ -356,7 +356,7 @@ pub fn emit_block(
     }
     let news = match (&adapter, input["session_id"].as_str()) {
         (Some(adapter), Some(thread)) => {
-            read_news(&delivery, adapter, thread, &input, !answered, prompt)
+            read_news(adapter, thread, &input, !answered, prompt)
         }
         _ => Ok(News::default()),
     }
@@ -439,7 +439,6 @@ struct News {
 /// writing what changed on its Tasks as steers. `unrecorded`: no server
 /// recorded this boundary, so a provider start selects its conversation here.
 fn read_news(
-    delivery: &loopflow_execution::context_block::ContextDelivery,
     adapter: &loopflow_execution::steer::SteerAdapter,
     thread: &str,
     input: &serde_json::Value,
@@ -505,8 +504,7 @@ fn read_news(
             Ok(())
         })?;
     }
-    let steers =
-        loopflow_execution::steer::claim(&store, &delivery.repo, adapter, thread, boundary)?;
+    let steers = loopflow_execution::steer::claim(&store, adapter, thread, boundary)?;
     Ok(News {
         again: steers.is_some(),
         steers: steers.map(|steers| (store, steers)),
@@ -846,21 +844,10 @@ mod tests {
                 loopflow_storage::steer::SteerDeliveryMode::Immediate,
             )
             .unwrap();
-        let delivery = ContextDelivery {
-            capture_key: None,
-            identity: None,
-            repository: None,
-            repo: home.path().to_owned(),
-            home: home.path().to_owned(),
-            wave: None,
-            skill_file: None,
-            submitted_docs: None,
-            references: Vec::new(),
-        };
         let start = serde_json::json!({"session_id":"native","hook_event_name":"SessionStart","source":"resume"});
-        let recorded = read_news(&delivery, &adapter, "native", &start, false, false).unwrap();
+        let recorded = read_news(&adapter, "native", &start, false, false).unwrap();
         assert!(recorded.steers.is_none());
-        let opening_prompt = read_news(&delivery, &adapter, "native", &start, false, true).unwrap();
+        let opening_prompt = read_news(&adapter, "native", &start, false, true).unwrap();
         assert!(opening_prompt.steers.unwrap().1.text.contains("WAITING"));
         store
             .save_session_steer(
@@ -870,7 +857,7 @@ mod tests {
                 loopflow_storage::steer::SteerDeliveryMode::Immediate,
             )
             .unwrap();
-        let chat = read_news(&delivery, &adapter, "native", &start, true, false).unwrap();
+        let chat = read_news(&adapter, "native", &start, true, false).unwrap();
         assert!(chat.steers.unwrap().1.text.contains("FOR_CHAT"));
     }
 
@@ -917,19 +904,8 @@ mod tests {
             .unwrap();
         std::env::set_var(LAUNCH_STEERS_ENV, serde_json::to_string(&ids).unwrap());
 
-        let delivery = ContextDelivery {
-            capture_key: None,
-            identity: None,
-            repository: None,
-            repo: home.path().to_owned(),
-            home: home.path().to_owned(),
-            wave: None,
-            skill_file: None,
-            submitted_docs: None,
-            references: Vec::new(),
-        };
         let start = serde_json::json!({"session_id":"native","hook_event_name":"SessionStart"});
-        let news = read_news(&delivery, &adapter, "native", &start, true, true).unwrap();
+        let news = read_news(&adapter, "native", &start, true, true).unwrap();
 
         assert!(
             news.steers.is_none(),

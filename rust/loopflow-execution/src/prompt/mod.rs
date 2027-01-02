@@ -12,7 +12,7 @@ pub mod structured_reply;
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::io::Write;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Instant;
@@ -1645,6 +1645,29 @@ pub(crate) fn format_clipboard(clipboard: &str) -> String {
     render_reference(&format!("<lf:clipboard>\n{clipboard}\n</lf:clipboard>"))
 }
 
+// Create one level at a time so even a concurrent removal cannot recreate the checkout.
+pub(crate) fn ensure_prompt_dir(path: &Path) -> io::Result<()> {
+    match fs::create_dir(path) {
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists && path.is_dir() => Ok(()),
+        result => result,
+    }
+}
+
+pub(crate) fn prompts_dir(repo_root: &Path) -> io::Result<PathBuf> {
+    if !repo_root.is_dir() {
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            format!("Missing checkout at {}", repo_root.display()),
+        ));
+    }
+    let lf = repo_root.join(".lf");
+    ensure_prompt_dir(&lf)?;
+    let prompts = lf.join("prompts");
+    ensure_prompt_dir(&prompts)?;
+    crate::git::exclude(repo_root, PROMPTS_EXCLUDE_ENTRY)?;
+    Ok(prompts)
+}
+
 /// Write a runtime prompt file and return its path.
 ///
 /// In-repo: `.lf/prompts/<file>` — agent reads this at runtime.
@@ -1658,10 +1681,8 @@ pub fn write_prompt_log(
     prompt: &str,
     skill_name: &str,
     sources: Option<&[String]>,
-) -> Result<PathBuf, CoreError> {
-    let prompts_dir = repo_root.join(".lf/prompts");
-    fs::create_dir_all(&prompts_dir)?;
-    crate::git::exclude(repo_root, PROMPTS_EXCLUDE_ENTRY)?;
+) -> io::Result<PathBuf> {
+    let prompts_dir = prompts_dir(repo_root)?;
 
     let timestamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
     // Replace / with . so namespaced skills (e.g., garden/scan) don't create subdirectories.
@@ -2640,6 +2661,16 @@ mod tests {
     // ==========================================================================
     // prompt log tests
     // ==========================================================================
+
+    #[test]
+    fn write_prompt_log_leaves_a_missing_checkout_absent() {
+        let home = tempfile::tempdir().unwrap();
+        let missing = home.path().join("retired");
+        let error = write_prompt_log(&missing, "test", "skill", None).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::NotFound);
+        assert!(error.to_string().contains(&missing.display().to_string()));
+        assert!(!missing.exists());
+    }
 
     #[test]
     fn write_prompt_log_creates_file() {

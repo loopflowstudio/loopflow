@@ -87,6 +87,7 @@ lf steer INF-123 "keep the public API"                # other Sessions on the Ta
 lf steer SESSION "skip the vendored code"             # one Session
 lf --work parser steer "tokenizer first"              # Sessions under parser
 lf session steers SESSION --json                      # deliveries and reasons for waiting
+lf session steers SESSION --source STEER_ID           # complete JSON for one steer from the store
 lf run pause RUN_ID --stop                            # stop its running Flow; stay in Working
 lf run pause RUN_ID                                   # hold the Run and keep its conversation open
 lf run INF-123                                        # continue from the saved position
@@ -101,7 +102,9 @@ Area and repository steers wake idle work sessions and wait for a chat's
 next turn. With `lf steer --json`, `delivery.sentence` holds the printed
 summary, including counts for three or more Sessions. `delivery.sessions`
 has each Session's line. In `lf session steers SESSION --json`, `waiting`
-explains pending delivery and is `null` when nothing is pending.
+explains pending delivery and is `null` when nothing is pending. Hook
+deliveries write no steer files into the checkout and cite
+`lf session steers SESSION --source STEER_ID` when an excerpt is truncated.
 
 `lf steer INF-123` saves direction for the Task's running or future Run steps.
 When run from inside a Session (via `LF_AGENT_CALLER`), `lf` excludes the

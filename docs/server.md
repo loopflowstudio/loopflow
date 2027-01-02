@@ -1014,7 +1014,7 @@ this `WorkspaceRetirement` value.
 | `running` | `false` | Held by a running Session, Flow, or shell job. |
 | `persistent` | `false` | Branch is marked persistent and stays on disk. |
 | `uncommitted_changes` | `true` | Save the edits or discard them with the printed command. |
-| `unsettled_delivery` | `true` | Resolve the PR or review the retained branch before removal. |
+| `unsettled_delivery` | `true` | Resolve the PR, review the retained branch, or delete a leftover directory from an unfinished removal. |
 | `unreadable_pr` | `true` | Correct the linked PR’s URL or check GitHub access. |
 | `other` | `true` after 3 consecutive failures | Cleanup retries with backoff. Inspect the checkout before removing it. |
 

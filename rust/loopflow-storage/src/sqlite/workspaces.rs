@@ -15,7 +15,7 @@ use crate::work::task::{
     CiObservation, GithubObservation, GithubPr, PrMergeRequest, PrPhase, PrPresentation,
     PrPublication, Task, TaskPr, TaskPrId,
 };
-use crate::{StoreError, StoreResult};
+use crate::{StoreError, StoreResult, TaskPrMergeEvidenceOutcome};
 
 #[derive(Debug, Clone)]
 pub struct WorkspaceRecord {
@@ -356,7 +356,7 @@ impl SqliteStore {
                     (None, _) => pr,
                 };
                 return Err(StoreError::InvalidAuthority(format!(
-                    "Work has an unsettled pull request outside this Workspace ({reference})"
+                    "Work has an active pull request outside this Workspace ({reference})"
                 )));
             }
         }
@@ -697,6 +697,7 @@ impl SqliteStore {
     }
 
     pub fn update_task_pr(&self, pr: &TaskPr) -> StoreResult<()> {
+        validate_task_pr(pr)?;
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         update_task_pr(&tx, pr)?;
@@ -747,7 +748,7 @@ impl SqliteStore {
         &self,
         settled: &TaskPr,
         merged_at: Option<OffsetDateTime>,
-    ) -> StoreResult<crate::TaskPrMergeEvidenceOutcome> {
+    ) -> StoreResult<TaskPrMergeEvidenceOutcome> {
         validate_task_pr(settled)?;
         if settled.phase() != PrPhase::Merged {
             return Err(StoreError::InvalidData(
@@ -1022,7 +1023,6 @@ pub(super) fn insert_task_pr(conn: &Connection, pr: &TaskPr) -> StoreResult<()> 
 }
 
 fn update_task_pr(conn: &Connection, pr: &TaskPr) -> StoreResult<()> {
-    validate_task_pr(pr)?;
     let publication = pr.publication.as_ref();
     let presentation = publication.and_then(|publication| publication.presentation.as_ref());
     let github = publication.and_then(|publication| publication.github.as_ref());
@@ -1169,7 +1169,7 @@ fn settle_task_pr_merged_in(
     conn: &Connection,
     settled: &TaskPr,
     merged_at: Option<OffsetDateTime>,
-) -> StoreResult<crate::TaskPrMergeEvidenceOutcome> {
+) -> StoreResult<TaskPrMergeEvidenceOutcome> {
     let (accepted_at, already_merged) = conn
         .query_row(
             "SELECT merged_at,merge_commit IS NOT NULL FROM pull_requests WHERE id=?1",
@@ -1180,18 +1180,18 @@ fn settle_task_pr_merged_in(
         .ok_or(StoreError::NotFound)?;
     let observed_at = merged_at.map(OffsetDateTime::unix_timestamp);
     let outcome = match (accepted_at, observed_at) {
-        (None, Some(_)) => crate::TaskPrMergeEvidenceOutcome::Accepted,
+        (None, Some(_)) => TaskPrMergeEvidenceOutcome::Accepted,
         (Some(accepted), Some(observed)) if accepted == observed => {
-            crate::TaskPrMergeEvidenceOutcome::Repeated
+            TaskPrMergeEvidenceOutcome::Repeated
         }
-        (Some(accepted), Some(_)) => crate::TaskPrMergeEvidenceOutcome::Conflict {
+        (Some(accepted), Some(_)) => TaskPrMergeEvidenceOutcome::Conflict {
             accepted_at: accepted,
         },
-        (_, None) => crate::TaskPrMergeEvidenceOutcome::Missing,
+        (_, None) => TaskPrMergeEvidenceOutcome::Missing,
     };
 
-    // The first settlement publishes the PR as part of update_task_pr.
-    if outcome == crate::TaskPrMergeEvidenceOutcome::Accepted {
+    // The first merge publishes the PR as part of update_task_pr.
+    if outcome == TaskPrMergeEvidenceOutcome::Accepted {
         conn.execute(
             "UPDATE pull_requests SET merged_at=?2 WHERE id=?1",
             params![settled.id.as_str(), observed_at],
@@ -1199,7 +1199,7 @@ fn settle_task_pr_merged_in(
     }
     update_task_pr(conn, settled)?;
     // Late evidence can belong to a PR since replaced locally or on another Machine.
-    if already_merged && outcome == crate::TaskPrMergeEvidenceOutcome::Accepted {
+    if already_merged && outcome == TaskPrMergeEvidenceOutcome::Accepted {
         let current: bool = conn.query_row(
             "SELECT EXISTS(SELECT 1 FROM pull_requests p JOIN tasks t ON t.id=p.task_id
              WHERE p.id=?1 AND json_extract(t.planning_pull_request,'$.phase')='merged'
@@ -1212,7 +1212,7 @@ fn settle_task_pr_merged_in(
             publish_task_pr(conn, settled)?;
         }
     }
-    if let crate::TaskPrMergeEvidenceOutcome::Conflict { accepted_at } = outcome {
+    if let TaskPrMergeEvidenceOutcome::Conflict { accepted_at } = outcome {
         let checked_at = settled
             .github_observation
             .as_ref()
@@ -1496,7 +1496,7 @@ mod tests {
     }
 
     #[test]
-    fn abandoned_pr_can_settle_as_merged_but_cannot_then_be_closed() {
+    fn closing_a_pr_is_reversible_but_merging_is_final() {
         let now = OffsetDateTime::now_utc();
         let (_dir, store, open) = open_pr(now);
         let mut closed = open.clone();
@@ -1586,7 +1586,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             store.settle_task_pr_merged(&first, Some(now)).unwrap(),
-            crate::TaskPrMergeEvidenceOutcome::Accepted
+            TaskPrMergeEvidenceOutcome::Accepted
         );
         let (number, _, detail) = store
             .landed_pr(None, None, first.task_id.as_str())
@@ -1597,7 +1597,7 @@ mod tests {
     }
 
     #[test]
-    fn owned_workspace_records_publication_and_releases_the_settled_reservation() {
+    fn owned_workspace_records_publication_and_releases_the_reservation_on_close() {
         let (_dir, store, task, placement) = crate::test_fixture::task();
         store.seed_unplaced_task(&task);
         let row = place(&store, &task, &placement, task.worktree().unwrap());
@@ -1652,7 +1652,7 @@ mod tests {
     }
 
     #[test]
-    fn reservation_on_a_new_workspace_requires_the_previous_pr_to_settle() {
+    fn an_active_pr_blocks_reservation_on_a_new_workspace() {
         let (_dir, store, task, placement) = crate::test_fixture::task();
         store.seed_unplaced_task(&task);
         let old = place(&store, &task, &placement, task.worktree().unwrap());

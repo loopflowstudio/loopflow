@@ -1464,12 +1464,9 @@ pub(super) async fn record_stack_parent(
     }
     // A retry keeps its historical parent identity for sync.
     // Its branch may already be deleted and must not be republished.
-    if parent.pr.as_ref().is_some_and(|pr| !pr.is_active()) {
-        return Ok((
-            parent.pr.expect("settled parent has a PR record"),
-            parent.task.identifier,
-            None,
-        ));
+    match parent.pr {
+        Some(pr) if !pr.is_active() => return Ok((pr, parent.task.identifier, None)),
+        _ => {}
     }
     let state = stack_parent_branch(main_repo, &parent)?;
     let mut revoked = None;

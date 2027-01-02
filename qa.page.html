@@ -1,0 +1,41 @@
+<h1>QA: vanished checkouts and stored steers</h1>
+<p><strong>Passed. No code fixes were needed.</strong> Branch <code>lf</code> at <code>9f12771bae</code> on a throwaway Machine: real Git worktrees, the real CLI, real hooks. The provider was the <code>claude</code> stand-in. The old side was the installed <code>lf</code>, built from this branch's merge base <code>538b3ae19</code>.</p>
+
+<h2>Left over, worst first</h2>
+<ul>
+<li><strong>Local branches stay behind.</strong> Rows retired for a gone checkout leave <code>qa/…-plain</code>, <code>qa/…-dangling</code> and <code>qa/…-detached</code>. No commit is lost, and <code>git branch</code> keeps listing them.</li>
+<li><strong>Upgrade delay for a broken <code>.git</code>.</strong> A row the old build already failed keeps its retry time. The new sentence appears at the next retry, not on the first sweep.</li>
+<li><code>lf session steers &lt;session&gt; --source</code> prints the whole steer as JSON with escaped newlines, even without <code>--json</code>. A malformed ID answers <code>invalid id: invalid character</code>. Both come from the existing command.</li>
+</ul>
+
+<h2>Cleanup, after the real 15-minute grace</h2>
+<table>
+<tr><th>Checkout state</th><th>Old build</th><th>This branch</th></tr>
+<tr><td>Plain directory at the old path</td><td><code>fatal: not a git repository</code>, cause <code>other</code></td><td>Retired on the first sweep; <code>.runs/job.log</code> and <code>.lf/prompts</code> files untouched</td></tr>
+<tr><td>Failed <code>git worktree remove --force</code></td><td>same <code>fatal</code></td><td><code>unsettled_delivery</code>, needs a person, 0 failures for a fresh row</td></tr>
+<tr><td>… then directory deleted</td><td>n/a</td><td>Retired on the next sweep</td></tr>
+<tr><td>Intact, no PR</td><td>n/a</td><td>Kept; the printed <code>worktree rm</code> command worked, then retired</td></tr>
+<tr><td>Detached HEAD</td><td>n/a</td><td>Kept; the printed <code>git worktree remove .</code> worked, then retired</td></tr>
+<tr><td>Abandoned, plain directory</td><td>n/a</td><td>Canceled, branch deleted, files untouched</td></tr>
+</table>
+<p>What <code>lf work show</code> says for the broken leftover:</p>
+<pre>584653 · case dangling2
+Checkout removal did not finish. Inspect …/dangling2, save anything needed, then delete the directory.</pre>
+<p>A final <code>lf machine cleanup</code> over everything exited 0 with all six rows <code>retired</code>.</p>
+
+<h2>Steers</h2>
+<table>
+<tr><th>Scenario</th><th>Seen</th></tr>
+<tr><td>Checkout removed during a conversation, 20 KB steer</td><td>Hook delivered an excerpt citing <code>--source</code>; that command returned the text through <code>END-MARK</code>; the path stayed absent</td></tr>
+<tr><td><code>lf session resume</code> with the checkout gone</td><td>Resumed in the main checkout with “Checkout is missing on disk”, delivered the steer, created nothing</td></tr>
+<tr><td>Resume with a live checkout</td><td>Steer delivered; no steer file in <code>.lf/prompts</code></td></tr>
+<tr><td>Next turn after delivery</td><td>Not delivered again</td></tr>
+</table>
+
+<h2>Not reached</h2>
+<ul>
+<li>Antigravity launch and chat wake, and Codex, OpenCode and Pi delivery: no real providers were run. Antigravity's missing-folder case has a unit test.</li>
+<li>A completed Task with a merged PR. Gone-checkout release happens before any PR read; the branch's retirement tests cover it.</li>
+<li>The four real rows on the live store and their LaunchAgents: left alone.</li>
+<li>Desktop: no Swift or wire change.</li>
+</ul>

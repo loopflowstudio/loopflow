@@ -1,0 +1,10 @@
+at: 1a8087de6181cabaf192ca09b4fa0b05fba72963
+first:
+  - path: rust/loopflow-execution/src/ops/tracker.rs
+    why: tracker lookups now take the store's home
+  - path: rust/loopflow-execution/src/config.rs
+  - path: rust/loopflow-execution/src/config/settings.rs
+  - path: rust/loopflow/src/server/plan_sync.rs
+    why: store-bound callers pass home
+  - path: rust/loopflow/src/server/plan_sync/tests/reconcile_repository.rs
+    why: tests isolate hub config

@@ -11,7 +11,5 @@ at handshake. No SQLite migration or manual cleanup is required.
   the wait sentence while queued (matching `WorkExecution.completion.sentence`)
   and `null` once completed. If GitHub is unreachable or the PR closed without
   merging, the Machine returns `conflict` and queues nothing.
-- Desktop and Mobile pair the Work's label with `pending` in a Notice (Desktop
-  uses the short name or title; Mobile uses the short name, tracker identifier,
-  or title). Desktop keeps the leaf open and selected. Mobile keeps **Undo** to
-  cancel the request.
+- Desktop and Mobile add the Work’s name to `pending` in the Notice. Desktop
+  keeps the leaf open and selected. Mobile keeps **Undo** to cancel the request.

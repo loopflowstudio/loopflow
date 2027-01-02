@@ -1464,12 +1464,10 @@ offers **Reopen**. If the check fails, Mobile posts a Notice and writes nothing.
 
 Completing a leaf skips the check and keeps offline queueing and **Undo**.
 If the PR is open or publishing, Mobile replaces the completion Notice with
-the Work’s short name, tracker identifier, or title and the Machine’s wait
-sentence, such as `LOO-12: Completes when PR #1979 merges` (or
-`Update the guide: Completes when PR #912 merges` when the Work has no short
-name or tracker identifier). Mobile shortens long names to leave room for the
-wait sentence. **Undo** cancels the request. The row returns open when the feed
-catches up.
+a message like `Update the guide: Completes when PR #912 merges`. Mobile uses
+the first available short name, tracker identifier, or title and shortens long
+names to leave room for the wait sentence. **Undo** cancels the request.
+The row returns open when the feed catches up.
 
 If a new child blocks either action, Mobile clears any completion Notice and
 asks again with the updated list. If no children remain, Mobile shows the

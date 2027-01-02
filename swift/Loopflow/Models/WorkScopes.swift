@@ -29,7 +29,7 @@ public extension WorkEnding {
 }
 
 public extension TaskCompletionReceipt {
-    func waiting(naming name: String) -> String? {
+    func waitingMessage(for name: String) -> String? {
         pending.map { "\(name): \($0)" }
     }
 }

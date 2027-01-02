@@ -201,7 +201,7 @@ mod tests {
     use crate::test_fixture::store_with_task;
 
     #[test]
-    fn queued_completion_uses_the_work_path_and_newest_current_pr_while_open() {
+    fn queued_completion_follows_the_newest_current_pr_while_open() {
         let (_home, store, task) = crate::test_fixture::unowned_task();
         let workspace = loopflow_model::id::WorkspaceId::new();
         store.conn.lock().unwrap().execute_batch(&format!(
@@ -217,10 +217,7 @@ mod tests {
         assert_eq!(read(), None);
         store.request_task_completion(&task, None).unwrap().unwrap();
         assert_eq!(store.work_label(&task).unwrap(), "sync");
-        assert_eq!(
-            read().unwrap().sentence,
-            "sync will complete when PR #2 merges"
-        );
+        assert_eq!(read().unwrap().sentence, "Completes when PR #2 merges");
         store.abandon_task_now(&task, "superseded", None).unwrap();
         assert_eq!(read(), None);
     }

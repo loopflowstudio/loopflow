@@ -9,7 +9,7 @@ Every `WorkExecution` now includes `completion`. In `TaskSnapshot` and
 `runtime.completion` in `lf work status <ID> --json`. The value is `null`
 or an object with `status` (`waiting` or `failed`), `word` and `sentence`.
 
-At Run end, the queued sentence replaces the end message. Named Work uses
-its path name. Run status stays unchanged. Loopflow Desktop keeps the
-completion visible in the sidebar, **All Work** and **Brief** after the
-Notice expires.
+At Run end, the queued sentence replaces the end message without changing
+Run status. PR wait sentences omit the Work label. Retry and finish commands
+use the path for named Work. Loopflow Desktop keeps the completion visible
+in the sidebar, **All Work** and **Brief** after the Notice expires.

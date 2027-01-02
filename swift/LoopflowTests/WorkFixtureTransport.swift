@@ -437,7 +437,7 @@ actor WorkFixtureTransport: WorkTransport {
             }
             triageWrites.append((.complete, work, children))
             let wait = prPhases[work] == .publishing ? "its pull request opens and merges" : "PR #1979 merges"
-            return (workRevisions, TaskCompletionReceipt(pending: "\(node.displayName) will complete when \(wait)", children: []))
+            return (workRevisions, TaskCompletionReceipt(pending: "\(node.displayName): Completes when \(wait)", children: []))
         }
         triageWrites.append((.complete, work, children))
         return (try setWorkEnded(work, reason: .completed), TaskCompletionReceipt(pending: nil, children: open.map { .string($0.id.rawValue) }))

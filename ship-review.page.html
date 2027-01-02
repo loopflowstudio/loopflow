@@ -1,0 +1,141 @@
+<h1>Ship review: separate captured Skill bindings from resolved Skills</h1>
+<p><code>Skill</code> used to cover an authored reference, a stored Graph binding, and a launchable definition, so reading <code>skill.content</code> from a Graph step compiled and emitted an empty <code>&lt;lf:skill:…&gt;</code> tag. Those three states are now separate Rust types with unchanged SQLite and recipe JSON shapes (<a href="https://github.com/loopflowstudio/loopflow/pull/2564">PR #2564</a>, reading order in <a href="tour.yaml">tour.yaml</a>).</p>
+
+<h2>What changes for the person</h2>
+<p>User-visible Skill freezing and resolution semantics stay the same, with three observable differences:</p>
+<ul>
+  <li><strong>Step-level <code>action_style</code> travels in <code>occurrence.values</code>.</strong> Inspecting a step with a Flow-level style now surfaces it under <code>occurrence.values</code>, and <code>lf flow show --json</code> reports a one-time new <code>composition.revision</code> for Flows that set step-level <code>action_style</code> (still stable across reads and still sensitive to edits).</li>
+  <li><strong>Removed builtins fail preflight before any harness launches.</strong> Answering or continuing a Run whose captured builtin no longer exists now returns <code>Error: skill not found: &lt;name&gt;</code> with the checkpoint still waiting, instead of advancing past the prompt boundary.</li>
+  <li><strong>In-flight Runs from PR #2553 drop top-level step <code>action_style</code>.</strong> A content-less builtin step admitted by the unreleased #2553 build ignores top-level <code>action_style</code> and uses the Skill's own style hint for remaining steps; stored Graph rows are not rewritten.</li>
+</ul>
+
+<p>Try it against any Flow step with <code>action_style</code>:</p>
+<pre><code>lf config show --graph demo --step write --json</code></pre>
+<pre><code>{
+  "occurrence": {
+    "graph": "demo",
+    "id": "write",
+    "source": "repository",
+    "path": "&lt;repo&gt;/.lf/flows/demo.yaml",
+    "address": "id:write",
+    "values": {
+      "action_style": "exploratory"
+    }
+  }
+}</code></pre>
+
+<h2>How it works</h2>
+<div class="lf-split">
+  <div class="lf-sticky">
+    <lf-map>
+      <lf-node key="authored" title="Authored Flow step" kicker="StepTarget · SkillReference" delta="occurrences built at parse" diff="added">
+        <p>Parsed YAML before catalog capture. Holds only name and <code>OccurrenceSettings</code>.</p>
+      </lf-node>
+      <lf-node key="captured" title="Stored Graph step" kicker="CapturedSkill" delta="3-arm enum; no content accessor" diff="added">
+        <p>Persisted in <code>runs.graph</code> and <code>task_graphs.graph</code>. Must call <code>resolved()</code>.</p>
+      </lf-node>
+      <lf-node key="recipe" title="Exported recipe input" kicker="StoredSkillInvocation::Recipe" delta="reuses SkillReference" diff="changed">
+        <p><code>--skill-input</code> files written by <code>sync-skills</code>; resolved in the launch checkout.</p>
+      </lf-node>
+      <lf-node key="resolved" title="Launchable Skill" kicker="Skill { content: String }" delta="non-optional content" diff="changed">
+        <p>Prompt rendering, attribution, settings resolution, and runtime <code>SkillInvocation</code>.</p>
+      </lf-node>
+      <lf-tier label="Authoring">authored</lf-tier>
+      <lf-tier label="Persisted">captured recipe</lf-tier>
+      <lf-tier label="Launch">resolved</lf-tier>
+      <lf-edge from="authored" to="captured" diff="added"/>
+      <lf-edge from="captured" to="recipe" style="dashed" diff="changed"/>
+      <lf-edge from="captured" to="resolved" diff="changed"/>
+      <lf-edge from="recipe" to="resolved" diff="changed"/>
+    </lf-map>
+  </div>
+
+  <div class="lf-pane">
+    <section data-panel="node:authored">
+      <h3>Authored Flow step (<code>StepTarget</code> &amp; <code>SkillReference</code>)</h3>
+      <p>Parsing a Flow no longer creates half-empty <code>Skill</code> values or reads repository Skill files prematurely. Each authored step builds its <code>OccurrenceSettings</code>—including step-level <code>action_style</code>—at its original YAML position before expanding interactive steps, and <code>Target</code> narrows strictly to <code>Skill | Graph</code>.</p>
+      <lf-diff path="rust/loopflow-execution/src/graph/mod.rs" lines="110-135">
+        <lf-note line="116"><code>#[serde(deny_unknown_fields)]</code> prevents a malformed runtime <code>SkillInvocation</code> from silently falling through into the untagged <code>Recipe</code> arm.</lf-note>
+      </lf-diff>
+      <lf-diff path="rust/loopflow-execution/src/config/settings.rs" lines="55-74">
+        <lf-note line="63">Step-level <code>action_style</code> lands in <code>occurrence.values</code> here, removing the old <code>if skill.content.is_some()</code> special case.</lf-note>
+      </lf-diff>
+    </section>
+
+    <section data-panel="node:captured">
+      <h3>Stored Graph step (<code>CapturedSkill</code>)</h3>
+      <p><code>ConcreteSkill.skill</code> and <code>ConcreteXor.router</code> hold <code>CapturedSkill</code>. The enum exposes only <code>name()</code>, <code>occurrence()</code>, and <code>occurrence_mut()</code>—no code can read prompt text without calling <code>CapturedSkill::resolved()</code>. Deserialization inspects <code>content</code> first, then <code>source</code>, so corrupt rows never silently degrade to a bare builtin.</p>
+      <lf-file path="rust/loopflow-execution/src/graph/captured.rs" lines="7-32">
+        <lf-note line="15"><code>#[serde(untagged)]</code> preserves existing SQLite JSON: <code>Builtin</code> is strictly <code>{name, occurrence?}</code>, <code>BuiltinExtension</code> adds <code>source.body</code>, and <code>Frozen</code> serializes through <code>Skill</code>.</lf-note>
+      </lf-file>
+      <lf-file path="rust/loopflow-execution/src/graph/captured.rs" lines="66-97">
+        <lf-note line="78">Presence of <code>content</code> routes strictly to <code>Frozen</code>; presence of <code>source</code> without <code>body</code> errors instead of falling back to <code>Builtin</code>.</lf-note>
+      </lf-file>
+      <lf-diff path="rust/loopflow-execution/src/task_graph.rs" lines="38-66">
+        <lf-note line="57">All three launch preflight sites share <code>reachable_skills</code>, catching removed builtins before any harness spawns.</lf-note>
+      </lf-diff>
+    </section>
+
+    <section data-panel="node:recipe">
+      <h3>Exported recipe input (<code>StoredSkillInvocation</code>)</h3>
+      <p><code>--skill-input</code> carries either a resolved runtime capture (<code>content</code> present) or an exported recipe (<code>{skill: {name, occurrence}, arguments}</code>) that selects any builtin or repository Skill fresh in the launch checkout. Recipes never parse as <code>CapturedSkill</code> because <code>{name, occurrence}</code> in a stored Graph means builtin-only.</p>
+      <lf-diff path="rust/loopflow-execution/src/skills/invocation.rs" lines="15-43">
+        <lf-note line="34">Recipe inputs load fresh from <code>repo</code>, re-attach <code>occurrence</code>, and apply step-level <code>action_style</code> through the same <code>apply_occurrence_style()</code> helper used by <code>CapturedSkill::resolved()</code>.</lf-note>
+      </lf-diff>
+    </section>
+
+    <section data-panel="node:resolved">
+      <h3>Launchable <code>Skill</code></h3>
+      <p><code>Skill.content</code> is now a non-optional <code>String</code>, and <code>Skill::named()</code> is <code>#[cfg(test)]</code> only. <code>CapturedSkill::resolved()</code> merges embedded builtins (and any captured <code>SkillAddendum</code>) in memory without reading the checkout, then applies <code>occurrence.action_style()</code>. Prompt formatting and attribution drop their dead empty-content and <code>vendor_skill</code> branches.</p>
+      <lf-diff path="rust/loopflow-execution/src/skills/catalog.rs" lines="44-99">
+        <lf-note line="96">One post-resolution hook applies step-level <code>action_style</code> for all three captured arms.</lf-note>
+      </lf-diff>
+      <lf-diff path="rust/loopflow-execution/src/prompt/mod.rs" lines="1545-1557">
+        <lf-note line="1548">The empty <code>&lt;lf:skill:…&gt;</code> fallback is gone; callers must pass a resolved <code>Skill</code>.</lf-note>
+      </lf-diff>
+    </section>
+  </div>
+</div>
+
+<h3>Key types and stored shapes</h3>
+<table>
+  <thead>
+    <tr><th>Type</th><th>Role</th><th>Stored / wire shape</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><code>SkillReference</code></td><td>Authored Flow step &amp; exported recipe pointer</td><td><code>{name, occurrence?}</code> with <code>deny_unknown_fields</code></td></tr>
+    <tr><td><code>CapturedSkill</code></td><td>Persisted step in <code>runs.graph</code> / <code>task_graphs.graph</code></td><td><code>Builtin</code>: <code>{name, occurrence?}</code> · <code>BuiltinExtension</code>: adds <code>source.body</code> · <code>Frozen</code>: full <code>Skill</code></td></tr>
+    <tr><td><code>Skill</code></td><td>Launchable definition (<code>content: String</code>)</td><td>Unchanged JSON; <code>content</code> always present</td></tr>
+    <tr><td><code>OccurrenceSettings</code></td><td>Flow provenance &amp; step overrides</td><td><code>values</code> holds catalog settings plus optional <code>"action_style"</code></td></tr>
+    <tr><td><code>Target</code></td><td>Direct CLI lookup (<code>resolve_definition</code>)</td><td>Narrowed to <code>Skill(Skill) | Graph(GraphDefinition)</code></td></tr>
+  </tbody>
+</table>
+
+<h2>Trade-offs &amp; security</h2>
+<ul>
+  <li><strong>No <code>config::catalog::DEFINITIONS</code> entry for <code>action_style</code>.</strong> Adding it to the catalog would expose a step-only Skill declaration in <code>lf config catalog</code>, <code>.lf/config.yaml</code>, Desktop settings, and <code>server_schema.json</code>. Keeping it in <code>occurrence.values</code> works because every settings reader filters by catalog membership and Desktop decodes only <code>graph</code>, <code>id</code>, and <code>address</code> from <code>occurrence</code>.</li>
+  <li><strong>No compatibility fold for #2553 top-level <code>action_style</code>.</strong> PR #2553 merged untagged, no Flow in this repository sets step-level <code>action_style</code>, and the dev Machine store had 0 content-less bindings with top-level <code>action_style</code> across 5,958 <code>runs</code> and 1,100 <code>task_graphs</code> rows (other Machines were not read). Worst case if an in-flight Run exists on another Machine is one step using the Skill's own hint.</li>
+  <li><strong>Recipes stay separate from <code>CapturedSkill</code>.</strong> Reading recipe inputs through <code>CapturedSkill</code> would overload <code>{name, occurrence}</code> to mean both "embedded builtin" and "any Skill in the launch checkout." Keeping <code>StoredSkillInvocation::Recipe</code> private to <code>skills/</code> preserves the invariant.</li>
+  <li><strong>Security &amp; deeper review.</strong> Internal Rust type refactor only—no auth, secret, sandbox, telemetry, credential forwarding, or network boundary changes, and no SQLite migration or wire-schema change. <code>lf security-review</code> is not needed; <code>lf tech-review</code> is optional.</li>
+</ul>
+
+<h2>Outside findings</h2>
+
+<lf-component name="decision" id="f1" title="1. Keep action_style as the sole non-catalog key in occurrence.values" recommendation="Drop">
+  <p><code>OccurrenceSettings.values</code> now mixes catalog-defined settings with one Skill declaration read by <code>OccurrenceSettings::action_style()</code>. Every other reader filters by catalog membership today, so it holds; introducing a dedicated typed field would require a wire-schema change (<code>server_schema.json</code> and Swift DTOs) that is easier to justify if a second step-only declaration arrives.</p>
+  <p><strong>Choices:</strong> <strong>1a (Recommended — Drop):</strong> keep <code>action_style</code> in <code>occurrence.values</code> until a second step-only declaration appears. <strong>1b (File Task):</strong> split step-level Skill declarations into a typed field on <code>OccurrenceSettings</code>.</p>
+  <button data-lf='{"kind":"work.create","title":"Separate step-level Skill declarations from OccurrenceSettings.values"}'>File Task</button>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2. Isolate unreadable runs.graph rows in work and run listings" recommendation="Drop">
+  <p>Pre-existing behavior (unchanged from base), surfaced when QA hand-edited a private SQLite database: one corrupt <code>runs.graph</code> JSON row causes <code>lf work ls</code> and <code>lf run ls</code> to fail for the whole repository instead of isolating that Run. Normal upgrades and removed builtins still list cleanly because <code>CapturedSkill::Builtin</code> deserializes without resolving.</p>
+  <p><strong>Choices:</strong> <strong>2a (Recommended — Drop):</strong> leave listing error behavior as-is; corrupt rows only happen via manual DB edits. <strong>2b (File Task):</strong> isolate unreadable <code>runs.graph</code> rows so one broken Run cannot block repository listings.</p>
+  <button data-lf='{"kind":"work.create","title":"Isolate unreadable runs.graph rows in work and run listings"}'>File Task</button>
+</lf-component>
+
+<h3>Dropped without a Task</h3>
+<ul>
+  <li><strong><code>BuiltinExtension</code> parent parsed from <code>source.frontmatter</code>:</strong> replacing <code>extends: lf:&lt;name&gt;</code> with a typed <code>parent</code> field would change stored JSON #2553 already wrote for no behavior gain.</li>
+  <li><strong>Compatibility fold for #2553 top-level <code>action_style</code>:</strong> untagged build, 0 matching rows in 5,958 <code>runs</code> and 1,100 <code>task_graphs</code> on the dev Machine, additive if ever needed.</li>
+  <li><strong>Already settled on this branch:</strong> <code>concept-review</code> <code>f1</code> (<code>SkillReference</code> dual override storage) was collapsed in <code>0c45a76730</code>, <code>f4</code> (plan naming) was updated, and the unreachable <code>vendor_skill</code> attribution arm was removed in <code>90651bfdaa</code>.</li>
+</ul>

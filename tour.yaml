@@ -1,4 +1,4 @@
-at: e1030a1d4c52ca896d7fd3c6ce2b2f1f86b2a2db
+at: c229e06eea3c4971dacfc77e88da3b04542e2ea3
 first:
   - path: rust/loopflow-execution/src/graph/captured.rs
     why: the three stored shapes, and how JSON picks

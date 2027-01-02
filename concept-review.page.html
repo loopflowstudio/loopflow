@@ -1,0 +1,160 @@
+<h1>Concept review: which Machine does a store-bound tracker read belong to?</h1>
+
+<p>
+  Area: tracker-settings resolution behind plan sync (<code>server::plan_sync</code>,
+  <code>ops::tracker</code>, <code>config::settings</code>), for the setup it serves: one hub Machine
+  taking uploads from spokes and rentals, each Machine being one home directory with its
+  <code>loopflow.db</code> and <code>config.yaml</code>. Plan review; no code exists yet on this branch.
+</p>
+
+<h2>Verdict</h2>
+<p>
+  The plan's diagnosis is right and its core fix is the right concept. Two things it added on top are
+  not this Task: wrapping the handlers in <code>request::isolate</code>, and pruning the SQLite pool.
+  Both are removed from the passes in <code>plan.md</code> and kept under Deferred findings. The three
+  <code>_at</code> twins shrink to one new name.
+</p>
+
+<h2>Domain vs code</h2>
+<table>
+  <thead><tr><th>Domain concept</th><th>Code</th><th>Match</th></tr></thead>
+  <tbody>
+    <tr>
+      <td>A Machine is one home: its store and its Global settings sit side by side.</td>
+      <td><code>store.home_dir()</code> in <code>plan_hub</code>, <code>store::machines</code>,
+        <code>store::ownership</code>, <code>store::rentals</code>, all through
+        <code>placement::global_settings_at</code>.</td>
+      <td>Matches.</td>
+    </tr>
+    <tr>
+      <td>"This repository's tracker, on the Machine this store belongs to."</td>
+      <td><code>configured_tracker(repo)</code> → <code>settings::outside()</code> →
+        <code>lf_home_dir()</code>. The store in hand is ignored.</td>
+      <td><strong>Mismatch.</strong> Two spellings of "this Machine" inside one function.</td>
+    </tr>
+    <tr>
+      <td>A served request reads no ambient CLI environment.</td>
+      <td><code>request::run</code> and the plan-sync thread install <code>isolate</code> once.</td>
+      <td>Matches. The plan would have added a second owner inside each handler.</td>
+    </tr>
+    <tr>
+      <td>A process that holds many descriptors raises its own limit.</td>
+      <td><code>server::raise_descriptor_limit</code> asks for 10240; the pool's 48 idle connections
+        assume it.</td>
+      <td>Matches in the server. Test binaries never raise theirs.</td>
+    </tr>
+  </tbody>
+</table>
+
+<h2>Biggest mismatch</h2>
+<p>
+  <code>local_tracker</code> asks the store's Machine whether it carries the tracker, then asks the
+  process's Machine which tracker that is. In a running server the two are the same directory, so
+  nothing shows. Any process holding two stores (every hub-and-spoke test, and rental drain fixtures)
+  gets an answer stitched from two Machines. That is the shared state the seven
+  <code>reconcile_repository</code> tests trip over: another test's <code>LF_HOME</code> gains a
+  <code>loopflow.db</code>, the walk wakes up, and <code>/repo</code> does not exist.
+</p>
+
+<lf-component name="before-after">
+  <slot name="before">
+    <lf-file path="rust/loopflow-execution/src/ops/tracker.rs" lines="403-412"></lf-file>
+    <lf-file path="rust/loopflow/src/server/plan_sync.rs" lines="1039-1046"></lf-file>
+  </slot>
+  <slot name="after">
+    <p><em>Proposed, not written yet.</em></p>
+    <pre><code>pub fn local_tracker(store: &amp;SqliteStore, repo: &amp;Path) -&gt; Option&lt;TrackerKind&gt; {
+    if !super::plan_hub::carries_tracker(store, &amp;repo.to_string_lossy()).ok()? {
+        return None;
+    }
+    configured_tracker(repo, &amp;store.home_dir().ok()?).ok().flatten()
+}
+
+// upload_tracker
+let home = store.home_dir().map_err(|_| unavailable("read tracker settings"))?;
+let Some(tracker) = tracker::configured_tracker(Path::new(repo), &amp;home)
+    .map_err(|_| unavailable("read tracker settings"))?</code></pre>
+  </slot>
+</lf-component>
+
+<p>The one place the ambient home enters settings resolution:</p>
+<lf-file path="rust/loopflow-execution/src/config/settings.rs" lines="1037-1045"></lf-file>
+<p>And the one caller that already works around it by mutating the result:</p>
+<lf-file path="rust/loopflow-execution/src/config/placement.rs" lines="150-153"></lf-file>
+
+<h2>Findings</h2>
+
+<lf-component name="decision" id="f1" title="1. One tracker lookup that takes a home, not three _at twins" recommendation="Fix here">
+  <p><em>This work.</em> The plan added <code>outside_at</code>, <code>load_planning_transport_at</code>
+    and <code>configured_tracker_at</code>, and kept all three originals as delegators it called
+    "collapsed". That is six names for one read.</p>
+  <p>Applied to <code>plan.md</code>: <code>configured_tracker(repo, home)</code> and
+    <code>load_planning_transport(repo, home)</code> each stay one function with the home explicit.
+    <code>queued_tracker(repo)</code> remains the single ambient shorthand for callers with no store
+    (about fifteen sites in <code>ops/</code>), so the only place a bare lookup names
+    <code>lf_home_dir()</code> is there and in <code>transport(repo)</code>. Net new names: one,
+    <code>settings::outside_at</code>.</p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2. Do not wrap the handlers in request::isolate" recommendation="Drop">
+  <p><em>Removed from this work.</em> The plan wrapped <code>apply_here</code>,
+    <code>replica_here</code>, <code>tracker_here</code> and <code>replica_tracker</code> so that direct
+    callers behave like the service. Isolation already has an owner:</p>
+  <lf-file path="rust/loopflow-execution/src/journal/request.rs" lines="88-92"></lf-file>
+  <lf-file path="rust/loopflow/src/server/plan_sync.rs" lines="125-131"></lf-file>
+  <p>Three reasons to leave it there. The race it guards (<code>LF_SETTINGS</code> /
+    <code>LF_USER_NAME</code> from <code>launch_policy_tests</code>) was argued in the plan, not
+    reproduced; those tests set valid YAML for <code>agent</code>, which cannot change a tracker answer.
+    The wrap would change <code>lf rental</code> drain on the CLI, where <code>drain_rental</code>
+    runs outside a request and <code>--setting</code> is the caller's. And a handler that installs its
+    own isolation is a guard on a precondition the boundary already holds.</p>
+  <p>If an environment race is ever observed in these tests, the place is the test's stand-in for the
+    service (<code>TestHub</code>'s <code>PlanCarrierClient</code> impl), not the handlers.</p>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="3. Pool pruning of deleted databases is a different outcome" recommendation="File Task">
+  <p><em>Separate outcome; about one pass in <code>loopflow-storage/src/pool.rs</code> plus a test.</em>
+    The Task asks for the shared state behind "the hub could not read tracker settings". Descriptor
+    exhaustion at <code>ulimit -n 256</code> is a second failure with a second cause, and the plan's
+    own numbers say it is not specific to this area: 48 idle connections at five or six descriptors
+    each is above 256 for any test binary that opens enough temp stores.</p>
+  <lf-file path="rust/loopflow/src/server/mod.rs" lines="42-60"></lf-file>
+  <p>The server raises its limit; <code>lf</code>-launched shells here report
+    <code>ulimit -n</code> = 1048576, so the failure shows only in a bare macOS terminal. The fix the
+    plan chose puts a <code>stat</code> on the pool's checkout path in production for a condition
+    production does not meet. The alternative worth weighing in that Task is the test binaries'
+    <code>isolate_from_the_developers_machine()</code> raising the limit the way the server does.
+    Neither belongs in a change whose title is about tracker settings.</p>
+  <p>Acceptance in <code>plan.md</code> no longer demands a pass at 256.</p>
+</lf-component>
+
+<lf-component name="decision" id="f4" title="4. Settings find the store by file name" recommendation="File Task">
+  <p><em>Note, separate outcome; large (settings resolution would take a store, not a home).</em></p>
+  <lf-file path="rust/loopflow-execution/src/work_context.rs" lines="43-61"></lf-file>
+  <p>Given a home, the walk opens <code>home/loopflow.db</code> by convention. A caller that already
+    holds the store gets a second read-only connection to it, and a store under any other file name
+    silently resolves without Work-declared settings. After this Task that is why
+    <code>reconcile_repository::Pair</code> (<code>hub/loopflow.db</code>) needs a real checkout
+    directory while the <code>work_shadow</code> fixtures (<code>hub.db</code>, <code>peer.db</code>)
+    keep <code>/repo</code>: the second group passes because the walk never runs. Harmless here, and
+    worth knowing before anyone reads those fixtures as coverage of Work settings.</p>
+</lf-component>
+
+<h2>What the next pass builds</h2>
+<ol>
+  <li><code>settings::outside_at(home)</code>; <code>outside()</code> delegates;
+    <code>global_settings_at</code> stops mutating <code>outside.home</code>.</li>
+  <li><code>load_planning_transport(repo, home)</code> and <code>configured_tracker(repo, home)</code>
+    take the home. Store-bound callers pass <code>store.home_dir()</code>:
+    <code>upload_tracker</code>, <code>replica_tracker</code> (gains the store),
+    <code>local_tracker</code>, <code>require_project_tracker</code>,
+    <code>local_tracker_reading</code>, <code>saved_tracker_reading</code>.</li>
+  <li><code>reconcile_repository::Pair</code> and the <code>bind_back</code> test register a real
+    directory under their <code>TempDir</code>.</li>
+  <li>One regression test: <code>apply_here</code> succeeds against a hub store while
+    <code>LF_HOME</code> points at a home with a malformed <code>config.yaml</code>.</li>
+</ol>
+
+<h2>Open questions</h2>
+<p>None that cannot be undone. No schema, wire or CLI change. The scope cuts in findings 2 and 3 are
+  recorded in <code>.lf/scratch/questions.md</code> as assumptions.</p>

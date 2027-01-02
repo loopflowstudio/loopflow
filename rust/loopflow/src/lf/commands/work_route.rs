@@ -584,12 +584,13 @@ fn launch_task(cli: &Cli) -> Option<&str> {
                     ..
                 },
         }) => Some(issue.as_str()),
-        // Ownership is written only on the Task's writer.
+        // These writes follow the selected Task, independent of --work.
         Some(Commands::Task {
             cmd:
                 TaskCommand::Claim { issue, .. }
                 | TaskCommand::Unassign { issue, .. }
-                | TaskCommand::Pause { issue, .. },
+                | TaskCommand::Pause { issue, .. }
+                | TaskCommand::Abandon { issue, .. },
         }) => Some(issue.as_str()),
         _ => cli
             .task
@@ -757,6 +758,42 @@ pub fn forward(cli: &Cli, args: &[String], directory: &Path) -> Result<Option<Fo
     // A command that arrived over SSH runs where it arrived.
     if std::env::var_os(loopflow_execution::machine::ssh::EXPECTED_MACHINE_ID_ENV).is_some() {
         return Err(anyhow!("Task {selector} resolves to Machine {} on the destination; reconcile its planning/location before retrying (no work was started)", route.machine_id));
+    }
+    if let Some(Commands::Task {
+        cmd:
+            TaskCommand::Abandon {
+                children,
+                reason,
+                force,
+                ..
+            },
+    }) = &cli.command
+    {
+        // Only this Machine may know the original selector. Send the exact
+        // Task even when the same text is also part of the reason.
+        let mut args = vec!["work".into(), "abandon".into(), route.task_id.to_string()];
+        if let Some(policy) = children {
+            use clap::ValueEnum;
+            let value = policy
+                .to_possible_value()
+                .expect("child policies are CLI values");
+            args.push(format!("--children={}", value.get_name()));
+        }
+        if let Some(reason) = reason {
+            args.push(format!("--reason={reason}"));
+        }
+        if *force {
+            args.push("--force".into());
+        }
+        if cli.json {
+            args.push("--json".into());
+        }
+        return Ok(Some(Forward {
+            machine: route.machine_id.clone(),
+            args,
+            route: Some(route),
+            repository: None,
+        }));
     }
     let mut forwarded = args[1..].to_vec();
     if ownership {
@@ -1036,18 +1073,19 @@ fn resolve_task(
     } else {
         None
     };
-    resolve_task_id(store, selector, repo.as_deref())?
-        .map(|task| {
-            use loopflow_execution::store::ownership::{task_execution_route, task_pause_route};
-            match cli.command {
-                Some(Commands::Task {
-                    cmd: TaskCommand::Pause { .. },
-                }) => task_pause_route(store, &task),
-                _ => task_execution_route(store, &task),
-            }
-            .map_err(Into::into)
-        })
-        .transpose()
+    let Some(task) = resolve_task_id(store, selector, repo.as_deref())? else {
+        return Ok(None);
+    };
+    use loopflow_execution::store::ownership::{task_execution_route, task_pause_route};
+    match cli.command {
+        Some(Commands::Task {
+            cmd: TaskCommand::Abandon { .. },
+        }) => loopflow_execution::machine::task::remote_holder_in(store, &task),
+        Some(Commands::Task {
+            cmd: TaskCommand::Pause { .. },
+        }) => Ok(Some(task_pause_route(store, &task)?)),
+        _ => Ok(Some(task_execution_route(store, &task)?)),
+    }
 }
 
 pub fn location(

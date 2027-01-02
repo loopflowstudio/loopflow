@@ -168,9 +168,9 @@ macro_rules! address_of {
             | Write::WorkspaceCommit { machine, .. }
             | Write::WorkspaceSync { machine, .. }
             | Write::WorkspaceFileSave { machine, .. } => (None, Some(machine)),
-            Write::WorkClaim { work_id } | Write::WorkUnassign { work_id } => {
-                (Some::<&WorkId>(work_id), None)
-            }
+            Write::WorkAbandon { work_id, .. }
+            | Write::WorkClaim { work_id }
+            | Write::WorkUnassign { work_id } => (Some::<&WorkId>(work_id), None),
             _ => (None, None),
         }
     };
@@ -1113,7 +1113,15 @@ impl Write {
                 let remote = Remote::new(peer, repository, self.clone(), false, None)?;
                 return remote.forward(context, save);
             }
-            (Runs::Here | Runs::AllMachines | Runs::OnHub | Runs::OnWork | Runs::OnSession, _)
+            (
+                Runs::Here
+                | Runs::AllMachines
+                | Runs::OnHub
+                | Runs::OnHolder
+                | Runs::OnWork
+                | Runs::OnSession,
+                _,
+            )
             | (Runs::OnMachine | Runs::OnMachineOrWork | Runs::OnSteerTarget, None) => {}
         }
         let Some(remote) = self.remote()? else {
@@ -1252,7 +1260,7 @@ impl Write {
     /// The Machine a Task or Session write goes to when its Work runs
     /// elsewhere, with the write naming that Work exactly. `None` runs it here.
     fn remote(&self) -> anyhow::Result<Option<Remote>> {
-        use loopflow_execution::machine::task::remote_ownership_writer;
+        use loopflow_execution::machine::task::{remote_holder, remote_ownership_writer};
         let (work, machine) = address_of!(self);
         let Some(work) = work else {
             return Ok(None);
@@ -1261,6 +1269,7 @@ impl Write {
             Runs::OnWork => super::work_route::route_to(work, machine.and_then(Option::as_ref))?,
             Runs::OnMachineOrWork | Runs::OnSteerTarget => super::work_route::route_to(work, None)?,
             Runs::OnHub => remote_ownership_writer(work)?,
+            Runs::OnHolder => remote_holder(work)?,
             Runs::Here
             | Runs::AllMachines
             | Runs::OnMachine
@@ -1278,7 +1287,11 @@ impl Write {
         } else {
             None
         };
-        let machine = find_machine(route.machine_id.as_str())?;
+        let machine = if matches!(catalog::of(self).runs, Runs::OnHolder) {
+            super::work_route::owner_machine(&route.machine_id)?
+        } else {
+            find_machine(route.machine_id.as_str())?
+        };
         Remote::new(
             machine,
             route.repository_id,

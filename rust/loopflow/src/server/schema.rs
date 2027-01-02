@@ -1231,7 +1231,7 @@ mod tests {
                         "checkpoint.get" | "work.review" | "work.review.page" | "work.review.pr"
                     )),
                 ),
-                Runs::OnHub => (false, Some(true)),
+                Runs::OnHub | Runs::OnHolder => (false, Some(true)),
                 Runs::OnSession | Runs::OnMachineOrWork | Runs::OnPinnedWork | Runs::OnWork => {
                     (true, Some(true))
                 }

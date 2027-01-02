@@ -1,5 +1,5 @@
 //! Task routing and what a command or operation sent over SSH carries.
-use crate::durable::TaskExecutionRoute;
+use crate::durable::{TaskExecutionRoute, TaskExecutionSource};
 use crate::ops::task::remote::TaskSource;
 use crate::store::ownership::task_execution_route;
 use anyhow::{Context, Result};
@@ -181,10 +181,31 @@ pub fn remote_ownership_writer(work: &WorkId) -> Result<Option<TaskExecutionRout
     let Some(store) = read_registry()? else {
         return Ok(None);
     };
-    let Some(route) = remote_task_in(&store, work)? else {
+    remote_ownership_writer_in(&store, work)
+}
+
+fn remote_ownership_writer_in(
+    store: &SqliteStore,
+    work: &WorkId,
+) -> Result<Option<TaskExecutionRoute>> {
+    let Some(route) = remote_task_in(store, work)? else {
         return Ok(None);
     };
-    Ok((!move_awaiting_arrival(&store, &route.task_id)?).then_some(route))
+    Ok((!move_awaiting_arrival(store, work)?).then_some(route))
+}
+
+/// The Machine holding your claim elsewhere. A default for new Tasks
+/// doesn't move cleanup off this Machine.
+pub fn remote_holder(work: &WorkId) -> Result<Option<TaskExecutionRoute>> {
+    let Some(store) = read_registry()? else {
+        return Ok(None);
+    };
+    remote_holder_in(&store, work)
+}
+
+pub fn remote_holder_in(store: &SqliteStore, work: &WorkId) -> Result<Option<TaskExecutionRoute>> {
+    Ok(remote_ownership_writer_in(store, work)?
+        .filter(|route| route.source == TaskExecutionSource::Owner))
 }
 
 /// While an outgoing move is waiting to arrive, writes still belong here.

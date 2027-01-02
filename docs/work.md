@@ -1597,7 +1597,7 @@ laptop$ lf abandon LOO-18
 LOO-18: canceled
 
 laptop$ lf abandon LOO-20    # claimed on mini while mini is unreachable
-Error: mini is unavailable. Check lf machine ls --check 'mini'.
+Error: machine "mini": unreachable: run ssh -o ControlPath=none -- 'mini' to check the address, network and SSH service…
 ```
 
 If the holding Machine is unreachable, `lf abandon` refuses without writing

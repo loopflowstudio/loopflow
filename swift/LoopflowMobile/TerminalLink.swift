@@ -291,7 +291,8 @@ public final class TerminalLink {
             state = sizing ? .live : .elsewhere
             if state == .live, let size, sentSize != size { fit(columns: size.columns, rows: size.rows) }
         case .ended:
-            close()
+            // Keep the grid: Start it again needs it.
+            disconnect()
             state = .ended
         case .disconnected(let reason): fail(.sentence(reason))
         case .geometry, .programStatus: break

@@ -121,6 +121,24 @@ final class SessionTerminalTests: XCTestCase {
         XCTAssertNotEqual(opens.first?["request"], opens.last?["request"])
     }
 
+    func testAnEndedSessionStartsAgain() async throws {
+        let carrier = HeldTerminal()
+        let (server, client, work) = try await remoteWork(terminal: carrier)
+        let link = TerminalLink(client: client, work: work, target: .session(try XCTUnwrap(work.primarySession)))
+        defer { link.close() }
+        link.fit(columns: 46, rows: 40)
+        try await carrier.attach()
+        try await Self.until { link.state == .live }
+        try await carrier.finish()
+        try await Self.until { link.state == .ended }
+        let start = Task { await link.start() }
+        try await carrier.attach()
+        await start.value
+        try await Self.until { link.state == .live }
+        let opens = await server.sessionOpens
+        XCTAssertEqual(opens.map { $0["take_over"] }, [.bool(false)])
+    }
+
     func testClosingBeforeTheFirstGridAttachCancelsTheQueuedOpen() async throws {
         let (server, client, work) = try await remoteWork()
         let link = TerminalLink(client: client, work: work, target: .session(try XCTUnwrap(work.primarySession)))
@@ -519,6 +537,12 @@ final class SessionTerminalTests: XCTestCase {
             let reply = Data(#"{"answers":1,"seq":2,"kind":"attached","viewer":"phone","nonce":"fixture","terminal":true,"owner":"phone"}"#.utf8)
             let resize = Data("\u{1b}_lf1;fixture;{\"seq\":3,\"type\":\"resize\",\"rows\":40,\"cols\":46}\u{1b}\\".utf8)
             receive?.resume(returning: try OwnerStream.frame(.reply, body: reply) + OwnerStream.frame(.out, body: resize))
+            receive = nil
+        }
+
+        func finish(line: UInt = #line) async throws {
+            try await SessionTerminalTests.until(line: line) { waiting }
+            receive?.resume(returning: try OwnerStream.frame(.close, body: Data(#"{"reason":"finished"}"#.utf8)))
             receive = nil
         }
 

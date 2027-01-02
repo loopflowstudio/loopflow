@@ -25,9 +25,7 @@ Build once and capture twice for repeatability (`0 of 6 differ` across Light, Da
   uv run python scripts/diff_screenshots.py "$runs/a" "$runs/b" )
 ```
 
-For iOS or Desktop review, point `--write` at a new or empty directory outside
-both trees (sheets show base, head, and magenta diffs; exits `0` match, `1`
-diff/missing, `2` error; 16-bit pixel diffs count even when 8-bit previews match):
+To review, point `--write` at a new directory (magenta sheets; exits `1` on a diff):
 
 ```sh
 uv run python scripts/diff_screenshots.py .lf/scratch/base .lf/scratch/head --write .lf/scratch/diff
@@ -47,7 +45,6 @@ takes focus and hides blinking cursors. It forces each draw to keep Liquid Glass
 consistent across runs and waits for 600 ms of identical pixels. After 4 s it
 fails and exports the last frame.
 
-For recovery selectors: `rg 'func test.*(Offline|Recovered|Hold|Winner)' swift/LoopflowiOSTests/SessionChatTests.swift`.
 For touch checks, match `SimulatorCapture.swift` (390 × 844 pt) and verify `axe describe-ui`
 frames against a screenshot before tapping; adjacent panels stay mounted.
 
@@ -92,6 +89,10 @@ for captures, and `xcrun simctl ui "$U"` for `appearance dark` or `content_size 
   screenshot coordinates (then `--label Backlog`). Expand “N without a conversation” for seeded Tasks.
 - Swipe from x=330 to x=120 on a row to show "Complete".
 
+If the firewall holds an ad-hoc `lf` (ready, but connections time out), leave
+it on. A temporary XCTest can give `RemoteMobileClient` a `ServerEndpoint` and
+`openTerminal` over its Unix socket; this skips pairing and WebSocket. Stop its `lf holder run` afterwards.
+
 ## Disposable Tasks on the live Machine
 
 Give the clone a local bare origin and Git identity. New Work lists configured
@@ -122,10 +123,9 @@ To see a refused action, `mv` a started Task's checkout out of the folder while
 visible (Run/Auto-Ship grey with reason), then move it back. Decline any
 provider trust prompt.
 
-iPad: install on any iPad Simulator (`simctl list devices`), then `simctl uninstall`
-and `shutdown` (don't delete). Nothing headless rotates a Simulator.
+iPad: use any listed Simulator; uninstall and shut down, don't delete. Nothing headless rotates.
 
-Don't run `pgrep -fl` (prints agent prompts); use `ps -axo pid,command | grep <clone name> | cut -c1-110`.
+Don't run `pgrep -fl` (prints prompts); use `ps -axo pid,command | grep <clone name> | cut -c1-110`.
 
 Clean up: `/exit` each conversation via PTY `lf session resume <id>`, `lf work abandon <id>`
 unfinished Tasks (Done Tasks stay Done), delete the clone/checkouts/`.ready`,

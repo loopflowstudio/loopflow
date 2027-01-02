@@ -2,149 +2,123 @@
 
 <p>
   <strong>Area:</strong> how a queued completion is put into words, for one laptop running <code>lf</code> and
-  Loopflow Desktop with a phone beside it. Task <code>30f2b0</code>, plan review: no code exists yet, the
-  branch sits on its base.
+  Loopflow Desktop with a phone beside it. Task <code>30f2b0</code>, built review at <code>00538c9a36</code>
+  (three commits, 21 files, +65 −60).
 </p>
 <p>
-  <strong>Verdict:</strong> the plan's model is right. One fact has two kinds of reader, and the plan gives each
-  exactly one string. Two small fixes went straight into <code>.lf/scratch/plan.md</code>; one older mismatch is
-  deferred. Nothing needs a decision before <code>implement</code>.
+  <strong>Verdict:</strong> the code matches the model. One fact, two readers, one string each, one Rust producer
+  per string. The docs do not all match yet: two lines still call <code>pending</code> "the waiting sentence",
+  which is now the name of a different string. That is the one review target. Decision: <strong>iterate</strong>,
+  docs only.
 </p>
 
 <h2>Domain vs code concepts</h2>
 
 <table>
   <thead>
-    <tr><th>Domain concept</th><th>Code today</th><th>After the plan</th><th>Aligned?</th></tr>
+    <tr><th>Domain concept</th><th>Code at HEAD</th><th>Aligned?</th></tr>
   </thead>
   <tbody>
     <tr>
       <td><strong>Standing fact</strong> — read beneath something that already names the Work (Brief → Workflow, row tooltip, <code>lf work show</code>)</td>
-      <td><code>QueuedCompletion.sentence</code>; three variants bare, PR-wait opens with the label</td>
-      <td>All four variants describe only the wait. <code>CompletionHold::wait()</code> loses its <code>label</code> argument</td>
-      <td>Yes. The last exception goes, with its paragraph in <code>docs/server.md</code></td>
+      <td><code>CompletionHold::wait()</code> takes no label; all four <code>QueuedCompletion.sentence</code> variants describe only the wait</td>
+      <td>Yes. <code>rg "will complete when" rust swift docs tests</code> finds nothing</td>
     </tr>
     <tr>
       <td><strong>One-shot reply</strong> — read alone (<code>lf work complete</code> stdout, Desktop and Mobile Notice)</td>
-      <td><code>TaskCompletion::Waiting.wait</code> → <code>pending</code>; the same string as the standing sentence</td>
-      <td><code>"{label}: {wait}"</code>, composed once in <code>task_complete</code>; stdout, <code>--json</code>, RPC and both Notices read it verbatim</td>
-      <td>Yes. One Rust producer, matching "state sentences live once in Rust and travel on the wire"</td>
+      <td><code>TaskCompletion::Waiting.reply = format!("{label}: {wait}")</code>, composed once in <code>task_complete</code>; stdout, <code>--json</code>, RPC and both Notices read it verbatim</td>
+      <td>Yes in code and in <code>docs/server.md</code>. No in <code>docs/work.md:1769</code> and <code>docs/surfaces.md:1458</code> — see <a href="#t1">t1</a></td>
     </tr>
     <tr>
       <td><strong>The name a Notice uses for a Work</strong></td>
-      <td>Rust label in <code>pending</code>; Mobile's own <code>noticeName</code> in the Notice it replaces; Desktop's title in failure Notices</td>
-      <td>Unchanged</td>
-      <td>No — see <a href="#d1">d1</a>. Older than this Task</td>
+      <td>Rust label in <code>pending</code>; Mobile's own <code>noticeName</code> in the Notice it replaces; Desktop's title in failure Notices. The Swift fixture transport fakes <code>pending</code> with the title (<code>Resume after sleep: Completes when…</code>), which the real Machine never sends for a Work with a label</td>
+      <td>No — <a href="#d1">d1</a>, older than this Task, deferred</td>
     </tr>
   </tbody>
 </table>
 
 <h2>Review targets</h2>
 <p>
-  <code>plan.md</code> has no <code>## Review targets</code> section and this pass adds none: nothing found blocks the
-  outcome or contradicts the brief. The acceptance checks in <code>## Outcome &amp; demo</code> stand, plus one added
-  line (<code>cargo test -p loopflow --lib server::schema::</code>).
+  The plan carried none into this pass. Both plan-review fixes landed: the field is <code>reply</code> (f2) and the
+  <code>pending</code> doc comment and schema annotation say "Reply naming the Work" (f1). This pass adds one.
 </p>
 
 <h2>Biggest mismatch and recommendation</h2>
 
 <p>
-  After the split, the word <em>wait</em> would mean two different strings ten lines apart: the bare sentence from
-  <code>CompletionHold::wait()</code> and the labelled reply stored in <code>TaskCompletion::Waiting.wait</code>. The
-  wire field's doc comment has the same slip, and that comment is pinned in the schema fixture.
+  The same change that made "waiting sentence" mean <code>completion.sentence</code> left two doc lines using that
+  phrase for <code>pending</code>. <code>docs/server.md</code> and <code>docs/work.md</code> now describe one
+  <code>--json</code> key two ways, and <code>docs/work.md</code> contradicts its own example 1,100 lines up.
 </p>
 
 <lf-component name="before-after">
   <div slot="before">
-    <p>Today: one string, one name, correct.</p>
-    <lf-file path="rust/loopflow-execution/src/ops/task.rs" lines="2472-2481"></lf-file>
-    <lf-file path="rust/loopflow/src/lf/commands/waves.rs" lines="1167-1173"></lf-file>
+    <p>At HEAD. The reference and the guide disagree:</p>
+    <lf-file path="docs/server.md" lines="766-770"></lf-file>
+    <lf-file path="docs/work.md" lines="1767-1770"></lf-file>
+    <lf-file path="docs/surfaces.md" lines="1456-1459"></lf-file>
   </div>
   <div slot="after">
-    <p><strong>Proposed</strong> (now in the plan): the labelled string gets its own name.</p>
-    <pre><code>if let Some(hold) = pr.as_ref().and_then(TaskPr::completion_hold) {
-    let wait = hold.wait().ok_or_else(|| refused(hold.refusal()))?;
-    …
-    return Ok(TaskCompletion::Waiting {
-        task,
-        reply: format!("{label}: {wait}"),
-    });
-}</code></pre>
-    <pre><code>/// Reply naming the Work for a queued request, null once completed.
-#[serde(deserialize_with = "Option::deserialize")]
-pub pending: Option&lt;String&gt;,</code></pre>
-    <p>
-      <code>mutation.rs:174</code> and <code>waves.rs:1219</code> destructure <code>reply</code> and still format
-      nothing. The <code>description</code> at <code>tests/fixtures/dto/server_schema.json:16853</code> regenerates;
-      wire shape and revision stay.
-    </p>
+    <p><strong>Proposed</strong> for the next <code>implement</code> pass:</p>
+    <pre><code>While queued, `pending` holds the reply `lf work complete` prints
+(`&lt;label&gt;: &lt;sentence&gt;`) and `children` is empty.</code></pre>
+    <pre><code>If the PR is open or publishing, Mobile replaces the completion Notice with
+the Machine’s reply, such as `LOO-12: Completes when PR #1979 merges`.</code></pre>
+    <p>Exact wording is the writer's; the check is that neither line calls <code>pending</code> the waiting sentence.</p>
   </div>
 </lf-component>
 
-<p>The bare sentence the standing surfaces will read comes from here:</p>
-<lf-file path="rust/loopflow-model/src/delivery.rs" lines="24-34"></lf-file>
+<p>What produces the two strings:</p>
+<lf-file path="rust/loopflow-model/src/delivery.rs" lines="24-32"></lf-file>
+<lf-file path="rust/loopflow-execution/src/ops/task.rs" lines="2472-2484"></lf-file>
 
 <h2>Findings</h2>
 
-<lf-component name="decision" id="f1" title="f1 · `pending` is documented as the waiting sentence, and the schema fixture pins that" recommendation="Fix here">
+<lf-component name="decision" id="t1" title="t1 · Two doc lines still call `pending` the waiting sentence" recommendation="Fix here">
   <p>
-    <em>This work.</em> Applied to the plan. After the change the waiting sentence is
-    <code>completion.sentence</code>; <code>pending</code> is that sentence with the Work named in front. The plan
-    listed no edit for <code>waves.rs:1170</code> or <code>server_schema.json</code>, so <code>implement</code> would
-    have shipped a wire description that is false. Cost: one comment, one regenerated annotation.
-  </p>
-</lf-component>
-
-<lf-component name="decision" id="f2" title="f2 · `Waiting.wait` would hold the labelled reply" recommendation="Fix here">
-  <p>
-    <em>This work.</em> Applied to the plan: rename the field to <code>reply</code>. Costs two destructures the plan
-    had left untouched and one in <code>ops/task/tests.rs:3146</code>. Reversible by renaming back; recorded as
-    question 5 in <code>questions.md</code>.
+    <em>This work; review target.</em> Someone scripting against <code>lf work complete --json</code> who reads
+    <code>docs/work.md:1769</code> would expect <code>pending == execution.completion.sentence</code>. Before this
+    change that held. Now it is off by the <code>LOO-12: </code> prefix. Plan review caught the same slip in the Rust
+    doc comment (f1); these two lines are the rest of it. Cost: two sentences, no code, no fixture.
   </p>
 </lf-component>
 
 <lf-component name="decision" id="d1" title="d1 · A waiting Notice names the Work differently from the Notice it replaces" recommendation="File Task">
   <p>
-    <em>Separate outcome, deferred to <code>ship-review</code>.</em> On Mobile, completing a leaf posts
-    <code>Completed &lt;shortName ?? identifier ?? title&gt;</code>, then swaps in <code>pending</code> under the same
-    key. Rust labels that one <code>&lt;path name | tracker identifier | short ID&gt;</code>. The two agree while the
-    Work has a path name or identifier and part ways on a Work with neither: title, then short ID.
+    <em>Separate outcome, deferred to <code>ship-review</code>.</em> Unchanged from plan review. On Mobile,
+    completing a leaf posts <code>Completed &lt;shortName ?? identifier ?? title&gt;</code>, then swaps in
+    <code>pending</code>, which Rust labels <code>&lt;path name | tracker identifier | short ID&gt;</code>. For an
+    untracked Work titled "Docs" with short ID <code>a1b2c3</code>: <code>Completed Docs</code>, then
+    <code>a1b2c3: Completes when PR #1979 merges</code>.
   </p>
   <lf-file path="swift/LoopflowiOS/WorkListView.swift" lines="233-240"></lf-file>
   <p>
-    Desktop's other triage Notices use the title (<code>WorkStore.swift:355</code>). The colon form makes the label
-    read as a heading, so the difference shows more than it did.
-  </p>
-  <p>
-    What each option looks like for an untracked Work titled "Docs" with short ID <code>a1b2c3</code>:
-  </p>
-  <ul>
-    <li><strong>As planned:</strong> Notice reads <code>a1b2c3: Completes when PR #1979 merges</code>, right after <code>Completed Docs</code>.</li>
-    <li><strong>Alternative:</strong> <code>pending</code> carries the bare sentence and each surface puts its own name in front — <code>Docs: Completes when PR #1979 merges</code> on the phone. Two Swift production lines and the CLI reply; <code>pending</code> then equals <code>completion.sentence</code> and could later be dropped for the <code>QueuedCompletion</code> the row already carries.</li>
-  </ul>
-  <p>
-    Not taken here: the brief puts the prefix in Rust and this Task ships no Swift production change. Reversible
-    either way, since <code>pending</code> is opaque display text.
+    New evidence at HEAD: <code>swift/LoopflowTests/WorkFixtureTransport.swift</code> builds its fake
+    <code>pending</code> from <code>node.displayName</code>, so the Desktop snapshot and navigation tests pin
+    <code>Resume after sleep: Completes when PR #1979 merges</code>. The tests show the title form; the Machine sends
+    the label form. The alternative stands: <code>pending</code> carries the bare sentence and each surface prefixes
+    the name it already shows. Reversible either way.
   </p>
 </lf-component>
 
 <lf-component name="decision" id="d2" title="d2 · `completion: Completes when…` stutters in `lf work show`" recommendation="Drop">
-  <p>
-    <em>Note.</em> The key and the sentence open with the same word. <code>completion: Completion is queued. …</code>
-    already does, so this makes the four variants consistent. No action proposed.
-  </p>
+  <p><em>Note.</em> <code>completion: Completion is queued. …</code> already does the same. No action.</p>
 </lf-component>
 
 <h2>Checked and fine</h2>
 <ul>
-  <li>Every pin the plan lists is at the line it names and on the side it says: labelled at <code>pr_tests.rs:1449</code> (stdout and <code>pending</code>), <code>task_graph_launch_tests.rs:225</code>, <code>ops/task/tests.rs:3153</code>; bare at <code>:3176</code>, <code>:3854</code>, <code>:3936</code>, <code>machine_state.rs:1220</code>, <code>work_local.rs:222</code>.</li>
-  <li><code>CompletionHold::wait</code> has two callers, <code>QueuedCompletion::of</code> and <code>task_complete</code>. Nothing else builds the sentence.</li>
-  <li><code>CompletionReason::Queued</code> borrows <code>queued.sentence</code>, so <code>actions.reason</code> reads <code>Completes when PR #1979 merges</code> beneath its Work with no extra edit.</li>
-  <li>Desktop and <code>lf work show</code> both dedupe on <code>execution.sentence == completion.sentence</code>; the two move together, so Brief → Workflow still shows one line.</li>
-  <li>Old client with new server, or the reverse: both strings are opaque display text. No shim needed.</li>
+  <li><code>CompletionHold::wait</code> has two callers, <code>QueuedCompletion::of</code> and <code>task_complete</code>. <code>mutation.rs:174</code> and <code>waves.rs:1219</code> format nothing.</li>
+  <li>The model test now pins <code>Open(None)</code> too; <code>cargo test -p loopflow-model --lib delivery::</code> passes (2 tests) in this pass.</li>
+  <li>QA ran storage, execution and CLI suites against the built <code>lf</code>: bare sentence on <code>show</code>/<code>status</code>/<code>pane</code>, labelled reply on stdout and <code>pending</code>.</li>
+  <li>No Swift production file changed. Desktop still dedupes <code>execution.sentence == completion.sentence</code>.</li>
+  <li>Wire shape and revision unchanged; only one schema <code>description</code> regenerated.</li>
+</ul>
+
+<h2>Left to gate and review</h2>
+<ul>
+  <li>Swift tests (7 pins changed in 6 files) have not run here; they need Xcode.</li>
+  <li>Screenshot inspection of the Notice and Brief → Workflow, per <code>## Visual Intent</code>.</li>
 </ul>
 
 <h2>Open questions</h2>
-<p>
-  None that stop the work. Questions 1–4 in <code>questions.md</code> stand as recorded; d1 supersedes question 3.
-</p>
+<p>None that stop the work. Questions 1–6 in <code>questions.md</code> stand; d1 supersedes question 3.</p>

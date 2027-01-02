@@ -1,0 +1,9 @@
+<h1>QA: drop Work label from PR-wait sentence</h1>
+<p>Surface: CLI and wire (no Swift view changed, so no screenshots).</p>
+<ul>
+<li>storage <code>work_local</code> tests: 6 pass. The sentence reads "Completes when PR #2 merges".</li>
+<li>execution <code>ops::task</code> lib tests: 109 pass, 2 ignored.</li>
+<li>CLI integration (<code>pr_tests</code>, <code>task_graph_launch</code>, DTO filter): 53 pass. These run <code>lf work complete</code> and check the prefixed reply and the bare <code>completion.sentence</code>.</li>
+<li>Swift tests were not run: they need Xcode, and only fixture strings changed.</li>
+<li>Nothing is still broken.</li>
+</ul>

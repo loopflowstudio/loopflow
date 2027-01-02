@@ -1605,8 +1605,12 @@ Error: machine "mini": unreachable: run ssh -o ControlPath=none -- 'mini' to che
 ```
 
 Bring the Machine online and retry. If a personal Machine is gone for good,
-run `lf machine rm <machine>` and retry locally. This won’t bypass a claim
-that the hub assigned to that Machine.
+run `lf machine rm <machine>` and retry. Removal doesn’t release a claim your
+hub recorded, so where to run those two commands depends on the hub:
+
+- **This Mac is the hub, or you use none:** run them here.
+- **Another Machine is the hub:** run them on the hub.
+- **The dead Machine was the hub:** run `lf machine hub --clear` here first.
 
 Cancellation still takes effect if cleanup is blocked. The CLI explains why
 it kept the checkout.

@@ -62,6 +62,13 @@ caller_pid=$!
 qa_route="ssh://$(id -un)@127.0.0.1:$qa_port"
 ```
 
+To make the caller the hub instead, start a second `sshd` whose config
+differs in `Port`, `PidFile` and `ForceCommand` (a copy of `$qa/remote` that
+enters the caller's Home), add its port to `$qa/known_hosts`, then on the
+worker run `machine add <that route> --label laptop`, `machine hub laptop`.
+Claims are yours by Git `user.email`, so change it in a clone to act as a
+teammate.
+
 Use `qa_lf caller server status` and `qa_lf worker server status` to check
 readiness. In the caller's `repos/`, clone a private bare origin and push a
 `main` with `planning: {provider: git, personal: true}` in `.lf/config.yaml`.

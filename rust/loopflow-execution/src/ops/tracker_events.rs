@@ -118,7 +118,7 @@ fn exclude_asana_echoes(
 /// or processes share it.
 #[cfg(test)]
 pub(crate) async fn check_repository(store: &Store, repository: &str) -> OpsResult<bool> {
-    check_scope(store, repository, fresh_for(repository)).await
+    check_scope(store, repository, fresh_for(store, repository)).await
 }
 
 /// `check_repository` unless a check started within `fresh_for` seconds.
@@ -127,7 +127,7 @@ async fn check_scope(store: &Store, repository: &str, fresh_for: i64) -> OpsResu
     if super::tracker::local_tracker(&store.sqlite, repo).is_none() {
         return Ok(false);
     }
-    let scope = super::tracker::delta_scope(repo)?;
+    let scope = super::tracker::delta_scope(store, repo)?;
     let key = format!("{:x}", Sha256::digest(scope.as_bytes()));
     let path = store
         .sqlite
@@ -150,12 +150,12 @@ async fn check_scope(store: &Store, repository: &str, fresh_for: i64) -> OpsResu
     let mut same_scope = |repo: &Path| {
         *scope_matches.entry(repo.to_path_buf()).or_insert_with(|| {
             super::tracker::local_tracker(&store.sqlite, repo).is_some()
-                && super::tracker::delta_scope(repo).is_ok_and(|other| other == scope)
+                && super::tracker::delta_scope(store, repo).is_ok_and(|other| other == scope)
         })
     };
     let mut live = Vec::new();
     let mut finished = Vec::new();
-    let tracker = super::tracker::queued_tracker(repo)
+    let tracker = super::tracker::queued_tracker(&store.sqlite, repo)
         .ok_or_else(|| message("tracker configuration changed during refresh"))?;
     let mut project_repos = HashMap::new();
     let mut linear_repos = Vec::new();
@@ -247,8 +247,10 @@ async fn check_scope(store: &Store, repository: &str, fresh_for: i64) -> OpsResu
 
 /// Seconds a finished scope delta answers reads. Linear's stretches as its
 /// shared budget falls; Asana keeps the healthy window.
-fn fresh_for(repository: &str) -> i64 {
-    if super::tracker::queued_tracker(Path::new(repository)) == Some(TrackerKind::Linear) {
+fn fresh_for(store: &Store, repository: &str) -> i64 {
+    if super::tracker::queued_tracker(&store.sqlite, Path::new(repository))
+        == Some(TrackerKind::Linear)
+    {
         crate::linear::delta_fresh_secs()
     } else {
         crate::linear::HEALTHY_FRESH_SECS
@@ -321,12 +323,12 @@ pub(crate) async fn check_owned_work(
     };
     let next_check = stream::iter(repositories)
         .map(|repo| async move {
-            let window = fresh_for(&repo).max(OWNER_CHECK_INTERVAL.as_secs() as i64);
+            let window = fresh_for(store, &repo).max(OWNER_CHECK_INTERVAL.as_secs() as i64);
             if super::tracker::local_tracker(&store.sqlite, Path::new(&repo)).is_none() {
                 return next_inventory;
             }
             try_check_scope(store, &repo, window).await;
-            let next = super::tracker::delta_scope(Path::new(&repo))
+            let next = super::tracker::delta_scope(store, Path::new(&repo))
                 .and_then(|scope| store.sqlite.last_scope_attempt(&scope).map_err(message));
             // Wake when the shared attempt expires, even if another reader made it.
             match next {
@@ -359,8 +361,8 @@ pub(crate) async fn team_current(store: &Store, repository: &str) -> bool {
     {
         return false;
     }
-    try_check_scope(store, repository, fresh_for(repository)).await;
-    let Ok(scope) = super::tracker::delta_scope(std::path::Path::new(repository)) else {
+    try_check_scope(store, repository, fresh_for(store, repository)).await;
+    let Ok(scope) = super::tracker::delta_scope(store, std::path::Path::new(repository)) else {
         return false;
     };
     store
@@ -386,7 +388,7 @@ pub(super) async fn try_check_scope(store: &Store, repository: &str, fresh_for: 
 
 /// Exchange changes and retain local planning when the tracker is unavailable.
 pub async fn sync_repository(store: &Store, repository: &str) -> bool {
-    sync_scope(store, repository, fresh_for(repository), Scope::All).await
+    sync_scope(store, repository, fresh_for(store, repository), Scope::All).await
 }
 
 /// An explicit planning refresh: the scope delta, however recently a check

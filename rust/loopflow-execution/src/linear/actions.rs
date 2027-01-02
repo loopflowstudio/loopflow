@@ -98,7 +98,7 @@ impl LinearClient {
         task: &WorkId,
         action: &TrackerAction,
     ) -> OpsResult<Sent> {
-        let team = repository_scope(repo)?;
+        let team = repository_scope(store, repo)?;
         let id = creation_id(task.as_str())?;
         let mut input = json!({"id": id, "teamId": team});
         input["projectId"] = json!(issue_project(store, task, TrackerKind::Linear).await?);

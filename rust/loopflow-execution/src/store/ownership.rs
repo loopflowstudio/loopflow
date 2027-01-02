@@ -67,7 +67,7 @@ fn prepare(
     Ok((
         OwnershipFacts {
             person: claimant(Path::new(repo), scope.placement.person_id.clone())?,
-            planning_connected: crate::ops::tracker::connected(repo),
+            planning_connected: crate::ops::tracker::connected(store, repo),
             declared_machines: machine_names(store)?,
             local_label: local_label(),
             owning_machine: machine,
@@ -351,7 +351,7 @@ pub(crate) fn held_planning(
         .map(|(task, (_, repo))| {
             let value = *connected
                 .entry(repo)
-                .or_insert_with(|| crate::ops::tracker::connected(repo));
+                .or_insert_with(|| crate::ops::tracker::connected(store, repo));
             (task.clone(), value)
         })
         .collect();

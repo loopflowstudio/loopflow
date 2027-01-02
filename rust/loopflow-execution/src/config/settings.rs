@@ -1035,11 +1035,15 @@ impl Outside {
 }
 
 pub fn outside() -> Result<Outside, LoadError> {
+    outside_at(crate::store::lf_home_dir())
+}
+
+pub(super) fn outside_at(home: PathBuf) -> Result<Outside, LoadError> {
     Ok(Outside {
         environment: environment()?,
         invocation: invocation_values(),
         sole_harness: super::default_agent(),
-        home: crate::store::lf_home_dir(),
+        home,
         remote: super::remote::incoming_text(),
     })
 }

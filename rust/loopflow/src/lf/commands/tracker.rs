@@ -13,7 +13,7 @@ use loopflow_execution::store::planning_sync::{
     ActionOwnerKind, TrackerActionStatus, TrackerKind, TrackerReading,
 };
 use loopflow_execution::store::sqlite::tracker_actions::ActionPhase;
-use loopflow_execution::store::Store;
+use loopflow_execution::store::{lf_home_dir, Store};
 use loopflow_model::durable::{Machine, MachineId, RepositoryId};
 use loopflow_storage::sqlite::SqliteStore;
 use loopflow_storage::StoreError;
@@ -266,7 +266,7 @@ pub(crate) fn read_status(directory: &Path) -> Result<TrackerStatus> {
 fn status(store: Option<&Store>, repo: &str) -> Result<TrackerStatus> {
     let Some(store) = store else {
         return Ok(TrackerStatus {
-            tracker: tracker::configured_tracker(Path::new(repo))?
+            tracker: tracker::configured_tracker(Path::new(repo), &lf_home_dir())?
                 .map(|tracker| tracker.as_str().to_owned()),
             hub: None,
             actions: Vec::new(),
@@ -323,7 +323,7 @@ fn status(store: Option<&Store>, repo: &str) -> Result<TrackerStatus> {
 }
 
 pub(crate) fn local_tracker_reading(store: &SqliteStore, repo: &str) -> Result<TrackerReading> {
-    let Some(tracker) = tracker::configured_tracker(Path::new(repo))? else {
+    let Some(tracker) = tracker::configured_tracker(Path::new(repo), &store.home_dir()?)? else {
         return Ok(empty_tracker_reading());
     };
     let provider: Provider = tracker.as_str().parse()?;
@@ -347,7 +347,7 @@ fn saved_tracker_reading(
     repo: &str,
     carrier: &mut HubCarrier,
 ) -> Result<TrackerReading> {
-    let expected = tracker::configured_tracker(Path::new(repo))?;
+    let expected = tracker::configured_tracker(Path::new(repo), &store.home_dir()?)?;
     let saved = store.hub_tracker_reading(repo, &carrier.machine_id)?;
     let refresh_error = saved.as_ref().and_then(|saved| saved.error.as_deref());
     if let Some(error) = refresh_error {

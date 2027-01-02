@@ -951,7 +951,7 @@ fn pull(
         seq,
         &store::ownership::machine_names(store)?,
         hub.as_str(),
-        replica_tracker(repo),
+        replica_tracker(store, repo),
     )?)
 }
 
@@ -1013,11 +1013,11 @@ pub(super) fn apply_here(
     })
 }
 
-fn replica_tracker(repo: &str) -> Option<TrackerKind> {
+fn replica_tracker(store: &SqliteStore, repo: &str) -> Option<TrackerKind> {
     if repo == PERSONAL_CHANNEL {
         return None;
     }
-    tracker::configured_tracker(Path::new(repo)).ok().flatten()
+    tracker::queued_tracker(store, Path::new(repo))
 }
 
 /// A receipt is final, so distinguish an absent tracker from a failed lookup.
@@ -1036,7 +1036,10 @@ fn upload_tracker(
             format!("the hub could not {operation} for repository {repository}"),
         )
     };
-    let Some(tracker) = tracker::configured_tracker(Path::new(repo))
+    let home = store
+        .home_dir()
+        .map_err(|_| unavailable("read tracker settings"))?;
+    let Some(tracker) = tracker::configured_tracker(Path::new(repo), &home)
         .map_err(|_| unavailable("read tracker settings"))?
     else {
         return Ok(None);
@@ -1132,7 +1135,7 @@ pub(super) fn replica_here(
                     &page,
                     &store::ownership::machine_names(store)?,
                     hub.as_str(),
-                    replica_tracker(&repo),
+                    replica_tracker(store, &repo),
                 )
                 .map_err(refuse)?;
             PlanReplicaAnswer::Imported { not_taken }

@@ -786,11 +786,31 @@ mod tests {
                 graph: None,
                 by: None,
             };
-            for bad in [&log[..0], &log[log.len() - 1..], &log[..log.len() - 1]] {
+            use crate::ClaimRejection::{Lost, MissingAncestry};
+            let end = log.len();
+            let mut race = log[end - 1].clone();
+            race.seen = Some(race.id.clone());
+            for (bad, expected) in [
+                (&log[..0], None),
+                (&log[..end - 1], None),
+                (
+                    &log[end - 1..],
+                    Some(MissingAncestry {
+                        missing: log[end - 2].id.clone(),
+                    }),
+                ),
+                (
+                    &log[end - 2..],
+                    Some(MissingAncestry {
+                        missing: log[end - 3].id.clone(),
+                    }),
+                ),
+                (std::slice::from_ref(&race), Some(Lost)),
+            ] {
                 arrival.ownership_log = bad;
                 assert!(matches!(
                     store.arrive_moved_task_prepared(&arrival, &me),
-                    Err(crate::StoreError::InvalidAuthority(_))
+                    Err(crate::StoreError::MoveRefused { why, .. }) if why == expected
                 ));
                 assert_eq!(store.saved_task_ownership(&task).unwrap().1.log, before);
                 assert_eq!(store.move_arrival(&move_id).unwrap(), None);
@@ -817,7 +837,7 @@ mod tests {
             let current = ownership(&store, store.task_scope(&task).unwrap());
             assert!(matches!(
                 store.arrive_moved_task_prepared(&arrival, &current),
-                Err(crate::StoreError::InvalidAuthority(_))
+                Err(crate::StoreError::MoveRefused { why: None, .. })
             ));
             assert_eq!(store.move_arrival(&stale_id).unwrap(), None);
         }

@@ -5745,12 +5745,10 @@ fn a_move_from_peer_after_hand_back_arrives_without_hub_sync() {
     assert_retry_arrives(&fixture, &plan, &task, "before bounce\n");
 }
 
-#[test]
-fn a_move_from_peer_resends_the_full_log_after_upgrade() {
-    let (fixture, plan) = paired_machines();
+fn sent_move_after_hand_back(fixture: &Machines, plan: &SharedPlan) -> loopflow_model::id::WorkId {
     let task = plan.task();
     assert_success(
-        &mini_command(&fixture, &["work", "checkout", task.as_str()])
+        &mini_command(fixture, &["work", "checkout", task.as_str()])
             .current_dir(&plan.remote_path)
             .output()
             .unwrap(),
@@ -5758,14 +5756,77 @@ fn a_move_from_peer_resends_the_full_log_after_upgrade() {
     plan.exchange();
     let checkout = plan.remote.task(&task).unwrap().unwrap().worktree.unwrap();
     fs::write(checkout.join("notes.txt"), "from mini\n").unwrap();
-    refuse_push_on_mini(&fixture, &plan, &task);
+    refuse_push_on_mini(fixture, plan, &task);
 
-    // Leave the retry in sent with the marker-only packet a released sender saved.
     let root = fixture.root.path();
     let refuse = root.join("local/bin/lf.refuse");
     fs::write(&refuse, "").unwrap();
-    assert!(!move_from_mini(&fixture, &plan, &task).status.success());
+    assert!(!move_from_mini(fixture, plan, &task).status.success());
     fs::remove_file(refuse).unwrap();
+    task
+}
+
+#[test]
+fn a_move_from_peer_distinguishes_missing_ancestry_from_lost_race() {
+    use loopflow_storage::sqlite::{task_ownership, work_moves::MoveStage};
+    use std::io::Seek;
+
+    let (fixture, plan) = paired_machines();
+    let task = sent_move_after_hand_back(&fixture, &plan);
+    let before = plan.local.saved_task_ownership(&task).unwrap();
+    let sent = plan.remote.task_move_in_flight(&task).unwrap().unwrap();
+    let MoveStage::Sent { packet } = sent.stage else {
+        panic!("expected a sent move")
+    };
+    let mut packet: Value = serde_json::from_str(&packet).unwrap();
+    packet["task"]
+        .as_object_mut()
+        .unwrap()
+        .remove("ownership_log");
+    let mut claim =
+        task_ownership::parse_marker(packet["task"]["ownership_marker"].as_str().unwrap()).unwrap();
+    let receive = |packet: &Value| {
+        let mut input = tempfile::tempfile().unwrap();
+        serde_json::to_writer(&mut input, packet).unwrap();
+        input.rewind().unwrap();
+        let output = fixture
+            .command(&["session", "receive", "--receipt"])
+            .current_dir(&plan.local_path)
+            .stdin(input)
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert!(!output.status.success(), "{stderr}");
+        assert_eq!(plan.local.saved_task_ownership(&task).unwrap(), before);
+        assert_eq!(plan.local.move_arrival(&sent.move_id).unwrap(), None);
+        assert!(!plan.local.task_checkout_ready(&task).unwrap());
+        stderr
+    };
+    let missing = claim.seen.as_ref().unwrap();
+    let stderr = receive(&packet);
+    assert!(
+        stderr.contains(&format!("has not received ownership entry {missing}"))
+            && stderr.contains("The move can arrive once"),
+        "{stderr}"
+    );
+
+    // A concurrent root saw no claim at all.
+    claim.seen = Some(claim.id.clone());
+    packet["task"]["ownership_marker"] = task_ownership::marker(&claim).unwrap().into();
+    let stderr = receive(&packet);
+    assert!(
+        stderr.contains("claimed it first")
+            && stderr.contains("Running the move again cannot arrive"),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn a_move_from_peer_resends_the_full_log_after_upgrade() {
+    let (fixture, plan) = paired_machines();
+    let task = sent_move_after_hand_back(&fixture, &plan);
+    // Leave the retry in sent with the marker-only packet a released sender saved.
+    let root = fixture.root.path();
     let db = rusqlite::Connection::open(root.join("remote/store/loopflow.db")).unwrap();
     let changed = db.execute(
         "UPDATE work_moves SET packet_json=json_remove(packet_json,'$.task.ownership_log')
